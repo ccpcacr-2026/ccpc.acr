@@ -55630,8 +55630,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _admSpCampusMap = null;
   let _admSpCampusDirty = false;
   let _admSpCampusSelectedId = 'b_sb';
-  let _admSpCampusTool = 'select'; // 'select' | 'draw_route'
+  let _admSpCampusTool = 'select'; // 'select' | 'draw_route' | 'draw_road'
   let _admSpCampusPreview3D = false;
+  let _admSpCampusTraceMode = false;
+  let _admSpCampusSatLoading = false;
   let _admSpCampusPreviewCam = { rx: 52, rz: -24, scale: 0.88 };
   let _admSpCampusDrag = null;
   let _admSpCustomCols = [];
@@ -58692,19 +58694,31 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // GLOBAL 3D CAMPUS MAP & ROUTE-TO-SEAT DESIGNER (Visual Drag + Route Drawer)
+  // GLOBAL 3D CAMPUS MAP & ROUTE-TO-SEAT DESIGNER
+  // (Roads, Google Satellite Alignment, Building Rotation & Real-Photo 3D Models)
   // ══════════════════════════════════════════════════════════════════════════
   function _admSpDefaultCampusMap() {
     return {
       ground_image: '',
-      ground_opacity: 0.45,
+      ground_opacity: 0.55,
+      ground_zoom: 1,
+      ground_pan_x: 0,
+      ground_pan_y: 0,
+      ground_rotate: 0,
+      ground_coords: '22.3967, 91.8150',
+      ground_map_zoom: 18,
+      ground_map_src: 'google_hybrid',
       gate: { label: 'MAIN GATE', x: 75, y: 344 },
       buildings: [
-        { id: 'b_sb', code: 'SB', name: 'School Building', x: 85, y: 78, w: 195, h: 86, floors: 5, color: '#1e3a8a', note: '' },
-        { id: 'b_mb', code: 'MB', name: 'Main Building', x: 220, y: 245, w: 185, h: 74, floors: 4, color: '#334155', note: '' },
-        { id: 'b_cb', code: 'CB', name: 'College Building', x: 355, y: 75, w: 195, h: 86, floors: 5, color: '#312e81', note: '' },
-        { id: 'b_jb', code: 'JB', name: 'Junior Block', x: 455, y: 235, w: 145, h: 76, floors: 3, color: '#134e4a', note: '' },
-        { id: 'b_hb', code: 'HB', name: 'Honors Building', x: 255, y: 18, w: 130, h: 48, floors: 4, color: '#3730a3', note: '' },
+        { id: 'b_sb', code: 'SB', name: 'School Building', x: 85, y: 78, w: 195, h: 86, floors: 5, rotation: 0, color: '#1e3a8a', note: '', front_photo: '', side_photo: '', roof_photo: '' },
+        { id: 'b_mb', code: 'MB', name: 'Main Building', x: 220, y: 245, w: 185, h: 74, floors: 4, rotation: 0, color: '#334155', note: '', front_photo: '', side_photo: '', roof_photo: '' },
+        { id: 'b_cb', code: 'CB', name: 'College Building', x: 355, y: 75, w: 195, h: 86, floors: 5, rotation: 0, color: '#312e81', note: '', front_photo: '', side_photo: '', roof_photo: '' },
+        { id: 'b_jb', code: 'JB', name: 'Junior Block', x: 455, y: 235, w: 145, h: 76, floors: 3, rotation: 0, color: '#134e4a', note: '', front_photo: '', side_photo: '', roof_photo: '' },
+        { id: 'b_hb', code: 'HB', name: 'Honors Building', x: 255, y: 18, w: 130, h: 48, floors: 4, rotation: 0, color: '#3730a3', note: '', front_photo: '', side_photo: '', roof_photo: '' },
+      ],
+      roads: [
+        { id: 'rd_main', label: 'Main Campus Road', width: 22, color: '#334155', dashed: true, points: [[50, 344], [580, 344]] },
+        { id: 'rd_central', label: 'Central Walkway', width: 16, color: '#475569', dashed: false, points: [[190, 344], [190, 204], [460, 204]] },
       ],
       landmarks: [
         { id: 'lm_field', type: 'field', label: 'Campus Field', x: 28, y: 196, w: 138, h: 84 },
@@ -58724,13 +58738,23 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }
     if (!_admSpCampusMap.gate) _admSpCampusMap.gate = { label: 'MAIN GATE', x: 75, y: 344 };
     if (!Array.isArray(_admSpCampusMap.landmarks)) _admSpCampusMap.landmarks = [];
+    if (!Array.isArray(_admSpCampusMap.roads)) _admSpCampusMap.roads = [];
     if (!_admSpCampusMap.routes || typeof _admSpCampusMap.routes !== 'object') _admSpCampusMap.routes = {};
+    if (_admSpCampusMap.ground_zoom === undefined) _admSpCampusMap.ground_zoom = 1;
+    if (_admSpCampusMap.ground_pan_x === undefined) _admSpCampusMap.ground_pan_x = 0;
+    if (_admSpCampusMap.ground_pan_y === undefined) _admSpCampusMap.ground_pan_y = 0;
+    if (_admSpCampusMap.ground_rotate === undefined) _admSpCampusMap.ground_rotate = 0;
+    if (!_admSpCampusMap.ground_coords) _admSpCampusMap.ground_coords = '22.3967, 91.8150';
+    if (!_admSpCampusMap.ground_map_zoom) _admSpCampusMap.ground_map_zoom = 18;
+    if (!_admSpCampusMap.ground_map_src) _admSpCampusMap.ground_map_src = 'google_hybrid';
     return _admSpCampusMap;
   }
   function _admSpCmGetSelectedObj(cm) {
     if (_admSpCampusSelectedId === '__gate__') return { kind: 'gate', obj: cm.gate };
     const b = cm.buildings.find(x => x.id === _admSpCampusSelectedId);
     if (b) return { kind: 'building', obj: b };
+    const rd = (cm.roads || []).find(x => x.id === _admSpCampusSelectedId);
+    if (rd) return { kind: 'road', obj: rd };
     const lm = cm.landmarks.find(x => x.id === _admSpCampusSelectedId);
     if (lm) return { kind: 'landmark', obj: lm };
     if (cm.buildings[0]) { _admSpCampusSelectedId = cm.buildings[0].id; return { kind: 'building', obj: cm.buildings[0] }; }
@@ -58746,6 +58770,27 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const midY = Math.round((gy + cy) / 2);
     return [[gx, gy], [cx, midY], [cx, cy]];
   }
+  function _admSpCmGroundImgStyle(cm) {
+    const op = Math.max(0.1, Math.min(1, Number(cm.ground_opacity ?? 0.55)));
+    const z = Math.max(0.5, Math.min(3, Number(cm.ground_zoom ?? 1)));
+    const px = Number(cm.ground_pan_x ?? 0);
+    const py = Number(cm.ground_pan_y ?? 0);
+    const rot = Number(cm.ground_rotate ?? 0);
+    return `position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;transform-origin:center center;opacity:${op};transform:translate(${px}px,${py}px) scale(${z}) rotate(${rot}deg)`;
+  }
+  function _admSpCmRoadsSvgPaths(cm, highlightRoadId) {
+    return (cm.roads || []).map(rd => {
+      const pts = Array.isArray(rd.points) ? rd.points : [];
+      if (pts.length < 2) return '';
+      const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${Math.round(p[0])} ${Math.round(p[1])}`).join(' ');
+      const rw = Math.max(8, Math.min(48, Number(rd.width) || 20));
+      const rc = rd.color || '#334155';
+      const isHi = highlightRoadId && rd.id === highlightRoadId;
+      return `<path d="${d}" fill="none" stroke="${isHi ? '#fbbf24' : 'rgba(226,232,240,0.42)'}" stroke-width="${rw + (isHi ? 6 : 4)}" stroke-linecap="round" stroke-linejoin="round"/>` +
+        `<path d="${d}" fill="none" stroke="${_escHtml(rc)}" stroke-width="${rw}" stroke-linecap="round" stroke-linejoin="round"/>` +
+        (rd.dashed !== false ? `<path d="${d}" fill="none" stroke="rgba(255,255,255,0.5)" stroke-width="1.6" stroke-dasharray="7 7" stroke-linecap="round" stroke-linejoin="round"/>` : '');
+    }).join('');
+  }
   function _admSpRenderCampusDesignerHtml(sched, comp) {
     const cm = _admSpGetCampusMap();
     const sel = _admSpCmGetSelectedObj(cm);
@@ -58756,24 +58801,34 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const routeD = displayRoute.map((p, i) => `${i === 0 ? 'M' : 'L'} ${Math.round(p[0])} ${Math.round(p[1])}`).join(' ');
     const lmIcons = { field: '🌿', helpdesk: 'ℹ️', stairs: '🪜', gate: '🚪', landmark: '📍' };
 
-    // Left list of buildings & landmarks
+    // Left list: Buildings, Roads, Landmarks
     const bldgListHtml = cm.buildings.map(b => {
       const isAct = _admSpCampusSelectedId === b.id;
       const hasCustomR = Array.isArray(cm.routes[b.code]) && cm.routes[b.code].length >= 2;
+      const hasPhoto = !!(b.front_photo || b.side_photo || b.roof_photo);
       return `<button type="button" onclick="_admSpCmSelectItem('${_escHtml(b.id)}')" class="w-full text-left px-3 py-2 border-b border-slate-100 flex items-center justify-between gap-2 transition-colors ${isAct ? 'bg-blue-600 text-white' : 'hover:bg-slate-50 text-slate-700'}">
         <div class="min-w-0">
           <div class="font-black text-xs flex items-center gap-1.5">
             <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${_escHtml(b.color || '#1e3a8a')};border:1px solid rgba(255,255,255,0.5)"></span>
-            <span class="truncate">${_escHtml(b.code)} — ${_escHtml(b.name)}</span>
+            <span class="truncate"><span data-cm-side-code="${_escHtml(b.id)}">${_escHtml(b.code)}</span> — <span data-cm-side-name="${_escHtml(b.id)}">${_escHtml(b.name)}</span></span>
           </div>
-          <div class="text-[10px] ${isAct ? 'text-blue-100' : 'text-slate-400'}">${b.floors || 4} floors · ${hasCustomR ? `${cm.routes[b.code].length} route pts` : 'Auto route'}</div>
+          <div class="text-[10px] ${isAct ? 'text-blue-100' : 'text-slate-400'}">${b.floors || 4}F${hasPhoto ? ' · 📸 3D Photo' : ''} · ${hasCustomR ? `${cm.routes[b.code].length} pts` : 'Auto route'}</div>
         </div>
       </button>`;
     }).join('');
+
+    const roadListHtml = (cm.roads || []).map(rd => {
+      const isAct = _admSpCampusSelectedId === rd.id;
+      return `<button type="button" onclick="_admSpCmSelectItem('${_escHtml(rd.id)}')" class="w-full text-left px-3 py-1.5 border-b border-slate-100 flex items-center justify-between gap-2 text-xs font-bold transition-colors ${isAct ? 'bg-slate-800 text-white' : 'hover:bg-slate-50 text-slate-700'}">
+        <span class="truncate">🛣️ <span data-cm-side-road="${_escHtml(rd.id)}">${_escHtml(rd.label || 'Road')}</span></span>
+        <span class="text-[9px] font-mono ${isAct ? 'text-amber-300' : 'text-slate-400'}">${(rd.points || []).length} pts</span>
+      </button>`;
+    }).join('');
+
     const lmListHtml = cm.landmarks.map(lm => {
       const isAct = _admSpCampusSelectedId === lm.id;
       return `<button type="button" onclick="_admSpCmSelectItem('${_escHtml(lm.id)}')" class="w-full text-left px-3 py-1.5 border-b border-slate-100 flex items-center justify-between gap-2 text-xs font-bold transition-colors ${isAct ? 'bg-indigo-600 text-white' : 'hover:bg-slate-50 text-slate-600'}">
-        <span class="truncate">${lmIcons[lm.type] || '📍'} ${_escHtml(lm.label || lm.type)}</span>
+        <span class="truncate">${lmIcons[lm.type] || '📍'} <span data-cm-side-lm="${_escHtml(lm.id)}">${_escHtml(lm.label || lm.type)}</span></span>
       </button>`;
     }).join('');
 
@@ -58784,12 +58839,22 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const b3dHtml = cm.buildings.map(b => {
         const isT = activeBldg && b.id === activeBldg.id;
         const zH = isT ? Math.max(48, Math.min(76, (b.floors || 4) * 11 + 8)) : Math.max(24, Math.min(54, (b.floors || 4) * 8 + 6));
-        return `<div style="position:absolute;left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px;transform-style:preserve-3d">
-          <div style="position:absolute;left:0;right:0;bottom:0;height:${zH}px;background:${isT ? 'linear-gradient(180deg,#047857,#064e3b)' : '#0f172a'};border:1px solid ${isT ? '#34d399' : '#334155'};transform-origin:bottom;transform:rotateX(-90deg)"></div>
-          <div style="position:absolute;top:0;bottom:0;right:0;width:${zH}px;background:${isT ? 'linear-gradient(270deg,#065f46,#064e3b)' : '#172033'};border:1px solid ${isT ? '#34d399' : '#334155'};transform-origin:right;transform:rotateY(-90deg)"></div>
-          <div style="width:100%;height:100%;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:900;font-size:12px;border:2px solid ${isT ? '#6ee7b7' : '#475569'};background:${isT ? 'linear-gradient(135deg,#059669,#10b981)' : _escHtml(b.color || '#1e293b')};color:#fff;transform:translateZ(${zH}px);box-shadow:${isT ? '0 0 28px rgba(16,185,129,0.75)' : '0 10px 22px rgba(0,0,0,0.45)'};text-align:center;padding:4px">
-            <div>${_escHtml(b.code)}</div>
-            <div style="font-size:9px;opacity:0.88;font-weight:700">${_escHtml(b.name)}</div>
+        const rotCss = b.rotation ? `transform:rotateZ(${b.rotation}deg);` : '';
+        const fPhoto = b.front_photo || '';
+        const sPhoto = b.side_photo || fPhoto;
+        const rPhoto = b.roof_photo || '';
+        const frontBg = fPhoto ? `background-image:url(${JSON.stringify(fPhoto)});background-size:cover;background-position:center;` : `background:${isT ? 'linear-gradient(180deg,#047857,#064e3b)' : '#0f172a'};`;
+        const sideBg = sPhoto ? `background-image:url(${JSON.stringify(sPhoto)});background-size:cover;background-position:center;filter:brightness(0.8);` : `background:${isT ? 'linear-gradient(270deg,#065f46,#064e3b)' : '#172033'};`;
+        const topBg = rPhoto ? `background-image:url(${JSON.stringify(rPhoto)});background-size:cover;background-position:center;` : `background:${isT ? 'linear-gradient(135deg,#059669,#10b981)' : _escHtml(b.color || '#1e293b')};`;
+        return `<div onclick="_admSpCmOpenBldg3DPreview('${_escHtml(b.id)}')" title="Click to spin 3D Photo Building" style="position:absolute;left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px;transform-style:preserve-3d;cursor:pointer;${rotCss}">
+          <div style="position:absolute;left:0;right:0;bottom:0;height:${zH}px;${frontBg}border:1px solid ${isT ? '#34d399' : '#334155'};transform-origin:bottom;transform:rotateX(-90deg)"></div>
+          <div style="position:absolute;top:0;bottom:0;right:0;width:${zH}px;${sideBg}border:1px solid ${isT ? '#34d399' : '#334155'};transform-origin:right;transform:rotateY(-90deg)"></div>
+          <div style="position:absolute;top:0;bottom:0;left:0;width:${zH}px;${sideBg}border:1px solid ${isT ? '#34d399' : '#334155'};transform-origin:left;transform:rotateY(90deg)"></div>
+          <div style="width:100%;height:100%;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:900;font-size:12px;border:2px solid ${isT ? '#6ee7b7' : '#475569'};${topBg}color:#fff;transform:translateZ(${zH}px);box-shadow:${isT ? '0 0 28px rgba(16,185,129,0.75)' : '0 10px 22px rgba(0,0,0,0.45)'};text-align:center;padding:4px">
+            <div style="${rPhoto ? 'background:rgba(15,23,42,0.72);padding:2px 6px;border-radius:5px' : ''}">
+              <div>${_escHtml(b.code)}${fPhoto ? ' 📸' : ''}</div>
+              <div style="font-size:9px;opacity:0.9;font-weight:700">${_escHtml(b.name)}</div>
+            </div>
           </div>
           ${isT ? `<div style="position:absolute;left:50%;top:50%;transform-origin:center bottom;transform:translate(-50%,-100%) translateZ(${zH + 12}px) rotateZ(${-cam.rz}deg) rotateX(${-cam.rx}deg);background:linear-gradient(135deg,#f59e0b,#d97706);color:#0f172a;font-size:10px;font-weight:900;padding:4px 10px;border-radius:999px;white-space:nowrap;border:2px solid #fef3c7;box-shadow:0 8px 18px rgba(245,158,11,0.55)">📍 ${_escHtml(b.code)} · Preview Route</div>` : ''}
         </div>`;
@@ -58798,12 +58863,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         `<div style="position:absolute;left:${lm.x}px;top:${lm.y}px;width:${lm.w}px;height:${lm.h}px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;transform:translateZ(3px);border:1.5px dashed rgba(148,163,184,0.5);background:${lm.type === 'field' ? 'rgba(16,185,129,0.18)' : 'rgba(30,41,59,0.6)'};color:#e2e8f0">${lmIcons[lm.type] || '📍'} ${_escHtml(lm.label)}</div>`
       ).join('');
       const endP = displayRoute[displayRoute.length - 1] || [320, 195];
+      const roads3d = _admSpCmRoadsSvgPaths(cm, null);
       stageHtml = `
         <div class="relative w-full min-h-[450px] rounded-2xl overflow-hidden flex items-center justify-center border border-slate-800" style="background:radial-gradient(circle at 50% 35%, #1e293b 0%, #0b1222 80%);perspective:1200px">
           <div style="position:relative;width:640px;height:390px;transform-style:preserve-3d;transform:scale(${cam.scale}) rotateX(${cam.rx}deg) rotateZ(${cam.rz}deg);transition:transform 0.3s ease">
             <div style="position:absolute;inset:0;background:linear-gradient(135deg,#132032,#0f172a);border:2px solid #334155;border-radius:20px;box-shadow:0 30px 60px rgba(0,0,0,0.7);overflow:hidden">
-              ${cm.ground_image ? `<img src="${_escHtml(cm.ground_image)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:${cm.ground_opacity ?? 0.45}">` : ''}
+              ${cm.ground_image ? `<img src="${_escHtml(cm.ground_image)}" style="${_admSpCmGroundImgStyle(cm)}">` : ''}
             </div>
+            ${roads3d ? `<svg viewBox="0 0 640 390" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transform:translateZ(2px)">${roads3d}</svg>` : ''}
             ${lm3dHtml}
             <svg viewBox="0 0 640 390" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transform:translateZ(5px)">
               ${routeD ? `<path d="${routeD}" fill="none" stroke="rgba(16,185,129,0.3)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><path d="${routeD}" fill="none" stroke="#34d399" stroke-width="5" stroke-dasharray="10 8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${Math.round(endP[0])}" cy="${Math.round(endP[1])}" r="8" fill="#f59e0b" stroke="#fff" stroke-width="2"/>` : ''}
@@ -58816,50 +58883,66 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <button type="button" onclick="_admSpCmPreviewPreset('front')" class="px-2.5 py-1 bg-slate-800/90 border border-slate-600 text-white rounded-lg text-[10px] font-black hover:bg-blue-600">Front Tilt</button>
             <button type="button" onclick="_admSpCmPreviewPreset('top')" class="px-2.5 py-1 bg-slate-800/90 border border-slate-600 text-white rounded-lg text-[10px] font-black hover:bg-blue-600">2D Top</button>
           </div>
-          <div class="absolute top-3 left-3 px-2.5 py-1 bg-emerald-600/90 text-white rounded-full text-[10px] font-black">Live 3D Preview — Route to ${_escHtml(activeCode || 'Building')}</div>
+          <div class="absolute top-3 left-3 px-2.5 py-1 bg-emerald-600/90 text-white rounded-full text-[10px] font-black">Live 3D Preview — Click any Building to spin 3D Photo Model</div>
         </div>`;
     } else {
-      const isDraw = _admSpCampusTool === 'draw_route';
+      const isDrawRoute = _admSpCampusTool === 'draw_route';
+      const isDrawRoad = _admSpCampusTool === 'draw_road';
+      const isDrawing = isDrawRoute || isDrawRoad;
+      const traceAlpha = _admSpCampusTraceMode ? 'opacity:0.52;' : '';
       const lm2dHtml = cm.landmarks.map(lm => {
         const isSel = _admSpCampusSelectedId === lm.id;
-        return `<div onmousedown="_admSpCmStartDrag(event, '${_escHtml(lm.id)}')" style="position:absolute;left:${lm.x}px;top:${lm.y}px;width:${lm.w}px;height:${lm.h}px;cursor:${isDraw ? 'crosshair' : 'move'}" class="rounded-xl border-2 border-dashed flex items-center justify-center text-[11px] font-black select-none ${isSel ? 'border-amber-400 ring-2 ring-amber-300/60 z-20' : 'border-emerald-400/50 z-10'} ${lm.type === 'field' ? 'bg-emerald-500/20 text-emerald-200' : 'bg-slate-700/60 text-slate-200'}">
-          <span>${lmIcons[lm.type] || '📍'} ${_escHtml(lm.label)}</span>
-          ${(!isDraw && _admSpCanEdit) ? `<div onmousedown="_admSpCmStartResize(event, '${_escHtml(lm.id)}')" title="Drag to resize" class="absolute right-0 bottom-0 w-3.5 h-3.5 bg-amber-400 rounded-tl-md rounded-br-lg cursor-nwse-resize"></div>` : ''}
+        return `<div onmousedown="_admSpCmStartDrag(event, '${_escHtml(lm.id)}')" style="position:absolute;left:${lm.x}px;top:${lm.y}px;width:${lm.w}px;height:${lm.h}px;cursor:${isDrawing ? 'crosshair' : 'move'};${traceAlpha}" class="rounded-xl border-2 border-dashed flex items-center justify-center text-[11px] font-black select-none ${isSel ? 'border-amber-400 ring-2 ring-amber-300/60 z-20' : 'border-emerald-400/50 z-10'} ${lm.type === 'field' ? 'bg-emerald-500/20 text-emerald-200' : 'bg-slate-700/60 text-slate-200'}">
+          <span>${lmIcons[lm.type] || '📍'} <span data-cm-canvas-lm="${_escHtml(lm.id)}">${_escHtml(lm.label)}</span></span>
+          ${(!isDrawing && _admSpCanEdit) ? `<div onmousedown="_admSpCmStartResize(event, '${_escHtml(lm.id)}')" title="Drag to resize" class="absolute right-0 bottom-0 w-3.5 h-3.5 bg-amber-400 rounded-tl-md rounded-br-lg cursor-nwse-resize"></div>` : ''}
         </div>`;
       }).join('');
       const b2dHtml = cm.buildings.map(b => {
         const isSel = _admSpCampusSelectedId === b.id;
-        return `<div onmousedown="_admSpCmStartDrag(event, '${_escHtml(b.id)}')" style="position:absolute;left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px;background:${isSel ? 'linear-gradient(135deg,#059669,#10b981)' : _escHtml(b.color || '#1e293b')};cursor:${isDraw ? 'crosshair' : 'move'}" class="rounded-xl border-2 flex flex-col items-center justify-center text-white select-none shadow-lg transition-shadow ${isSel ? 'border-amber-300 ring-2 ring-amber-300/70 z-30' : 'border-slate-400/60 z-20'}">
-          <div class="font-black text-xs leading-tight">${_escHtml(b.code)}</div>
-          <div class="text-[10px] opacity-90 font-bold truncate max-w-[92%]">${_escHtml(b.name)}</div>
-          <div class="text-[9px] opacity-70 font-mono">${b.floors || 4}F</div>
-          ${(!isDraw && _admSpCanEdit) ? `<div onmousedown="_admSpCmStartResize(event, '${_escHtml(b.id)}')" title="Drag to resize building" class="absolute right-0 bottom-0 w-4 h-4 bg-amber-400 border border-slate-900 rounded-tl-md rounded-br-lg cursor-nwse-resize"></div>` : ''}
+        const rotCss = b.rotation ? `transform:rotate(${b.rotation}deg);` : '';
+        const hasPhoto = !!(b.front_photo || b.side_photo);
+        return `<div onmousedown="_admSpCmStartDrag(event, '${_escHtml(b.id)}')" style="position:absolute;left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px;background:${isSel ? 'linear-gradient(135deg,#059669,#10b981)' : _escHtml(b.color || '#1e293b')};cursor:${isDrawing ? 'crosshair' : 'move'};${rotCss}${traceAlpha}" class="rounded-xl border-2 flex flex-col items-center justify-center text-white select-none shadow-lg transition-shadow ${isSel ? 'border-amber-300 ring-2 ring-amber-300/70 z-30' : (_admSpCampusTraceMode ? 'border-amber-300/90 z-20' : 'border-slate-400/60 z-20')}">
+          <div class="font-black text-xs leading-tight"><span data-cm-canvas-code="${_escHtml(b.id)}">${_escHtml(b.code)}</span>${hasPhoto ? ' 📸' : ''}</div>
+          <div data-cm-canvas-name="${_escHtml(b.id)}" class="text-[10px] opacity-95 font-bold truncate max-w-[92%]">${_escHtml(b.name)}</div>
+          <div class="text-[9px] opacity-75 font-mono">${b.floors || 4}F${b.rotation ? ` · ${b.rotation}°` : ''}</div>
+          ${(!isDrawing && _admSpCanEdit) ? `<div onmousedown="_admSpCmStartResize(event, '${_escHtml(b.id)}')" title="Drag to resize building" class="absolute right-0 bottom-0 w-4 h-4 bg-amber-400 border border-slate-900 rounded-tl-md rounded-br-lg cursor-nwse-resize"></div>` : ''}
         </div>`;
       }).join('');
-      const routeDotsHtml = (isDraw ? activeRoute : displayRoute).map((p, i) =>
+      const activeRoadPts = (sel.kind === 'road' && Array.isArray(sel.obj.points)) ? sel.obj.points : [];
+      const roadDotsHtml = isDrawRoad ? activeRoadPts.map((p, i) =>
+        `<circle cx="${Math.round(p[0])}" cy="${Math.round(p[1])}" r="5" fill="#fbbf24" stroke="#0f172a" stroke-width="2"/>`
+      ).join('') : '';
+      const routeDotsHtml = (isDrawRoute ? activeRoute : displayRoute).map((p, i) =>
         `<circle cx="${Math.round(p[0])}" cy="${Math.round(p[1])}" r="${i === 0 ? 6 : 5}" fill="${i === 0 ? '#3b82f6' : '#f59e0b'}" stroke="#fff" stroke-width="2"/>`
       ).join('');
+      const roads2dSvg = _admSpCmRoadsSvgPaths(cm, sel.kind === 'road' ? sel.obj.id : null);
       stageHtml = `
         <div class="overflow-x-auto pb-1">
-          <div id="admSpCmCanvas" onclick="_admSpCmCanvasClick(event)" style="position:relative;width:640px;height:390px;margin:0 auto;background-color:#0f172a;background-image:linear-gradient(to right,rgba(148,163,184,0.12) 1px,transparent 1px),linear-gradient(to bottom,rgba(148,163,184,0.12) 1px,transparent 1px);background-size:20px 20px;cursor:${isDraw ? 'crosshair' : 'default'}" class="rounded-2xl border-2 ${isDraw ? 'border-emerald-400 ring-4 ring-emerald-500/20' : 'border-slate-700'} overflow-hidden shadow-xl select-none">
-            ${cm.ground_image ? `<img src="${_escHtml(cm.ground_image)}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:${cm.ground_opacity ?? 0.45};pointer-events:none">` : ''}
+          <div id="admSpCmCanvas" onclick="_admSpCmCanvasClick(event)" style="position:relative;width:640px;height:390px;margin:0 auto;background-color:#0f172a;background-image:linear-gradient(to right,rgba(148,163,184,0.12) 1px,transparent 1px),linear-gradient(to bottom,rgba(148,163,184,0.12) 1px,transparent 1px);background-size:20px 20px;cursor:${isDrawing ? 'crosshair' : 'default'}" class="rounded-2xl border-2 ${isDrawRoad ? 'border-amber-400 ring-4 ring-amber-400/20' : (isDrawRoute ? 'border-emerald-400 ring-4 ring-emerald-500/20' : 'border-slate-700')} overflow-hidden shadow-xl select-none">
+            ${cm.ground_image ? `<img id="admSpCmGroundImg" src="${_escHtml(cm.ground_image)}" style="${_admSpCmGroundImgStyle(cm)}">` : ''}
+            <svg viewBox="0 0 640 390" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:12">
+              ${roads2dSvg}
+              ${roadDotsHtml}
+            </svg>
             ${lm2dHtml}
             <svg viewBox="0 0 640 390" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:25">
               ${routeD ? `<path d="${routeD}" fill="none" stroke="rgba(16,185,129,0.32)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/><path d="${routeD}" fill="none" stroke="#34d399" stroke-width="4" stroke-dasharray="8 6" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
               ${routeDotsHtml}
             </svg>
             ${b2dHtml}
-            <div onmousedown="_admSpCmStartDrag(event, '__gate__')" style="position:absolute;left:${cm.gate.x}px;top:${cm.gate.y}px;transform:translate(-50%,-50%);cursor:${isDraw ? 'crosshair' : 'move'}" class="px-2.5 py-1 rounded-lg bg-blue-600 border-2 ${_admSpCampusSelectedId === '__gate__' ? 'border-amber-300 ring-2 ring-amber-300/70' : 'border-blue-300'} text-white text-[10px] font-black shadow-lg z-40 whitespace-nowrap">🏫 ${_escHtml(cm.gate.label || 'MAIN GATE')}</div>
+            <div onmousedown="_admSpCmStartDrag(event, '__gate__')" style="position:absolute;left:${cm.gate.x}px;top:${cm.gate.y}px;transform:translate(-50%,-50%);cursor:${isDrawing ? 'crosshair' : 'move'}" class="px-2.5 py-1 rounded-lg bg-blue-600 border-2 ${_admSpCampusSelectedId === '__gate__' ? 'border-amber-300 ring-2 ring-amber-300/70' : 'border-blue-300'} text-white text-[10px] font-black shadow-lg z-40 whitespace-nowrap">🏫 <span data-cm-gate-label="1">${_escHtml(cm.gate.label || 'MAIN GATE')}</span></div>
           </div>
         </div>
-        <p class="text-center text-[11px] font-bold mt-2 ${isDraw ? 'text-emerald-600' : 'text-slate-400'}">
-          ${isDraw
-            ? `✏️ ROUTE DRAWING MODE for <b>${_escHtml(activeCode)}</b>: Click points on the map from Gate → turns → Building entrance (${activeRoute.length} pt${activeRoute.length === 1 ? '' : 's'}).`
-            : 'Drag any Building, Landmark, or Gate to reposition · Drag amber corner handles to resize · Switch to ✏️ Draw Route to plot exact walkways.'}
+        <p class="text-center text-[11px] font-bold mt-2 ${isDrawRoad ? 'text-amber-600' : (isDrawRoute ? 'text-emerald-600' : 'text-slate-400')}">
+          ${isDrawRoad
+            ? `🛣️ DRAWING ROAD <b>${_escHtml(sel.obj?.label || 'Road')}</b>: Click along the campus roads on the map (${activeRoadPts.length} pt${activeRoadPts.length === 1 ? '' : 's'}). Click "✓ Done Drawing Road" when finished.`
+            : (isDrawRoute
+              ? `✏️ DRAWING WALKING ROUTE to <b>${_escHtml(activeCode)}</b>: Click points from Gate → turns → Building entrance (${activeRoute.length} pt${activeRoute.length === 1 ? '' : 's'}).`
+              : 'Drag Buildings, Landmarks & Gate to match Google Maps · Drag amber corners to resize · Turn on 👁️ Trace Mode to see through buildings onto satellite rooftops.')}
         </p>`;
     }
 
-    // Right Inspector Panel
+    // Inspector Panel
     let inspectorHtml = '';
     if (sel.kind === 'gate') {
       inspectorHtml = `
@@ -58874,40 +58957,107 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <div><label class="text-[9px] uppercase font-black text-slate-400">Y</label><input type="number" value="${Math.round(cm.gate.y)}" ${_admSpCanEdit ? '' : 'disabled'} onchange="_admSpCmUpdateGate('y', this.value)" class="w-full mt-0.5 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono"></div>
           </div>
         </div>`;
+    } else if (sel.kind === 'road') {
+      const rd = sel.obj;
+      const rPts = Array.isArray(rd.points) ? rd.points : [];
+      inspectorHtml = `
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-black text-slate-800 uppercase">🛣️ Campus Road Properties</span>
+            ${_admSpCanEdit ? `<button type="button" onclick="_admSpCmDeleteSelected()" class="px-2 py-0.5 text-red-600 bg-red-50 hover:bg-red-600 hover:text-white rounded text-[10px] font-black">Delete Road</button>` : ''}
+          </div>
+          <div>
+            <label class="text-[9px] uppercase font-black text-slate-400">Road / Walkway Name</label>
+            <input type="text" value="${_escHtml(rd.label || 'Campus Road')}" ${_admSpCanEdit ? '' : 'disabled'} oninput="_admSpCmUpdateSelected('label', this.value)" class="w-full mt-0.5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold">
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-[9px] uppercase font-black text-slate-400">Width (${rd.width || 20}px)</label>
+              <input type="range" min="8" max="44" value="${rd.width || 20}" ${_admSpCanEdit ? '' : 'disabled'} oninput="_admSpCmUpdateSelected('width', this.value)" class="w-full mt-1">
+            </div>
+            <div>
+              <label class="text-[9px] uppercase font-black text-slate-400">Surface Style</label>
+              <select ${_admSpCanEdit ? '' : 'disabled'} onchange="_admSpCmUpdateSelected('color', this.value)" class="w-full mt-0.5 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold">
+                <option value="#334155" ${(rd.color || '#334155') === '#334155' ? 'selected' : ''}>Asphalt Road</option>
+                <option value="#64748b" ${rd.color === '#64748b' ? 'selected' : ''}>Concrete Path</option>
+                <option value="#92400e" ${rd.color === '#92400e' ? 'selected' : ''}>Brick Walkway</option>
+                <option value="#065f46" ${rd.color === '#065f46' ? 'selected' : ''}>Garden Path</option>
+              </select>
+            </div>
+          </div>
+          <label class="flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer">
+            <input type="checkbox" ${rd.dashed !== false ? 'checked' : ''} ${_admSpCanEdit ? '' : 'disabled'} onchange="_admSpCmUpdateSelected('dashed', this.checked)" class="rounded border-slate-300"> Show dashed lane centerline
+          </label>
+          ${_admSpCanEdit ? `
+            <div class="pt-2 border-t border-slate-100 flex flex-wrap gap-1.5">
+              <button type="button" onclick="_admSpCmSetTool('${_admSpCampusTool === 'draw_road' ? 'select' : 'draw_road'}')" class="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase ${_admSpCampusTool === 'draw_road' ? 'bg-amber-500 text-slate-900 shadow-sm' : 'bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-500 hover:text-white'}">${_admSpCampusTool === 'draw_road' ? '✓ Done Drawing Road' : '🛣️ Draw / Add Points'}</button>
+              <button type="button" onclick="_admSpCmRoadUndo()" ${rPts.length ? '' : 'disabled'} class="px-2.5 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-[10px] font-black disabled:opacity-40">Undo Pt</button>
+              <button type="button" onclick="_admSpCmRoadClear()" ${rPts.length ? '' : 'disabled'} class="px-2.5 py-1.5 border border-red-200 text-red-600 rounded-lg text-[10px] font-black disabled:opacity-40">Clear</button>
+            </div>
+          ` : ''}
+        </div>`;
     } else if (sel.kind === 'building') {
       const b = sel.obj;
       inspectorHtml = `
         <div class="space-y-2.5">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-black text-slate-800 uppercase">🏢 Building Properties</span>
-            ${(_admSpCanEdit && cm.buildings.length > 1) ? `<button type="button" onclick="_admSpCmDeleteSelected()" class="px-2 py-0.5 text-red-600 bg-red-50 hover:bg-red-600 hover:text-white rounded text-[10px] font-black">Delete</button>` : ''}
+          <div class="flex items-center justify-between flex-wrap gap-1">
+            <span class="text-xs font-black text-slate-800 uppercase">🏢 Edit Building &amp; 3D Photos</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="_admSpCmOpenBldg3DPreview('${_escHtml(b.id)}')" class="px-2 py-0.5 bg-purple-600 text-white hover:bg-black rounded text-[10px] font-black">🏢 Spin 3D View</button>
+              ${(_admSpCanEdit && cm.buildings.length > 1) ? `<button type="button" onclick="_admSpCmDeleteSelected()" class="px-2 py-0.5 text-red-600 bg-red-50 hover:bg-red-600 hover:text-white rounded text-[10px] font-black">Delete</button>` : ''}
+            </div>
           </div>
           <div class="grid grid-cols-3 gap-2">
             <div>
-              <label class="text-[9px] uppercase font-black text-slate-400">Prefix Code</label>
-              <input type="text" value="${_escHtml(b.code)}" ${_admSpCanEdit ? '' : 'disabled'} onchange="_admSpCmUpdateSelected('code', this.value)" placeholder="SB" class="w-full mt-0.5 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-black uppercase">
+              <label class="text-[9px] uppercase font-black text-slate-400">Room Prefix</label>
+              <input type="text" value="${_escHtml(b.code)}" ${_admSpCanEdit ? '' : 'disabled'} oninput="_admSpCmUpdateSelected('code', this.value)" onchange="_admSpCmUpdateSelected('code_commit', this.value)" placeholder="SB" class="w-full mt-0.5 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-black uppercase">
             </div>
             <div class="col-span-2">
-              <label class="text-[9px] uppercase font-black text-slate-400">Building Name</label>
-              <input type="text" value="${_escHtml(b.name)}" ${_admSpCanEdit ? '' : 'disabled'} oninput="_admSpCmUpdateSelected('name', this.value)" class="w-full mt-0.5 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold">
+              <label class="text-[9px] uppercase font-black text-slate-400">Building Name (Live Edit)</label>
+              <input type="text" value="${_escHtml(b.name)}" ${_admSpCanEdit ? '' : 'disabled'} oninput="_admSpCmUpdateSelected('name', this.value)" placeholder="e.g. School Building" class="w-full mt-0.5 px-2.5 py-1.5 bg-white border-2 border-blue-200 focus:border-blue-500 rounded-lg text-xs font-black text-slate-900">
             </div>
           </div>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-3 gap-2">
             <div>
-              <label class="text-[9px] uppercase font-black text-slate-400">Floors (3D Height)</label>
+              <label class="text-[9px] uppercase font-black text-slate-400">Floors</label>
               <input type="number" min="1" max="10" value="${b.floors || 4}" ${_admSpCanEdit ? '' : 'disabled'} onchange="_admSpCmUpdateSelected('floors', this.value)" class="w-full mt-0.5 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-bold">
             </div>
             <div>
-              <label class="text-[9px] uppercase font-black text-slate-400">3D Block Color</label>
+              <label class="text-[9px] uppercase font-black text-slate-400">Rotate (${b.rotation || 0}°)</label>
+              <input type="range" min="-180" max="180" value="${b.rotation || 0}" ${_admSpCanEdit ? '' : 'disabled'} oninput="_admSpCmUpdateSelected('rotation', this.value)" class="w-full mt-2">
+            </div>
+            <div>
+              <label class="text-[9px] uppercase font-black text-slate-400">Color</label>
               <input type="color" value="${_escHtml(b.color || '#1e3a8a')}" ${_admSpCanEdit ? '' : 'disabled'} onchange="_admSpCmUpdateSelected('color', this.value)" class="w-full h-8 mt-0.5 p-0.5 bg-white border border-slate-200 rounded-lg cursor-pointer">
             </div>
           </div>
           <div>
-            <label class="text-[9px] uppercase font-black text-slate-400">Custom Stairs / Direction Tip (Step 3)</label>
+            <label class="text-[9px] uppercase font-black text-slate-400">Stairs / Direction Tip (Step 3)</label>
             <input type="text" value="${_escHtml(b.note || '')}" ${_admSpCanEdit ? '' : 'disabled'} oninput="_admSpCmUpdateSelected('note', this.value)" placeholder="e.g. Use the South Staircase next to Canteen" class="w-full mt-0.5 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold">
           </div>
+
+          <!-- Real Building Photos -> 3D Textured Model -->
+          <div class="p-2.5 bg-purple-50/70 border border-purple-200 rounded-xl space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-black uppercase text-purple-800">📸 Real Pictures → 3D Building Walls</span>
+              <button type="button" onclick="_admSpCmOpenBldg3DPreview('${_escHtml(b.id)}')" class="text-[10px] font-black text-purple-700 underline hover:text-black">Preview 3D Model</button>
+            </div>
+            <p class="text-[10px] text-purple-700/80">Upload a real photo of this building — it automatically wraps onto the 3D walls &amp; interactive floor guide!</p>
+            <div class="grid grid-cols-3 gap-2">
+              ${[['front_photo', 'Front Photo'], ['side_photo', 'Side Photo'], ['roof_photo', 'Roof (Opt.)']].map(([pk, lbl]) => `
+                <div class="bg-white border border-purple-200 rounded-lg p-1.5 text-center">
+                  ${b[pk]
+                    ? `<div class="relative mb-1"><img src="${_escHtml(b[pk])}" class="w-full h-12 object-cover rounded">${_admSpCanEdit ? `<button type="button" onclick="_admSpCmClearBldgPhoto('${pk}')" class="absolute top-0.5 right-0.5 w-4 h-4 bg-red-600 text-white rounded-full text-[9px] font-black leading-none">×</button>` : ''}</div>`
+                    : `<div class="h-12 rounded bg-slate-100 flex items-center justify-center text-slate-300 text-lg mb-1">🏢</div>`}
+                  ${_admSpCanEdit ? `<label class="block text-[9px] font-black text-purple-700 hover:underline cursor-pointer">${lbl}<input type="file" accept="image/*" onchange="_admSpCmUploadBldgPhoto('${pk}', this)" class="hidden"></label>` : `<span class="text-[9px] font-bold text-slate-400">${lbl}</span>`}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <!-- Walking Route Controls -->
           <div class="pt-2 border-t border-slate-100">
-            <div class="text-[10px] font-black uppercase text-emerald-700 mb-1.5">🧭 Walking Route to ${_escHtml(b.code)} (${activeRoute.length} custom pts)</div>
+            <div class="text-[10px] font-black uppercase text-emerald-700 mb-1.5">🧭 Student Walking Route to ${_escHtml(b.code)} (${activeRoute.length} custom pts)</div>
             ${_admSpCanEdit ? `
               <div class="flex flex-wrap gap-1.5">
                 <button type="button" onclick="_admSpCmSetTool('${_admSpCampusTool === 'draw_route' ? 'select' : 'draw_route'}')" class="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase ${_admSpCampusTool === 'draw_route' ? 'bg-emerald-600 text-white shadow-sm' : 'bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-600 hover:text-white'}">${_admSpCampusTool === 'draw_route' ? '✓ Done Drawing' : '✏️ Draw Route'}</button>
@@ -58945,19 +59095,26 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
     return `
       <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        <!-- Left Panel: Buildings, Gate & Landmarks -->
+        <!-- Left Panel: Gate, Buildings, Roads & Landmarks -->
         <div class="xl:col-span-3 bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
           <div class="p-3 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2">
-            <h4 class="font-black text-slate-800 text-xs uppercase tracking-wider">Campus Blocks</h4>
+            <h4 class="font-black text-slate-800 text-xs uppercase tracking-wider">Buildings (${cm.buildings.length})</h4>
             ${_admSpCanEdit ? `<button type="button" onclick="_admSpCmAddBuilding()" class="px-2 py-1 bg-blue-600 text-white rounded-lg text-[10px] font-black uppercase hover:bg-black">+ Building</button>` : ''}
           </div>
-          <button type="button" onclick="_admSpCmSelectItem('__gate__')" class="w-full text-left px-3 py-2 border-b border-slate-100 text-xs font-black flex items-center gap-1.5 ${_admSpCampusSelectedId === '__gate__' ? 'bg-blue-600 text-white' : 'bg-blue-50/50 text-blue-700 hover:bg-blue-50'}">🏫 ${_escHtml(cm.gate.label || 'MAIN GATE')} <span class="ml-auto text-[9px] opacity-75">Entry</span></button>
+          <button type="button" onclick="_admSpCmSelectItem('__gate__')" class="w-full text-left px-3 py-2 border-b border-slate-100 text-xs font-black flex items-center gap-1.5 ${_admSpCampusSelectedId === '__gate__' ? 'bg-blue-600 text-white' : 'bg-blue-50/50 text-blue-700 hover:bg-blue-50'}">🏫 <span data-cm-gate-label="1">${_escHtml(cm.gate.label || 'MAIN GATE')}</span> <span class="ml-auto text-[9px] opacity-75">Entry</span></button>
           <div>${bldgListHtml}</div>
+
+          <div class="p-2.5 bg-slate-50 border-y border-slate-100 flex items-center justify-between">
+            <span class="text-[10px] font-black uppercase text-slate-600">🛣️ Roads (${(cm.roads || []).length})</span>
+            ${_admSpCanEdit ? `<button type="button" onclick="_admSpCmAddRoad()" class="px-2 py-0.5 bg-amber-100 border border-amber-300 text-amber-900 rounded text-[10px] font-black hover:bg-amber-500 hover:text-white">+ Draw Road</button>` : ''}
+          </div>
+          <div>${roadListHtml || '<p class="p-2.5 text-[11px] text-slate-400">No roads yet — click + Draw Road.</p>'}</div>
+
           <div class="p-2.5 bg-slate-50 border-y border-slate-100 flex items-center justify-between">
             <span class="text-[10px] font-black uppercase text-slate-500">Landmarks (${cm.landmarks.length})</span>
             ${_admSpCanEdit ? `<button type="button" onclick="_admSpCmAddLandmark()" class="px-2 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded text-[10px] font-black hover:bg-indigo-600 hover:text-white">+ Landmark</button>` : ''}
           </div>
-          <div>${lmListHtml || '<p class="p-3 text-[11px] text-slate-400">No landmarks yet.</p>'}</div>
+          <div>${lmListHtml || '<p class="p-2.5 text-[11px] text-slate-400">No landmarks yet.</p>'}</div>
         </div>
 
         <!-- Center + Right Workspace -->
@@ -58966,13 +59123,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
-                  <h3 class="font-black text-slate-900 text-base">🗺️ 3D Campus Map &amp; Route-to-Seat Designer</h3>
-                  <span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black">🌐 Global Campus Map</span>
+                  <h3 class="font-black text-slate-900 text-base">🗺️ 3D Campus Map, Roads &amp; Building Designer</h3>
+                  <span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black">🌐 Global Map</span>
                   ${_admSpCampusDirty ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">Unsaved Changes</span>' : ''}
                 </div>
-                <p class="text-[11px] text-slate-400 font-semibold mt-0.5">Match room prefixes (e.g. <code>SB-503</code> → Building Code <code>SB</code>). Saved globally for every student's <code>/seat/&lt;ID&gt;</code> link.</p>
+                <p class="text-[11px] text-slate-400 font-semibold mt-0.5">Match Google Maps satellite rooftops, draw campus roads &amp; student routes, and upload real building photos for 3D views.</p>
               </div>
               <div class="flex items-center gap-1.5 flex-wrap">
+                ${!_admSpCampusPreview3D ? `<button type="button" onclick="_admSpCmToggleTraceMode()" class="px-2.5 py-1.5 rounded-xl text-[10px] font-black uppercase border transition-all ${_admSpCampusTraceMode ? 'bg-amber-400 border-amber-500 text-slate-900 shadow-sm' : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50'}" title="Make buildings semi-transparent to align with Google Maps rooftops underneath">👁️ ${_admSpCampusTraceMode ? 'Trace ON' : 'Trace Mode'}</button>` : ''}
                 <button type="button" onclick="_admSpCmTogglePreview3D()" class="px-3 py-1.5 rounded-xl text-[10px] font-black uppercase transition-all ${_admSpCampusPreview3D ? 'bg-emerald-600 text-white shadow-sm' : 'bg-slate-800 text-white hover:bg-black'}">${_admSpCampusPreview3D ? '✏️ Back to 2D Editor' : '🧊 Live 3D Preview'}</button>
                 ${_admSpCanEdit ? `
                   <button type="button" onclick="_admSpCmResetDefault()" class="px-2.5 py-1.5 border border-slate-200 text-slate-600 rounded-xl text-[10px] font-black uppercase hover:bg-slate-50">Reset</button>
@@ -58988,23 +59146,58 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <!-- Selected Item Inspector -->
             <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4">${inspectorHtml}</div>
 
-            <!-- Optional Campus Satellite / Floorplan Ground Image -->
+            <!-- Google Maps Satellite Fetcher & Alignment Studio -->
             <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4 space-y-2.5">
-              <div class="text-xs font-black text-slate-800 uppercase">🛰️ Optional Campus Ground Map / Satellite Photo</div>
-              <p class="text-[11px] text-slate-400">Upload a screenshot of CCPC from Google Maps or a campus sketch — it renders right under your 3D buildings and glowing route!</p>
+              <div class="text-xs font-black text-slate-800 uppercase">🛰️ Match Google Maps Satellite with Campus</div>
+              <p class="text-[11px] text-slate-400">Load live satellite imagery directly from coordinates / Google Maps link (or upload a screenshot), then align &amp; trace your buildings directly on top!</p>
               ${_admSpCanEdit ? `
-                <div class="flex items-center gap-2 flex-wrap">
-                  <label class="px-3 py-1.5 bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-700 rounded-xl text-[10px] font-black uppercase cursor-pointer transition-all">
-                    Upload Map Image
-                    <input type="file" accept="image/*" onchange="_admSpCmUploadGround(this)" class="hidden">
-                  </label>
-                  ${cm.ground_image ? `<button type="button" onclick="_admSpCmClearGround()" class="px-2.5 py-1.5 border border-red-200 text-red-600 rounded-xl text-[10px] font-black uppercase hover:bg-red-50">Remove Image</button>` : ''}
+                <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                  <div>
+                    <label class="text-[9px] uppercase font-black text-slate-400">Google Maps Link or Lat, Lng (CCPC Default: 22.3967, 91.8150)</label>
+                    <input id="admSpCmSatCoords" type="text" value="${_escHtml(cm.ground_coords || '22.3967, 91.8150')}" placeholder="Paste Google Maps URL or 22.3967, 91.8150" class="w-full mt-0.5 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono font-bold">
+                  </div>
+                  <div class="grid grid-cols-3 gap-2">
+                    <select id="admSpCmSatSrc" class="col-span-2 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold">
+                      <option value="google_hybrid" ${(cm.ground_map_src || 'google_hybrid') === 'google_hybrid' ? 'selected' : ''}>Google Hybrid (Satellite + Labels)</option>
+                      <option value="google_sat" ${cm.ground_map_src === 'google_sat' ? 'selected' : ''}>Google Satellite Only</option>
+                      <option value="esri" ${cm.ground_map_src === 'esri' ? 'selected' : ''}>Esri HD Satellite</option>
+                    </select>
+                    <select id="admSpCmSatZoom" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-bold">
+                      ${[16, 17, 18, 19, 20].map(z => `<option value="${z}" ${(cm.ground_map_zoom || 18) == z ? 'selected' : ''}>Zoom ${z}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <button type="button" onclick="_admSpCmFetchSatellite()" ${_admSpCampusSatLoading ? 'disabled' : ''} class="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black disabled:opacity-50">${_admSpCampusSatLoading ? '⏳ Loading Tiles…' : '🛰️ Load Google Satellite'}</button>
+                    <label class="px-3 py-1.5 bg-white border border-slate-300 hover:bg-blue-600 hover:text-white text-slate-700 rounded-xl text-[10px] font-black uppercase cursor-pointer transition-all">
+                      📁 Upload Screenshot
+                      <input type="file" accept="image/*" onchange="_admSpCmUploadGround(this)" class="hidden">
+                    </label>
+                    ${cm.ground_image ? `<button type="button" onclick="_admSpCmClearGround()" class="px-2 py-1.5 border border-red-200 text-red-600 rounded-xl text-[10px] font-black uppercase hover:bg-red-50">Remove</button>` : ''}
+                  </div>
                 </div>
                 ${cm.ground_image ? `
-                  <div class="flex items-center gap-2 text-xs font-bold text-slate-600">
-                    <span class="text-[10px] uppercase text-slate-400 font-black">Opacity</span>
-                    <input type="range" min="15" max="100" value="${Math.round((cm.ground_opacity ?? 0.45) * 100)}" oninput="_admSpCmSetGroundOpacity(this.value)" class="flex-1">
-                    <span class="font-mono text-[11px] w-9 text-right">${Math.round((cm.ground_opacity ?? 0.45) * 100)}%</span>
+                  <div class="p-2.5 bg-blue-50/50 border border-blue-200 rounded-xl space-y-1.5">
+                    <div class="flex items-center justify-between">
+                      <span class="text-[10px] font-black uppercase text-blue-800">📐 Align Map with Buildings</span>
+                      <button type="button" onclick="_admSpCmSetGroundTransform('reset', 0)" class="text-[9px] font-black text-blue-600 underline">Reset Alignment</button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[10px]">
+                      <label class="font-bold text-slate-600">Opacity (${Math.round((cm.ground_opacity ?? 0.55) * 100)}%)
+                        <input type="range" min="15" max="100" value="${Math.round((cm.ground_opacity ?? 0.55) * 100)}" oninput="_admSpCmSetGroundOpacity(this.value)" class="w-full">
+                      </label>
+                      <label class="font-bold text-slate-600">Map Zoom (${Math.round((cm.ground_zoom ?? 1) * 100)}%)
+                        <input type="range" min="60" max="240" value="${Math.round((cm.ground_zoom ?? 1) * 100)}" oninput="_admSpCmSetGroundTransform('zoom', this.value)" class="w-full">
+                      </label>
+                      <label class="font-bold text-slate-600">Pan Left/Right (${Math.round(cm.ground_pan_x ?? 0)}px)
+                        <input type="range" min="-260" max="260" value="${Math.round(cm.ground_pan_x ?? 0)}" oninput="_admSpCmSetGroundTransform('pan_x', this.value)" class="w-full">
+                      </label>
+                      <label class="font-bold text-slate-600">Pan Up/Down (${Math.round(cm.ground_pan_y ?? 0)}px)
+                        <input type="range" min="-200" max="200" value="${Math.round(cm.ground_pan_y ?? 0)}" oninput="_admSpCmSetGroundTransform('pan_y', this.value)" class="w-full">
+                      </label>
+                      <label class="col-span-2 font-bold text-slate-600">Rotate Map (${Math.round(cm.ground_rotate ?? 0)}°)
+                        <input type="range" min="-180" max="180" value="${Math.round(cm.ground_rotate ?? 0)}" oninput="_admSpCmSetGroundTransform('rotate', this.value)" class="w-full">
+                      </label>
+                    </div>
                   </div>
                 ` : ''}
               ` : ''}
@@ -59016,14 +59209,20 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
   function _admSpCmSelectItem(id) {
     _admSpCampusSelectedId = id;
-    if (id === '__gate__' || (_admSpCampusMap && (_admSpCampusMap.landmarks || []).some(l => l.id === id))) {
-      _admSpCampusTool = 'select';
-    }
+    const cm = _admSpGetCampusMap();
+    const isBldg = cm.buildings.some(b => b.id === id);
+    const isRoad = (cm.roads || []).some(r => r.id === id);
+    if (!isBldg && _admSpCampusTool === 'draw_route') _admSpCampusTool = 'select';
+    if (!isRoad && _admSpCampusTool === 'draw_road') _admSpCampusTool = 'select';
     _admSpRenderStudio();
   }
   function _admSpCmSetTool(t) {
     _admSpCampusTool = t || 'select';
     _admSpCampusPreview3D = false;
+    _admSpRenderStudio();
+  }
+  function _admSpCmToggleTraceMode() {
+    _admSpCampusTraceMode = !_admSpCampusTraceMode;
     _admSpRenderStudio();
   }
   function _admSpCmTogglePreview3D() {
@@ -59038,7 +59237,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admSpRenderStudio();
   }
   function _admSpCmStartDrag(ev, itemId) {
-    if (!_admSpCanEdit || _admSpCampusTool === 'draw_route') return;
+    if (!_admSpCanEdit || _admSpCampusTool === 'draw_route' || _admSpCampusTool === 'draw_road') return;
     ev.stopPropagation();
     ev.preventDefault();
     _admSpCampusSelectedId = itemId;
@@ -59065,7 +59264,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     window.addEventListener('mouseup', onUp);
   }
   function _admSpCmStartResize(ev, itemId) {
-    if (!_admSpCanEdit || _admSpCampusTool === 'draw_route') return;
+    if (!_admSpCanEdit || _admSpCampusTool === 'draw_route' || _admSpCampusTool === 'draw_road') return;
     ev.stopPropagation();
     ev.preventDefault();
     _admSpCampusSelectedId = itemId;
@@ -59075,8 +59274,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const startX = ev.clientX, startY = ev.clientY;
     const origW = Number(target.w) || 120, origH = Number(target.h) || 64;
     const onMove = (me) => {
-      target.w = Math.max(54, Math.min(640 - target.x, Math.round(origW + (me.clientX - startX))));
-      target.h = Math.max(32, Math.min(390 - target.y, Math.round(origH + (me.clientY - startY))));
+      target.w = Math.max(44, Math.min(640 - target.x, Math.round(origW + (me.clientX - startX))));
+      target.h = Math.max(28, Math.min(390 - target.y, Math.round(origH + (me.clientY - startY))));
       _admSpCampusDirty = true;
       _admSpRenderStudio();
     };
@@ -59089,15 +59288,24 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     window.addEventListener('mouseup', onUp);
   }
   function _admSpCmCanvasClick(ev) {
-    if (!_admSpCanEdit || _admSpCampusTool !== 'draw_route') return;
+    if (!_admSpCanEdit) return;
+    if (_admSpCampusTool !== 'draw_route' && _admSpCampusTool !== 'draw_road') return;
     const canvas = document.getElementById('admSpCmCanvas');
     if (!canvas) return;
     const cm = _admSpGetCampusMap();
     const sel = _admSpCmGetSelectedObj(cm);
-    if (sel.kind !== 'building') { showToast('Select a Building first to draw its route', 'info'); return; }
     const rect = canvas.getBoundingClientRect();
     const x = Math.max(6, Math.min(634, Math.round((ev.clientX - rect.left) * (640 / rect.width))));
     const y = Math.max(6, Math.min(384, Math.round((ev.clientY - rect.top) * (390 / rect.height))));
+    if (_admSpCampusTool === 'draw_road') {
+      if (sel.kind !== 'road') { showToast('Select a Road first to draw points', 'info'); return; }
+      if (!Array.isArray(sel.obj.points)) sel.obj.points = [];
+      sel.obj.points.push([x, y]);
+      _admSpCampusDirty = true;
+      _admSpRenderStudio();
+      return;
+    }
+    if (sel.kind !== 'building') { showToast('Select a Building first to draw its route', 'info'); return; }
     const code = sel.obj.code;
     if (!Array.isArray(cm.routes[code])) cm.routes[code] = [];
     cm.routes[code].push([x, y]);
@@ -59110,10 +59318,24 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const n = cm.buildings.length + 1;
     const id = 'b_' + Date.now().toString(36);
     const code = 'B' + n;
-    cm.buildings.push({ id, code, name: `Building ${n}`, x: 240, y: 145, w: 150, h: 72, floors: 4, color: '#1e40af', note: '' });
+    cm.buildings.push({ id, code, name: `Building ${n}`, x: 240, y: 145, w: 150, h: 72, floors: 4, rotation: 0, color: '#1e40af', note: '', front_photo: '', side_photo: '', roof_photo: '' });
     _admSpCampusSelectedId = id;
+    _admSpCampusTool = 'select';
     _admSpCampusDirty = true;
     _admSpRenderStudio();
+  }
+  function _admSpCmAddRoad() {
+    if (!_admSpCanEdit) return;
+    const cm = _admSpGetCampusMap();
+    const n = (cm.roads || []).length + 1;
+    const id = 'rd_' + Date.now().toString(36);
+    cm.roads.push({ id, label: `Road ${n}`, width: 18, color: '#334155', dashed: true, points: [] });
+    _admSpCampusSelectedId = id;
+    _admSpCampusTool = 'draw_road';
+    _admSpCampusPreview3D = false;
+    _admSpCampusDirty = true;
+    _admSpRenderStudio();
+    showToast('Click points on the map to draw your new road!', 'info');
   }
   function _admSpCmAddLandmark() {
     if (!_admSpCanEdit) return;
@@ -59139,6 +59361,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _admSpRenderStudio();
       return;
     }
+    const ri = (cm.roads || []).findIndex(r => r.id === _admSpCampusSelectedId);
+    if (ri >= 0) {
+      cm.roads.splice(ri, 1);
+      _admSpCampusTool = 'select';
+      _admSpCampusSelectedId = (cm.buildings[0] && cm.buildings[0].id) || '__gate__';
+      _admSpCampusDirty = true;
+      _admSpRenderStudio();
+      return;
+    }
     const li = cm.landmarks.findIndex(l => l.id === _admSpCampusSelectedId);
     if (li >= 0) {
       cm.landmarks.splice(li, 1);
@@ -59152,7 +59383,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const cm = _admSpGetCampusMap();
     const sel = _admSpCmGetSelectedObj(cm);
     if (sel.kind === 'building') {
-      if (prop === 'code') {
+      if (prop === 'code' || prop === 'code_commit') {
         const oldCode = sel.obj.code;
         const newCode = String(val || 'B').trim().toUpperCase().slice(0, 6) || 'B';
         if (oldCode !== newCode && cm.routes && cm.routes[oldCode]) {
@@ -59160,22 +59391,49 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           delete cm.routes[oldCode];
         }
         sel.obj.code = newCode;
+        document.querySelectorAll(`[data-cm-canvas-code="${sel.obj.id}"], [data-cm-side-code="${sel.obj.id}"]`).forEach(el => { el.textContent = newCode; });
+      } else if (prop === 'name') {
+        sel.obj.name = val;
+        document.querySelectorAll(`[data-cm-canvas-name="${sel.obj.id}"], [data-cm-side-name="${sel.obj.id}"]`).forEach(el => { el.textContent = val; });
       } else if (prop === 'floors') {
         sel.obj.floors = Math.max(1, Math.min(10, parseInt(val, 10) || 4));
+      } else if (prop === 'rotation') {
+        sel.obj.rotation = Math.max(-180, Math.min(180, parseInt(val, 10) || 0));
       } else {
         sel.obj[prop] = val;
       }
+      _admSpCampusDirty = true;
+      if (prop === 'code_commit' || prop === 'floors' || prop === 'rotation' || prop === 'color') _admSpRenderStudio();
+    } else if (sel.kind === 'road') {
+      if (prop === 'label') {
+        sel.obj.label = val;
+        document.querySelectorAll(`[data-cm-side-road="${sel.obj.id}"]`).forEach(el => { el.textContent = val; });
+      } else if (prop === 'width') {
+        sel.obj.width = Math.max(8, Math.min(48, parseInt(val, 10) || 18));
+      } else if (prop === 'dashed') {
+        sel.obj.dashed = !!val;
+      } else {
+        sel.obj[prop] = val;
+      }
+      _admSpCampusDirty = true;
+      if (prop !== 'label') _admSpRenderStudio();
     } else if (sel.kind === 'landmark') {
       sel.obj[prop] = val;
+      if (prop === 'label') {
+        document.querySelectorAll(`[data-cm-canvas-lm="${sel.obj.id}"], [data-cm-side-lm="${sel.obj.id}"]`).forEach(el => { el.textContent = val; });
+      }
+      _admSpCampusDirty = true;
+      if (prop === 'type') _admSpRenderStudio();
     }
-    _admSpCampusDirty = true;
-    if (prop === 'code' || prop === 'floors' || prop === 'color' || prop === 'type') _admSpRenderStudio();
   }
   function _admSpCmUpdateGate(prop, val) {
     if (!_admSpCanEdit) return;
     const cm = _admSpGetCampusMap();
     if (prop === 'x' || prop === 'y') cm.gate[prop] = Math.max(10, Math.min(prop === 'x' ? 630 : 380, parseInt(val, 10) || 75));
-    else cm.gate[prop] = val;
+    else {
+      cm.gate[prop] = val;
+      document.querySelectorAll('[data-cm-gate-label="1"]').forEach(el => { el.textContent = val; });
+    }
     _admSpCampusDirty = true;
     if (prop === 'x' || prop === 'y') _admSpRenderStudio();
   }
@@ -59206,6 +59464,201 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admSpCampusDirty = true;
     _admSpRenderStudio();
   }
+  function _admSpCmRoadUndo() {
+    const cm = _admSpGetCampusMap();
+    const sel = _admSpCmGetSelectedObj(cm);
+    if (sel.kind !== 'road' || !Array.isArray(sel.obj.points)) return;
+    sel.obj.points.pop();
+    _admSpCampusDirty = true;
+    _admSpRenderStudio();
+  }
+  function _admSpCmRoadClear() {
+    const cm = _admSpGetCampusMap();
+    const sel = _admSpCmGetSelectedObj(cm);
+    if (sel.kind !== 'road') return;
+    sel.obj.points = [];
+    _admSpCampusDirty = true;
+    _admSpRenderStudio();
+  }
+  function _admSpCmUploadBldgPhoto(photoKey, inputEl) {
+    const file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file) return;
+    const cm = _admSpGetCampusMap();
+    const sel = _admSpCmGetSelectedObj(cm);
+    if (sel.kind !== 'building') return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 640;
+        const scale = Math.min(1, maxW / (img.width || maxW));
+        const cv = document.createElement('canvas');
+        cv.width = Math.round(img.width * scale);
+        cv.height = Math.round(img.height * scale);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        sel.obj[photoKey] = cv.toDataURL('image/jpeg', 0.76);
+        _admSpCampusDirty = true;
+        _admSpRenderStudio();
+        showToast('Building 3D photo added! Click "Spin 3D View" or "Live 3D Preview" to inspect.', 'success');
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  }
+  function _admSpCmClearBldgPhoto(photoKey) {
+    const cm = _admSpGetCampusMap();
+    const sel = _admSpCmGetSelectedObj(cm);
+    if (sel.kind !== 'building') return;
+    sel.obj[photoKey] = '';
+    _admSpCampusDirty = true;
+    _admSpRenderStudio();
+  }
+  function _admSpCmOpenBldg3DPreview(bldgId) {
+    const cm = _admSpGetCampusMap();
+    const b = cm.buildings.find(x => x.id === bldgId) || cm.buildings[0];
+    if (!b) return;
+    const floors = Math.max(1, Math.min(10, parseInt(b.floors, 10) || 4));
+    const W = 260, D = 140, H = Math.max(120, Math.min(220, floors * 32));
+    const fPhoto = b.front_photo || '';
+    const sPhoto = b.side_photo || fPhoto;
+    const rPhoto = b.roof_photo || '';
+    let bands = '';
+    for (let fl = 0; fl < floors; fl++) {
+      const flNum = fl + 1;
+      const isSample = flNum === Math.min(floors, 3);
+      const lbl = fl === 0 ? 'Ground / 1st' : (flNum === 2 ? '2nd' : (flNum === 3 ? '3rd' : flNum + 'th')) + ' Floor';
+      bands += `<div style="position:absolute;left:0;right:0;bottom:${(fl / floors) * 100}%;height:${100 / floors}%;border-top:1px dashed rgba(255,255,255,0.3);display:flex;align-items:center;justify-content:flex-end;padding-right:8px;font-size:9px;font-weight:900;color:#fff;text-shadow:0 1px 3px #000;${isSample ? 'background:rgba(16,185,129,0.42);border-top:2px solid #6ee7b7;border-bottom:2px solid #6ee7b7;' : ''}">${isSample ? `<span style="background:#10b981;color:#022c22;padding:1px 6px;border-radius:99px">📍 Sample Exam Floor</span>` : lbl}</div>`;
+    }
+    const fBg = fPhoto ? `background-image:url(${JSON.stringify(fPhoto)});background-size:cover;background-position:center;` : `background:linear-gradient(180deg,${_escHtml(b.color || '#1e3a8a')},#0f172a);`;
+    const sBg = sPhoto ? `background-image:url(${JSON.stringify(sPhoto)});background-size:cover;background-position:center;filter:brightness(0.84);` : `background:linear-gradient(180deg,#1e293b,#0f172a);`;
+    const rBg = rPhoto ? `background-image:url(${JSON.stringify(rPhoto)});background-size:cover;background-position:center;` : `background:linear-gradient(135deg,#334155,#1e293b);`;
+    _diaryShowSimpleModal(`🏢 3D Real Building Preview — ${b.name} (${b.code})`, `
+      <div id="admSpBldg3dStage" style="position:relative;height:360px;background:radial-gradient(circle at 50% 30%,#1e293b 0%,#090e1a 82%);border-radius:16px;display:flex;align-items:center;justify-content:center;perspective:1050px;cursor:grab;user-select:none;overflow:hidden">
+        <div id="admSpBldg3dCube" style="position:relative;width:${W}px;height:${H}px;transform-style:preserve-3d;transform:rotateX(-12deg) rotateY(-28deg);transition:transform 0.08s linear">
+          <div style="position:absolute;width:${W}px;height:${H}px;transform:translateZ(${D / 2}px);border:2px solid rgba(148,163,184,0.5);overflow:hidden;${fBg}">${bands}</div>
+          <div style="position:absolute;width:${W}px;height:${H}px;transform:rotateY(180deg) translateZ(${D / 2}px);border:2px solid rgba(148,163,184,0.5);overflow:hidden;${fBg}filter:brightness(0.78)">${bands}</div>
+          <div style="position:absolute;width:${D}px;height:${H}px;left:${(W - D) / 2}px;transform:rotateY(90deg) translateZ(${W / 2}px);border:2px solid rgba(148,163,184,0.5);overflow:hidden;${sBg}">${bands}</div>
+          <div style="position:absolute;width:${D}px;height:${H}px;left:${(W - D) / 2}px;transform:rotateY(-90deg) translateZ(${W / 2}px);border:2px solid rgba(148,163,184,0.5);overflow:hidden;${sBg}">${bands}</div>
+          <div style="position:absolute;width:${W}px;height:${D}px;top:${(H - D) / 2}px;transform:rotateX(90deg) translateZ(${H / 2}px);border:2px solid rgba(148,163,184,0.5);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:13px;text-shadow:0 2px 6px #000;${rBg}">${_escHtml(b.code)} ROOFTOP</div>
+        </div>
+        <div style="position:absolute;bottom:10px;right:12px;font-size:10px;font-weight:700;color:#cbd5e1;background:rgba(15,23,42,0.85);padding:4px 10px;border-radius:99px;pointer-events:none">👆 Drag to spin 360°</div>
+      </div>
+      <p class="text-[11px] text-slate-500 mt-2.5">${fPhoto ? 'Showing your uploaded real building photo wrapped onto the 3D model with automatic floor highlights.' : 'Tip: Upload a real Front Photo in the Building Inspector to wrap the actual building facade onto this 3D model!'}</p>
+    `);
+    setTimeout(() => {
+      const stage = document.getElementById('admSpBldg3dStage');
+      const cube = document.getElementById('admSpBldg3dCube');
+      if (!stage || !cube) return;
+      let drag = false, lx = 0, ly = 0, rx = -12, ry = -28;
+      stage.onmousedown = e => { drag = true; lx = e.clientX; ly = e.clientY; };
+      stage.onmousemove = e => {
+        if (!drag) return;
+        ry += (e.clientX - lx) * 0.65;
+        rx = Math.max(-55, Math.min(25, rx - (e.clientY - ly) * 0.45));
+        lx = e.clientX; ly = e.clientY;
+        cube.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`;
+      };
+      stage.onmouseup = stage.onmouseleave = () => { drag = false; };
+    }, 30);
+  }
+  async function _admSpCmFetchSatellite() {
+    if (!_admSpCanEdit || _admSpCampusSatLoading) return;
+    const raw = (document.getElementById('admSpCmSatCoords')?.value || '22.3967, 91.8150').trim();
+    const src = document.getElementById('admSpCmSatSrc')?.value || 'google_hybrid';
+    let zoom = parseInt(document.getElementById('admSpCmSatZoom')?.value || '18', 10) || 18;
+    let lat = NaN, lng = NaN;
+    // Parse Google Maps URL (@lat,lng,18z or q=lat,lng) or raw "lat, lng"
+    const mAt = /@(-?\d+\.\d+),(-?\d+\.\d+)(?:,(\d+(?:\.\d+)?)z)?/.exec(raw);
+    const mPair = /(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/.exec(raw);
+    if (mAt) {
+      lat = parseFloat(mAt[1]); lng = parseFloat(mAt[2]);
+      if (mAt[3]) zoom = Math.max(16, Math.min(20, Math.round(parseFloat(mAt[3]))));
+    } else if (mPair) {
+      lat = parseFloat(mPair[1]); lng = parseFloat(mPair[2]);
+    }
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 85 || Math.abs(lng) > 180) {
+      showToast('Enter valid coordinates (e.g. 22.3967, 91.8150) or paste a Google Maps link with @lat,lng', 'error');
+      return;
+    }
+    _admSpCampusSatLoading = true;
+    _admSpRenderStudio();
+    try {
+      const n = Math.pow(2, zoom);
+      const latRad = (lat * Math.PI) / 180;
+      const fx = ((lng + 180) / 360) * n;
+      const fy = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+      const cx = Math.floor(fx), cy = Math.floor(fy);
+      const offX = (fx - cx) * 256, offY = (fy - cy) * 256;
+
+      // Stitch a 3x3 grid of 256px tiles (768x768) centered cleanly on (lat, lng), then crop to 640x390
+      const loadTile = (tx, ty) => new Promise((resolve) => {
+        const im = new Image();
+        im.crossOrigin = 'anonymous';
+        im.onload = () => resolve({ ok: true, im });
+        im.onerror = () => resolve({ ok: false });
+        im.src = `/api/campus-sat?z=${zoom}&x=${tx}&y=${ty}&src=${encodeURIComponent(src)}`;
+      });
+      const jobs = [];
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          jobs.push(loadTile(cx + dx, cy + dy).then(r => ({ dx, dy, ...r })));
+        }
+      }
+      const tiles = await Promise.all(jobs);
+      const okCount = tiles.filter(t => t.ok).length;
+      if (!okCount) throw new Error('Could not fetch satellite tiles — try uploading a Google Maps screenshot instead.');
+
+      const gridCv = document.createElement('canvas');
+      gridCv.width = 768; gridCv.height = 768;
+      const gCtx = gridCv.getContext('2d');
+      gCtx.fillStyle = '#0f172a';
+      gCtx.fillRect(0, 0, 768, 768);
+      tiles.forEach(t => { if (t.ok) gCtx.drawImage(t.im, (t.dx + 1) * 256, (t.dy + 1) * 256, 256, 256); });
+
+      const outCv = document.createElement('canvas');
+      outCv.width = 640; outCv.height = 390;
+      const centerPxX = 256 + offX;
+      const centerPxY = 256 + offY;
+      outCv.getContext('2d').drawImage(gridCv, centerPxX - 320, centerPxY - 195, 640, 390, 0, 0, 640, 390);
+
+      const cm = _admSpGetCampusMap();
+      cm.ground_image = outCv.toDataURL('image/jpeg', 0.82);
+      cm.ground_coords = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+      cm.ground_map_zoom = zoom;
+      cm.ground_map_src = src;
+      cm.ground_opacity = 0.78;
+      cm.ground_zoom = 1; cm.ground_pan_x = 0; cm.ground_pan_y = 0; cm.ground_rotate = 0;
+      _admSpCampusTraceMode = true;
+      _admSpCampusDirty = true;
+      showToast('Google Satellite map loaded! Trace Mode enabled — drag, resize & rotate buildings onto rooftops.', 'success');
+    } catch (e) {
+      showToast(e.message || 'Satellite map fetch failed', 'error');
+    } finally {
+      _admSpCampusSatLoading = false;
+      _admSpRenderStudio();
+    }
+  }
+  function _admSpCmSetGroundTransform(prop, val) {
+    const cm = _admSpGetCampusMap();
+    if (prop === 'reset') {
+      cm.ground_zoom = 1; cm.ground_pan_x = 0; cm.ground_pan_y = 0; cm.ground_rotate = 0;
+    } else if (prop === 'zoom') {
+      cm.ground_zoom = Math.max(0.5, Math.min(2.5, (parseInt(val, 10) || 100) / 100));
+    } else if (prop === 'pan_x') {
+      cm.ground_pan_x = Math.max(-260, Math.min(260, parseInt(val, 10) || 0));
+    } else if (prop === 'pan_y') {
+      cm.ground_pan_y = Math.max(-200, Math.min(200, parseInt(val, 10) || 0));
+    } else if (prop === 'rotate') {
+      cm.ground_rotate = Math.max(-180, Math.min(180, parseInt(val, 10) || 0));
+    }
+    _admSpCampusDirty = true;
+    const imgEl = document.getElementById('admSpCmGroundImg');
+    if (imgEl && prop !== 'reset') {
+      imgEl.style.transform = `translate(${cm.ground_pan_x}px,${cm.ground_pan_y}px) scale(${cm.ground_zoom}) rotate(${cm.ground_rotate}deg)`;
+    } else {
+      _admSpRenderStudio();
+    }
+  }
   function _admSpCmUploadGround(inputEl) {
     const file = inputEl && inputEl.files && inputEl.files[0];
     if (!file) return;
@@ -59222,9 +59675,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         ctx.drawImage(img, 0, 0, cv.width, cv.height);
         const cm = _admSpGetCampusMap();
         cm.ground_image = cv.toDataURL('image/jpeg', 0.78);
+        cm.ground_opacity = 0.75;
+        cm.ground_zoom = 1; cm.ground_pan_x = 0; cm.ground_pan_y = 0; cm.ground_rotate = 0;
+        _admSpCampusTraceMode = true;
         _admSpCampusDirty = true;
         _admSpRenderStudio();
-        showToast('Campus ground map loaded — click Save Campus Map to publish!', 'success');
+        showToast('Campus ground map loaded — Trace Mode ON! Drag & rotate buildings to match.', 'success');
       };
       img.src = reader.result;
     };
@@ -59232,13 +59688,16 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
   function _admSpCmSetGroundOpacity(val) {
     const cm = _admSpGetCampusMap();
-    cm.ground_opacity = Math.max(0.15, Math.min(1, (parseInt(val, 10) || 45) / 100));
+    cm.ground_opacity = Math.max(0.15, Math.min(1, (parseInt(val, 10) || 55) / 100));
     _admSpCampusDirty = true;
-    _admSpRenderStudio();
+    const imgEl = document.getElementById('admSpCmGroundImg');
+    if (imgEl) imgEl.style.opacity = String(cm.ground_opacity);
+    else _admSpRenderStudio();
   }
   function _admSpCmClearGround() {
     const cm = _admSpGetCampusMap();
     cm.ground_image = '';
+    _admSpCampusTraceMode = false;
     _admSpCampusDirty = true;
     _admSpRenderStudio();
   }
@@ -59246,6 +59705,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     showConfirm('Reset the 3D Campus Map back to the default 5-building CCPC layout?', () => {
       _admSpCampusMap = _admSpDefaultCampusMap();
       _admSpCampusSelectedId = 'b_sb';
+      _admSpCampusTool = 'select';
       _admSpCampusDirty = true;
       _admSpRenderStudio();
     });
@@ -59260,7 +59720,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (res.error) { showToast(res.error, 'error'); return; }
       _admSpCampusDirty = false;
       _admSpRenderStudio();
-      showToast('3D Campus Map & Routes saved globally! All /seat links updated.', 'success');
+      showToast('3D Campus Map, Roads & Building Photos saved globally! All /seat links updated.', 'success');
     } catch (e) { showToast(e.message || 'Failed to save campus map', 'error'); }
   }
 

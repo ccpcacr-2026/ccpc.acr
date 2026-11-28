@@ -48,22 +48,38 @@ export async function GET(req, context) {
     /* 3D Campus Wayfinding Map */
     .campus-world { position: relative; width: 640px; height: 390px; transform-style: preserve-3d; transition: transform 0.35s ease-out; }
     .campus-ground { position: absolute; inset: 0; background: linear-gradient(135deg,#132032,#0f172a); border: 2px solid #334155; border-radius: 20px; box-shadow: 0 32px 65px rgba(0,0,0,0.7); overflow: hidden; }
-    .campus-ground-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+    .campus-ground-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; transform-origin: center center; }
     .campus-lm { position: absolute; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; pointer-events: none; transform: translateZ(3px); border: 1.5px dashed rgba(148,163,184,0.45); background: rgba(30,41,59,0.55); color: #cbd5e1; text-align: center; padding: 4px; }
     .campus-lm.field { background: rgba(16,185,129,0.16); border-color: rgba(52,211,153,0.45); color: #a7f3d0; }
     .campus-lm.helpdesk { background: rgba(245,158,11,0.18); border-color: rgba(251,191,36,0.55); color: #fde68a; }
     .campus-lm.stairs { background: rgba(59,130,246,0.2); border-color: rgba(96,165,250,0.55); color: #bfdbfe; }
     .road-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transform: translateZ(5px); }
-    .bldg-3d { position: absolute; transform-style: preserve-3d; transition: all 0.35s; }
-    .bldg-top { width: 100%; height: 100%; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 900; font-size: 12px; border: 2px solid #475569; background: #1e293b; color: #cbd5e1; box-shadow: 0 10px 25px rgba(0,0,0,0.45); position: relative; text-align: center; padding: 4px; }
-    .bldg-3d.target .bldg-top { background: linear-gradient(135deg,#059669,#10b981) !important; border-color: #6ee7b7 !important; color: #fff !important; box-shadow: 0 0 34px rgba(16,185,129,0.7); }
-    .bldg-side-front { position: absolute; left: 0; right: 0; bottom: 0; background: #0f172a; border: 1px solid #334155; transform-origin: bottom; transform: rotateX(-90deg); }
-    .bldg-3d.target .bldg-side-front { background: linear-gradient(180deg,#047857,#064e3b) !important; border-color: #34d399 !important; }
-    .bldg-side-right { position: absolute; top: 0; bottom: 0; right: 0; background: #172033; border: 1px solid #334155; transform-origin: right; transform: rotateY(-90deg); }
-    .bldg-3d.target .bldg-side-right { background: linear-gradient(270deg,#065f46,#064e3b) !important; border-color: #34d399 !important; }
+    .campus-roads-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transform: translateZ(2px); }
+    .bldg-3d { position: absolute; transform-style: preserve-3d; transition: all 0.35s; cursor: pointer; }
+    .bldg-top { width: 100%; height: 100%; border-radius: 8px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 900; font-size: 12px; border: 2px solid #475569; background: #1e293b; color: #cbd5e1; box-shadow: 0 10px 25px rgba(0,0,0,0.45); position: relative; text-align: center; padding: 4px; background-size: cover; background-position: center; overflow: hidden; }
+    .bldg-top-label { position: relative; z-index: 2; background: rgba(15,23,42,0.72); padding: 2px 7px; border-radius: 6px; backdrop-filter: blur(2px); }
+    .bldg-3d.target .bldg-top { background-color: #059669; border-color: #6ee7b7 !important; color: #fff !important; box-shadow: 0 0 34px rgba(16,185,129,0.75); }
+    .bldg-side-front { position: absolute; left: 0; right: 0; bottom: 0; background: #0f172a; border: 1px solid #334155; transform-origin: bottom; transform: rotateX(-90deg); background-size: cover; background-position: center; overflow: hidden; }
+    .bldg-3d.target .bldg-side-front { border-color: #34d399 !important; box-shadow: inset 0 0 16px rgba(16,185,129,0.35); }
+    .bldg-side-right { position: absolute; top: 0; bottom: 0; right: 0; background: #172033; border: 1px solid #334155; transform-origin: right; transform: rotateY(-90deg); background-size: cover; background-position: center; overflow: hidden; }
+    .bldg-3d.target .bldg-side-right { border-color: #34d399 !important; }
+    .bldg-side-left { position: absolute; top: 0; bottom: 0; left: 0; background: #131c2e; border: 1px solid #334155; transform-origin: left; transform: rotateY(90deg); background-size: cover; background-position: center; overflow: hidden; }
+    .bldg-side-tint { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(15,23,42,0.06), rgba(15,23,42,0.38)); pointer-events: none; }
     .bldg-beacon { position: absolute; left: 50%; top: 50%; transform-origin: center bottom; background: linear-gradient(135deg,#f59e0b,#d97706); color: #0f172a; font-size: 11px; font-weight: 900; padding: 5px 12px; border-radius: 999px; white-space: nowrap; box-shadow: 0 10px 24px rgba(245,158,11,0.55); border: 2px solid #fef3c7; pointer-events: none; }
     .bldg-beacon::after { content: ''; position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); border: 5px solid transparent; border-top-color: #f59e0b; }
     .gate-node { position: absolute; background: linear-gradient(135deg,#2563eb,#1d4ed8); border: 2px solid #93c5fd; color: #fff; font-size: 11px; font-weight: 900; padding: 6px 12px; border-radius: 10px; transform: translate(-50%,-50%) translateZ(14px); box-shadow: 0 8px 20px rgba(37,99,235,0.5); white-space: nowrap; }
+
+    /* Interactive 3D Real Photo Building Viewer Modal */
+    .bldg-modal-bg { position: fixed; inset: 0; background: rgba(2,6,23,0.82); backdrop-filter: blur(6px); z-index: 90; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .bldg-modal { background: #0f172a; border: 1px solid #334155; border-radius: 22px; max-width: 720px; width: 100%; overflow: hidden; box-shadow: 0 30px 70px rgba(0,0,0,0.7); }
+    .bldg-modal-hdr { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid #1e293b; }
+    .bldg-photo-stage { position: relative; height: 390px; background: radial-gradient(circle at 50% 30%, #1e293b 0%, #090e1a 82%); display: flex; align-items: center; justify-content: center; perspective: 1100px; touch-action: none; user-select: none; cursor: grab; overflow: hidden; }
+    .bldg-photo-stage:active { cursor: grabbing; }
+    .pb-cube { position: relative; transform-style: preserve-3d; transition: transform 0.12s linear; }
+    .pb-face { position: absolute; background-size: cover; background-position: center; border: 2px solid rgba(148,163,184,0.5); overflow: hidden; }
+    .pb-floor-band { position: absolute; left: 0; right: 0; border-top: 1px dashed rgba(255,255,255,0.28); display: flex; align-items: center; justify-content: flex-end; padding-right: 8px; font-size: 9px; font-weight: 900; color: rgba(255,255,255,0.75); text-shadow: 0 1px 3px rgba(0,0,0,0.8); pointer-events: none; }
+    .pb-floor-band.my-floor { background: rgba(16,185,129,0.42); border-top: 2px solid #6ee7b7; border-bottom: 2px solid #6ee7b7; color: #fff; box-shadow: inset 0 0 18px rgba(16,185,129,0.7); }
+    .pb-floor-pill { background: #10b981; color: #022c22; padding: 2px 7px; border-radius: 99px; font-size: 9px; font-weight: 900; box-shadow: 0 2px 8px rgba(0,0,0,0.4); }
 
     /* Step Cards */
     .steps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px; margin-top: 12px; }
@@ -625,16 +641,102 @@ export async function GET(req, context) {
         '<circle cx="' + Math.round(target.cx) + '" cy="' + Math.round(target.cy) + '" r="7" fill="#10b981" stroke="#fff" stroke-width="2"/>';
     }
 
+    let BLDG_LIST_CACHE = [];
+    let BLDG_MODAL_CAM = { rx: -14, ry: -28 };
+
+    function openBuilding3DModal(bCode) {
+      const s = DATA.seat;
+      const b = BLDG_LIST_CACHE.find(x => x.code === bCode) || BLDG_LIST_CACHE[0];
+      if (!b) return;
+      BLDG_MODAL_CAM = { rx: -12, ry: -26 };
+      const floors = Math.max(1, Math.min(10, b.floors || 4));
+      const W = 280, D = 150, H = Math.max(120, Math.min(240, floors * 34));
+      const fPhoto = b.front_photo || '';
+      const sPhoto = b.side_photo || fPhoto;
+      const rPhoto = b.roof_photo || '';
+      const isTgtBldg = b.code === (s.building_code || '').toUpperCase();
+      const myFloor = isTgtBldg ? (parseInt(s.floor_num, 10) || 1) : -1;
+
+      let floorBands = '';
+      for (let fl = 0; fl < floors; fl++) {
+        const flNum = fl + 1;
+        const pctBottom = (fl / floors) * 100;
+        const pctH = 100 / floors;
+        const isMine = (myFloor === flNum) || (myFloor === 0 && fl === 0);
+        const lbl = fl === 0 ? 'Ground / 1st' : (flNum === 2 ? '2nd' : (flNum === 3 ? '3rd' : flNum + 'th')) + ' Floor';
+        floorBands += '<div class="pb-floor-band' + (isMine ? ' my-floor' : '') + '" style="bottom:' + pctBottom + '%;height:' + pctH + '%">' +
+          (isMine ? '<span class="pb-floor-pill">📍 YOUR FLOOR · Room ' + esc(s.room_name) + '</span>' : '<span>' + lbl + '</span>') +
+        '</div>';
+      }
+
+      const fallbackFront = 'linear-gradient(180deg,' + esc(b.color || '#1e3a8a') + ',#0f172a)';
+      const frontBg = fPhoto ? 'background-image:url(' + JSON.stringify(fPhoto) + ');' : 'background:' + fallbackFront + ';';
+      const sideBg = sPhoto ? 'background-image:url(' + JSON.stringify(sPhoto) + ');filter:brightness(0.84);' : 'background:linear-gradient(180deg,#1e293b,#0f172a);';
+      const roofBg = rPhoto ? 'background-image:url(' + JSON.stringify(rPhoto) + ');' : 'background:linear-gradient(135deg,#334155,#1e293b);';
+
+      let modal = document.getElementById('bldg3DModal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'bldg3DModal';
+        modal.className = 'bldg-modal-bg';
+        modal.onclick = e => { if (e.target === modal) modal.remove(); };
+        document.body.appendChild(modal);
+      }
+      modal.innerHTML =
+        '<div class="bldg-modal">' +
+          '<div class="bldg-modal-hdr">' +
+            '<div>' +
+              '<div style="font-size:15px;font-weight:900;color:#fff">🏢 ' + esc(b.name) + ' (' + esc(b.code) + ') — 3D Real View</div>' +
+              '<div style="font-size:11px;color:#94a3b8;font-weight:700">' + floors + ' Floors' + (isTgtBldg ? ' · Your Exam Room: <b style="color:#34d399">' + esc(s.room_name) + ' (' + esc(s.floor_label) + ')</b>' : '') + '</div>' +
+            '</div>' +
+            '<button class="pill-btn" onclick="document.getElementById(\\'bldg3DModal\\').remove()">✕ Close</button>' +
+          '</div>' +
+          '<div id="bldgPhotoStage" class="bldg-photo-stage">' +
+            '<div id="bldgPhotoCube" class="pb-cube" style="width:' + W + 'px;height:' + H + 'px;transform:rotateX(' + BLDG_MODAL_CAM.rx + 'deg) rotateY(' + BLDG_MODAL_CAM.ry + 'deg)">' +
+              '<div class="pb-face" style="width:' + W + 'px;height:' + H + 'px;transform:translateZ(' + (D / 2) + 'px);' + frontBg + '">' + floorBands + '</div>' +
+              '<div class="pb-face" style="width:' + W + 'px;height:' + H + 'px;transform:rotateY(180deg) translateZ(' + (D / 2) + 'px);' + frontBg + 'filter:brightness(0.78)">' + floorBands + '</div>' +
+              '<div class="pb-face" style="width:' + D + 'px;height:' + H + 'px;left:' + ((W - D) / 2) + 'px;transform:rotateY(90deg) translateZ(' + (W / 2) + 'px);' + sideBg + '">' + floorBands + '</div>' +
+              '<div class="pb-face" style="width:' + D + 'px;height:' + H + 'px;left:' + ((W - D) / 2) + 'px;transform:rotateY(-90deg) translateZ(' + (W / 2) + 'px);' + sideBg + '">' + floorBands + '</div>' +
+              '<div class="pb-face" style="width:' + W + 'px;height:' + D + 'px;top:' + ((H - D) / 2) + 'px;transform:rotateX(90deg) translateZ(' + (H / 2) + 'px);' + roofBg + ';display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:14px;text-shadow:0 2px 6px rgba(0,0,0,0.8)">' + esc(b.code) + ' ROOFTOP</div>' +
+            '</div>' +
+            '<div class="drag-tip">👆 Drag horizontally or vertically to spin 3D building 360°</div>' +
+          '</div>' +
+          (b.note ? '<div style="padding:11px 18px;background:#1e293b;font-size:12px;font-weight:700;color:#fde68a">🪜 Tip: ' + esc(b.note) + '</div>' : '') +
+        '</div>';
+
+      const stage = document.getElementById('bldgPhotoStage');
+      const cube = document.getElementById('bldgPhotoCube');
+      if (stage && cube) {
+        let drag = false, lx = 0, ly = 0;
+        const dn = (x, y) => { drag = true; lx = x; ly = y; };
+        const mv = (x, y) => {
+          if (!drag) return;
+          BLDG_MODAL_CAM.ry += (x - lx) * 0.65;
+          BLDG_MODAL_CAM.rx = Math.max(-55, Math.min(25, BLDG_MODAL_CAM.rx - (y - ly) * 0.45));
+          lx = x; ly = y;
+          cube.style.transform = 'rotateX(' + BLDG_MODAL_CAM.rx + 'deg) rotateY(' + BLDG_MODAL_CAM.ry + 'deg)';
+        };
+        const up = () => { drag = false; };
+        stage.onmousedown = e => dn(e.clientX, e.clientY);
+        stage.onmousemove = e => mv(e.clientX, e.clientY);
+        stage.onmouseup = up;
+        stage.onmouseleave = up;
+        stage.ontouchstart = e => { if (e.touches.length === 1) dn(e.touches[0].clientX, e.touches[0].clientY); };
+        stage.ontouchmove = e => { if (e.touches.length === 1) { e.preventDefault(); mv(e.touches[0].clientX, e.touches[0].clientY); } };
+        stage.ontouchend = up;
+      }
+    }
+
     function renderCampusHtml() {
       const s = DATA.seat;
       const code = (s.building_code || 'SB').toUpperCase();
       const cm = (DATA.campus_map && typeof DATA.campus_map === 'object') ? DATA.campus_map : {};
       const defaultBldgs = [
-        { id: 'b_mb', code: 'MB', name: 'Main Building', x: 220, y: 245, w: 185, h: 74, floors: 4, color: '#334155', note: '' },
-        { id: 'b_sb', code: 'SB', name: 'School Building', x: 85, y: 78, w: 195, h: 86, floors: 5, color: '#1e3a8a', note: '' },
-        { id: 'b_cb', code: 'CB', name: 'College Building', x: 355, y: 75, w: 195, h: 86, floors: 5, color: '#312e81', note: '' },
-        { id: 'b_jb', code: 'JB', name: 'Junior Block', x: 455, y: 235, w: 145, h: 76, floors: 3, color: '#134e4a', note: '' },
-        { id: 'b_hb', code: 'HB', name: 'Honors Building', x: 255, y: 18, w: 130, h: 48, floors: 4, color: '#3730a3', note: '' },
+        { id: 'b_mb', code: 'MB', name: 'Main Building', x: 220, y: 245, w: 185, h: 74, floors: 4, rotation: 0, color: '#334155', note: '' },
+        { id: 'b_sb', code: 'SB', name: 'School Building', x: 85, y: 78, w: 195, h: 86, floors: 5, rotation: 0, color: '#1e3a8a', note: '' },
+        { id: 'b_cb', code: 'CB', name: 'College Building', x: 355, y: 75, w: 195, h: 86, floors: 5, rotation: 0, color: '#312e81', note: '' },
+        { id: 'b_jb', code: 'JB', name: 'Junior Block', x: 455, y: 235, w: 145, h: 76, floors: 3, rotation: 0, color: '#134e4a', note: '' },
+        { id: 'b_hb', code: 'HB', name: 'Honors Building', x: 255, y: 18, w: 130, h: 48, floors: 4, rotation: 0, color: '#3730a3', note: '' },
       ];
       const bldgs = (Array.isArray(cm.buildings) && cm.buildings.length ? cm.buildings : defaultBldgs).map(b => {
         const x = Number(b.x) || 0, y = Number(b.y) || 0, w = Math.max(40, Number(b.w) || 120), h = Math.max(30, Number(b.h) || 64);
@@ -645,14 +747,20 @@ export async function GET(req, context) {
           cx: Math.round(x + w / 2),
           cy: Math.round(y + h / 2),
           floors: Math.max(1, Math.min(10, parseInt(b.floors, 10) || 4)),
+          rotation: Number(b.rotation) || 0,
           color: b.color || '#1e293b',
           note: String(b.note || '').trim(),
+          front_photo: b.front_photo || '',
+          side_photo: b.side_photo || '',
+          roof_photo: b.roof_photo || '',
         };
       });
+      BLDG_LIST_CACHE = bldgs;
       const gate = (cm.gate && typeof cm.gate === 'object')
         ? { label: String(cm.gate.label || 'MAIN GATE'), x: Number(cm.gate.x) || 75, y: Number(cm.gate.y) || 344 }
         : { label: 'MAIN GATE', x: 75, y: 344 };
       const landmarks = Array.isArray(cm.landmarks) ? cm.landmarks : [];
+      const roads = Array.isArray(cm.roads) ? cm.roads : [];
       const lmIcons = { field: '🌿', helpdesk: 'ℹ️', stairs: '🪜', gate: '🚪', landmark: '📍' };
 
       const tgt = bldgs.find(b => b.code === code)
@@ -672,6 +780,17 @@ export async function GET(req, context) {
       const routeD = routePts.map((pt, i) => (i === 0 ? 'M ' : 'L ') + Math.round(pt[0]) + ' ' + Math.round(pt[1])).join(' ');
       const endPt = routePts[routePts.length - 1] || [tgt.cx, tgt.cy];
 
+      const roadsSvgHtml = roads.map(rd => {
+        const pts = Array.isArray(rd.points) ? rd.points : [];
+        if (pts.length < 2) return '';
+        const d = pts.map((p, i) => (i === 0 ? 'M ' : 'L ') + Math.round(p[0]) + ' ' + Math.round(p[1])).join(' ');
+        const rw = Math.max(8, Math.min(48, Number(rd.width) || 20));
+        const rc = rd.color || '#334155';
+        return '<path d="' + d + '" fill="none" stroke="rgba(226,232,240,0.38)" stroke-width="' + (rw + 4) + '" stroke-linecap="round" stroke-linejoin="round"/>' +
+          '<path d="' + d + '" fill="none" stroke="' + esc(rc) + '" stroke-width="' + rw + '" stroke-linecap="round" stroke-linejoin="round"/>' +
+          (rd.dashed !== false ? '<path d="' + d + '" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1.6" stroke-dasharray="7 7" stroke-linecap="round" stroke-linejoin="round"/>' : '');
+      }).join('');
+
       const lmHtml = landmarks.map(lm => {
         const t = lm.type || 'landmark';
         const icon = lmIcons[t] || '📍';
@@ -681,15 +800,28 @@ export async function GET(req, context) {
       const bHtml = bldgs.map(b => {
         const isT = b.code === tgt.code;
         const zH = isT ? Math.max(48, Math.min(76, b.floors * 11 + 8)) : Math.max(24, Math.min(54, b.floors * 8 + 6));
-        const topStyle = 'transform:translateZ(' + zH + 'px);' + (isT ? '' : 'background:' + esc(b.color) + ';');
-        const sideFrontStyle = 'height:' + zH + 'px;';
-        const sideRightStyle = 'width:' + zH + 'px;';
-        return '<div class="bldg-3d' + (isT ? ' target' : '') + '" style="left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px">' +
-          '<div class="bldg-side-front" style="' + sideFrontStyle + '"></div>' +
-          '<div class="bldg-side-right" style="' + sideRightStyle + '"></div>' +
-          '<div class="bldg-top" style="' + topStyle + '">' +
-            '<div>' + esc(b.code) + '</div>' +
-            '<div style="font-size:9px;opacity:0.88;font-weight:700">' + esc(b.name.replace(/\\s*\\([^)]*\\)/, '')) + '</div>' +
+        const fPhoto = b.front_photo || '';
+        const sPhoto = b.side_photo || fPhoto;
+        const rPhoto = b.roof_photo || '';
+        const rotCss = b.rotation ? 'transform:rotateZ(' + b.rotation + 'deg);' : '';
+        const topBgCss = rPhoto
+          ? 'background-image:url(' + JSON.stringify(rPhoto) + ');'
+          : (isT ? 'background:linear-gradient(135deg,#059669,#10b981);' : 'background:' + esc(b.color) + ';');
+        const frontBgCss = fPhoto
+          ? 'background-image:url(' + JSON.stringify(fPhoto) + ');'
+          : (isT ? 'background:linear-gradient(180deg,#047857,#064e3b);' : '');
+        const sideBgCss = sPhoto
+          ? 'background-image:url(' + JSON.stringify(sPhoto) + ');filter:brightness(0.8);'
+          : (isT ? 'background:linear-gradient(270deg,#065f46,#064e3b);' : '');
+        return '<div onclick="openBuilding3DModal(\\'' + esc(b.code) + '\\')" title="Click to inspect ' + esc(b.name) + ' in 3D" class="bldg-3d' + (isT ? ' target' : '') + '" style="left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px;' + rotCss + '">' +
+          '<div class="bldg-side-front" style="height:' + zH + 'px;' + frontBgCss + '"><div class="bldg-side-tint"></div></div>' +
+          '<div class="bldg-side-right" style="width:' + zH + 'px;' + sideBgCss + '"><div class="bldg-side-tint"></div></div>' +
+          '<div class="bldg-side-left" style="width:' + zH + 'px;' + sideBgCss + '"><div class="bldg-side-tint"></div></div>' +
+          '<div class="bldg-top" style="transform:translateZ(' + zH + 'px);' + topBgCss + '">' +
+            '<div class="' + (rPhoto ? 'bldg-top-label' : '') + '">' +
+              '<div>' + esc(b.code) + (fPhoto ? ' 📸' : '') + '</div>' +
+              '<div style="font-size:9px;opacity:0.9;font-weight:700">' + esc(b.name.replace(/\\s*\\([^)]*\\)/, '')) + '</div>' +
+            '</div>' +
           '</div>' +
           (isT ? '<div class="bldg-beacon" data-z="' + (zH + 12) + '">📍 Room ' + esc(s.room_name) + ' · ' + esc(s.floor_label) + '</div>' : '') +
         '</div>';
@@ -707,8 +839,12 @@ export async function GET(req, context) {
         { n: 'Step 5 · Your Desk', t: 'Go to ' + (s.col_label || 'your column') + (s.row_number ? ', Row ' + s.row_number : '') + ' — Seat #' + s.seat_no + '.' },
       ];
 
+      const gZoom = Math.max(0.5, Math.min(3, Number(cm.ground_zoom ?? 1)));
+      const gPx = Number(cm.ground_pan_x ?? 0);
+      const gPy = Number(cm.ground_pan_y ?? 0);
+      const gRot = Number(cm.ground_rotate ?? 0);
       const groundImgHtml = cm.ground_image
-        ? '<img class="campus-ground-img" src="' + esc(cm.ground_image) + '" style="opacity:' + Math.max(0.1, Math.min(1, Number(cm.ground_opacity ?? 0.45))) + '">'
+        ? '<img class="campus-ground-img" src="' + esc(cm.ground_image) + '" style="opacity:' + Math.max(0.1, Math.min(1, Number(cm.ground_opacity ?? 0.55))) + ';transform:translate(' + gPx + 'px,' + gPy + 'px) scale(' + gZoom + ') rotate(' + gRot + 'deg)">'
         : '';
 
       return '<div class="panel">' +
@@ -716,6 +852,7 @@ export async function GET(req, context) {
           '<div style="font-size:13px;font-weight:900;color:#e2e8f0">🧭 3D Wayfinding to ' + esc(tgt.name || s.building) + ' — Room ' + esc(s.room_name) + '</div>' +
           '<div class="btn-row">' +
             '<button class="pill-btn play" onclick="playGuidedWalk()">▶ Play Guided Walk</button>' +
+            '<button class="pill-btn" style="background:#7c3aed;border-color:#a78bfa;color:#fff" onclick="openBuilding3DModal(\\'' + esc(tgt.code) + '\\')">🏢 3D Building View</button>' +
             '<button class="pill-btn" onclick="setCamPreset(\\'iso\\')">3D View</button>' +
             '<button class="pill-btn" onclick="setCamPreset(\\'top\\')">2D Top</button>' +
             '<button class="pill-btn" onclick="zoomCam(0.12)">+</button>' +
@@ -725,6 +862,7 @@ export async function GET(req, context) {
         '<div id="campusScene" class="scene-3d">' +
           '<div id="campusWorld3D" class="campus-world">' +
             '<div class="campus-ground">' + groundImgHtml + '</div>' +
+            (roadsSvgHtml ? '<svg class="campus-roads-svg" viewBox="0 0 640 390">' + roadsSvgHtml + '</svg>' : '') +
             lmHtml +
             '<svg class="road-svg" viewBox="0 0 640 390">' +
               '<path d="' + routeD + '" fill="none" stroke="rgba(16,185,129,0.28)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>' +
@@ -734,7 +872,7 @@ export async function GET(req, context) {
             '<div class="gate-node" style="left:' + gate.x + 'px;top:' + gate.y + 'px">🏫 ' + esc(gate.label) + '</div>' +
             bHtml +
           '</div>' +
-          '<div class="drag-tip">👆 Drag to rotate 3D campus map</div>' +
+          '<div class="drag-tip">👆 Drag to rotate map · Click any building for 3D Photo &amp; Floor view</div>' +
         '</div>' +
         '<div class="steps-grid">' +
           steps.map((st, i) => '<div class="step-card' + (ACTIVE_STEP === i ? ' active' : '') + '" onclick="highlightStep(' + i + ')"><div class="step-num">' + esc(st.n) + '</div><div class="step-txt">' + esc(st.t) + '</div></div>').join('') +
