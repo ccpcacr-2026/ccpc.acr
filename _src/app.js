@@ -57724,7 +57724,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             </div>
             <div class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-100">
               <button type="button" onclick="_admSpPrintAtAGlance()" class="flex-1 px-3 py-2 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black transition-all">Print At a Glance</button>
+              <button type="button" onclick="_admSpPrintAllRoomsSummary('table')" class="flex-1 px-3 py-2 bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black transition-all" title="All rooms in line — 1 row per room with layout & class ranges">Rooms In-Line</button>
               <button type="button" onclick="_admSpExportExcel()" class="px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-[10px] font-black uppercase hover:bg-emerald-100">Excel (.xlsx)</button>
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap pt-1.5">
+              <button type="button" onclick="_admSpPrintAllRoomsSummary('visual')" class="w-full px-3 py-1.5 bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-600 hover:text-white rounded-xl text-[10px] font-black uppercase transition-all">🪑 Print All Rooms Visual Summary Grid (Side-by-Side)</button>
             </div>
           </div>
 
@@ -58799,6 +58803,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                 </select>
                 <button type="button" onclick="_admSpLayPrintRoomMap('CURRENT')" class="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black">🖨 Print Room</button>
                 <button type="button" onclick="_admSpLayPrintRoomMap('ALL')" class="px-3 py-1.5 bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black">🖨 Print All Rooms</button>
+                <button type="button" onclick="_admSpPrintAllRoomsSummary('visual')" class="px-3 py-1.5 bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-600 hover:text-white rounded-xl text-[10px] font-black uppercase transition-all" title="Print all rooms together in one compact visual summary layout">📋 All Rooms Summary</button>
               </div>
             </div>
 
@@ -60472,6 +60477,179 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       th { background: #1e293b; color: #fff; font-size: 8.5pt; text-transform: uppercase; }
       tr { page-break-inside: avoid; }`;
     _gfOpenPrintWindow(`${sched.name} — At a Glance`, body, css);
+  }
+
+  // Sheet 1B: All Rooms In-Line Summary Layout (Table mode OR Compact Side-by-Side Visual Mini-Layout Grid)
+  function _admSpPrintAllRoomsSummary(mode) {
+    const sched = _admSpActiveSchedule();
+    if (!sched) return;
+    const comp = _admSpCompute(sched);
+    const roomIds = Object.keys(comp.byRoom).map(Number).filter(rid => (comp.byRoom[rid] || []).length > 0).sort((a, b) => {
+      const ra = comp.roomStates[a], rb = comp.roomStates[b];
+      const ba = String(ra?.building || ''), bb = String(rb?.building || '');
+      if (ba !== bb) return ba.localeCompare(bb, undefined, { numeric: true });
+      return String(ra?.room?.room_name || '').localeCompare(String(rb?.room?.room_name || ''), undefined, { numeric: true });
+    });
+    if (!roomIds.length) { showToast('No seated rooms in this schedule yet', 'error'); return; }
+
+    const titleLine = [_admSpSessionName, _admSpCircularName].filter(Boolean).join(' — ') || 'CCPC Admission Test';
+    const examSub = [sched.name, sched.exam_date ? `Date: ${sched.exam_date}` : '', sched.start_time ? `Time: ${sched.start_time}` : ''].filter(Boolean).join('  |  ');
+    const totalSeated = comp.assignments.length;
+    const totalCap = roomIds.reduce((s, rid) => s + (parseInt(comp.roomStates[rid]?.capacity, 10) || 0), 0);
+
+    // Build global building summary strip
+    const bldgSummaryHtml = (comp.buildingTotals || []).filter(b => b.used > 0).map(b =>
+      `<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:8.5pt;font-weight:800;color:#0f172a">
+        <b>${_escHtml(b.code)}</b> ${_escHtml(b.name)}: ${b.rooms} rm · <b>${b.used}</b>/${b.capacity}
+      </span>`
+    ).join('');
+
+    if (mode === 'visual') {
+      // Compact Visual Mini-Layout Grid (3 rooms in line per row, showing exact column layout & color-coded class blocks!)
+      const cardsHtml = roomIds.map((rid, idx) => {
+        const rs = comp.roomStates[rid];
+        const room = rs.room;
+        const layout = _admSpGetRoomLayout(rid, room.capacity);
+        const cols = layout.columns || [];
+        const slots = _admSpGetLayoutSlots(layout);
+        const disSet = new Set(layout.disabled || []);
+        const slotMap = rs.slotMap || {};
+        const groupMeta = rs.groupMeta || [];
+        const entries = comp.byRoom[rid] || [];
+        const mixCfg = (sched.room_mix && sched.room_mix[String(rid)]) || { mode: 'sequential' };
+        const mixShort = mixCfg.mode === 'alternate' ? 'Alt' : (mixCfg.mode === 'by_column' ? 'Col-Mix' : (mixCfg.mode === 'odd_even' ? 'Odd/Even' : (mixCfg.mode === 'checkerboard' ? 'Checker' : 'Seq')));
+        const maxR = cols.reduce((m, c) => Math.max(m, parseInt(c.rows, 10) || 0), 0);
+        const colSpec = cols.map((c, ci) => `${c.rows}${c.aisle_after && ci < cols.length - 1 ? ' | ' : (ci < cols.length - 1 ? '-' : '')}`).join('');
+
+        // Mini architectural column blocks showing each desk color-coded by class group
+        const miniColsHtml = cols.map((col, ci) => {
+          const cr = parseInt(col.rows, 10) || 0;
+          let dots = '';
+          for (let r = 0; r < maxR; r++) {
+            if (r >= cr) { dots += `<div style="height:7px"></div>`; continue; }
+            const k = `${ci}:${r}`;
+            if (disSet.has(k)) { dots += `<div style="height:7px;border:1px dashed #cbd5e1;border-radius:1.5px"></div>`; continue; }
+            const en = slotMap[k];
+            if (!en) {
+              dots += `<div style="height:7px;background:#f1f5f9;border:0.7px solid #cbd5e1;border-radius:1.5px"></div>`;
+            } else {
+              const pal = ADM_SP_GROUP_PALETTE[(en.group_idx || 0) % ADM_SP_GROUP_PALETTE.length];
+              dots += `<div style="height:7px;background:${pal.border};border-radius:1.5px;opacity:0.88"></div>`;
+            }
+          }
+          const aisle = (col.aisle_after && ci < cols.length - 1)
+            ? `<div style="width:5px;flex-shrink:0;border-left:1px dashed #94a3b8;margin-left:2px"></div>`
+            : '';
+          return `<div style="flex:1;display:flex;flex-direction:column;gap:2px;min-width:0">
+            <div style="font-size:6pt;font-weight:900;text-align:center;color:#475569">C${ci + 1}(${cr})</div>
+            ${dots}
+          </div>${aisle}`;
+        }).join('');
+
+        const groupsHtml = groupMeta.map(g =>
+          `<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:7.2pt;padding:2px 5px;border-radius:4px;background:${g.palette.bg};border-left:3px solid ${g.palette.border};color:#0f172a">
+            <span style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_escHtml(g.label)} <b>(${g.count})</b></span>
+            <span style="font-family:monospace;font-weight:800;white-space:nowrap;color:${g.palette.text}">${_escHtml(g.firstId)}–${_escHtml(g.lastId)}</span>
+          </div>`
+        ).join('');
+
+        return `<div style="border:1.5px solid #1e293b;border-radius:8px;overflow:hidden;background:#fff;display:flex;flex-direction:column;page-break-inside:avoid;break-inside:avoid">
+          <div style="background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;padding:5px 8px;display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <div>
+              <div style="font-size:11pt;font-weight:900;line-height:1.1">${idx + 1}. ${_escHtml(room.room_name)}</div>
+              <div style="font-size:6.8pt;opacity:0.85;font-weight:700">${_escHtml(rs.building)} · ${_escHtml(_admRoomFloorLabel(room.room_name))}</div>
+            </div>
+            <div style="text-align:right">
+              <div style="font-size:9.5pt;font-weight:900;color:#6ee7b7">${entries.length}/${room.capacity}</div>
+              <div style="font-size:6.5pt;opacity:0.85;font-weight:700">${cols.length}c [${colSpec}] · ${mixShort}</div>
+            </div>
+          </div>
+          <div style="padding:5px 7px;background:#f8fafc;border-bottom:1px solid #e2e8f0">
+            <div style="text-align:center;font-size:6pt;font-weight:900;color:#fff;background:#334155;border-radius:3px;padding:1px 0;margin-bottom:4px;letter-spacing:0.6px">FRONT / BOARD</div>
+            <div style="display:flex;align-items:stretch;gap:3px">${miniColsHtml}</div>
+          </div>
+          <div style="padding:5px 6px;display:flex;flex-direction:column;gap:3px">${groupsHtml}</div>
+        </div>`;
+      }).join('');
+
+      const body = `
+        <div style="background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;border-radius:10px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px">
+          <div>
+            <div style="font-size:12pt;font-weight:900;text-transform:uppercase">${_escHtml(titleLine)} — ALL ROOMS VISUAL SUMMARY LAYOUT</div>
+            <div style="font-size:8.5pt;opacity:0.9;margin-top:2px;font-weight:600">${_escHtml(examSub)}</div>
+          </div>
+          <div style="background:#fff;color:#0f172a;border-radius:8px;padding:5px 12px;text-align:center;flex-shrink:0">
+            <div style="font-size:12pt;font-weight:900;color:#1e3a8a">${roomIds.length} Rooms</div>
+            <div style="font-size:8.5pt;font-weight:900;color:#059669">${totalSeated} / ${totalCap} Seats</div>
+          </div>
+        </div>
+        ${bldgSummaryHtml ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">${bldgSummaryHtml}</div>` : ''}
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;align-items:start">${cardsHtml}</div>
+      `;
+      const css = `@page { size: A4 landscape; margin: 8mm; }
+        body { margin: 0; font-family: Arial, sans-serif; color: #0f172a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        * { box-sizing: border-box; }`;
+      _gfOpenPrintWindow(`${sched.name} — All Rooms Visual Summary`, body, css);
+      return;
+    }
+
+    // Default 'table' mode: Clean 1-Room-Per-Line Summary Table (All Rooms in Line!)
+    const rowsHtml = roomIds.map((rid, i) => {
+      const rs = comp.roomStates[rid];
+      const room = rs.room;
+      const entries = comp.byRoom[rid] || [];
+      const groupMeta = rs.groupMeta || [];
+      const layout = _admSpGetRoomLayout(rid, room.capacity);
+      const cols = layout.columns || [];
+      const colSpec = cols.map((c, ci) => `${c.rows}${c.aisle_after && ci < cols.length - 1 ? ' | ' : (ci < cols.length - 1 ? '-' : '')}`).join('');
+      const mixCfg = (sched.room_mix && sched.room_mix[String(rid)]) || { mode: 'sequential' };
+      const mixShort = groupMeta.length > 1
+        ? (mixCfg.mode === 'alternate' ? 'Alternating' : (mixCfg.mode === 'by_column' ? 'Col-by-Col' : (mixCfg.mode === 'odd_even' ? 'Odd/Even' : (mixCfg.mode === 'checkerboard' ? 'Checkerboard' : 'Sequential'))))
+        : 'Single Group';
+      const inlineGroups = groupMeta.map(g =>
+        `<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 7px;margin:1px 3px 1px 0;border-radius:5px;background:${g.palette.bg};border:1px solid ${g.palette.border};border-left:3.5px solid ${g.palette.border};font-size:8pt">
+          <b>${_escHtml(g.label)}</b> (${g.count}): <span style="font-family:monospace;font-weight:900;color:${g.palette.text}">${_escHtml(g.firstId)}–${_escHtml(g.lastId)}</span>
+        </span>`
+      ).join('');
+      const isShared = groupMeta.length > 1;
+      return `<tr>
+        <td style="text-align:center;font-weight:800">${i + 1}</td>
+        <td style="font-weight:900;font-size:10pt;white-space:nowrap;color:#1e3a8a">${_escHtml(room.room_name)}</td>
+        <td style="font-size:8.5pt;white-space:nowrap">${_escHtml(rs.building)}<div style="font-size:7.5pt;color:#64748b">${_escHtml(_admRoomFloorLabel(room.room_name))}</div></td>
+        <td style="text-align:center;font-family:monospace;font-weight:800;white-space:nowrap">${entries.length} / ${room.capacity}</td>
+        <td style="font-size:8pt;white-space:nowrap"><b>${cols.length} Cols</b> <span style="font-family:monospace;color:#475569">[${colSpec}]</span><div style="font-size:7.2pt;color:${isShared ? '#b45309' : '#64748b'};font-weight:700">${mixShort}</div></td>
+        <td>${inlineGroups}</td>
+        <td style="text-align:center;font-weight:900;font-size:10pt;${isShared ? 'background:#fef3c7;' : ''}">${entries.length}</td>
+      </tr>`;
+    }).join('');
+
+    const body = _admSpPrintHeaderHtml('Seat Plan At a Glance — All Rooms In-Line Summary', sched, `Total Rooms: ${roomIds.length} | Total Seated: ${totalSeated} / ${totalCap} Seats`)
+      + (bldgSummaryHtml ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;justify-content:center">${bldgSummaryHtml}</div>` : '')
+      + `<table>
+          <thead><tr>
+            <th style="width:28px">SL</th>
+            <th style="width:72px">Room No.</th>
+            <th style="width:115px">Building / Floor</th>
+            <th style="width:68px">Seated/Cap</th>
+            <th style="width:130px">Room Layout &amp; Mix</th>
+            <th>Classes, Counts &amp; Index Ranges (In-Line)</th>
+            <th style="width:52px">Total</th>
+          </tr></thead>
+          <tbody>${rowsHtml}</tbody>
+          <tfoot><tr style="background:#f1f5f9;font-weight:900">
+            <td colspan="3" style="text-align:right">Grand Total (${roomIds.length} Rooms)</td>
+            <td style="text-align:center;font-family:monospace">${totalSeated} / ${totalCap}</td>
+            <td colspan="2" style="font-size:8.5pt;color:#475569">Highlighted room totals indicate multi-class/version shared rooms.</td>
+            <td style="text-align:center;font-size:10.5pt">${totalSeated}</td>
+          </tr></tfoot>
+        </table>`;
+    const css = `@page { size: A4 landscape; margin: 9mm; }
+      body, table { font-family: Arial, sans-serif; font-size: 9pt; color: #0f172a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { border: 1px solid #334155; padding: 4px 6px; vertical-align: middle; }
+      th { background: #1e293b; color: #fff; font-size: 8pt; text-transform: uppercase; }
+      tr { page-break-inside: avoid; }`;
+    _gfOpenPrintWindow(`${sched.name} — All Rooms In-Line Summary`, body, css);
   }
 
   // Excel (.xlsx) export of At a Glance + Packet Info + Full Seat List
