@@ -961,6 +961,111 @@ async function _resolveUserIdsByShortnames(shortnames) {
   return out;
 }
 
+// Same shortname -> full_name -> teacher_id chain as _resolveUserIdsByShortnames
+// above, but genuinely section-aware (school/college/honours each have their
+// own "Logged in info" directory) -- used by the Routine Printer's publish
+// step, which (unlike class-teacher assignment) does need to resolve
+// College/Honours shortnames against the right directory, not always 'school'.
+async function _resolveShortnamesForSection(sectionKey, shortnames) {
+  const [directory, profiles] = await Promise.all([
+    handlers.getRoutineDirectory([sectionKey]),
+    supabaseRequest('users_profile?select=teacher_id,full_name'),
+  ]);
+  const profileByName = {};
+  (Array.isArray(profiles) ? profiles : []).forEach(p => {
+    const key = _normalizeName(p.full_name);
+    if (key) profileByName[key] = p.teacher_id;
+  });
+  const out = {};
+  shortnames.forEach(sn => {
+    const entry = (directory || []).find(d => d.shortname.toLowerCase() === String(sn || '').trim().toLowerCase());
+    const fullNameKey = entry ? _normalizeName(entry.fullName) : '';
+    out[sn] = fullNameKey ? (profileByName[fullNameKey] || null) : null;
+  });
+  return out;
+}
+
+// Shared by getTodayRoutineBoard/getArchivedAdjustmentDay/getSubstituteOptions/
+// submitClassAdjustment — resolves one day's board (today, when dateStr is
+// null, meaning "the most recently set-up day for this section", or a
+// specific past date) by joining the published weekly routine
+// (routine_slots, for that date's weekday) with whatever substitutions
+// exist for that one day (routine_adjustments) — no physical snapshot is
+// ever kept, which is also what makes a past date "the archive" for free.
+async function _buildRoutineBoard(sectionKey, dateStr) {
+  let dayRow;
+  if (dateStr) {
+    const rows = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&adjustment_date=eq.${dateStr}&select=*`);
+    dayRow = Array.isArray(rows) && rows[0];
+    if (!dayRow) return { error: 'Could not find that date in the archive.' };
+  } else {
+    const rows = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&select=*&order=adjustment_date.desc&limit=1`);
+    dayRow = Array.isArray(rows) && rows[0];
+    if (!dayRow) return { error: 'This section has not been set up yet. Use "Setup New Day".' };
+  }
+
+  const dayIdx = WEEKDAYS.indexOf(dayRow.weekday);
+  const [slotsRes, adjRes] = await Promise.all([
+    supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&day_of_week=eq.${dayIdx}&select=*`),
+    supabaseRequest(`routine_adjustments?day_id=eq.${dayRow.id}&select=*`),
+  ]);
+  const slots = Array.isArray(slotsRes) ? slotsRes : [];
+  const adjustments = Array.isArray(adjRes) ? adjRes : [];
+
+  // Flatten routine_slots' co-teacher arrays into one row per shortname,
+  // same shape the old Sheet's Name+period columns had ("Class;Subject").
+  const byTeacher = {};
+  slots.forEach(slot => {
+    const shortnames = slot.teacher_shortnames || [];
+    const subjParts = String(slot.subject || '').split('/').map(s => s.trim());
+    const oneToOne = subjParts.length === shortnames.length;
+    shortnames.forEach((sn, i) => {
+      byTeacher[sn] = byTeacher[sn] || {};
+      const subj = oneToOne ? subjParts[i] : (slot.subject || '');
+      byTeacher[sn][slot.period_label] = { class: slot.class_name, subject: subj };
+    });
+  });
+
+  const adjByAbsent = {};     // "shortname|period" -> adjustment row
+  const adjBySubPeriod = {};  // substitute shortname -> { period: adjustment row }
+  adjustments.forEach(a => {
+    adjByAbsent[a.absent_teacher_shortname.toLowerCase() + '|' + a.period_label] = a;
+    adjBySubPeriod[a.substitute_teacher_shortname] = adjBySubPeriod[a.substitute_teacher_shortname] || {};
+    adjBySubPeriod[a.substitute_teacher_shortname][a.period_label] = a;
+  });
+
+  const allShortnames = new Set([...Object.keys(byTeacher), ...Object.keys(adjBySubPeriod)]);
+  const rows = [];
+  allShortnames.forEach(sn => {
+    const periods = {};
+    let adjustedCount = 0, gottenCount = 0;
+    PERIOD_LABELS.forEach(p => {
+      const absentAdj = adjByAbsent[sn.toLowerCase() + '|' + p];
+      if (absentAdj) { periods[p] = absentAdj.substitute_teacher_shortname; adjustedCount++; return; }
+      const subAdj = (adjBySubPeriod[sn] || {})[p];
+      const normal = (byTeacher[sn] || {})[p];
+      if (subAdj && !normal) {
+        periods[p] = `${subAdj.original_class_name};${subAdj.original_subject} (${subAdj.absent_teacher_shortname})`;
+        gottenCount++;
+        return;
+      }
+      periods[p] = normal ? `${normal.class};${normal.subject}` : '';
+    });
+    rows.push({ shortname: sn, periods, adjustedCount, gottenCount });
+  });
+
+  const adjustmentsList = adjustments.map(a => ({
+    shortname: a.absent_teacher_shortname, period: a.period_label,
+    originalClass: `${a.original_class_name};${a.original_subject}`,
+    coveredBy: a.substitute_teacher_shortname,
+  }));
+
+  return {
+    dateLabel: dayRow.adjustment_date, isoDate: dayRow.adjustment_date, weekday: dayRow.weekday,
+    periods: PERIOD_LABELS, rows, adjustments: adjustmentsList,
+  };
+}
+
 // Best-effort — an adjustment having gone through is the important part, so a
 // notification lookup/insert failure is logged and swallowed, never thrown.
 async function _notifyAdjustment({ originalShortname, substituteShortname, periodLabel, oldValue }) {
@@ -3379,282 +3484,206 @@ const handlers = {
     return out;
   },
 
-  // Full week routine for one teacher, from the "Classes" master sheet.
+  // Full week routine for one teacher — Postgres-backed (teacher_staff.
+  // routine_slots), replacing the old "Classes" master-sheet read. Same
+  // {periods, days} shape the frontend (_loadMyRoutinePeriods/
+  // _openWeeklyRoutineModal) already expects, so no frontend change was
+  // needed to switch backends. shortname -> teacher_id is re-resolved fresh
+  // every call (not read off routine_slots' own stored teacher_ids blindly)
+  // so a teacher renamed/re-shortnamed since the last publish still matches.
   async getWeeklyRoutine([sectionKey, shortname]) {
-    const cfg = await _getRoutineSectionConfig(sectionKey);
-    if (!cfg.routineSheetId) return { error: 'This section has not been set up yet. Ask an Admin to configure it in System > Routine Settings.' };
-    const rows = await _fetchSheetRows(cfg.routineSheetId, { name: 'Classes' });
-    const headerIdx = rows.findIndex(r => r.some(c => String(c).trim() === 'Name'));
-    if (headerIdx < 0) return { error: 'Could not read Classes sheet header' };
-    const header = rows[headerIdx];
-    const nameIdx = header.findIndex(c => String(c).trim() === 'Name');
-    const weekdayIdx = _findWeekdayCol(header);
-    const periodCols = _findPeriodCols(header);
-    const target = String(shortname || '').trim().toLowerCase();
+    const target = String(shortname || '').trim();
+    if (!target) return { periods: PERIOD_LABELS, days: {} };
+    const resolved = await _resolveShortnamesForSection(sectionKey, [target]);
+    const teacherId = resolved[target];
+    if (!teacherId) return { periods: PERIOD_LABELS, days: {} }; // not an error -- just nothing published/matched for them yet
+    const rows = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&teacher_ids=cs.{${encodeURIComponent(teacherId)}}&select=*`);
     const days = {};
-    for (let i = headerIdx + 1; i < rows.length; i++) {
-      const r = rows[i];
-      if (!r || r.length < 2) continue;
-      const wd = weekdayIdx >= 0 ? String(r[weekdayIdx] || '').trim() : '';
-      const name = String(r[nameIdx] || '').trim();
-      if (!wd || !name || name.toLowerCase() !== target) continue;
-      days[wd] = days[wd] || {};
-      periodCols.forEach(pc => { days[wd][pc.label] = String(r[pc.idx] || '').trim(); });
-    }
-    return { periods: periodCols.map(p => p.label), days };
+    (Array.isArray(rows) ? rows : []).forEach(r => {
+      const dayName = WEEKDAYS[r.day_of_week];
+      if (!dayName) return;
+      days[dayName] = days[dayName] || {};
+      // This teacher's own subject out of a co-taught cell: a 1-to-1 split
+      // (same count of '/' parts in teacher_shortnames and subject) picks
+      // their own slice; otherwise the whole subject text is shared as-is
+      // (same rule the Routine Printer's Personal Routine print already uses).
+      const idx = (r.teacher_ids || []).indexOf(teacherId);
+      const subjParts = String(r.subject || '').split('/').map(s => s.trim());
+      const oneToOne = subjParts.length === (r.teacher_ids || []).length;
+      const subj = (oneToOne && idx >= 0) ? subjParts[idx] : (r.subject || '');
+      days[dayName][r.period_label] = r.class_name + (subj ? ' — ' + subj : '');
+    });
+    return { periods: PERIOD_LABELS, days };
   },
 
-  // Today's live schedule ("Selected" sheet) + derived adjustments (diffed
-  // against the matching weekday's master "Classes" routine — a cell that no
-  // longer matches the master and contains no ";" is a swapped-in substitute).
-  async getTodayRoutineBoard([sectionKey]) {
-    const cfg = await _getRoutineSectionConfig(sectionKey);
-    if (!cfg.routineSheetId) return { error: 'This section has not been set up yet. Ask an Admin to configure it in System > Routine Settings.' };
-    const rows = await _fetchSheetRows(cfg.routineSheetId, { name: 'Selected' });
-    const headerIdx = rows.findIndex(r => r.some(c => String(c).trim() === 'Name'));
-    if (headerIdx < 0) return { error: 'Could not read Selected sheet' };
-    const header = rows[headerIdx];
-    const nameIdx = header.findIndex(c => String(c).trim() === 'Name');
-    const periodCols = _findPeriodCols(header);
-    const meta = rows[0] || [];
-    const weekday = meta.find(c => WEEKDAYS.includes(String(c).trim())) || '';
-    const dateLabel = meta.find(c => /\d{4}/.test(String(c)) && !WEEKDAYS.includes(String(c).trim())) || '';
+  // Admin/Cord-only: parses already happened client-side (Routine module's
+  // "Print Routines" tool) -- this takes the SAME parsed {className,
+  // teacherCells[56], subjectCells[56]}[] rows, resolves every teacher
+  // shortname against this section's own directory, and replaces that
+  // section's whole routine_slots in one shot (delete-then-bulk-insert, not
+  // a merge -- a stale slot from a dropped class/period must not linger).
+  async publishRoutineImport([userId, payload]) {
+    if (!(await _isCordOrAdmin(userId))) return { success: false, message: 'Only an Admin/Cord can publish a routine.' };
+    const section = ROUTINE_SECTIONS.includes(payload && payload.section) ? payload.section : null;
+    if (!section) return { success: false, message: 'Pick a section (School/College/Honours).' };
+    const rows = Array.isArray(payload && payload.rows) ? payload.rows : [];
+    if (!rows.length) return { success: false, message: 'No parsed rows to publish.' };
 
-    // Master routine for the same weekday, keyed by shortname, for diffing
-    const classesRows = await _fetchSheetRows(cfg.routineSheetId, { name: 'Classes' });
-    const cHeaderIdx = classesRows.findIndex(r => r.some(c => String(c).trim() === 'Name'));
-    const cHeader = classesRows[cHeaderIdx] || [];
-    const cNameIdx = cHeader.findIndex(c => String(c).trim() === 'Name');
-    const cWeekdayIdx = _findWeekdayCol(cHeader);
-    const cPeriodCols = _findPeriodCols(cHeader);
-    const masterByName = {};
-    for (let i = cHeaderIdx + 1; i < classesRows.length; i++) {
-      const r = classesRows[i];
-      const wd = cWeekdayIdx >= 0 ? String(r[cWeekdayIdx] || '').trim() : '';
-      if (wd !== weekday) continue;
-      const nm = String(r[cNameIdx] || '').trim();
-      if (!nm) continue;
-      masterByName[nm] = masterByName[nm] || {};
-      cPeriodCols.forEach(pc => { masterByName[nm][pc.label] = String(r[pc.idx] || '').trim(); });
-    }
-
-    const periodColNumbers = {};
-    periodCols.forEach(pc => { periodColNumbers[pc.label] = pc.idx + 1; });
-
-    // Trailing summary columns: "...,7th,<scheduled count>,<gotten count>,Adjusted"
-    // — "Adjusted" is the only labeled one; gotten is the column right before it.
-    const adjustedColIdx = header.findIndex(h => String(h).trim() === 'Adjusted');
-    const gottenColIdx = adjustedColIdx >= 0 ? adjustedColIdx - 1 : -1;
-
-    const dataRows = [];
-    const adjustments = [];
-    for (let i = headerIdx + 1; i < rows.length; i++) {
-      const r = rows[i];
-      const name = String(r[nameIdx] || '').trim();
-      if (!name) continue;
-      const periods = {};
-      periodCols.forEach(pc => {
-        const val = String(r[pc.idx] || '').trim();
-        periods[pc.label] = val;
-        const original = (masterByName[name] || {})[pc.label] || '';
-        // A substitute's OWN cell gets annotated by the sheet's write logic as
-        // "<classSubject> (<originalTeacher>)" — e.g. "IX-BS-EV; Accounting (SR)".
-        // That's the flip side of the same adjustment, not a second one, so it
-        // must be excluded here. Semicolon-presence alone isn't reliable (one
-        // master-routine cell uses a comma instead), so also match the trailing
-        // "(Name)" annotation pattern directly.
-        const isAnnotatedBySomeoneElse = /\([^()]+\)\s*$/.test(val);
-        if (val && !val.includes(';') && !isAnnotatedBySomeoneElse && val !== original) {
-          adjustments.push({ shortname: name, period: pc.label, originalClass: original, coveredBy: val });
-        }
+    const allShortnames = new Set();
+    rows.forEach(row => {
+      (row.teacherCells || []).forEach(cell => {
+        String(cell || '').split('/').map(s => s.trim()).filter(Boolean).forEach(sn => allShortnames.add(sn));
       });
-      const adjustedCount = adjustedColIdx >= 0 ? parseInt(r[adjustedColIdx], 10) || 0 : 0;
-      const gottenCount = gottenColIdx >= 0 ? parseInt(r[gottenColIdx], 10) || 0 : 0;
-      dataRows.push({ shortname: name, sheetRow: i + 1, periods, adjustedCount, gottenCount });
+    });
+    const resolved = await _resolveShortnamesForSection(section, Array.from(allShortnames));
+
+    const slots = [];
+    const unmatched = new Set();
+    rows.forEach(row => {
+      const nameParts = String(row.className || '').split('-');
+      const grade = nameParts[0] || '';
+      const version = nameParts.slice(1).join('-');
+      for (let d = 0; d < 7; d++) {
+        for (let p = 0; p < 8; p++) {
+          const idx = d * 8 + p;
+          const teacherCell = String((row.teacherCells || [])[idx] || '').trim();
+          if (!teacherCell) continue;
+          const subjectCell = String((row.subjectCells || [])[idx] || '').trim();
+          const shortnames = teacherCell.split('/').map(s => s.trim()).filter(Boolean);
+          const teacherIds = shortnames.map(sn => {
+            const id = resolved[sn];
+            if (!id) unmatched.add(sn);
+            return id || '';
+          });
+          slots.push({
+            section, class_name: row.className, grade, version,
+            day_of_week: d, period_idx: p, period_label: PERIOD_LABELS[p],
+            teacher_shortnames: shortnames, teacher_ids: teacherIds, subject: subjectCell,
+          });
+        }
+      }
+    });
+
+    const delRes = await supabaseRequest(`routine_slots?section=eq.${section}`, 'DELETE', null, 20000);
+    if (delRes && delRes.error) return { success: false, message: 'Could not clear the old routine: ' + (delRes.details || delRes.error) };
+    const CHUNK = 500;
+    for (let i = 0; i < slots.length; i += CHUNK) {
+      const res = await supabaseRequest('routine_slots', 'POST', slots.slice(i, i + CHUNK), 20000);
+      if (res && res.error) return { success: false, message: 'Publish failed partway through (some rows may be missing): ' + (res.details || res.error) };
     }
-
-    const parsedDate = dateLabel ? new Date(dateLabel) : null;
-    const isoDate = parsedDate && !isNaN(parsedDate) ? parsedDate.toISOString().slice(0, 10) : '';
-
-    return { dateLabel, isoDate, weekday, periods: periodCols.map(p => p.label), periodColNumbers, rows: dataRows, adjustments };
+    const matchedTeacherIds = new Set();
+    slots.forEach(s => s.teacher_ids.forEach(id => { if (id) matchedTeacherIds.add(id); }));
+    await supabaseRequest('routine_imports', 'POST', {
+      section, imported_by: userId, row_count: rows.length,
+      matched_teacher_count: matchedTeacherIds.size, unmatched_shortnames: Array.from(unmatched),
+    });
+    return { success: true, matched_teacher_count: matchedTeacherIds.size, unmatched_shortnames: Array.from(unmatched) };
   },
 
-  // Free-teacher candidates for a given period, from the "Dropdown" sheet —
-  // values are passed through byte-for-byte, matching what a human picking
-  // from the same in-sheet dropdown would produce.
+  // Today's (or any past, i.e. "archive") live schedule + derived
+  // adjustments — Postgres-backed (teacher_staff.routine_adjustment_days +
+  // routine_adjustments), replacing the old "Selected" sheet. No physical
+  // copy/snapshot is kept: the base schedule is resolved LIVE from
+  // routine_slots for that day's weekday, with any routine_adjustments rows
+  // overlaid on top — which is also what makes a past date "the archive"
+  // with no separate table (see getArchivedAdjustmentDay below).
+  async getTodayRoutineBoard([sectionKey]) {
+    return _buildRoutineBoard(sectionKey, null);
+  },
+
+  // One past day's board — same {periods, rows, adjustments, isoDate,
+  // weekday} shape as getTodayRoutineBoard, since it's the exact same query
+  // against a specific date instead of "whichever day was set up last".
+  async getArchivedAdjustmentDay([sectionKey, dateStr]) {
+    if (!dateStr) return { error: 'No date given.' };
+    return _buildRoutineBoard(sectionKey, dateStr);
+  },
+
+  // List of every date this section has ever been "set up" for — newest
+  // first. Replaces the old Archive sheet's per-day blocks; there's nothing
+  // further to parse per entry since getArchivedAdjustmentDay resolves the
+  // actual board live from routine_slots + routine_adjustments.
+  async getArchivedAdjustmentDaysIndex([sectionKey]) {
+    const rows = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&select=adjustment_date,weekday&order=adjustment_date.desc`);
+    return (Array.isArray(rows) ? rows : []).map(r => ({ date: r.adjustment_date, dateLabel: r.adjustment_date, weekday: r.weekday }));
+  },
+
+  // Free-teacher candidates for a given period = every shortname in this
+  // section's directory that has no class (and isn't already covering
+  // someone else's) at that exact period in today's board.
   async getSubstituteOptions([sectionKey, periodLabel]) {
-    const cfg = await _getRoutineSectionConfig(sectionKey);
-    if (!cfg.routineSheetId) return [];
-    const rows = await _fetchSheetRows(cfg.routineSheetId, { name: 'Dropdown' });
-    const header = rows[0] || [];
-    const idx = header.findIndex(h => String(h).trim().toLowerCase() === String(periodLabel || '').trim().toLowerCase());
-    if (idx < 0) return [];
-    const opts = [];
-    for (let i = 1; i < rows.length; i++) {
-      const v = String(rows[i][idx] || '').trim();
-      if (v) opts.push(v);
-    }
-    return opts;
+    const board = await _buildRoutineBoard(sectionKey, null);
+    if (board.error) return [];
+    const busy = new Set();
+    (board.rows || []).forEach(r => { if (r.periods[periodLabel]) busy.add(r.shortname.toLowerCase()); });
+    const directory = await handlers.getRoutineDirectory([sectionKey]);
+    return (Array.isArray(directory) ? directory : [])
+      .map(d => d.shortname)
+      .filter(sn => !busy.has(String(sn).trim().toLowerCase()))
+      .sort();
   },
 
-  // Reassign one period to a substitute — Cord/Admin only (checked server-side).
-  // Delegates the actual sheet mutation to the existing, already-live Apps
-  // Script web app so both the Kodular app and this portal share one code path.
+  // Reassign one period to a substitute — Cord/Admin only. Postgres-backed:
+  // one INSERT into routine_adjustments for today's set-up day, instead of
+  // writing a Sheet cell through the (now-retired) Apps Script web app.
   async submitClassAdjustment([sectionKey, callerId, teacherShortname, periodLabel, substituteValue]) {
     if (!(await _isCordOrAdmin(callerId))) return { success: false, message: 'Not authorized to make adjustments.' };
-    const cfg = await _getRoutineSectionConfig(sectionKey);
-    if (!cfg.routineSheetId || !cfg.gasUrl) return { success: false, message: 'This section has not been set up yet. Ask an Admin to configure it in System > Routine Settings.' };
-    const board = await handlers.getTodayRoutineBoard([sectionKey]);
+    const board = await _buildRoutineBoard(sectionKey, null);
     if (board.error) return { success: false, message: board.error };
     const row = board.rows.find(r => r.shortname.toLowerCase() === String(teacherShortname || '').trim().toLowerCase());
     if (!row) return { success: false, message: `Could not find ${teacherShortname} in today's schedule.` };
-    const col = board.periodColNumbers[periodLabel];
-    if (!col) return { success: false, message: 'Unknown period.' };
+    const current = row.periods[periodLabel] || '';
+    if (!current.includes(';')) return { success: false, message: `${teacherShortname} is already covered by ${current}` };
+    const [origClass, origSubject] = current.split(';');
 
     // Defensive: strip any load-info annotation (e.g. "MMU (1,1,0, L./PS: 0)")
-    // down to the bare shortname — the sheet's real cells never carry that
-    // annotation, and sending it verbatim doesn't match anything on the Apps
-    // Script side, which silently no-ops while still reporting "success".
+    // down to the bare shortname, matching the Dropdown-era behavior.
     const sto = String(substituteValue || '').split(' (')[0].trim();
     if (!sto) return { success: false, message: 'No substitute selected.' };
 
-    const gasRes = await _callRoutineGas(cfg.gasUrl, { action: 'write', row1: row.sheetRow, col, sto });
-    if (!gasRes.ok) return { success: false, message: gasRes.text || 'Write request failed.' };
+    const dayRows = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&adjustment_date=eq.${board.isoDate}&select=id`);
+    const dayId = Array.isArray(dayRows) && dayRows[0] && dayRows[0].id;
+    if (!dayId) return { success: false, message: "Could not resolve today's set-up day — try Setup New Day again." };
 
-    // The Apps Script endpoint returns a generic success message even when its
-    // internal logic silently does nothing — verify the cell actually changed
-    // before reporting success back to the client.
-    const verifyBoard = await handlers.getTodayRoutineBoard([sectionKey]);
-    const verifyRow = !verifyBoard.error && (verifyBoard.rows || []).find(r => r.shortname.toLowerCase() === row.shortname.toLowerCase());
-    const newVal = verifyRow ? String(verifyRow.periods[periodLabel] || '').trim() : '';
-    if (newVal.toLowerCase() === sto.toLowerCase()) {
-      const oldValue = row.periods[periodLabel];
-      await _notifyAdjustment({ originalShortname: row.shortname, substituteShortname: sto, periodLabel, oldValue });
-      return { success: true, message: gasRes.text, oldValue };
-    }
-    return { success: false, message: `The sheet did not update as expected (cell still shows "${newVal}"). Please try again.` };
+    const res = await supabaseRequest('routine_adjustments', 'POST', {
+      day_id: dayId, absent_teacher_shortname: row.shortname, period_label: periodLabel,
+      original_class_name: (origClass || '').trim(), original_subject: (origSubject || '').trim(),
+      substitute_teacher_shortname: sto, created_by: callerId,
+    });
+    if (res && res.error) return { success: false, message: res.details || res.error };
+    await _notifyAdjustment({ originalShortname: row.shortname, substituteShortname: sto, periodLabel, oldValue: current });
+    return { success: true, message: 'Adjustment saved.', oldValue: current };
   },
 
-  // Seed today's "Selected" sheet from the master "Classes" routine — Cord/Admin only.
-  // A full reseed can legitimately take a few minutes on the Apps Script
-  // side. 50s leaves this function's own maxDuration (60s, see top of file)
-  // enough headroom to still return cleanly instead of being hard-killed by
-  // the platform — if the upstream call is still running past that, this
-  // reports "pending" rather than a hard failure; the client then polls
-  // getTodayRoutineBoard for the real outcome (see _confirmDailySetup).
+  // "Seed" today's working day — Postgres-backed, this now only records
+  // which date/weekday is "active" (routine_adjustment_days), since the
+  // actual schedule is always resolved live from routine_slots; nothing to
+  // physically copy, so this is near-instant (no more "pending"/polling
+  // case — kept success/message-only for the existing client contract).
+  // Idempotent: re-running it for an already-set-up date is a no-op that
+  // still reports success, never wiping that day's existing adjustments.
   async runDailyRoutineSetup([sectionKey, callerId, dateStr]) {
     if (!(await _isCordOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
-    const cfg = await _getRoutineSectionConfig(sectionKey);
-    if (!cfg.gasUrl) return { success: false, message: 'This section has not been set up yet. Ask an Admin to configure it in System > Routine Settings.' };
-    const gasRes = await _callRoutineGas(cfg.gasUrl, { action: 'setup', date: dateStr }, 50000);
-    if (gasRes.timedOut) return { success: null, pending: true, message: 'Still working — a full day reseed can take a few minutes.' };
-    return { success: gasRes.ok, message: gasRes.text };
+    const date = dateStr || new Date().toISOString().slice(0, 10);
+    const d = new Date(date + 'T00:00:00');
+    if (isNaN(d)) return { success: false, message: 'Invalid date.' };
+    const weekday = WEEKDAYS[d.getDay()];
+    const existing = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&adjustment_date=eq.${date}&select=id`);
+    if (Array.isArray(existing) && existing.length) return { success: true, message: 'Already set up for this date.' };
+    const res = await supabaseRequest('routine_adjustment_days', 'POST', { section: sectionKey, adjustment_date: date, weekday, setup_by: callerId });
+    if (res && res.error) return { success: false, message: res.details || res.error };
+    return { success: true, message: 'Day set up.' };
   },
 
-  // Render today's adjustment notice as PDF — Cord/Admin only (generation has cost).
-  async generateAdjustmentPdf([sectionKey, callerId]) {
-    if (!(await _isCordOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
-    const cfg = await _getRoutineSectionConfig(sectionKey);
-    if (!cfg.gasUrl) return { success: false, message: 'This section has not been set up yet. Ask an Admin to configure it in System > Routine Settings.' };
-    const gasRes = await _callRoutineGas(cfg.gasUrl, { action: 'pdf' });
-    return { success: gasRes.ok && !!gasRes.text, url: gasRes.text };
-  },
-
-  // Full history of generated adjustment PDFs (read-only) — the sheet
-  // prepends each new entry above row 2 (see appscript.gs), so rows are
-  // already newest-first; no sorting needed. Each "PDF Name" cell encodes
-  // two dates as one string, e.g.
-  //   "Thu Jul 2, 2026,(PDF Created: Jul 5, 2026, 11:08 pm).pdf"
-  // — the adjustment date the notice covers, and when it was generated —
-  // split apart here so the UI doesn't have to parse it.
-  async getAdjustmentPdfHistory([sectionKey]) {
-    const cfg = await _getRoutineSectionConfig(sectionKey);
-    if (!cfg.routineSheetId) return [];
-    const rows = await _fetchSheetRows(cfg.routineSheetId, { name: 'Adjustment link' });
-    if (rows.length < 2) return [];
-    const header = rows[0];
-    const nameIdx = header.findIndex(h => String(h).trim() === 'PDF Name');
-    const urlIdx = header.findIndex(h => String(h).trim() === 'Download Link');
-    const statusIdx = header.findIndex(h => String(h).trim() === 'Status');
-    const out = [];
-    for (let i = 1; i < rows.length; i++) {
-      const r = rows[i];
-      const name = String(r[nameIdx] || '').trim();
-      const url = String(r[urlIdx] || '').trim();
-      if (!name || !url) continue;
-      const m = name.match(/^(.*?),?\s*\(PDF Created:\s*(.*?)\)\.pdf$/i);
-      out.push({
-        name,
-        url,
-        status: String(r[statusIdx] || '').trim(),
-        adjustmentDateLabel: m ? m[1].trim() : name.replace(/\.pdf$/i, ''),
-        createdLabel: m ? m[2].trim() : '',
-      });
-    }
-    return out;
-  },
-
-  // ── ROUTINE ARCHIVE (read-only browser) ─────────────────────────────────────
-  // A tab already maintained automatically by the school's existing Apps
-  // Script/Kodular system — NOT written by this app. Same column shape as
-  // getTodayRoutineBoard's "Selected" sheet (Name + period columns), but with
-  // many past days stacked one after another in the same tab, each day's
-  // block preceded by a date/weekday header row. We only ever read it.
-
-  // Fast pass: just the list of {date, weekday} blocks present, newest data
-  // first as found — no full per-day parse, mirrors getAdjustmentPdfHistory's
-  // list-first pattern so opening the browser doesn't parse the whole tab.
-  async getArchivedAdjustmentDaysIndex([sectionKey]) {
-    const cfg = await _getRoutineSectionConfig(sectionKey);
-    if (!cfg.archiveSheetId) return [];
-    const rows = await _fetchSheetRows(cfg.archiveSheetId, { gid: cfg.archiveGid, name: 'Sheet1' });
-    const days = [];
-    for (const r of rows) {
-      const dateCell = String((r || [])[0] || '').trim();
-      const m = dateCell.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-      if (!m) continue;
-      const weekday = String(r[1] || r[2] || '').trim();
-      days.push({ date: `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, dateLabel: dateCell, weekday });
-    }
-    return days;
-  },
-
-  // One day's block of teacher rows from the archive tab, same {periods,
-  // rows} shape as getTodayRoutineBoard so the client can reuse the same
-  // rendering it already has for today's board.
-  async getArchivedAdjustmentDay([sectionKey, dateStr]) {
-    const cfg = await _getRoutineSectionConfig(sectionKey);
-    if (!cfg.archiveSheetId) return { error: 'This section has no archive configured.' };
-    const rows = await _fetchSheetRows(cfg.archiveSheetId, { gid: cfg.archiveGid, name: 'Sheet1' });
-    // Find the header row nearest above the matching date block — the "Name"/
-    // period-column header repeats before every day's block in this sheet
-    // (confirmed against the live example), not just once at the very top.
-    let headerRow = null, headerIdx = -1, blockStart = -1;
-    for (let i = 0; i < rows.length; i++) {
-      const r = rows[i] || [];
-      if (r.some(c => String(c).trim() === 'Name')) { headerRow = r; headerIdx = i; }
-      const dateCell = String(r[0] || '').trim();
-      const m = dateCell.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-      if (m) {
-        const iso = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-        if (iso === dateStr) { blockStart = i; break; }
-      }
-    }
-    if (blockStart < 0 || !headerRow) return { error: 'Could not find that date in the archive.' };
-    const nameIdx = headerRow.findIndex(c => String(c).trim() === 'Name');
-    const periodCols = _findPeriodCols(headerRow);
-    const dataRows = [];
-    for (let i = blockStart + 1; i < rows.length; i++) {
-      const r = rows[i] || [];
-      const dateCell = String(r[0] || '').trim();
-      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(dateCell)) break; // next day's block starts here
-      const name = String(r[nameIdx] || '').trim();
-      if (!name) continue;
-      const periods = {};
-      periodCols.forEach(pc => { periods[pc.label] = String(r[pc.idx] || '').trim(); });
-      dataRows.push({ shortname: name, periods });
-    }
-    return { periods: periodCols.map(p => p.label), rows: dataRows };
+  // PDF generation (Drive-hosted, via the now-retired Apps Script) is
+  // replaced by a direct client-side print (_printAdjustmentsList, reusing
+  // _gfOpenPrintWindow the same way the Routine Printer already does) — no
+  // server action needed for that anymore. getAdjustmentPdfHistory has
+  // nothing to browse in the new model (no persisted files), so it's left
+  // in place returning empty rather than removed, in case anything still
+  // calls it.
+  async getAdjustmentPdfHistory() {
+    return [];
   },
 
   // ── STUDENT TAB DATA (delegated access) ──────────────────────────────────────

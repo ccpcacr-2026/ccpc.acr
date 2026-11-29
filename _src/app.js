@@ -2618,6 +2618,9 @@ let allStaffCache = [];
           <button id="routineTopTabAdjust" onclick="_setRoutineTopTab('adjust')" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all">
             <i data-lucide="arrow-left-right" class="h-3.5 w-3.5"></i> Adjustment Board
           </button>
+          <button onclick="_rbOpenRoutinePrintTool()" title="Paste the weekly routine CSV export and print formatted Class/Personal Teacher Routines" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all bg-white border border-slate-200 text-slate-500 hover:bg-slate-50">
+            <i data-lucide="printer" class="h-3.5 w-3.5"></i> Print Routines
+          </button>
         </div>` : ''}
 
         <div id="routineMyPanel" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 space-y-4">
@@ -2671,8 +2674,7 @@ let allStaffCache = [];
               <p id="routineAdjustDateLabel" class="text-xs font-bold text-slate-400 mt-0.5"></p>
             </div>
             <div class="flex gap-2 shrink-0">
-              <button onclick="_generateAdjustmentPdf()" title="Export PDF" class="p-2.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"><i data-lucide="download" class="h-3.5 w-3.5"></i></button>
-              <button onclick="_openPdfHistoryModal()" title="PDF History" class="p-2.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"><i data-lucide="history" class="h-3.5 w-3.5"></i></button>
+              <button onclick="_printAdjustmentsList()" title="Print" class="p-2.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"><i data-lucide="printer" class="h-3.5 w-3.5"></i></button>
             </div>
           </div>
           <div class="flex gap-2">
@@ -3398,17 +3400,271 @@ let allStaffCache = [];
     }).withFailureHandler(retryOrGiveUp).getTodayRoutineBoard(_routineSection);
   }
 
-  function _generateAdjustmentPdf() {
+  // Replaces the old Drive-hosted PDF (generated via the now-retired Apps
+  // Script backend) with a direct client-side print — same visual the
+  // on-screen "Today's Adj." list already renders (_renderAdjustmentsList),
+  // reused here rather than building a second HTML template for the same data.
+  function _printAdjustmentsList() {
+    const board = _routineBoardCache;
+    if (!board || board.error) { showToast("No adjustment board loaded yet", 'error'); return; }
+    const adj = board.adjustments || [];
+    const html = `
+      <div style="text-align:center;font-weight:900;font-size:14pt;margin-bottom:4pt;">${_escHtml(MPO_INSTITUTION_NAME)}</div>
+      <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;">Adjustment Date: ${_escHtml(_formatRoutineDate(board.isoDate) || board.dateLabel || '')} (${_escHtml(board.weekday || '')})</div>
+      <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;margin-bottom:10pt;">Total Adjustments: ${adj.length}</div>
+      <table style="width:100%;border-collapse:collapse;font-size:10pt;">
+        <thead><tr><th style="border:1px solid #000;padding:3px 6px;">#</th><th style="border:1px solid #000;padding:3px 6px;">Teacher</th><th style="border:1px solid #000;padding:3px 6px;">Period &amp; Class</th><th style="border:1px solid #000;padding:3px 6px;">Covered By</th></tr></thead>
+        <tbody>${adj.length ? adj.map((a, i) => `
+          <tr>
+            <td style="border:1px solid #000;padding:3px 6px;text-align:center;">${i + 1}</td>
+            <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:900;">${_escHtml(a.shortname)}</td>
+            <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(a.period)} &middot; ${_escHtml(a.originalClass)}</td>
+            <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:900;">${_escHtml(a.coveredBy)}</td>
+          </tr>`).join('') : '<tr><td colspan="4" style="border:1px solid #000;padding:8px;text-align:center;color:#888;">No adjustments today</td></tr>'}</tbody>
+      </table>`;
+    _gfOpenPrintWindow('Adjustment Notice', html, 'table{border-collapse:collapse;} td,th{border:1px solid #000;}');
+  }
+
+  // ════════════════════════════════════════════════════════════════════════
+  //  CLASS / PERSONAL TEACHER ROUTINE PRINTER — a standalone, stateless
+  //  paste-CSV-and-print tool, deliberately NOT wired into the rest of the
+  //  Routine module's own data (that's 100% a Google Sheet/Apps Script
+  //  backend this app only proxies — there is no Postgres table that
+  //  stores day+period+class+teacher+subject assignments to read from
+  //  instead). Input is the 57-column weekly routine export: col 0 =
+  //  class name, cols 1..56 = 7 days (Sun..Sat) x 8 periods, two rows per
+  //  class (Teacher row, then Subject row directly beneath it, col 0 blank
+  //  on that second row).
+  // ════════════════════════════════════════════════════════════════════════
+  let _rbRoutineRows = [];
+  const RB_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const RB_GRADE_LADDER = ['NUR', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+  const RB_PERSONAL_LABELS = ['1st', '2nd', '3rd', '4th/junior tiffin', '4th/senior tiffin', '5th', '6th', '7th'];
+
+  function _rbCellIndex(dayIdx, periodIdx) { return dayIdx * 8 + periodIdx; }
+
+  // Minimal quoted-CSV line splitter (handles a comma or a doubled "" inside
+  // a quoted field) -- Google Sheets' own CSV export quotes any cell whose
+  // text contains a comma, so a plain .split(',') would misparse those.
+  function _rbParseCsvLine(line) {
+    const out = []; let cur = ''; let inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (inQ) {
+        if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else inQ = false; }
+        else cur += ch;
+      } else if (ch === '"') inQ = true;
+      else if (ch === ',') { out.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+  function _rbParseRoutineCsv(text) {
+    const lines = text.split(/\r\n|\r|\n/).filter(l => l.trim() !== '');
+    if (!lines.length) return [];
+    let startIdx = 0;
+    if (/^class$/i.test((_rbParseCsvLine(lines[0])[0] || '').trim())) startIdx = 1; // skip an optional header row
+    const rows = [];
+    for (let i = startIdx; i + 1 < lines.length; i += 2) {
+      const teacherCells = _rbParseCsvLine(lines[i]);
+      const subjectCells = _rbParseCsvLine(lines[i + 1]);
+      const className = (teacherCells[0] || '').trim();
+      if (!className) continue;
+      rows.push({ className, teacherCells: teacherCells.slice(1, 57), subjectCells: subjectCells.slice(1, 57) });
+    }
+    return rows;
+  }
+
+  // "III-A" -> {grade:'III', version:'A'}; "IX-BS-EV" -> {grade:'IX', version:'BS-EV'}
+  function _rbParseClassName(className) {
+    const parts = String(className).split('-');
+    return { grade: parts[0], version: parts.slice(1).join('-') };
+  }
+  function _rbClassGroup(grade) {
+    const idx = RB_GRADE_LADDER.indexOf(grade);
+    if (idx < 0) return null;
+    if (idx <= 2) return 'nur_ii';  // NUR, I, II
+    if (idx <= 5) return 'iii_v';   // III, IV, V
+    return 'vi_x';                 // VI..X
+  }
+  // NUR-II & III-V: A,B = Bangla; C,D,E = English. VI-VIII: A,B,C = Bangla;
+  // D,E = English. IX-X: A,B,BS-B = Bangla; C,D,BS-EV = English.
+  function _rbVersionLabel(grade, version) {
+    const idx = RB_GRADE_LADDER.indexOf(grade);
+    if (idx < 0) return '';
+    if (idx <= 5) return ['A', 'B'].includes(version) ? 'Bangla' : 'English';
+    if (idx <= 8) return ['A', 'B', 'C'].includes(version) ? 'Bangla' : 'English';
+    return ['A', 'B', 'BS-B'].includes(version) ? 'Bangla' : 'English';
+  }
+  // Which raw period columns (0-based P1..P8) this class's row actually
+  // uses, in print order, with the ordinal label each one is shown under --
+  // differs per class-group (tiffin position, Morning/Day split for NUR-II).
+  function _rbClassSlots(className) {
+    const { grade, version } = _rbParseClassName(className);
+    const group = _rbClassGroup(grade);
+    if (group === 'nur_ii') {
+      const isMorning = ['A', 'B'].includes(version);
+      const idxs = isMorning ? [0, 1, 2] : [4, 5, 6]; // P1-3 (Morning) or P5-7 (Day)
+      return idxs.map((periodIdx, i) => ({ periodIdx, label: ['1st', '2nd', '3rd'][i] }));
+    }
+    if (group === 'iii_v') {
+      return [
+        { periodIdx: 0, label: '1st' }, { periodIdx: 1, label: '2nd' }, { periodIdx: 2, label: '3rd' },
+        { periodIdx: 3, label: 'TIFFIN', isTiffin: true },
+        { periodIdx: 4, label: '4th' }, { periodIdx: 5, label: '5th' }, { periodIdx: 6, label: '6th' }, { periodIdx: 7, label: '7th' },
+      ];
+    }
+    // vi_x
+    return [
+      { periodIdx: 0, label: '1st' }, { periodIdx: 1, label: '2nd' }, { periodIdx: 2, label: '3rd' }, { periodIdx: 3, label: '4th' },
+      { periodIdx: 4, label: 'TIFFIN', isTiffin: true },
+      { periodIdx: 5, label: '5th' }, { periodIdx: 6, label: '6th' }, { periodIdx: 7, label: '7th' },
+    ];
+  }
+  // Starter slot (Assembly/Form Meeting) before period 1 -- only defined for
+  // Sun/Mon/Tue/Wed/Thu per the spec; Fri/Sat carry no starter label.
+  function _rbStarterLabel(dayIdx) {
+    if ([0, 2, 4].includes(dayIdx)) return 'Assembly';
+    if ([1, 3].includes(dayIdx)) return 'Form Meeting';
+    return '';
+  }
+
+  function _rbOpenRoutinePrintTool() {
+    _diaryShowSimpleModal('Print Class / Teacher Routines', `
+      <p class="text-[10px] font-bold text-slate-400 mb-2">Paste the weekly routine CSV export (Class, then Sun..Sat x P1..P8 — 2 rows per class: Teacher row, Subject row).</p>
+      <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Section</label>
+      <select id="rbSectionSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs mb-2">
+        ${ROUTINE_SECTIONS.map(s => `<option value="${s.key}" ${s.key === _routineSection ? 'selected' : ''}>${_escHtml(s.label)}</option>`).join('')}
+      </select>
+      <textarea id="rbCsvInput" rows="6" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[11px] font-mono mb-2" placeholder="Paste CSV here…"></textarea>
+      <button onclick="_rbParseCsvClick()" class="w-full px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-slate-800 text-white hover:bg-black transition-all mb-3">Parse</button>
+      <div id="rbParsePreview" class="text-[11px] text-slate-500 mb-3">${_rbRoutineRows.length ? `Parsed ${_rbRoutineRows.length} classes (from a previous paste this session).` : ''}</div>
+      <button onclick="_rbPublishClick()" class="w-full px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-emerald-600 text-white hover:bg-black transition-all mb-3">Publish — auto-match teachers &amp; make this "My Routine" for them</button>
+      <div class="flex gap-2">
+        <button onclick="_rbPrintClassRoutines()" class="flex-1 px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-indigo-600 text-white hover:bg-black transition-all">Print Class Routines</button>
+        <button onclick="_rbPrintPersonalRoutines()" class="flex-1 px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-indigo-600 text-white hover:bg-black transition-all">Print Personal Routines</button>
+      </div>
+    `);
+  }
+  function _rbParseCsvClick() {
+    const text = document.getElementById('rbCsvInput').value;
+    if (!text.trim()) { showToast('Paste the CSV first', 'error'); return; }
+    try {
+      _rbRoutineRows = _rbParseRoutineCsv(text);
+      document.getElementById('rbParsePreview').textContent = `Parsed ${_rbRoutineRows.length} classes.`;
+      showToast(`Parsed ${_rbRoutineRows.length} classes`, 'success');
+    } catch (e) { showToast('Could not parse CSV: ' + (e.message || 'unknown error'), 'error'); }
+  }
+  // Sends the already-parsed rows to the server, which resolves every
+  // teacher shortname against THIS section's own directory and replaces
+  // that section's whole published routine in one shot — this is what
+  // actually makes "My Routine" (ccpc-teachers) and the class/teacher
+  // routine (ccpc-students) show this data automatically, for every
+  // matched teacher/class, with no further per-teacher setup.
+  function _rbPublishClick() {
+    if (!_rbRoutineRows.length) { showToast('Parse the CSV first', 'error'); return; }
+    const section = document.getElementById('rbSectionSelect').value;
+    if (!confirm(`Publish this routine for the ${section.charAt(0).toUpperCase() + section.slice(1)} section? This replaces that section's current published routine entirely.`)) return;
     const myId = window.APP_USER && window.APP_USER.user_id;
-    showLoading(true);
-    showToast('Generating PDF and uploading to Drive — this can take a moment…', 'info');
-    google.script.run.withSuccessHandler(function (res) {
-      showLoading(false);
-      if (res && res.success && res.url) { window.open(res.url, '_blank'); showToast('PDF generated', 'success'); }
-      else showToast((res && res.message) || 'PDF generation failed', 'error');
-    }).withFailureHandler(function () {
-      showLoading(false); showToast('Network error', 'error');
-    }).generateAdjustmentPdf(_routineSection, myId);
+    showToast('Publishing…', 'info');
+    google.script.run.withSuccessHandler(res => {
+      if (!res || !res.success) { showToast((res && res.message) || 'Publish failed', 'error'); return; }
+      const unmatched = res.unmatched_shortnames || [];
+      showToast(`Published — ${res.matched_teacher_count} teacher(s) matched${unmatched.length ? `, ${unmatched.length} shortname(s) unmatched (${unmatched.slice(0, 6).join(', ')}${unmatched.length > 6 ? '…' : ''})` : ''}`, unmatched.length ? 'info' : 'success');
+    }).withFailureHandler(() => showToast('Network error', 'error')).publishRoutineImport(myId, { section, rows: _rbRoutineRows });
+  }
+  const RB_PRINT_CSS = `
+    @page { size: legal landscape; margin: 10mm; }
+    .rb-page { page-break-after: always; }
+    .rb-page:last-child { page-break-after: auto; }
+    .rb-title { text-align:center; font-weight:900; font-size:14pt; margin-bottom:2pt; }
+    .rb-sub { text-align:center; font-weight:700; font-size:10pt; margin-bottom:8pt; color:#444; }
+    table.rb-table { width:100%; border-collapse:collapse; font-size:9pt; }
+    table.rb-table td, table.rb-table th { border:1px solid #000; padding:3px 4px; text-align:center; vertical-align:middle; }
+    .rb-subj { color:#333; font-size:8pt; }
+  `;
+  // One Legal-landscape page per class: a Day column + Starter column
+  // (each rowspan-2) then one pair of rows (Teacher/Subject) per period slot
+  // this class-group actually uses, for Sunday..Thursday.
+  function _rbBuildClassRoutineHtml(row) {
+    const { grade, version } = _rbParseClassName(row.className);
+    const slots = _rbClassSlots(row.className);
+    const days = [0, 1, 2, 3, 4]; // Sunday..Thursday
+    const bodyRows = days.map(d => {
+      const starter = _rbStarterLabel(d);
+      const teacherCells = slots.map(s => `<td>${s.isTiffin ? 'T I F F I N' : _escHtml(row.teacherCells[_rbCellIndex(d, s.periodIdx)] || '')}</td>`).join('');
+      const subjectCells = slots.map(s => `<td>${s.isTiffin ? '' : _escHtml(row.subjectCells[_rbCellIndex(d, s.periodIdx)] || '')}</td>`).join('');
+      return `
+        <tr><td rowspan="2"><b>${RB_DAYS[d]}</b></td><td rowspan="2">${_escHtml(starter)}</td>${teacherCells}</tr>
+        <tr>${subjectCells}</tr>`;
+    }).join('');
+    return `
+      <div class="rb-title">${_escHtml(row.className)}</div>
+      <div class="rb-sub">${_escHtml(_rbVersionLabel(grade, version))}${version ? ' — ' + _escHtml(version) : ''}</div>
+      <table class="rb-table">
+        <thead><tr><th>Day</th><th>Starter</th>${slots.map(s => `<th>${_escHtml(s.label)}</th>`).join('')}</tr></thead>
+        <tbody>${bodyRows}</tbody>
+      </table>`;
+  }
+  function _rbPrintClassRoutines() {
+    if (!_rbRoutineRows.length) { showToast('Paste and parse the routine CSV first', 'error'); return; }
+    const blocks = _rbRoutineRows.map(row => `<div class="rb-page">${_rbBuildClassRoutineHtml(row)}</div>`).join('');
+    _gfOpenPrintWindow('Class Routines', blocks, RB_PRINT_CSS);
+  }
+  // Inverts the same parsed rows into one roster per teacher -- co-teachers
+  // on a cell are split on "/"; if the subject cell has the same number of
+  // "/"-parts they're mapped 1-to-1, otherwise every split teacher gets the
+  // whole subject-cell text. Classes taught at the same (day, raw period)
+  // are joined with a comma (a teacher covering two sections at once).
+  function _rbBuildPersonalRoutines(rows) {
+    const teacherMap = {};
+    rows.forEach(row => {
+      for (let d = 0; d < 7; d++) {
+        for (let p = 0; p < 8; p++) {
+          const idx = _rbCellIndex(d, p);
+          const teacherCell = (row.teacherCells[idx] || '').trim();
+          if (!teacherCell) continue;
+          const subjectCell = (row.subjectCells[idx] || '').trim();
+          const teachers = teacherCell.split('/').map(s => s.trim()).filter(Boolean);
+          const subjects = subjectCell.split('/').map(s => s.trim()).filter(Boolean);
+          const oneToOne = subjects.length === teachers.length;
+          teachers.forEach((t, ti) => {
+            const subj = oneToOne ? subjects[ti] : subjectCell;
+            teacherMap[t] = teacherMap[t] || {};
+            teacherMap[t][d] = teacherMap[t][d] || {};
+            const cell = teacherMap[t][d][p] || { classes: [], subject: subj };
+            if (!cell.classes.includes(row.className)) cell.classes.push(row.className);
+            teacherMap[t][d][p] = cell;
+          });
+        }
+      }
+    });
+    return teacherMap;
+  }
+  function _rbBuildPersonalRoutineHtml(teacherName, dayMap) {
+    const rows = [0, 1, 2, 3, 4, 5, 6].map(d => {
+      const cells = RB_PERSONAL_LABELS.map((lbl, p) => {
+        const cell = (dayMap[d] || {})[p];
+        if (!cell) return '<td></td>';
+        return `<td>${_escHtml(cell.classes.join(', '))}<br><span class="rb-subj">${_escHtml(cell.subject)}</span></td>`;
+      }).join('');
+      return `<tr><td><b>${RB_DAYS[d]}</b></td>${cells}</tr>`;
+    }).join('');
+    return `
+      <div class="rb-title">${_escHtml(teacherName)}</div>
+      <table class="rb-table">
+        <thead><tr><th>Day</th>${RB_PERSONAL_LABELS.map(l => `<th>${_escHtml(l)}</th>`).join('')}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  }
+  function _rbPrintPersonalRoutines() {
+    if (!_rbRoutineRows.length) { showToast('Paste and parse the routine CSV first', 'error'); return; }
+    const teacherMap = _rbBuildPersonalRoutines(_rbRoutineRows);
+    const names = Object.keys(teacherMap).sort();
+    if (!names.length) { showToast('No teacher assignments found in that CSV', 'error'); return; }
+    const blocks = names.map(name => `<div class="rb-page">${_rbBuildPersonalRoutineHtml(name, teacherMap[name])}</div>`).join('');
+    _gfOpenPrintWindow('Personal Teacher Routines', blocks, RB_PRINT_CSS);
   }
 
   // Grouped exactly like the profile edit form's own tabs (Personal/
