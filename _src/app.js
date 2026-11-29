@@ -14930,14 +14930,54 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
             <span id="exSeatRoomSmartHint" class="text-[11px] font-bold text-slate-500"></span>
             <div class="flex items-center gap-2">
-              <input type="text" id="exSeatRoomsSearch" oninput="_exSeatRenderRoomsTable()" placeholder="Search room / building / seats…" class="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs w-48">
               <button type="button" id="exSeatRoomCancelBtn" onclick="_exSeatRoomCancelEdit()" class="hidden px-3 py-2 border border-slate-200 text-slate-600 rounded-lg font-black text-[10px] uppercase">Cancel</button>
               <button type="button" id="exSeatRoomSaveBtn" onclick="_exSeatRoomSave()" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-black text-[10px] uppercase">Save Room</button>
             </div>
           </div>
-          <div class="overflow-auto border border-slate-200 rounded-xl" style="max-height:280px">
+
+          <!-- Always-Visible Selected Seat Count + Bulk Edit / Bulk Layout / Bulk Delete / Bulk Use Bar -->
+          <div id="exSeatRoomsBulkBar" class="mb-3 px-3.5 py-2.5 bg-indigo-50/80 border border-indigo-200 rounded-xl flex items-center justify-between flex-wrap gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="exSeatRoomsBulkCount" class="text-xs font-black text-indigo-900">Select rooms below for seat count, bulk edit, bulk layout, or allocation</span>
+              <button type="button" id="exSeatRoomsClearSelBtn" onclick="_exSeatRoomClearSelection()" class="hidden text-[10px] font-black uppercase text-slate-500 hover:text-slate-900 underline">Clear</button>
+            </div>
+            <div id="exSeatRoomsBulkActions" class="hidden flex items-center gap-1.5 flex-wrap">
+              <div class="inline-flex items-center gap-1 bg-white border border-indigo-200 rounded-lg px-2 py-1">
+                <input type="number" min="1" id="exSeatRoomsBulkCapInput" placeholder="Seats" class="w-14 text-center font-mono font-black text-xs outline-none">
+                <button type="button" onclick="_exSeatRoomsBulkSetCap()" class="px-2 py-1 bg-blue-600 text-white rounded-md text-[10px] font-black uppercase hover:bg-black">Bulk Seats</button>
+              </div>
+              <div class="inline-flex items-center gap-1 bg-white border border-indigo-200 rounded-lg px-2 py-1">
+                <select id="exSeatRoomsBulkBldgInput" class="text-[11px] font-bold bg-transparent outline-none max-w-[130px]"></select>
+                <button type="button" onclick="_exSeatRoomsBulkSetBuilding()" class="px-2 py-1 bg-slate-700 text-white rounded-md text-[10px] font-black uppercase hover:bg-black">Bulk Bldg</button>
+              </div>
+              <div class="inline-flex items-center gap-1 bg-white border border-indigo-200 rounded-lg px-2 py-1 flex-wrap">
+                <select id="exSeatRoomsBulkLayoutSrc" class="text-[11px] font-bold bg-transparent outline-none max-w-[165px]"></select>
+                <label class="flex items-center gap-1 text-[10px] font-bold text-slate-600 cursor-pointer"><input type="checkbox" id="exSeatRoomsBulkAutoAdapt" checked class="rounded border-slate-300"> Auto-adapt</label>
+                <button type="button" onclick="_exSeatRoomsBulkApplyLayout()" class="px-2 py-1 bg-indigo-600 text-white rounded-md text-[10px] font-black uppercase hover:bg-black">Bulk Layout</button>
+              </div>
+              <button type="button" onclick="_exSeatRoomsUseForAlloc()" class="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-black uppercase hover:bg-black">⚡ Use for Allocation</button>
+              <button type="button" onclick="_exSeatRoomsBulkDelete()" class="px-2.5 py-1.5 bg-red-600 text-white rounded-lg text-[10px] font-black uppercase hover:bg-red-700">Delete</button>
+            </div>
+          </div>
+
+          <!-- Full Dynamic Room Filters (Building, Floor, Seat Count, Layout + Min/Max + Search) -->
+          <div class="mb-3 p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <div class="flex items-center gap-2 flex-wrap flex-1">
+                <input type="text" id="exSeatRoomsSearch" oninput="_exSeatRenderRoomsTable()" placeholder="Search room / building / floor / seats…" class="flex-1 min-w-[170px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+                <input type="number" min="1" id="exSeatRoomsMinCap" oninput="_exSeatRenderRoomsTable()" placeholder="Min seats" class="w-24 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono">
+                <input type="number" min="1" id="exSeatRoomsMaxCap" oninput="_exSeatRenderRoomsTable()" placeholder="Max seats" class="w-24 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono">
+                <button type="button" onclick="_exSeatRoomToggleFilterPanel()" id="exSeatRoomFilterToggleBtn" class="px-2.5 py-1.5 bg-white border border-slate-200 hover:bg-slate-800 hover:text-white text-slate-700 rounded-lg text-[10px] font-black uppercase">🔍 Dynamic Filters</button>
+                <button type="button" onclick="_exSeatRoomDynClear()" id="exSeatRoomFilterClearBtn" class="hidden px-2 py-1.5 text-red-600 text-[10px] font-black uppercase hover:underline">Clear</button>
+              </div>
+              <span id="exSeatRoomsFilteredSummary" class="text-[11px] font-black text-slate-600"></span>
+            </div>
+            <div id="exSeatRoomsDynFilterPanel" class="space-y-2 pt-2 border-t border-slate-200"></div>
+          </div>
+
+          <div class="overflow-auto border border-slate-200 rounded-xl" style="max-height:320px">
             <table class="w-full text-left border-collapse text-xs">
-              <thead class="bg-slate-50"><tr class="text-[10px] font-black text-slate-500 uppercase"><th class="py-2 px-3">Room</th><th class="py-2 px-3">Building</th><th class="py-2 px-3">Seat Capacity</th><th class="py-2 px-3 text-right">Actions</th></tr></thead>
+              <thead class="bg-slate-50"><tr class="text-[10px] font-black text-slate-500 uppercase"><th class="py-2 px-3 text-center w-9"><input type="checkbox" id="exSeatRoomsSelectAll" onchange="_exSeatRoomToggleSelectAll(this.checked)" class="rounded border-slate-300 cursor-pointer"></th><th class="py-2 px-3">Room</th><th class="py-2 px-3">Building / Floor</th><th class="py-2 px-3">Seat Capacity</th><th class="py-2 px-3">Global Layout</th><th class="py-2 px-3 text-right">Actions</th></tr></thead>
               <tbody id="exSeatRoomsBody"></tbody>
             </table>
           </div>
@@ -14963,7 +15003,16 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
               <option value="">— None —</option><option value="section">Section</option>
             </select>
           </div>
-          <p class="text-[10px] uppercase text-slate-400 font-bold mb-2">Rooms (fill in this order)</p>
+          <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <p class="text-[10px] uppercase text-slate-400 font-bold">Rooms (fill in this order)</p>
+              <span id="exSeatAllocSelectedSeatsBadge" class="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-black">0 rooms · 0 seats selected</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="_exSeatAllocSelectAll(true)" class="px-2 py-1 bg-slate-100 hover:bg-blue-600 hover:text-white rounded text-[10px] font-black uppercase">Select All</button>
+              <button type="button" onclick="_exSeatAllocSelectAll(false)" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded text-[10px] font-black uppercase">Clear</button>
+            </div>
+          </div>
           <div id="exSeatAllocRoomPicker" class="flex flex-wrap gap-2 mb-3"></div>
           <div class="flex items-center gap-2">
             <button onclick="_exSeatRunAllocation()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase">Run Allocation</button>
@@ -15118,27 +15167,217 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     ).join('');
     sel.value = cur;
   }
+  let _exSeatRoomSelectedIds = new Set();
+  let _exSeatRoomFilteredIds = [];
+  let _exSeatRoomDynFilters = { building: [], floor: [], cap: [], layout: [] };
+  let _exSeatRoomFilterPanelOpen = true;
+
+  function _exSeatRenderRoomsBulkBar() {
+    const validIds = [..._exSeatRoomSelectedIds].filter(id => _exSeatRooms.some(r => r.id === id));
+    _exSeatRoomSelectedIds = new Set(validIds);
+    const n = validIds.length;
+    const totalSeats = validIds.reduce((s, id) => s + (parseInt(_exSeatRooms.find(r => r.id === id)?.capacity, 10) || 0), 0);
+    const caps = [...new Set(validIds.map(id => parseInt(_exSeatRooms.find(r => r.id === id)?.capacity, 10)).filter(Boolean))].sort((a, b) => a - b);
+    const cntEl = document.getElementById('exSeatRoomsBulkCount');
+    const actsEl = document.getElementById('exSeatRoomsBulkActions');
+    const clrBtn = document.getElementById('exSeatRoomsClearSelBtn');
+    const selAll = document.getElementById('exSeatRoomsSelectAll');
+    if (selAll) selAll.checked = _exSeatRoomFilteredIds.length > 0 && _exSeatRoomFilteredIds.every(id => _exSeatRoomSelectedIds.has(id));
+    if (cntEl) {
+      cntEl.innerHTML = n > 0
+        ? `<span class="px-2 py-0.5 rounded-full bg-indigo-600 text-white mr-1.5">${n} room${n === 1 ? '' : 's'}</span> <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white mr-1.5">${totalSeats} Total Seats</span> <span class="text-[11px] font-bold text-indigo-700">(${caps.length === 1 ? `all ${caps[0]} seats` : `mixed: ${caps.join(', ')}`})</span>`
+        : '☑ Select rooms below to view total seat count, bulk edit seats/building, apply common layout, or bulk allocate';
+    }
+    if (actsEl) actsEl.classList.toggle('hidden', n === 0);
+    if (clrBtn) clrBtn.classList.toggle('hidden', n === 0);
+    if (!n) return;
+    const bSel = document.getElementById('exSeatRoomsBulkBldgInput');
+    if (bSel) {
+      const prevB = bSel.value;
+      const known = [...new Set(Object.values(ADM_CAND_BUILDING_PREFIXES).concat(_exSeatRooms.map(r => r.building || _admCandRoomBuildingLabel(r)).filter(Boolean)))].sort();
+      bSel.innerHTML = '<option value="">— Building —</option>' + known.map(b => `<option value="${_escHtml(b)}">${_escHtml(b)}</option>`).join('') + '<option value="__other__">+ New Building…</option>';
+      if (prevB) bSel.value = prevB;
+    }
+    const srcSel = document.getElementById('exSeatRoomsBulkLayoutSrc');
+    if (srcSel) {
+      const prev = srcSel.value;
+      const customRooms = _exSeatRooms.filter(r => _admSpRoomLayouts && _admSpRoomLayouts[String(r.id)]);
+      srcSel.innerHTML = '<optgroup label="Presets">' +
+        '<option value="preset:4col_22">4 Cols (2+2 Aisle)</option>' +
+        '<option value="preset:5col_212">5 Cols (2+1+2 Aisles)</option>' +
+        '<option value="preset:6col_pairs">6 Cols (3 Double Pairs)</option>' +
+        '<option value="preset:3col_row">3 Cols (Row-wise)</option>' +
+        '</optgroup>' + (customRooms.length ? ('<optgroup label="Copy Saved Room">' + customRooms.map(r => {
+          const lay = _admCandRoomLayoutSummary(r.id);
+          return `<option value="room:${r.id}">★ ${_escHtml(r.room_name)} (${lay ? `${lay.cols}c·${lay.desks}d` : r.capacity})</option>`;
+        }).join('') + '</optgroup>') : '');
+      if (prev && Array.from(srcSel.options).some(o => o.value === prev)) srcSel.value = prev;
+      else if (customRooms.length) srcSel.value = `room:${customRooms[0].id}`;
+    }
+  }
+  function _exSeatRoomToggleSelect(id, checked) {
+    checked ? _exSeatRoomSelectedIds.add(id) : _exSeatRoomSelectedIds.delete(id);
+    _exSeatRenderRoomsBulkBar();
+  }
+  function _exSeatRoomToggleSelectAll(checked) {
+    _exSeatRoomFilteredIds.forEach(id => { checked ? _exSeatRoomSelectedIds.add(id) : _exSeatRoomSelectedIds.delete(id); });
+    _exSeatRenderRoomsTable();
+  }
+  function _exSeatRoomClearSelection() {
+    _exSeatRoomSelectedIds.clear();
+    _exSeatRenderRoomsTable();
+  }
+  function _exSeatRoomToggleFilterPanel() {
+    _exSeatRoomFilterPanelOpen = !_exSeatRoomFilterPanelOpen;
+    _exSeatRenderRoomsTable();
+  }
+  function _exSeatRoomDynToggle(dim, val) {
+    const arr = _exSeatRoomDynFilters[dim] || (_exSeatRoomDynFilters[dim] = []);
+    const i = arr.indexOf(val);
+    if (i >= 0) arr.splice(i, 1); else arr.push(val);
+    _exSeatRenderRoomsTable();
+  }
+  function _exSeatRoomDynClear() {
+    _exSeatRoomDynFilters = { building: [], floor: [], cap: [], layout: [] };
+    const s = document.getElementById('exSeatRoomsSearch'); if (s) s.value = '';
+    const mn = document.getElementById('exSeatRoomsMinCap'); if (mn) mn.value = '';
+    const mx = document.getElementById('exSeatRoomsMaxCap'); if (mx) mx.value = '';
+    _exSeatRenderRoomsTable();
+  }
+  async function _exSeatRoomsBulkSetCap() {
+    const ids = [..._exSeatRoomSelectedIds];
+    const cap = parseInt(document.getElementById('exSeatRoomsBulkCapInput')?.value, 10);
+    if (!ids.length) return;
+    if (!cap || cap < 1) { showToast('Enter a valid seat count first', 'error'); return; }
+    showConfirm(`Set seat capacity to ${cap} seats for ${ids.length} selected room(s)? (Saved global layouts will auto-adapt.)`, async () => {
+      try {
+        const res = await _admCandFetch('bulkUpdateRoomsCapacity', { room_ids: ids, capacity: cap });
+        if (res.error) { showToast(res.error, 'error'); return; }
+        const capMap = {};
+        ids.forEach(id => {
+          capMap[String(id)] = cap;
+          const r = _exSeatRooms.find(x => x.id === id);
+          if (r) r.capacity = cap;
+        });
+        const adapted = await _admCandAutoAdaptRoomLayoutIfSaved(ids, capMap);
+        showToast(`Updated ${ids.length} room(s) to ${cap} seats${adapted ? ' & auto-adapted layouts' : ''}`, 'success');
+        _exSeatLoadRooms();
+      } catch (e) { showToast(e.message || 'Bulk update failed', 'error'); }
+    });
+  }
+  async function _exSeatRoomsBulkSetBuilding() {
+    const ids = [..._exSeatRoomSelectedIds];
+    if (!ids.length) return;
+    let bldg = document.getElementById('exSeatRoomsBulkBldgInput')?.value || '';
+    if (bldg === '__other__') {
+      bldg = (prompt('Enter new building name:') || '').trim();
+      if (!bldg) return;
+    }
+    if (!bldg) { showToast('Pick a building first', 'error'); return; }
+    showConfirm(`Assign building "${bldg}" to ${ids.length} selected room(s)?`, async () => {
+      try {
+        const res = await _admCandFetch('bulkUpdateRoomsCapacity', { room_ids: ids, building: bldg });
+        if (res.error) { showToast(res.error, 'error'); return; }
+        showToast(`Updated building to "${bldg}" for ${ids.length} room(s)`, 'success');
+        _exSeatLoadRooms();
+      } catch (e) { showToast(e.message || 'Bulk update failed', 'error'); }
+    });
+  }
+  async function _exSeatRoomsBulkApplyLayout() {
+    const ids = [..._exSeatRoomSelectedIds];
+    if (!ids.length) return;
+    const srcVal = document.getElementById('exSeatRoomsBulkLayoutSrc')?.value || 'preset:5col_212';
+    const autoAdapt = !!document.getElementById('exSeatRoomsBulkAutoAdapt')?.checked;
+    const baseLayout = _admBuildCommonLayoutFromSource(srcVal, _exSeatRooms);
+    ids.forEach(id => {
+      const room = _exSeatRooms.find(r => r.id === id);
+      const cap = (room && parseInt(room.capacity, 10)) || 40;
+      _admSpRoomLayouts[String(id)] = autoAdapt ? _admSpAdaptLayoutToSeats(baseLayout, cap) : JSON.parse(JSON.stringify(baseLayout));
+    });
+    try {
+      const res = await _admCandFetch('saveSeatPlanRoomLayouts', { room_layouts: _admSpRoomLayouts });
+      if (res.error) { showToast(res.error, 'error'); return; }
+      showToast(`Applied common layout to ${ids.length} selected room(s)${autoAdapt ? ' (auto-adapted to each room\'s seat count)' : ''}!`, 'success');
+      _exSeatRenderRoomsTable();
+    } catch (e) { showToast(e.message || 'Failed to save layouts', 'error'); }
+  }
+  function _exSeatRoomsBulkDelete() {
+    const ids = [..._exSeatRoomSelectedIds];
+    if (!ids.length) return;
+    const names = ids.map(id => _exSeatRooms.find(r => r.id === id)?.room_name || `#${id}`).slice(0, 10).join(', ');
+    showConfirm(`Delete ${ids.length} selected room(s) (${names}${ids.length > 10 ? '…' : ''})? Shared across Admission & Regular Exams.`, async () => {
+      try {
+        const res = await _admCandFetch('bulkDeleteRooms', { room_ids: ids });
+        if (res.error) { showToast(res.error, 'error'); return; }
+        ids.forEach(id => _exSeatRoomSelectedIds.delete(id));
+        showToast(`Deleted ${res.count || ids.length} room(s)`, 'success');
+        _exSeatLoadRooms();
+      } catch (e) { showToast(e.message || 'Bulk delete failed', 'error'); }
+    });
+  }
+  function _exSeatRoomsUseForAlloc() {
+    const ids = _exSeatRoomSelectedIds;
+    if (!ids.size) return;
+    document.querySelectorAll('.exSeatAllocRoomChk').forEach(cb => { cb.checked = ids.has(parseInt(cb.value, 10)); });
+    _exSeatAllocSelectionChanged();
+    document.getElementById('exSeatAllocRoomPicker')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    showToast(`Selected ${ids.size} room(s) in Seat Allocation below!`, 'success');
+  }
+  function _exSeatAllocSelectionChanged() {
+    const chks = Array.from(document.querySelectorAll('.exSeatAllocRoomChk:checked'));
+    const total = chks.reduce((s, cb) => s + (parseInt(_exSeatRooms.find(r => r.id === parseInt(cb.value, 10))?.capacity, 10) || 0), 0);
+    const b = document.getElementById('exSeatAllocSelectedSeatsBadge');
+    if (b) b.textContent = `${chks.length} room${chks.length === 1 ? '' : 's'} · ${total} seats selected`;
+  }
+  function _exSeatAllocSelectAll(checked) {
+    document.querySelectorAll('.exSeatAllocRoomChk').forEach(cb => { cb.checked = !!checked; });
+    _exSeatAllocSelectionChanged();
+  }
   function _exSeatRenderRoomsTable() {
     const body = document.getElementById('exSeatRoomsBody');
     if (!body) return;
+    const panel = document.getElementById('exSeatRoomsDynFilterPanel');
+    const activeCnt = Object.values(_exSeatRoomDynFilters).reduce((s, a) => s + a.length, 0);
     const q = (document.getElementById('exSeatRoomsSearch')?.value || '').trim().toLowerCase();
-    const list = _exSeatRooms.filter(r => !q || `${r.room_name} ${r.building || _admCandRoomBuildingLabel(r)} ${r.capacity}`.toLowerCase().includes(q));
-    if (!list.length) { body.innerHTML = '<tr><td colspan="4" class="py-6 px-3 text-center text-slate-400 text-xs">No matching rooms.</td></tr>'; return; }
+    const minC = parseInt(document.getElementById('exSeatRoomsMinCap')?.value, 10) || 0;
+    const maxC = parseInt(document.getElementById('exSeatRoomsMaxCap')?.value, 10) || 0;
+    const clrBtn = document.getElementById('exSeatRoomFilterClearBtn');
+    if (clrBtn) clrBtn.classList.toggle('hidden', activeCnt === 0 && !q && !minC && !maxC);
+    const tglBtn = document.getElementById('exSeatRoomFilterToggleBtn');
+    if (tglBtn) tglBtn.textContent = `🔍 Dynamic Filters${activeCnt ? ` (${activeCnt})` : ''} ${_exSeatRoomFilterPanelOpen ? '▲' : '▼'}`;
+    if (panel) {
+      panel.classList.toggle('hidden', !_exSeatRoomFilterPanelOpen);
+      if (_exSeatRoomFilterPanelOpen) {
+        panel.innerHTML = _admRenderDynamicRoomFilterPillsHtml(_exSeatRooms, _exSeatRoomDynFilters, '_exSeatRoomDynToggle', false);
+      }
+    }
+
+    const list = _exSeatRooms.filter(r => _admRoomMatchesDynamicFilters(r, _exSeatRoomDynFilters, q, minC, maxC, null));
+    _exSeatRoomFilteredIds = list.map(r => r.id);
+    const filtSeats = list.reduce((s, r) => s + (parseInt(r.capacity, 10) || 0), 0);
+    const sumEl = document.getElementById('exSeatRoomsFilteredSummary');
+    if (sumEl) sumEl.textContent = `Showing ${list.length}/${_exSeatRooms.length} rooms · ${filtSeats} seats`;
+
+    if (!list.length) { body.innerHTML = '<tr><td colspan="6" class="py-6 px-3 text-center text-slate-400 text-xs">No matching rooms.</td></tr>'; _exSeatRenderRoomsBulkBar(); return; }
     body.innerHTML = list.map(r => {
-      const lay = _admSpRoomLayouts && _admSpRoomLayouts[String(r.id)];
-      const layBadge = lay && Array.isArray(lay.columns)
-        ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[9px] font-black" title="Global custom layout saved">${lay.columns.length} cols</span>`
-        : '';
+      const lay = _admCandRoomLayoutSummary(r.id);
+      const isChk = _exSeatRoomSelectedIds.has(r.id);
+      const layHtml = lay
+        ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black ${lay.desks !== parseInt(r.capacity, 10) ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'}">★ ${lay.cols} cols · ${lay.desks} desks</span>`
+        : `<span class="text-[10px] text-slate-400 font-bold">Default</span>`;
       const bldg = r.building || _admCandRoomBuildingLabel(r);
-      return `<tr class="border-t border-slate-100">
-      <td class="py-2 px-3 font-bold">${_escHtml(r.room_name)}${layBadge}</td>
-      <td class="py-2 px-3 text-slate-500">${bldg ? _escHtml(bldg) : '<span class="text-slate-300">—</span>'}</td>
+      const flr = _admRoomFloorLabel(r.room_name);
+      return `<tr class="border-t border-slate-100 ${isChk ? 'bg-indigo-50/50' : 'hover:bg-slate-50/70'}">
+      <td class="py-2 px-3 text-center"><input type="checkbox" ${isChk ? 'checked' : ''} onchange="_exSeatRoomToggleSelect(${r.id}, this.checked)" class="rounded border-slate-300 cursor-pointer"></td>
+      <td class="py-2 px-3 font-black text-slate-800">${_escHtml(r.room_name)}</td>
+      <td class="py-2 px-3 text-slate-500">${bldg ? _escHtml(bldg) : '<span class="text-slate-300">—</span>'}${flr !== 'Other' ? ` <span class="text-[10px] text-slate-400">· ${_escHtml(flr)}</span>` : ''}</td>
       <td class="py-2 px-3 whitespace-nowrap">
         <div class="inline-flex items-center gap-1">
           <input type="number" min="1" id="exSeatRoomInlineCap_${r.id}" value="${r.capacity}" onkeydown="if(event.key==='Enter')_exSeatRoomInlineCapSave(${r.id})" class="w-16 px-1.5 py-0.5 text-center font-mono font-black text-xs bg-slate-50 border border-slate-200 rounded">
           <button type="button" onclick="_exSeatRoomInlineCapSave(${r.id})" class="px-1.5 py-0.5 bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-700 rounded text-[10px] font-black">✓</button>
         </div>
       </td>
+      <td class="py-2 px-3">${layHtml}</td>
       <td class="py-2 px-3 text-right whitespace-nowrap">
         <button onclick="_exSeatOpenGlobalLayoutDesigner(${r.id})" class="text-indigo-600 text-[10px] font-black uppercase mr-2">🪑 Layout</button>
         <button onclick="_exSeatRoomEdit(${r.id})" class="text-blue-600 text-[10px] font-black uppercase mr-2">Edit</button>
@@ -15146,6 +15385,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       </td>
     </tr>`;
     }).join('');
+    _exSeatRenderRoomsBulkBar();
   }
   function _exSeatPopulateRoomBuildingSelect() {
     const sel = document.getElementById('exSeatRoomBuilding');
@@ -15208,9 +15448,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _exSeatRenderAllocRoomPicker() {
     const host = document.getElementById('exSeatAllocRoomPicker');
     if (!host) return;
-    host.innerHTML = _exSeatRooms.map(r => `<label class="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold cursor-pointer">
-      <input type="checkbox" class="exSeatAllocRoomChk" value="${r.id}"> ${_escHtml(r.room_name)} (${r.capacity})${r.building ? ` <span class="text-slate-400 font-normal">— ${_escHtml(r.building)}</span>` : ''}
+    host.innerHTML = _exSeatRooms.map(r => `<label class="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold cursor-pointer hover:border-blue-400">
+      <input type="checkbox" class="exSeatAllocRoomChk" value="${r.id}" onchange="_exSeatAllocSelectionChanged()"> ${_escHtml(r.room_name)} <span class="font-mono text-blue-700">(${r.capacity})</span>${r.building ? ` <span class="text-slate-400 font-normal">— ${_escHtml(r.building)}</span>` : ''}
     </label>`).join('') || '<p class="text-xs text-slate-400">No rooms yet — add some above.</p>';
+    _exSeatAllocSelectionChanged();
   }
   function _exSeatPopulatePrintRoomSelect() {
     const sel = document.getElementById('exSeatPrintRoomSelect');
@@ -53324,17 +53565,21 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </div>
         </div>
 
-        <!-- Building Summary Chips + Search / Capacity Filter + Bulk Action Bar -->
+        <!-- Always-Visible Selected Seat Count + Bulk Actions + Full Dynamic Room Filters -->
         <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-          <div id="admCandRoomsBulkBar" class="hidden px-4 py-3 bg-indigo-50 border-b border-indigo-200 flex items-center justify-between flex-wrap gap-2.5">
+          <div id="admCandRoomsBulkBar" class="px-4 py-3 bg-indigo-50/90 border-b border-indigo-200 flex items-center justify-between flex-wrap gap-2.5">
             <div class="flex items-center gap-2 flex-wrap">
-              <span id="admCandRoomsBulkCount" class="text-xs font-black text-indigo-800">0 selected</span>
-              <button type="button" onclick="_admCandRoomClearSelection()" class="text-[10px] font-black uppercase text-slate-500 hover:text-slate-800 underline">Clear</button>
+              <span id="admCandRoomsBulkCount" class="text-xs font-black text-indigo-900">☑ Select rooms below to see total seats, bulk edit seats/building, apply common layout, or delete</span>
+              <button type="button" id="admCandRoomsClearSelBtn" onclick="_admCandRoomClearSelection()" class="hidden text-[10px] font-black uppercase text-slate-500 hover:text-slate-800 underline">Clear</button>
             </div>
-            <div class="flex items-center gap-2 flex-wrap">
+            <div id="admCandRoomsBulkActions" class="hidden flex items-center gap-2 flex-wrap">
               <div class="inline-flex items-center gap-1 bg-white border border-indigo-200 rounded-lg px-2 py-1">
                 <input type="number" min="1" id="admCandRoomsBulkCapInput" placeholder="Seats" class="w-16 text-center font-mono font-black text-xs outline-none">
-                <button type="button" onclick="_admCandRoomsBulkSetCap()" class="px-2.5 py-1 bg-blue-600 text-white rounded-md text-[10px] font-black uppercase hover:bg-black">Set Seats</button>
+                <button type="button" onclick="_admCandRoomsBulkSetCap()" class="px-2.5 py-1 bg-blue-600 text-white rounded-md text-[10px] font-black uppercase hover:bg-black">Bulk Seats</button>
+              </div>
+              <div class="inline-flex items-center gap-1 bg-white border border-indigo-200 rounded-lg px-2 py-1">
+                <select id="admCandRoomsBulkBldgInput" class="text-[11px] font-bold bg-transparent outline-none max-w-[140px]"></select>
+                <button type="button" onclick="_admCandRoomsBulkSetBuilding()" class="px-2.5 py-1 bg-slate-700 text-white rounded-md text-[10px] font-black uppercase hover:bg-black">Bulk Bldg</button>
               </div>
               <div class="inline-flex items-center gap-1.5 bg-white border border-indigo-200 rounded-lg px-2 py-1 flex-wrap">
                 <select id="admCandRoomsBulkLayoutSrc" class="text-[11px] font-bold bg-transparent outline-none max-w-[190px]"></select>
@@ -53347,13 +53592,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             </div>
           </div>
           <div class="p-3.5 bg-slate-50/80 border-b border-slate-100 flex flex-col gap-2.5">
-            <div id="admCandRoomsBldgBar" class="flex items-center gap-1.5 flex-wrap"></div>
-            <div class="flex items-center gap-2 flex-wrap">
-              <input type="text" id="admCandRoomsSearch" oninput="_admCandRoomFilterChange()" placeholder="Search room name, building, or seat count…" class="flex-1 min-w-[180px] px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
-              <select id="admCandRoomsCapFilter" onchange="_admCandRoomFilterChange()" class="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
-                <option value="">All Seat Counts</option>
-              </select>
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <div class="flex items-center gap-2 flex-wrap flex-1">
+                <input type="text" id="admCandRoomsSearch" oninput="_admCandRoomFilterChange()" placeholder="Search room name, building, floor, or seat count…" class="flex-1 min-w-[180px] px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+                <input type="number" min="1" id="admCandRoomsMinCap" oninput="_admCandRoomFilterChange()" placeholder="Min seats" class="w-24 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono">
+                <input type="number" min="1" id="admCandRoomsMaxCap" oninput="_admCandRoomFilterChange()" placeholder="Max seats" class="w-24 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono">
+                <button type="button" id="admCandRoomFilterToggleBtn" onclick="_admCandRoomToggleFilterPanel()" class="px-2.5 py-1.5 bg-white border border-slate-200 hover:bg-slate-800 hover:text-white text-slate-700 rounded-lg text-[10px] font-black uppercase">🔍 Dynamic Room Filters ▲</button>
+                <button type="button" id="admCandRoomFilterClearBtn" onclick="_admCandRoomDynClear()" class="hidden px-2 py-1.5 text-red-600 text-[10px] font-black uppercase hover:underline">Clear Filters</button>
+              </div>
+              <span id="admCandRoomsFilteredSummary" class="text-[11px] font-black text-slate-600"></span>
             </div>
+            <div id="admCandRoomsDynFilterPanel" class="space-y-2 pt-2 border-t border-slate-200"></div>
           </div>
           <div class="overflow-x-auto">
             <table class="w-full text-sm">
@@ -54876,6 +55125,104 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _admCandRoomFilterBldg = 'ALL';
   let _admCandRoomSelectedIds = new Set();
   let _admCandRoomFilteredIds = [];
+  let _admCandRoomDynFilters = { building: [], floor: [], cap: [], layout: [], status: [] };
+  let _admCandRoomFilterPanelOpen = true;
+
+  function _admRoomFloorLabel(roomName) {
+    const nm = /(\d{3,4})/.exec(String(roomName || ''));
+    if (!nm) return 'Other';
+    const f = Math.floor(parseInt(nm[1], 10) / 100);
+    if (f <= 0) return 'Ground Floor';
+    if (f === 1) return '1st Floor';
+    if (f === 2) return '2nd Floor';
+    if (f === 3) return '3rd Floor';
+    return `${f}th Floor`;
+  }
+  function _admBuildCommonLayoutFromSource(srcVal, roomList) {
+    if (String(srcVal || '').startsWith('room:')) {
+      const srcId = parseInt(srcVal.slice(5), 10);
+      const srcRoom = (roomList || []).find(r => r.id === srcId);
+      return _admSpGetRoomLayout(srcId, srcRoom ? srcRoom.capacity : 40);
+    }
+    const preset = String(srcVal || 'preset:5col_212').replace(/^preset:/, '');
+    const baseLayout = _admSpDefaultRoomLayout(40);
+    const numCols = preset === '3col_row' ? 3 : (preset === '4col_22' ? 4 : (preset === '6col_pairs' ? 6 : 5));
+    const aisles = preset === '3col_row' ? [] : (preset === '4col_22' ? [1] : [1, 3]);
+    baseLayout.columns = Array.from({ length: numCols }, (_, i) => ({ label: `Col ${i + 1}`, rows: 8, aisle_after: aisles.includes(i) }));
+    baseLayout.fill_order = preset === '3col_row' ? 'row_lr' : 'col_tb';
+    baseLayout.disabled = [];
+    return baseLayout;
+  }
+  function _admRoomMatchesDynamicFilters(r, filters, searchQ, minCap, maxCap, extraMeta) {
+    const f = filters || {};
+    const bCode = _admSpRoomBuildingCode(r);
+    const bName = r.building || _admCandRoomBuildingLabel(r) || bCode;
+    const flr = _admRoomFloorLabel(r.room_name);
+    const cap = parseInt(r.capacity, 10) || 0;
+    const hasLay = !!(_admSpRoomLayouts && _admSpRoomLayouts[String(r.id)] && Array.isArray(_admSpRoomLayouts[String(r.id)].columns));
+    if (Array.isArray(f.building) && f.building.length && !f.building.includes(bCode)) return false;
+    if (Array.isArray(f.floor) && f.floor.length && !f.floor.includes(flr)) return false;
+    if (Array.isArray(f.cap) && f.cap.length && !f.cap.includes(String(cap))) return false;
+    if (Array.isArray(f.layout) && f.layout.length) {
+      const tag = hasLay ? 'custom' : 'default';
+      if (!f.layout.includes(tag)) return false;
+    }
+    if (Array.isArray(f.status) && f.status.length && extraMeta) {
+      const st = extraMeta(r);
+      if (!f.status.includes(st)) return false;
+    }
+    if (minCap && cap < minCap) return false;
+    if (maxCap && cap > maxCap) return false;
+    if (searchQ) {
+      const hay = `${r.room_name} ${bCode} ${bName} ${flr} ${cap}`.toLowerCase();
+      if (!hay.includes(searchQ)) return false;
+    }
+    return true;
+  }
+  function _admRenderDynamicRoomFilterPillsHtml(rooms, filters, toggleFnName, statusMode, comp) {
+    const f = filters || {};
+    const bMap = {};
+    const fSet = new Set();
+    const cMap = {};
+    let customCnt = 0, defCnt = 0;
+    (rooms || []).forEach(r => {
+      const bc = _admSpRoomBuildingCode(r);
+      if (!bMap[bc]) bMap[bc] = { code: bc, count: 0, seats: 0 };
+      bMap[bc].count++;
+      bMap[bc].seats += (parseInt(r.capacity, 10) || 0);
+      fSet.add(_admRoomFloorLabel(r.room_name));
+      const c = parseInt(r.capacity, 10) || 0;
+      if (c > 0) cMap[c] = (cMap[c] || 0) + 1;
+      if (_admSpRoomLayouts && _admSpRoomLayouts[String(r.id)] && Array.isArray(_admSpRoomLayouts[String(r.id)].columns)) customCnt++;
+      else defCnt++;
+    });
+    const pill = (dim, val, label) => {
+      const on = Array.isArray(f[dim]) && f[dim].includes(String(val));
+      return `<button type="button" onclick="${toggleFnName}('${dim}', '${_escHtml(String(val)).replace(/'/g, "\\'")}')" class="px-2 py-0.5 rounded-full text-[10px] font-black transition-all border ${on ? 'bg-slate-800 text-white border-slate-800 shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'}">${label}</button>`;
+    };
+    const bPills = Object.values(bMap).sort((a, b) => a.code.localeCompare(b.code))
+      .map(b => pill('building', b.code, `${_escHtml(b.code)} (${b.count} · ${b.seats}s)`)).join('');
+    const flOrder = ['Ground Floor', '1st Floor', '2nd Floor', '3rd Floor', '4th Floor', '5th Floor', '6th Floor', '7th Floor', '8th Floor', 'Other'];
+    const fPills = [...fSet].sort((a, b) => {
+      const ia = flOrder.indexOf(a), ib = flOrder.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+    }).map(fl => pill('floor', fl, _escHtml(fl))).join('');
+    const cPills = Object.keys(cMap).map(Number).sort((a, b) => a - b)
+      .map(c => pill('cap', String(c), `${c} seats (${cMap[c]})`)).join('');
+    const lPills = pill('layout', 'custom', `★ Custom Layout (${customCnt})`) + pill('layout', 'default', `Default (${defCnt})`);
+    let sPills = '';
+    if (statusMode === 'rooms') {
+      sPills = pill('status', 'allocated', 'Has Seated Students') + pill('status', 'empty', 'Empty / Unseated');
+    } else if (statusMode === 'pool') {
+      sPills = pill('status', 'free', 'Free Seats') + pill('status', 'partial', 'Partially Used') + pill('status', 'full', 'Full') + pill('status', 'over', 'Overbooked');
+    }
+    return `
+      <div class="flex items-center gap-1.5 flex-wrap"><span class="text-[9px] font-black uppercase text-slate-400 w-16 shrink-0">Building:</span>${bPills || '<span class="text-[10px] text-slate-300">—</span>'}</div>
+      <div class="flex items-center gap-1.5 flex-wrap"><span class="text-[9px] font-black uppercase text-slate-400 w-16 shrink-0">Floor:</span>${fPills || '<span class="text-[10px] text-slate-300">—</span>'}</div>
+      <div class="flex items-center gap-1.5 flex-wrap"><span class="text-[9px] font-black uppercase text-slate-400 w-16 shrink-0">Seats:</span>${cPills || '<span class="text-[10px] text-slate-300">—</span>'}</div>
+      <div class="flex items-center gap-1.5 flex-wrap"><span class="text-[9px] font-black uppercase text-slate-400 w-16 shrink-0">Layout:</span>${lPills}${sPills ? `<span class="text-[9px] font-black uppercase text-slate-400 ml-2">Status:</span>${sPills}` : ''}</div>
+    `;
+  }
 
   // Dynamically adapts any room layout to a new target seat count while keeping
   // its exact column structure, labels, aisles, fill_order, doors & fixtures!
@@ -54946,13 +55293,29 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const validIds = [..._admCandRoomSelectedIds].filter(id => _admCandRooms.some(r => r.id === id));
     _admCandRoomSelectedIds = new Set(validIds);
     const n = validIds.length;
-    bar.classList.toggle('hidden', n === 0);
+    const totalSeats = validIds.reduce((s, id) => s + (parseInt(_admCandRooms.find(r => r.id === id)?.capacity, 10) || 0), 0);
     const selAll = document.getElementById('admCandRoomsSelectAll');
     if (selAll) selAll.checked = _admCandRoomFilteredIds.length > 0 && _admCandRoomFilteredIds.every(id => _admCandRoomSelectedIds.has(id));
-    if (!n) return;
-    const caps = [...new Set(validIds.map(id => _admCandRooms.find(r => r.id === id)?.capacity).filter(Boolean))].sort((a, b) => a - b);
+    const actsEl = document.getElementById('admCandRoomsBulkActions');
+    const clrBtn = document.getElementById('admCandRoomsClearSelBtn');
     const cntEl = document.getElementById('admCandRoomsBulkCount');
-    if (cntEl) cntEl.textContent = `${n} room${n === 1 ? '' : 's'} selected (${caps.length === 1 ? `all ${caps[0]} seats` : `mixed seats: ${caps.join(', ')}`})`;
+    if (actsEl) actsEl.classList.toggle('hidden', n === 0);
+    if (clrBtn) clrBtn.classList.toggle('hidden', n === 0);
+    if (!n) {
+      if (cntEl) cntEl.textContent = '☑ Select rooms below to see total seat count, bulk edit seats/building, apply common layout, or bulk delete';
+      return;
+    }
+    const caps = [...new Set(validIds.map(id => _admCandRooms.find(r => r.id === id)?.capacity).filter(Boolean))].sort((a, b) => a - b);
+    if (cntEl) {
+      cntEl.innerHTML = `<span class="px-2 py-0.5 rounded-full bg-indigo-600 text-white mr-1.5">${n} room${n === 1 ? '' : 's'}</span> <span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white mr-1.5">${totalSeats} Total Seats</span> <span class="text-[11px] font-bold text-indigo-700">(${caps.length === 1 ? `all ${caps[0]} seats` : `mixed: ${caps.join(', ')}`})</span>`;
+    }
+    const bSel = document.getElementById('admCandRoomsBulkBldgInput');
+    if (bSel) {
+      const prevB = bSel.value;
+      const known = [...new Set(Object.values(ADM_CAND_BUILDING_PREFIXES).concat(_admCandRooms.map(r => r.building || _admCandRoomBuildingLabel(r)).filter(Boolean)))].sort();
+      bSel.innerHTML = '<option value="">— Building —</option>' + known.map(b => `<option value="${_escHtml(b)}">${_escHtml(b)}</option>`).join('') + '<option value="__other__">+ New Building…</option>';
+      if (prevB) bSel.value = prevB;
+    }
     const srcSel = document.getElementById('admCandRoomsBulkLayoutSrc');
     if (srcSel) {
       const prev = srcSel.value;
@@ -54973,6 +55336,45 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (prev && Array.from(srcSel.options).some(o => o.value === prev)) srcSel.value = prev;
       else if (customRooms.length) srcSel.value = `room:${customRooms[0].id}`;
     }
+  }
+  function _admCandRoomToggleFilterPanel() {
+    _admCandRoomFilterPanelOpen = !_admCandRoomFilterPanelOpen;
+    _admCandRenderRoomsTable();
+  }
+  function _admCandRoomDynToggle(dim, val) {
+    const arr = _admCandRoomDynFilters[dim] || (_admCandRoomDynFilters[dim] = []);
+    const i = arr.indexOf(val);
+    if (i >= 0) arr.splice(i, 1); else arr.push(val);
+    _admCandRenderRoomsTable();
+  }
+  function _admCandRoomDynClear() {
+    _admCandRoomDynFilters = { building: [], floor: [], cap: [], layout: [], status: [] };
+    _admCandRoomFilterBldg = 'ALL';
+    const s = document.getElementById('admCandRoomsSearch'); if (s) s.value = '';
+    const mn = document.getElementById('admCandRoomsMinCap'); if (mn) mn.value = '';
+    const mx = document.getElementById('admCandRoomsMaxCap'); if (mx) mx.value = '';
+    _admCandRenderRoomsTable();
+  }
+  async function _admCandRoomsBulkSetBuilding() {
+    const ids = [..._admCandRoomSelectedIds];
+    if (!ids.length) return;
+    let bldg = document.getElementById('admCandRoomsBulkBldgInput')?.value || '';
+    if (bldg === '__other__') {
+      bldg = (prompt('Enter new building name:') || '').trim();
+      if (!bldg) return;
+    }
+    if (!bldg) { showToast('Pick a building first', 'error'); return; }
+    showConfirm(`Set building to "${bldg}" for ${ids.length} selected room(s)?`, async () => {
+      try {
+        const res = await _admCandFetch('bulkUpdateRoomsCapacity', { circular_id: _admCandActiveCircularId, room_ids: ids, building: bldg });
+        if (res.error) { showToast(res.error, 'error'); return; }
+        ids.forEach(id => { const r = _admCandRooms.find(x => x.id === id); if (r) r.building = bldg; });
+        showToast(`Updated building to "${bldg}" for ${ids.length} room(s)`, 'success');
+        _admCandPopulateRoomBuildingSelect();
+        _admCandPopulateRoomSmartControls();
+        _admCandRenderRoomsTable();
+      } catch (e) { showToast(e.message || 'Bulk update failed', 'error'); }
+    });
   }
   function _admCandRoomToggleSelect(id, checked) {
     checked ? _admCandRoomSelectedIds.add(id) : _admCandRoomSelectedIds.delete(id);
@@ -55222,42 +55624,39 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _admCandRenderRoomsTable() {
     const body = document.getElementById('admCandRoomsBody');
     if (!body) return;
-    // Building summary chips
-    const bldgBar = document.getElementById('admCandRoomsBldgBar');
-    if (bldgBar) {
-      const bMap = {};
-      let totCap = 0;
-      _admCandRooms.forEach(r => {
-        const code = _admSpRoomBuildingCode(r);
-        const name = _admCandRoomBuildingLabel(r) || code;
-        if (!bMap[code]) bMap[code] = { code, name, count: 0, cap: 0 };
-        bMap[code].count++;
-        bMap[code].cap += (parseInt(r.capacity, 10) || 0);
-        totCap += (parseInt(r.capacity, 10) || 0);
-      });
-      const chips = [`<button type="button" onclick="_admCandRoomFilterChange('ALL')" class="px-2.5 py-1 rounded-lg text-[10px] font-black ${_admCandRoomFilterBldg === 'ALL' ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'}">ALL · ${_admCandRooms.length} rooms · ${totCap} seats</button>`]
-        .concat(Object.values(bMap).sort((a, b) => a.code.localeCompare(b.code)).map(b =>
-          `<button type="button" onclick="_admCandRoomFilterChange('${_escHtml(b.code)}')" title="${_escHtml(b.name)}" class="px-2.5 py-1 rounded-lg text-[10px] font-black ${_admCandRoomFilterBldg === b.code ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'}">${_escHtml(b.code)} · ${b.count} rooms (${b.cap} seats)</button>`
-        ));
-      bldgBar.innerHTML = chips.join('');
-    }
+    const appsSrc = (_admAllApps && _admAllApps.length ? _admAllApps : _admCandAllCandidates);
+    const allocCountByRoom = {};
+    appsSrc.forEach(c => { if (c.room_id) allocCountByRoom[c.room_id] = (allocCountByRoom[c.room_id] || 0) + 1; });
 
     const q = (document.getElementById('admCandRoomsSearch')?.value || '').trim().toLowerCase();
-    const capF = document.getElementById('admCandRoomsCapFilter')?.value || '';
-    const filtered = _admCandRooms.filter(r => {
-      if (_admCandRoomFilterBldg !== 'ALL' && _admSpRoomBuildingCode(r) !== _admCandRoomFilterBldg) return false;
-      if (capF && String(r.capacity) !== String(capF)) return false;
-      if (q) {
-        const hay = `${r.room_name} ${_admCandRoomBuildingLabel(r)} ${r.capacity}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+    const minC = parseInt(document.getElementById('admCandRoomsMinCap')?.value, 10) || 0;
+    const maxC = parseInt(document.getElementById('admCandRoomsMaxCap')?.value, 10) || 0;
+    const activeCnt = Object.values(_admCandRoomDynFilters).reduce((s, a) => s + a.length, 0);
+    const clrBtn = document.getElementById('admCandRoomFilterClearBtn');
+    if (clrBtn) clrBtn.classList.toggle('hidden', activeCnt === 0 && !q && !minC && !maxC);
+    const tglBtn = document.getElementById('admCandRoomFilterToggleBtn');
+    if (tglBtn) tglBtn.textContent = `🔍 Dynamic Room Filters${activeCnt ? ` (${activeCnt})` : ''} ${_admCandRoomFilterPanelOpen ? '▲' : '▼'}`;
+    const panel = document.getElementById('admCandRoomsDynFilterPanel');
+    if (panel) {
+      panel.classList.toggle('hidden', !_admCandRoomFilterPanelOpen);
+      if (_admCandRoomFilterPanelOpen) {
+        panel.innerHTML = _admRenderDynamicRoomFilterPillsHtml(_admCandRooms, _admCandRoomDynFilters, '_admCandRoomDynToggle', 'rooms');
       }
-      return true;
-    });
+    }
+
+    const filtered = _admCandRooms.filter(r =>
+      _admRoomMatchesDynamicFilters(r, _admCandRoomDynFilters, q, minC, maxC, rm => (allocCountByRoom[rm.id] ? 'allocated' : 'empty'))
+    );
     _admCandRoomFilteredIds = filtered.map(r => r.id);
+    const filtSeats = filtered.reduce((s, r) => s + (parseInt(r.capacity, 10) || 0), 0);
+    const sumEl = document.getElementById('admCandRoomsFilteredSummary');
+    if (sumEl) sumEl.textContent = `Showing ${filtered.length}/${_admCandRooms.length} rooms · ${filtSeats} total seats`;
+
     if (!filtered.length) { body.innerHTML = '<tr><td colspan="7" class="px-4 py-10 text-center text-slate-400 text-sm">No matching rooms.</td></tr>'; _admCandRenderRoomsBulkBar(); return; }
     body.innerHTML = filtered.map(r => {
-      const allocated = (_admAllApps && _admAllApps.length ? _admAllApps : _admCandAllCandidates).filter(c => c.room_id === r.id).length;
+      const allocated = allocCountByRoom[r.id] || 0;
       const building = _admCandRoomBuildingLabel(r);
+      const flr = _admRoomFloorLabel(r.room_name);
       const lay = _admCandRoomLayoutSummary(r.id);
       const isChecked = _admCandRoomSelectedIds.has(r.id);
       const layHtml = lay
@@ -55266,7 +55665,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       return `<tr class="border-t border-slate-100 ${isChecked ? 'bg-indigo-50/50' : 'hover:bg-slate-50/70'}">
         <td class="px-3 py-2 text-center"><input type="checkbox" ${isChecked ? 'checked' : ''} onchange="_admCandRoomToggleSelect(${r.id}, this.checked)" class="rounded border-slate-300 cursor-pointer"></td>
         <td class="px-3 py-2 font-black text-slate-800">${_escHtml(r.room_name)}</td>
-        <td class="px-3 py-2 text-xs text-slate-500">${building ? _escHtml(building) : '<span class="text-slate-300">—</span>'}</td>
+        <td class="px-3 py-2 text-xs text-slate-500">${building ? _escHtml(building) : '<span class="text-slate-300">—</span>'}${flr !== 'Other' ? ` <span class="text-[10px] text-slate-400">· ${_escHtml(flr)}</span>` : ''}</td>
         <td class="px-3 py-2 whitespace-nowrap">
           <div class="inline-flex items-center gap-1">
             <input type="number" min="1" id="admCandRoomInlineCap_${r.id}" value="${r.capacity}" onkeydown="if(event.key==='Enter')_admCandRoomInlineCapSave(${r.id})" class="w-16 px-2 py-1 text-center font-mono font-black text-xs bg-slate-50 focus:bg-white border border-slate-200 focus:border-blue-500 rounded-lg">
@@ -55645,6 +56044,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _admSpSelectedCriteriaKey = '';
   let _admSpRoomPoolFilter = 'ALL';
   let _admSpRoomPoolSearch = '';
+  let _admSpPoolSelectedIds = new Set();
+  let _admSpPoolFilteredIds = [];
+  let _admSpPoolDynFilters = { building: [], floor: [], cap: [], layout: [], status: [] };
+  let _admSpPoolFilterOpen = false;
   let _admSpCircularName = '';
   let _admSpSessionName = '';
   let _admSpDragRowIdx = -1;
@@ -56627,6 +57030,169 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admSpRenderStudio();
   }
 
+  function _admSpPoolStatusOf(rs) {
+    if (!rs) return 'free';
+    if (rs.remaining < 0) return 'over';
+    if (rs.remaining === 0) return 'full';
+    if (rs.plannedUsed > 0) return 'partial';
+    return 'free';
+  }
+  function _admSpPoolToggleSelect(roomId, checked) {
+    checked ? _admSpPoolSelectedIds.add(roomId) : _admSpPoolSelectedIds.delete(roomId);
+    _admSpRenderStudio();
+  }
+  function _admSpPoolSelectAllFiltered(checked) {
+    _admSpPoolFilteredIds.forEach(id => { checked ? _admSpPoolSelectedIds.add(id) : _admSpPoolSelectedIds.delete(id); });
+    _admSpRenderStudio();
+  }
+  function _admSpPoolClearSelection() {
+    _admSpPoolSelectedIds.clear();
+    _admSpRenderStudio();
+  }
+  function _admSpPoolToggleFilterPanel() {
+    _admSpPoolFilterOpen = !_admSpPoolFilterOpen;
+    _admSpRenderStudio();
+  }
+  function _admSpPoolDynToggle(dim, val) {
+    const arr = _admSpPoolDynFilters[dim] || (_admSpPoolDynFilters[dim] = []);
+    const i = arr.indexOf(val);
+    if (i >= 0) arr.splice(i, 1); else arr.push(val);
+    _admSpRenderStudio();
+  }
+  function _admSpPoolDynClear() {
+    _admSpPoolDynFilters = { building: [], floor: [], cap: [], layout: [], status: [] };
+    _admSpRoomPoolFilter = 'ALL';
+    _admSpRoomPoolSearch = '';
+    _admSpRenderStudio();
+  }
+  function _admSpPoolResolveTargetCrit(cur, comp) {
+    let critKey = _admSpSelectedCriteriaKey;
+    if (!critKey || !comp.criteriaMap[critKey]) {
+      const need = comp.criteriaList.find(c => c.included && c.remaining > 0) || comp.criteriaList.find(c => c.included) || comp.criteriaList[0];
+      critKey = need ? need.key : '';
+    }
+    return critKey;
+  }
+  function _admSpPoolBulkAllocate() {
+    const cur = _admSpActiveSchedule();
+    if (!cur || !_admSpCanEdit) return;
+    const ids = [..._admSpPoolSelectedIds].filter(id => _admSpRooms.some(r => r.id === id));
+    if (!ids.length) { showToast('Check one or more rooms in Room Pool first', 'error'); return; }
+    const comp = _admSpCompute(cur);
+    const critKey = _admSpPoolResolveTargetCrit(cur, comp);
+    if (!critKey) { showToast('No eligible student group to allocate', 'error'); return; }
+    const p = _admSpParseCritKey(critKey);
+    if (!cur.included_criteria.includes(critKey)) cur.included_criteria.push(critKey);
+    const crit = comp.criteriaMap[critKey];
+    let rem = crit ? Math.max(0, crit.eligibleCount - crit.plannedGiven) : 0;
+    const fillFull = rem === 0;
+    let added = 0;
+    // Preserve room display sort order
+    const orderedIds = _admSpRooms.filter(r => ids.includes(r.id)).map(r => r.id);
+    orderedIds.forEach(rid => {
+      if (!fillFull && rem <= 0) return;
+      const rs = comp.roomStates[rid];
+      const free = rs ? Math.max(0, rs.remaining) : 0;
+      const take = fillFull ? (free > 0 ? free : (rs ? rs.capacity : 0)) : Math.min(free > 0 ? free : (rs ? rs.capacity : 0), rem);
+      if (take <= 0) return;
+      cur.plan_rows.push({
+        id: 'r_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6) + '_' + added,
+        cls: p.cls,
+        version: p.version,
+        category: p.category,
+        room_id: rid,
+        seats_given: take,
+      });
+      if (!fillFull) rem -= take;
+      added++;
+    });
+    if (!added) { showToast('No free seats available in selected rooms', 'error'); return; }
+    _admSpSelectedCriteriaKey = critKey;
+    _admSpPoolSelectedIds.clear();
+    _admSpMarkDirty();
+    _admSpRenderStudio();
+    showToast(`Bulk allocated ${added} room(s) to ${_admSpCritLabel(p.cls, p.version, p.category)}!`, 'success');
+  }
+  function _admSpPoolBulkSplitEvenly() {
+    const cur = _admSpActiveSchedule();
+    if (!cur || !_admSpCanEdit) return;
+    const ids = [..._admSpPoolSelectedIds].filter(id => _admSpRooms.some(r => r.id === id));
+    if (!ids.length) { showToast('Check rooms to split across first', 'error'); return; }
+    const comp = _admSpCompute(cur);
+    const critKey = _admSpPoolResolveTargetCrit(cur, comp);
+    if (!critKey) { showToast('No eligible student group to allocate', 'error'); return; }
+    const p = _admSpParseCritKey(critKey);
+    if (!cur.included_criteria.includes(critKey)) cur.included_criteria.push(critKey);
+    const crit = comp.criteriaMap[critKey];
+    const rem = crit ? Math.max(0, crit.eligibleCount - crit.plannedGiven) : 0;
+    if (rem <= 0) { showToast('No unseated students remaining in this group', 'info'); return; }
+    const orderedIds = _admSpRooms.filter(r => ids.includes(r.id)).map(r => r.id);
+    const n = orderedIds.length;
+    const base = Math.floor(rem / n);
+    const extra = rem % n;
+    orderedIds.forEach((rid, i) => {
+      const give = base + (i < extra ? 1 : 0);
+      if (give <= 0) return;
+      cur.plan_rows.push({
+        id: 'r_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6) + '_' + i,
+        cls: p.cls,
+        version: p.version,
+        category: p.category,
+        room_id: rid,
+        seats_given: give,
+      });
+    });
+    _admSpSelectedCriteriaKey = critKey;
+    _admSpPoolSelectedIds.clear();
+    _admSpMarkDirty();
+    _admSpRenderStudio();
+    showToast(`Split ${rem} student(s) evenly across ${n} selected room(s)!`, 'success');
+  }
+  async function _admSpPoolBulkSetCap() {
+    const ids = [..._admSpPoolSelectedIds].filter(id => _admSpRooms.some(r => r.id === id));
+    if (!ids.length || !_admSpCanEdit) return;
+    const raw = prompt(`Set new seat capacity for ${ids.length} selected room(s):\n(Any saved global room layouts will automatically adapt to the new seat count.)`, '45');
+    if (raw === null) return;
+    const cap = parseInt(raw, 10);
+    if (!cap || cap < 1) { showToast('Enter a valid positive seat number', 'error'); return; }
+    try {
+      const res = await _admCandFetch('bulkUpdateRoomsCapacity', { circular_id: _admCandActiveCircularId, room_ids: ids, capacity: cap });
+      if (res.error) { showToast(res.error, 'error'); return; }
+      const capMap = {};
+      ids.forEach(id => {
+        capMap[String(id)] = cap;
+        const r = _admSpRooms.find(x => x.id === id); if (r) r.capacity = cap;
+        const r2 = _admCandRooms.find(x => x.id === id); if (r2) r2.capacity = cap;
+      });
+      const adapted = await _admCandAutoAdaptRoomLayoutIfSaved(ids, capMap);
+      _admSpRenderStudio();
+      showToast(`Updated ${ids.length} room(s) to ${cap} seats${adapted ? ' & auto-adapted layouts' : ''}!`, 'success');
+    } catch (e) { showToast(e.message || 'Bulk seat update failed', 'error'); }
+  }
+  async function _admSpPoolBulkApplyLayout() {
+    const ids = [..._admSpPoolSelectedIds].filter(id => _admSpRooms.some(r => r.id === id));
+    if (!ids.length || !_admSpCanEdit) return;
+    const customRooms = _admSpRooms.filter(r => _admSpRoomLayouts && _admSpRoomLayouts[String(r.id)]);
+    const choices = ['5col_212 (5 Cols, 2+1+2)', '4col_22 (4 Cols, 2+2)', '6col_pairs (6 Cols, 3 Pairs)', '3col_row (3 Cols, Row-wise)']
+      .concat(customRooms.slice(0, 6).map(r => `Copy from ${r.room_name}`));
+    const pick = prompt(`Apply common auto-adapting layout to ${ids.length} selected room(s).\nType preset number (1-${choices.length}):\n` + choices.map((c, i) => `${i + 1}. ${c}`).join('\n'), '1');
+    if (pick === null) return;
+    const idx = parseInt(pick, 10) - 1;
+    if (idx < 0 || idx >= choices.length) { showToast('Invalid choice', 'error'); return; }
+    const srcVal = idx === 0 ? 'preset:5col_212' : (idx === 1 ? 'preset:4col_22' : (idx === 2 ? 'preset:6col_pairs' : (idx === 3 ? 'preset:3col_row' : `room:${customRooms[idx - 4].id}`)));
+    const baseLayout = _admBuildCommonLayoutFromSource(srcVal, _admSpRooms);
+    ids.forEach(id => {
+      const rm = _admSpRooms.find(r => r.id === id);
+      _admSpRoomLayouts[String(id)] = _admSpAdaptLayoutToSeats(baseLayout, (rm && rm.capacity) || 40);
+    });
+    try {
+      const res = await _admCandFetch('saveSeatPlanRoomLayouts', { circular_id: _admCandActiveCircularId, room_layouts: _admSpRoomLayouts });
+      if (res.error) { showToast(res.error, 'error'); return; }
+      _admSpRenderStudio();
+      showToast(`Applied common layout (auto-adapted) to ${ids.length} selected room(s)!`, 'success');
+    } catch (e) { showToast(e.message || 'Failed to save layouts', 'error'); }
+  }
+
   // In-place DOM patcher so typing Seats Given NEVER loses input focus!
   function _admSpPatchLiveValues() {
     const cur = _admSpActiveSchedule();
@@ -56824,9 +57390,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const rs = comp.roomStates[r.id];
       if (!rs) return false;
       if (_admSpRoomPoolFilter && _admSpRoomPoolFilter !== 'ALL' && rs.code !== _admSpRoomPoolFilter) return false;
-      if (q && !String(r.room_name || '').toLowerCase().includes(q) && !String(rs.building || '').toLowerCase().includes(q)) return false;
-      return true;
+      return _admRoomMatchesDynamicFilters(r, _admSpPoolDynFilters, q, 0, 0, () => _admSpPoolStatusOf(rs));
     });
+    _admSpPoolFilteredIds = list.map(r => r.id);
     if (!list.length) return '<p class="text-[11px] text-slate-400 p-4 text-center">No rooms match filter.</p>';
     return list.map(r => {
       const rs = comp.roomStates[r.id];
@@ -56839,17 +57405,22 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           ? `<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9px] font-black">Full</span>`
           : `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px] font-black">${free} free</span>`);
       const inside = rs.slices.map(s => `${s.label} (${s.count})`).join(', ');
-      return `<button type="button" ${_admSpCanEdit ? `onclick="_admSpRoomPoolClick(${r.id})"` : 'disabled'} title="Click to add ${_escHtml(r.room_name)} to the live allocation matrix" class="w-full text-left px-3 py-2 border-b border-slate-100 hover:bg-blue-50/70 transition-colors flex flex-col gap-1 disabled:opacity-60">
-        <div class="flex items-center justify-between gap-2">
-          <span class="font-black text-xs text-slate-800">${_escHtml(r.room_name)}</span>
-          <div class="flex items-center gap-1.5">
-            <span class="text-[10px] font-bold text-slate-500">${rs.plannedUsed}/${rs.capacity}</span>
-            ${badge}
+      const isChk = _admSpPoolSelectedIds.has(r.id);
+      const hasLay = !!(_admSpRoomLayouts && _admSpRoomLayouts[String(r.id)] && Array.isArray(_admSpRoomLayouts[String(r.id)].columns));
+      return `<div class="w-full px-2.5 py-2 border-b border-slate-100 transition-colors flex items-start gap-2 ${isChk ? 'bg-indigo-50/75' : 'hover:bg-blue-50/50'}">
+        <input type="checkbox" ${isChk ? 'checked' : ''} ${_admSpCanEdit ? `onchange="_admSpPoolToggleSelect(${r.id}, this.checked)"` : 'disabled'} class="mt-0.5 rounded border-slate-300 cursor-pointer shrink-0">
+        <button type="button" ${_admSpCanEdit ? `onclick="_admSpRoomPoolClick(${r.id})"` : 'disabled'} title="Click to add ${_escHtml(r.room_name)} immediately, or check box for bulk allocation" class="flex-1 min-w-0 text-left flex flex-col gap-1 disabled:opacity-60">
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="font-black text-xs text-slate-800 truncate">${_escHtml(r.room_name)}${hasLay ? ' <span class="text-emerald-600 text-[9px]">★</span>' : ''}</span>
+            <div class="flex items-center gap-1 shrink-0">
+              <span class="text-[10px] font-bold text-slate-500">${rs.plannedUsed}/${rs.capacity}</span>
+              ${badge}
+            </div>
           </div>
-        </div>
-        <div class="w-full h-1 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${barColor}" style="width:${pct}%"></div></div>
-        ${inside ? `<p class="text-[10px] text-slate-500 truncate">${_escHtml(inside)}</p>` : `<p class="text-[10px] text-slate-300">${_escHtml(rs.building)}</p>`}
-      </button>`;
+          <div class="w-full h-1 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${barColor}" style="width:${pct}%"></div></div>
+          ${inside ? `<p class="text-[10px] text-slate-500 truncate">${_escHtml(inside)}</p>` : `<p class="text-[10px] text-slate-400 truncate">${_escHtml(rs.building)} · ${_escHtml(_admRoomFloorLabel(r.room_name))}</p>`}
+        </button>
+      </div>`;
     }).join('');
   }
 
@@ -57083,12 +57654,47 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </div>
 
           <div class="xl:col-span-3 bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-            <div class="p-3.5 border-b border-slate-100 bg-slate-50/70">
-              <h4 class="font-black text-slate-800 text-xs uppercase tracking-wider">3. Room Pool (This Date)</h4>
-              <p class="text-[10px] text-slate-500 mt-0.5">Click a room to add to: <b id="admSpActiveCritIndicator" class="text-blue-700">${_escHtml(activeCritLabel)}</b></p>
-              <input type="text" value="${_escHtml(_admSpRoomPoolSearch)}" oninput="_admSpRoomPoolSetFilter(null, this.value)" placeholder="Filter room e.g. SB-101…" class="w-full mt-2 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
-            </div>
-            <div id="admSpRoomPoolBody" class="max-h-[540px] overflow-y-auto">${_admSpRenderRoomPoolRowsHtml(comp)}</div>
+            ${(() => {
+              const poolRowsHtml = _admSpRenderRoomPoolRowsHtml(comp);
+              const selIds = [..._admSpPoolSelectedIds].filter(id => _admSpRooms.some(r => r.id === id));
+              const selCap = selIds.reduce((s, id) => s + (parseInt(_admSpRooms.find(r => r.id === id)?.capacity, 10) || 0), 0);
+              const selFree = selIds.reduce((s, id) => s + Math.max(0, comp.roomStates[id]?.remaining || 0), 0);
+              const dynCnt = Object.values(_admSpPoolDynFilters).reduce((s, a) => s + a.length, 0) + (_admSpRoomPoolFilter !== 'ALL' ? 1 : 0);
+              const allFiltSel = _admSpPoolFilteredIds.length > 0 && _admSpPoolFilteredIds.every(id => _admSpPoolSelectedIds.has(id));
+              return `
+                <div class="p-3 border-b border-slate-100 bg-slate-50/70 space-y-2">
+                  <div class="flex items-center justify-between gap-1">
+                    <h4 class="font-black text-slate-800 text-xs uppercase tracking-wider">3. Room Pool (${_admSpPoolFilteredIds.length})</h4>
+                    <div class="flex items-center gap-1">
+                      <button type="button" onclick="_admSpPoolToggleFilterPanel()" class="px-2 py-0.5 rounded-md border text-[9px] font-black uppercase ${_admSpPoolFilterOpen || dynCnt ? 'bg-slate-800 text-white border-slate-800' : 'bg-white border-slate-200 text-slate-600'}">🔍 Filter${dynCnt ? ` (${dynCnt})` : ''}</button>
+                      ${dynCnt || _admSpRoomPoolSearch ? `<button type="button" onclick="_admSpPoolDynClear()" class="text-[9px] font-black text-red-600 uppercase">Clear</button>` : ''}
+                    </div>
+                  </div>
+                  <p class="text-[10px] text-slate-500">Target: <b id="admSpActiveCritIndicator" class="text-blue-700">${_escHtml(activeCritLabel)}</b></p>
+                  <input type="text" value="${_escHtml(_admSpRoomPoolSearch)}" oninput="_admSpRoomPoolSetFilter(null, this.value)" placeholder="Filter room / floor / seats…" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+                  ${_admSpPoolFilterOpen ? `<div class="p-2 bg-white border border-slate-200 rounded-xl space-y-1.5">${_admRenderDynamicRoomFilterPillsHtml(_admSpRooms, _admSpPoolDynFilters, '_admSpPoolDynToggle', 'pool', comp)}</div>` : ''}
+                  <!-- Selected Room Seat Count + Bulk Allocation / Bulk Edit / Bulk Layout -->
+                  <div class="p-2 rounded-xl border ${selIds.length ? 'bg-indigo-50 border-indigo-200' : 'bg-white border-slate-200'} space-y-1.5">
+                    <div class="flex items-center justify-between gap-1 text-[10px]">
+                      <label class="flex items-center gap-1 font-black text-slate-700 cursor-pointer">
+                        <input type="checkbox" ${allFiltSel ? 'checked' : ''} ${_admSpCanEdit ? `onchange="_admSpPoolSelectAllFiltered(this.checked)"` : 'disabled'} class="rounded border-slate-300">
+                        <span>${selIds.length ? `${selIds.length} sel · <b class="text-emerald-700">${selCap} seats</b> (${selFree} free)` : 'Check rooms for bulk actions'}</span>
+                      </label>
+                      ${selIds.length ? `<button type="button" onclick="_admSpPoolClearSelection()" class="text-[9px] font-black text-slate-500 underline">Clear</button>` : ''}
+                    </div>
+                    ${selIds.length && _admSpCanEdit ? `
+                      <div class="grid grid-cols-2 gap-1">
+                        <button type="button" onclick="_admSpPoolBulkAllocate()" class="px-2 py-1 bg-blue-600 text-white rounded-lg text-[9px] font-black uppercase hover:bg-black">⚡ Bulk Allocate</button>
+                        <button type="button" onclick="_admSpPoolBulkSplitEvenly()" class="px-2 py-1 bg-indigo-600 text-white rounded-lg text-[9px] font-black uppercase hover:bg-black">➗ Split Evenly</button>
+                        <button type="button" onclick="_admSpPoolBulkSetCap()" class="px-2 py-1 bg-white border border-indigo-200 text-indigo-800 rounded-lg text-[9px] font-black uppercase hover:bg-indigo-600 hover:text-white">✎ Bulk Seats</button>
+                        <button type="button" onclick="_admSpPoolBulkApplyLayout()" class="px-2 py-1 bg-white border border-indigo-200 text-emerald-800 rounded-lg text-[9px] font-black uppercase hover:bg-emerald-600 hover:text-white">🪑 Bulk Layout</button>
+                      </div>
+                    ` : ''}
+                  </div>
+                </div>
+                <div id="admSpRoomPoolBody" class="max-h-[520px] overflow-y-auto">${poolRowsHtml}</div>
+              `;
+            })()}
           </div>
         </div>
       `;

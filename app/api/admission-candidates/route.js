@@ -722,22 +722,42 @@ export async function POST(req) {
   }
   if (action === 'bulkUpdateRoomsCapacity') {
     const circularId = parseInt(payload.circular_id, 10);
-    if (!circularId) return NextResponse.json({ error: 'Pick a circular first.' });
-    if (!isFullAdmin && !_tabOk(false, await _getCommitteePerms(user_id, circularId), 'rooms', 'edit')) return _forbidden();
+    if (!isFullAdmin) {
+      if (!circularId || !_tabOk(false, await _getCommitteePerms(user_id, circularId), 'rooms', 'edit')) return _forbidden();
+    }
     const roomIds = Array.isArray(payload.room_ids) ? [...new Set(payload.room_ids.map(n => parseInt(n, 10)).filter(Boolean))] : [];
-    const capacity = parseInt(payload.capacity, 10);
+    const capacity = payload.capacity !== undefined && payload.capacity !== null && payload.capacity !== '' ? parseInt(payload.capacity, 10) : null;
+    const hasBuilding = payload.building !== undefined;
     if (!roomIds.length) return NextResponse.json({ error: 'Select at least one room.' });
-    if (!capacity || capacity < 1) return NextResponse.json({ error: 'Enter a valid seat capacity.' });
+    if (capacity !== null && (!capacity || capacity < 1)) return NextResponse.json({ error: 'Enter a valid seat capacity.' });
+    if (capacity === null && !hasBuilding) return NextResponse.json({ error: 'Provide a seat capacity or building to update.' });
+    const patch = {};
+    if (capacity !== null) patch.capacity = capacity;
+    if (hasBuilding) {
+      const buildingName = String(payload.building || '').trim();
+      let building_id = null;
+      if (buildingName) {
+        const existingB = await sbInventory(`buildings?name=eq.${encodeURIComponent(buildingName)}&select=id`);
+        if (Array.isArray(existingB) && existingB[0]) building_id = existingB[0].id;
+        else {
+          const newB = await sbInventory('buildings', 'POST', { name: buildingName });
+          if (newB?.error) return NextResponse.json({ error: newB.error });
+          building_id = newB?.[0]?.id || null;
+        }
+      }
+      patch.building_id = building_id;
+    }
     for (const part of chunk(roomIds, 150)) {
-      const res = await sbInventory(`rooms?id=in.(${part.join(',')})`, 'PATCH', { capacity });
+      const res = await sbInventory(`rooms?id=in.(${part.join(',')})`, 'PATCH', patch);
       if (res?.error) return NextResponse.json({ error: res.error });
     }
-    return NextResponse.json({ success: true, count: roomIds.length, capacity });
+    return NextResponse.json({ success: true, count: roomIds.length, capacity, building: hasBuilding ? String(payload.building || '').trim() : undefined });
   }
   if (action === 'bulkDeleteRooms') {
     const circularId = parseInt(payload.circular_id, 10);
-    if (!circularId) return NextResponse.json({ error: 'Pick a circular first.' });
-    if (!isFullAdmin && !_tabOk(false, await _getCommitteePerms(user_id, circularId), 'rooms', 'edit')) return _forbidden();
+    if (!isFullAdmin) {
+      if (!circularId || !_tabOk(false, await _getCommitteePerms(user_id, circularId), 'rooms', 'edit')) return _forbidden();
+    }
     const roomIds = Array.isArray(payload.room_ids) ? [...new Set(payload.room_ids.map(n => parseInt(n, 10)).filter(Boolean))] : [];
     if (!roomIds.length) return NextResponse.json({ error: 'Select at least one room.' });
     for (const part of chunk(roomIds, 150)) {
