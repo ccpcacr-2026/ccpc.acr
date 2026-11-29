@@ -56026,6 +56026,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _admSpLayShowClass = true;
   let _admSpLayPrintOrient = 'auto'; // 'auto' | 'portrait' | 'landscape'
   let _admSpSeatInfoDraft = null;
+  let _admSpPhotoCache = {};
+  let _admSpPhotoFetchBusy = false;
   let _admSpCampusMap = null;
   let _admSpCampusDirty = false;
   let _admSpCampusSelectedId = 'b_sb';
@@ -56337,6 +56339,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _admSpSchedules = Array.isArray(res.schedules) ? res.schedules : [];
       _admSpRoomLayouts = (res.room_layouts && typeof res.room_layouts === 'object') ? res.room_layouts : {};
       _admSpLayoutsDirty = false;
+      _admSpPhotoCache = {};
       _admSpCampusMap = (res.campus_map && typeof res.campus_map === 'object' && Array.isArray(res.campus_map.buildings) && res.campus_map.buildings.length)
         ? res.campus_map
         : _admSpDefaultCampusMap();
@@ -58681,7 +58684,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }).join('');
 
     const seatInfoCfg = _admSpGetSeatInfoCfg(sched);
-    const deskCardH = Math.max(62, 46 + (seatInfoCfg.extra_lines.length * 14));
+    if (seatInfoCfg.show_photo && entries.length) {
+      setTimeout(() => _admSpEnsurePhotosLoaded(entries, false), 0);
+    }
+    const deskCardH = Math.max(seatInfoCfg.show_photo ? 66 : 62, 46 + (seatInfoCfg.extra_lines.length * 14));
     // Build visual columns grid
     const maxRows = layout.columns.reduce((m, c) => Math.max(m, parseInt(c.rows, 10) || 0), 0);
     const colsGridHtml = layout.columns.map((col, ci) => {
@@ -58919,7 +58925,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     </div>`;
   }
 
-  function _admSpLayPrintRoomMap(target) {
+  async function _admSpLayPrintRoomMap(target) {
     const isGlobalModal = (typeof _exSeatLayoutModalActive !== 'undefined' && _exSeatLayoutModalActive);
     let sched, comp;
     if (isGlobalModal) {
@@ -58943,6 +58949,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       roomIds = rid ? [rid] : [];
     }
     if (!roomIds.length) { showToast('No seated rooms to print yet', 'error'); return; }
+
+    const printSeatInfoCfg = _admSpGetSeatInfoCfg(sched);
+    if (printSeatInfoCfg.show_photo && !isGlobalModal) {
+      const allPrintEntries = [];
+      roomIds.forEach(rid => { (comp.byRoom[rid] || []).forEach(e => allPrintEntries.push(e)); });
+      const needCount = allPrintEntries.filter(e => !_admSpEvalSeatInfoPhoto(e) && !Object.prototype.hasOwnProperty.call(_admSpPhotoCache, String(e.id || (e.cand && e.cand.id) || ''))).length;
+      if (needCount > 0) {
+        showToast(`Loading ${needCount} applicant photo(s) for room printout…`, 'info');
+        await _admSpEnsurePhotosLoaded(allPrintEntries, true);
+      }
+    }
 
     let maxColsAcross = 3;
     const pages = roomIds.map((rid, rIdx) => {
@@ -59158,7 +59175,50 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _admSpEvalSeatInfoPhoto(entry) {
     const c = (entry && entry.cand) || {};
     const ef = c.extra_fields || {};
-    return String(ef.photo_url || ef.PhotoPathS || ef.photo || c.photo_url || '').trim();
+    const idKey = String((entry && entry.id) || c.id || '');
+    const cached = idKey && Object.prototype.hasOwnProperty.call(_admSpPhotoCache, idKey) ? _admSpPhotoCache[idKey] : '';
+    return String(cached || c.photo || c.photo_url || ef.photo_url || ef.PhotoPathS || ef.photo || '').trim();
+  }
+  async function _admSpEnsurePhotosLoaded(entries, skipRerender) {
+    if (!_admCandActiveCircularId || !Array.isArray(entries) || !entries.length) return;
+    if (_admSpPhotoFetchBusy && !skipRerender) return;
+    const needIds = [];
+    const seen = new Set();
+    entries.forEach(e => {
+      const c = (e && e.cand) || {};
+      const id = (e && e.id) || c.id;
+      if (!id) return;
+      const k = String(id);
+      if (seen.has(k) || Object.prototype.hasOwnProperty.call(_admSpPhotoCache, k)) return;
+      const ef = c.extra_fields || {};
+      const inlineUrl = String(c.photo || c.photo_url || ef.photo_url || ef.PhotoPathS || ef.photo || '').trim();
+      if (inlineUrl) { _admSpPhotoCache[k] = inlineUrl; return; }
+      seen.add(k);
+      needIds.push(id);
+    });
+    if (!needIds.length) return;
+    _admSpPhotoFetchBusy = true;
+    let loadedAny = false;
+    try {
+      for (let i = 0; i < needIds.length; i += 120) {
+        const slice = needIds.slice(i, i + 120);
+        const res = await _admCandFetch('getSeatPlanPhotosByIds', { circular_id: _admCandActiveCircularId, ids: slice });
+        const map = (res && res.photos && typeof res.photos === 'object') ? res.photos : {};
+        slice.forEach(id => {
+          const k = String(id);
+          const val = String(map[id] || map[k] || '').trim();
+          _admSpPhotoCache[k] = val;
+          if (val) loadedAny = true;
+        });
+      }
+    } catch (_) {
+      // mark unchecked ids only if fetch failed? leave uncached so retry works next render
+    } finally {
+      _admSpPhotoFetchBusy = false;
+    }
+    if (loadedAny && !skipRerender) {
+      _admSpRenderStudio();
+    }
   }
   function _admSpOpenSeatInfoModal() {
     const sched = _admSpActiveSchedule();
