@@ -572,6 +572,41 @@ async function _isCordOrAdmin(callerId) {
   return roles.some(r => ['Cord', 'Admin'].includes(r));
 }
 
+// ID Card Process is deliberately NOT a role (no "ID Card Admin" role
+// string) — access is the Admin role (unconditional, mirrors the client's
+// own _isModuleVisibleForRole bypass) OR an explicit per-person grant on the
+// 'id_card_process' module key, stored in the same system_settings
+// 'user_module_permissions' key-value row every other per-person module
+// grant already uses (e.g. Admission's Committee tab additively granting
+// 'admission_admin'). Re-checked fresh on every action below — the sidebar
+// link hiding is convenience only, never the real boundary.
+async function _isIdCardAdmin(callerId) {
+  if (!callerId) return false;
+  const users = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(callerId)}&select=role`);
+  const role = Array.isArray(users) && users[0] ? users[0].role : '';
+  const roles = String(role || '').split(',').map(r => r.trim());
+  if (roles.includes('Admin')) return true;
+  const rows = await supabaseRequest(`system_settings?key=eq.user_module_permissions&select=value`);
+  const perms = (Array.isArray(rows) && rows[0] && rows[0].value) || {};
+  const grant = perms[callerId] && perms[callerId].id_card_process;
+  return !!(grant && grant.view);
+}
+
+// Shared read-merge-write for granting 'id_card_process' view access to one
+// or more user_ids in a single round trip (used by both the one-at-a-time
+// picker and the bulk "pull from committee" action below) — additive, never
+// downgrades an existing Edit/Delete grant a future screen might add.
+async function _grantIdCardAccessMany(userIds) {
+  if (!Array.isArray(userIds) || !userIds.length) return;
+  const rows = await supabaseRequest(`system_settings?key=eq.user_module_permissions&select=value`);
+  const perms = (Array.isArray(rows) && rows[0] && rows[0].value) || {};
+  userIds.forEach(uid => {
+    perms[uid] = perms[uid] || {};
+    perms[uid].id_card_process = Object.assign({ view: true, edit: false, delete: false }, perms[uid].id_card_process, { view: true });
+  });
+  return supabaseRequest('system_settings?on_conflict=key', 'post', [{ key: 'user_module_permissions', value: perms }]);
+}
+
 // Part 19 (Clubs) — is this user an assigned club teacher for this exact club?
 // branchId omitted: "is this user a teacher of this club at all" (any
 // branch, or whole-club). branchId given: also matches a whole-club
@@ -2885,6 +2920,98 @@ const handlers = {
       if (r.current_handler_id) r.current_handler_name = nameById[r.current_handler_id] || r.current_handler_id;
     });
     return { result: 'success', entries: list };
+  },
+
+  // ── ID CARD PROCESS: scan a card's QR, bind a fresh NFC tag to it ─────────
+  // Sibling of getStudentForScan (Diary, above) but for this module
+  // specifically — deliberately keeps nfc_uid in the response (Diary's own
+  // version strips it) so the UI can warn before overwriting an already-
+  // bound card. Access per _isIdCardAdmin, re-checked on every call.
+
+  async getStudentForIdCardScan([callerId, rawCode]) {
+    if (!(await _isIdCardAdmin(callerId))) return { result: 'error', message: 'ID Card Admin access required.' };
+    const studentId = String(rawCode || '').split(',')[0].trim();
+    if (!studentId) return { result: 'error', message: 'Could not read a student ID from that code.' };
+    const rows = await _sbStudent(`students_data?student_id=eq.${encodeURIComponent(studentId)}&select=*`);
+    const student = Array.isArray(rows) && rows[0];
+    if (!student) return { result: 'error', message: `No student found with ID ${studentId}.` };
+    delete student.pin;
+    return { result: 'success', student };
+  },
+
+  // Writes the just-tapped NFC tag's UID onto this student's row. Normalizes
+  // the same way ccpc-students' own nfc_login/register_nfc actions do (strip
+  // spaces/colons, lowercase) so the identical physical card reads
+  // consistently on both portals. Refuses to silently steal a tag already
+  // bound to a DIFFERENT student — that card needs to be unbound there first.
+  async bindNfcToStudent([callerId, payload]) {
+    if (!(await _isIdCardAdmin(callerId))) return { result: 'error', message: 'ID Card Admin access required.' };
+    const p = payload || {};
+    const studentId = String(p.student_id || '').trim();
+    const clean = String(p.nfc_uid || '').replace(/[\s:]/g, '').toLowerCase();
+    if (!studentId || !clean) return { result: 'error', message: 'Missing student or tag.' };
+    const existing = await _sbStudent(`students_data?nfc_uid=eq.${encodeURIComponent(clean)}&select=student_id,student_name`);
+    const conflict = (Array.isArray(existing) ? existing : []).find(s => s.student_id !== studentId);
+    if (conflict) return { result: 'error', message: `This tag is already bound to ${conflict.student_name || conflict.student_id} (${conflict.student_id}). Unbind it there first.` };
+    const updated = await _sbStudentWrite(`students_data?student_id=eq.${encodeURIComponent(studentId)}`, 'PATCH', { nfc_uid: clean });
+    if (updated && updated.error) return { result: 'error', message: updated.details || updated.error };
+    return { result: 'success' };
+  },
+
+  // ── ID CARD PROCESS: Manage Access (Admin/Cord only) ───────────────────────
+  // A grantee must never be able to grant themselves or anyone else more
+  // access — same principle this codebase already enforces for every other
+  // committee-style grant (e.g. Admission's circular_committee_members).
+
+  async listIdCardAdmins([callerId]) {
+    if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin access required.' };
+    const rows = await supabaseRequest(`system_settings?key=eq.user_module_permissions&select=value`);
+    const perms = (Array.isArray(rows) && rows[0] && rows[0].value) || {};
+    const userIds = Object.keys(perms).filter(uid => perms[uid] && perms[uid].id_card_process && perms[uid].id_card_process.view);
+    if (!userIds.length) return { result: 'success', admins: [] };
+    const profiles = await supabaseRequest(`users_profile?teacher_id=in.(${userIds.map(encodeURIComponent).join(',')})&select=teacher_id,full_name,designation`);
+    const byId = {};
+    (Array.isArray(profiles) ? profiles : []).forEach(p => { byId[p.teacher_id] = p; });
+    const admins = userIds.map(uid => ({ user_id: uid, full_name: (byId[uid] && byId[uid].full_name) || uid, designation: byId[uid] && byId[uid].designation }));
+    return { result: 'success', admins };
+  },
+
+  async addIdCardAdmin([callerId, payload]) {
+    if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin access required.' };
+    const userId = String((payload || {}).user_id || '').trim();
+    if (!userId) return { result: 'error', message: 'Pick a staff member.' };
+    await _grantIdCardAccessMany([userId]);
+    return { result: 'success' };
+  },
+
+  async removeIdCardAdmin([callerId, payload]) {
+    if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin access required.' };
+    const userId = String((payload || {}).user_id || '').trim();
+    if (!userId) return { result: 'error', message: 'Missing user id.' };
+    const rows = await supabaseRequest(`system_settings?key=eq.user_module_permissions&select=value`);
+    const perms = (Array.isArray(rows) && rows[0] && rows[0].value) || {};
+    if (perms[userId]) {
+      delete perms[userId].id_card_process;
+      if (!Object.keys(perms[userId]).length) delete perms[userId];
+    }
+    await supabaseRequest('system_settings?on_conflict=key', 'post', [{ key: 'user_module_permissions', value: perms }]);
+    return { result: 'success' };
+  },
+
+  // Bulk-adds every member of one OR MORE existing general-purpose HR
+  // committees (teacher_staff.committee_groups — the same system Admission's
+  // own Committee tab already pulls single committees from) as ID Card
+  // Admins in one go, instead of re-adding each staff member individually.
+  async pullIdCardAdminsFromCommittees([callerId, payload]) {
+    if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin access required.' };
+    const committeeIds = Array.isArray((payload || {}).committee_ids) ? payload.committee_ids.map(id => parseInt(id, 10)).filter(Boolean) : [];
+    if (!committeeIds.length) return { result: 'error', message: 'Pick at least one committee.' };
+    const rows = await supabaseRequest(`committee_groups?id=in.(${committeeIds.join(',')})&select=members_list`);
+    const memberIds = new Set();
+    (Array.isArray(rows) ? rows : []).forEach(c => (Array.isArray(c.members_list) ? c.members_list : []).forEach(m => { if (m && m.user_id) memberIds.add(m.user_id); }));
+    if (!memberIds.size) return { result: 'error', message: 'Those committees have no members to pull.' };
+    await _grantIdCardAccessMany([...memberIds]);
+    return { result: 'success', added: memberIds.size };
   },
 
   // ── DIARY COMMITTEES ───────────────────────────────────────────────────────

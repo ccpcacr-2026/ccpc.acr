@@ -643,7 +643,8 @@ let allStaffCache = [];
     permissions:   () => loadPermissionsPanel(),
     registration_admin: () => loadRegistrationAdminView(),
     omr_results:   () => loadOmrResultsView(),
-    db_backup:     () => loadDbBackupView()
+    db_backup:     () => loadDbBackupView(),
+    id_card_process: () => loadIdCardProcessView()
   };
 
   function _setViewHash(key) {
@@ -64135,6 +64136,383 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       .removeClubTeacher(myId, { club_id: clubId, user_id: userId, branch_id: branchId || null });
   }
 
+  // ── ID CARD PROCESS: scan a card's QR -> show the student -> bind a fresh
+  //    NFC tag to it, then reopen the scanner for the next card ────────────
+  // Visible only to someone with 'id_card_process' module access (Admin role
+  // always; anyone else via an explicit grant from this module's own Manage
+  // Access tab) -- _hasModuleAccess already governs the sidebar link itself,
+  // this is just the view behind it. The server re-checks every single
+  // action independently (see _isIdCardAdmin, app/api/exec/route.js) --
+  // nothing here is the real security boundary.
+  let _idCardActiveTab = 'scan';
+  let _idCardState = 'idle'; // idle | scanning | student_shown | awaiting_nfc | binding | manual_entry
+  let _idCardCurrentStudent = null;
+
+  function _idCardIsManager() {
+    return (window.USER_ROLES || [window.ACTIVE_ROLE]).some(r => ['Cord', 'Admin'].includes(r));
+  }
+
+  function loadIdCardProcessView() {
+    _setViewHash('id_card_process');
+    setActiveNavLink('nav-id-card-process');
+    setContentHeader('ID Card Process', 'scan');
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    _idCardActiveTab = 'scan';
+    _idCardState = 'idle';
+    _idCardCurrentStudent = null;
+    container.innerHTML = `<div class="pt-4 max-w-2xl mx-auto pb-10">
+      <div id="idCardTabs" class="flex gap-2 mb-4"></div>
+      <div id="idCardBody"></div>
+    </div>`;
+    _idCardRenderTabs();
+    _idCardRenderScanTab();
+  }
+
+  function _idCardRenderTabs() {
+    const tabs = document.getElementById('idCardTabs');
+    if (!tabs) return;
+    const items = [['scan', 'Scan & Bind']];
+    if (_idCardIsManager()) items.push(['manage', 'Manage Access']);
+    tabs.innerHTML = items.map(([key, label]) => `
+      <button onclick="_idCardShowTab('${key}')" class="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${_idCardActiveTab === key ? 'bg-blue-600 text-white' : 'bg-white text-slate-400 border border-slate-200 hover:bg-slate-50'}">${label}</button>`).join('');
+  }
+
+  function _idCardShowTab(key) {
+    if (_idCardActiveTab === 'scan' && key !== 'scan') { _idCardQrScanStop(); _idCardNfcScanStop(); }
+    _idCardActiveTab = key;
+    if (key === 'scan') { _idCardState = 'idle'; _idCardCurrentStudent = null; }
+    _idCardRenderTabs();
+    if (key === 'manage') _idCardRenderManageTab(); else _idCardRenderScanTab();
+  }
+
+  // ── Scan & Bind ──────────────────────────────────────────────────────────
+
+  function _idCardRenderScanTab() {
+    if (_idCardActiveTab !== 'scan') return;
+    const body = document.getElementById('idCardBody');
+    if (!body) return;
+    if (_idCardState === 'scanning') {
+      body.innerHTML = `<div class="bg-white border border-slate-100 rounded-2xl p-8 text-center">
+        <div class="animate-pulse text-blue-500 mb-3"><i data-lucide="scan" class="h-10 w-10 mx-auto"></i></div>
+        <p class="text-xs font-black text-slate-700 mb-1">Point the camera at the card's QR code…</p>
+        <button onclick="_idCardCancelScan()" class="mt-4 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-500 hover:bg-slate-200">Cancel</button>
+      </div>`;
+    } else if (_idCardState === 'student_shown' && _idCardCurrentStudent) {
+      const s = _idCardCurrentStudent;
+      const initials = (s.student_name || s.student_id || '?').split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
+      const avatarStyle = s.photo ? `background:url('${s.photo}') center/cover no-repeat` : `background:var(--primary,#2563eb)`;
+      const already = s.nfc_uid ? `<div class="mt-3 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-700">⚠ This card already has a tag bound (ends …${String(s.nfc_uid).slice(-4)}). Scanning a new tag will replace it.</div>` : '';
+      body.innerHTML = `<div class="bg-white border border-slate-100 rounded-2xl p-6">
+        <div class="flex items-center gap-4">
+          <div class="h-16 w-16 rounded-2xl flex items-center justify-center text-white font-black text-lg flex-shrink-0" style="${avatarStyle}">${s.photo ? '' : initials}</div>
+          <div>
+            <p class="text-sm font-black text-slate-800">${s.student_name || s.student_id}</p>
+            <p class="text-[11px] text-slate-400 font-bold">ID: ${s.student_id}${s.class ? ' · ' + s.class : ''}${s.section ? ' ' + s.section : ''}${s.roll ? ' · Roll ' + s.roll : ''}</p>
+          </div>
+        </div>
+        ${already}
+        <div class="grid grid-cols-2 gap-2 mt-4">
+          <button onclick="_idCardSkipCard()" class="px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-500 hover:bg-slate-200">Skip — Wrong Card</button>
+          <button onclick="_idCardNfcScanStart()" class="px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest bg-emerald-600 text-white hover:bg-black transition-all">Scan NFC Tag to Bind</button>
+        </div>
+      </div>`;
+    } else if (_idCardState === 'awaiting_nfc') {
+      body.innerHTML = `<div class="bg-white border border-slate-100 rounded-2xl p-8 text-center">
+        <div class="animate-pulse text-emerald-500 mb-3"><i data-lucide="wifi" class="h-10 w-10 mx-auto"></i></div>
+        <p class="text-xs font-black text-slate-700 mb-1">Hold the new NFC tag against the back of the phone…</p>
+        <button onclick="_idCardNfcCancel()" class="mt-4 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-500 hover:bg-slate-200">Cancel</button>
+      </div>`;
+    } else if (_idCardState === 'binding') {
+      body.innerHTML = `<div class="bg-white border border-slate-100 rounded-2xl p-8 text-center">
+        <p class="text-xs font-black text-slate-700">Saving…</p>
+      </div>`;
+    } else if (_idCardState === 'manual_entry') {
+      body.innerHTML = `<div class="bg-white border border-slate-100 rounded-2xl p-6 text-center">
+        <input id="idCardManualInput" placeholder="Student ID" onkeydown="if(event.key==='Enter'){_idCardManualSubmit();}" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold mb-3 text-center">
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="_idCardCancelManualEntry()" class="px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-500 hover:bg-slate-200">Cancel</button>
+          <button onclick="_idCardManualSubmit()" class="px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest bg-blue-600 text-white hover:bg-black transition-all">Look Up</button>
+        </div>
+      </div>`;
+      setTimeout(() => { const el = document.getElementById('idCardManualInput'); if (el) el.focus(); }, 50);
+    } else {
+      body.innerHTML = `<div class="bg-white border border-slate-100 rounded-2xl p-8 text-center">
+        <i data-lucide="scan" class="h-10 w-10 mx-auto text-slate-300 mb-3"></i>
+        <p class="text-xs font-black text-slate-700 mb-4">Scan a student ID card's QR code to begin</p>
+        <button onclick="_idCardQrScanStart()" class="px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest bg-blue-600 text-white hover:bg-black transition-all">Open Scanner</button>
+        <div><button onclick="_idCardManualPrompt()" class="text-[10px] font-bold text-slate-400 underline mt-3">Enter Student ID manually</button></div>
+      </div>`;
+    }
+    if (window.lucide) lucide.createIcons();
+  }
+
+  function _idCardManualPrompt() { _idCardState = 'manual_entry'; _idCardRenderScanTab(); }
+
+  function _idCardCancelScan() { _idCardQrScanStop(); _idCardState = 'idle'; _idCardRenderScanTab(); }
+
+  function _idCardCancelManualEntry() { _idCardState = 'idle'; _idCardRenderScanTab(); }
+
+  function _idCardManualSubmit() {
+    const el = document.getElementById('idCardManualInput');
+    const val = el ? el.value.trim() : '';
+    if (!val) return;
+    _idCardHandleScannedCode(val);
+  }
+
+  // Discards whatever was just scanned without touching the server at all —
+  // no bind call, no NFC listening ever starts — then immediately reopens
+  // the scanner for the next card. Exists specifically for a QR that decoded
+  // to the wrong/unexpected student (damaged card, mismatched printout).
+  function _idCardSkipCard() {
+    _idCardCurrentStudent = null;
+    showToast('Skipped — scanning next card', 'info');
+    _idCardQrScanStart();
+  }
+
+  function _idCardHandleScannedCode(raw) {
+    if (!raw) { showToast('Empty scan — try again', 'error'); _idCardState = 'idle'; _idCardRenderScanTab(); return; }
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    showToast('Looking up student…', 'info');
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') {
+        showToast((res && res.message) || 'Student not found', 'error');
+        _idCardState = 'idle'; _idCardRenderScanTab();
+        return;
+      }
+      _idCardCurrentStudent = res.student;
+      _idCardState = 'student_shown';
+      _idCardRenderScanTab();
+    }).withFailureHandler(() => {
+      showToast('Network error', 'error');
+      _idCardState = 'idle'; _idCardRenderScanTab();
+    }).getStudentForIdCardScan(myId, raw);
+  }
+
+  function _idCardHandleNfcUid(uid) {
+    const student = _idCardCurrentStudent;
+    if (!uid || !student) { _idCardNfcCancel(); return; }
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    _idCardState = 'binding';
+    _idCardRenderScanTab();
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') {
+        showToast((res && res.message) || 'Could not bind tag', 'error');
+        _idCardState = 'student_shown'; _idCardRenderScanTab();
+        return;
+      }
+      showToast(`Bound to ${student.student_name || student.student_id}`, 'success');
+      _idCardCurrentStudent = null;
+      _idCardQrScanStart(); // ready for the next card
+    }).withFailureHandler(() => {
+      showToast('Network error while binding', 'error');
+      _idCardState = 'student_shown'; _idCardRenderScanTab();
+    }).bindNfcToStudent(myId, { student_id: student.student_id, nfc_uid: uid });
+  }
+
+  // ── Native QR consumer (own requestId namespace, mirrors _diaryQr*) ────────
+  let _idCardQrReqSeq = 0;
+  let _idCardQrPending = null;
+  let _idCardQrListenerBound = false;
+
+  function _idCardInShell() { try { return window.parent && window.parent !== window; } catch (e) { return false; } }
+
+  function _idCardQrEnsureListener() {
+    if (_idCardQrListenerBound) return;
+    _idCardQrListenerBound = true;
+    window.addEventListener('message', ev => {
+      const data = ev.data;
+      if (!data || typeof data.type !== 'string' || data.requestId !== _idCardQrPending) return;
+      if (data.type === 'ccpc-qrscan-result') {
+        _idCardQrPending = null;
+        _idCardHandleScannedCode(String(data.value || '').trim());
+      } else if (data.type === 'ccpc-qrscan-error') {
+        _idCardQrPending = null;
+        const messages = { unavailable: 'Native QR scanner not available — try Manual Entry.', denied: 'Camera permission denied — enable it in system settings.', failed: 'Scan failed — try again.' };
+        if (messages[data.error]) showToast(messages[data.error], 'error');
+        _idCardState = 'idle'; _idCardRenderScanTab();
+      }
+    });
+  }
+
+  function _idCardQrScanStart() {
+    _idCardQrEnsureListener();
+    _idCardState = 'scanning';
+    _idCardRenderScanTab();
+    const requestId = 'idcardqr' + (++_idCardQrReqSeq);
+    _idCardQrPending = requestId;
+    window.parent.postMessage({ type: 'ccpc-qrscan-start', requestId }, '*');
+  }
+
+  function _idCardQrScanStop() {
+    if (!_idCardQrPending) return;
+    window.parent.postMessage({ type: 'ccpc-qrscan-stop', requestId: _idCardQrPending }, '*');
+    _idCardQrPending = null;
+  }
+
+  // ── Native NFC consumer (own requestId namespace, mirrors _diaryNfc*) ──────
+  let _idCardNfcReqSeq = 0;
+  let _idCardNfcPending = null;
+  let _idCardNfcListenerBound = false;
+
+  function _idCardNfcEnsureListener() {
+    if (_idCardNfcListenerBound) return;
+    _idCardNfcListenerBound = true;
+    window.addEventListener('message', ev => {
+      const data = ev.data;
+      if (!data || typeof data.type !== 'string' || data.requestId !== _idCardNfcPending) return;
+      if (data.type === 'ccpc-nfc-result') {
+        _idCardNfcPending = null;
+        _idCardHandleNfcUid(String(data.uid || '').trim());
+      } else if (data.type === 'ccpc-nfc-error') {
+        _idCardNfcPending = null;
+        const messages = { unavailable: 'NFC not available on this device.', denied: 'NFC permission denied — enable it in system settings.', failed: 'Tag read failed — try again.' };
+        if (messages[data.error]) showToast(messages[data.error], 'error');
+        _idCardState = 'student_shown'; _idCardRenderScanTab();
+      }
+    });
+  }
+
+  function _idCardNfcScanStart() {
+    if (!_idCardInShell()) { showToast('NFC binding requires the installed app.', 'error'); return; }
+    _idCardNfcEnsureListener();
+    _idCardState = 'awaiting_nfc';
+    _idCardRenderScanTab();
+    const requestId = 'idcardnfc' + (++_idCardNfcReqSeq);
+    _idCardNfcPending = requestId;
+    window.parent.postMessage({ type: 'ccpc-nfc-start', requestId }, '*');
+  }
+
+  function _idCardNfcScanStop() {
+    if (!_idCardNfcPending) return;
+    window.parent.postMessage({ type: 'ccpc-nfc-stop', requestId: _idCardNfcPending }, '*');
+    _idCardNfcPending = null;
+  }
+
+  function _idCardNfcCancel() {
+    _idCardNfcScanStop();
+    _idCardState = 'student_shown';
+    _idCardRenderScanTab();
+  }
+
+  // ── Manage Access (Admin/Cord only) ─────────────────────────────────────────
+  let _idCardManageAdmins = [];
+  let _idCardAddUserId = '';
+
+  function _idCardRenderManageTab() {
+    const body = document.getElementById('idCardBody');
+    if (!body) return;
+    body.innerHTML = `<div class="grid md:grid-cols-2 gap-4">
+      <div class="bg-white border border-slate-100 rounded-2xl p-4">
+        <p class="text-xs font-black text-slate-800 mb-2">Add an Individual</p>
+        <div class="relative">
+          <input id="idCardStaffSearch" placeholder="Search staff…" oninput="_idCardStaffSearchInput()" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
+          <div id="idCardStaffDropdown" class="hidden absolute z-10 left-0 right-0 bg-white border border-slate-200 rounded-xl mt-1 max-h-56 overflow-y-auto shadow-lg"></div>
+        </div>
+        <button onclick="_idCardAddIndividual()" class="mt-3 w-full px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest bg-blue-600 text-white hover:bg-black transition-all">Add</button>
+      </div>
+      <div class="bg-white border border-slate-100 rounded-2xl p-4">
+        <p class="text-xs font-black text-slate-800 mb-2">Add From Existing Committee(s)</p>
+        <div id="idCardCommitteeList" class="max-h-56 overflow-y-auto border border-slate-100 rounded-xl p-2 space-y-1 text-[10px] text-slate-400 text-center py-4">Loading…</div>
+        <button onclick="_idCardPullCommittees()" class="mt-3 w-full px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest bg-indigo-600 text-white hover:bg-black transition-all">Add Selected</button>
+      </div>
+    </div>
+    <div class="mt-4 bg-white border border-slate-100 rounded-2xl p-4">
+      <p class="text-xs font-black text-slate-800 mb-2">Current ID Card Admins</p>
+      <div id="idCardAdminsList" class="text-[10px] text-slate-400 text-center py-4">Loading…</div>
+    </div>`;
+    _idCardLoadAdmins();
+    _idCardLoadCommittees();
+  }
+
+  function _idCardStaffSearchInput() {
+    _ensureStaffCache(() => {
+      const input = document.getElementById('idCardStaffSearch');
+      const dd = document.getElementById('idCardStaffDropdown');
+      if (!input || !dd) return;
+      const q = input.value.trim().toLowerCase();
+      dd.innerHTML = _userComboHtml(q, null);
+      dd.classList.remove('hidden');
+      dd.querySelectorAll('[data-uid]').forEach(el => {
+        el.onclick = () => {
+          _idCardAddUserId = el.dataset.uid;
+          input.value = staffLabel(_idCardAddUserId);
+          dd.classList.add('hidden');
+        };
+      });
+    });
+  }
+
+  function _idCardAddIndividual() {
+    if (!_idCardAddUserId) { showToast('Pick a staff member first', 'error'); return; }
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') { showToast((res && res.message) || 'Failed', 'error'); return; }
+      showToast('Access granted', 'success');
+      _idCardAddUserId = '';
+      const input = document.getElementById('idCardStaffSearch');
+      if (input) input.value = '';
+      _idCardLoadAdmins();
+    }).withFailureHandler(() => showToast('Network error', 'error')).addIdCardAdmin(myId, { user_id: _idCardAddUserId });
+  }
+
+  function _idCardLoadCommittees() {
+    google.script.run.withSuccessHandler(rows => {
+      const list = Array.isArray(rows) ? rows : [];
+      const host = document.getElementById('idCardCommitteeList');
+      if (!host) return;
+      if (!list.length) { host.innerHTML = '<p class="py-2">No committees found.</p>'; return; }
+      host.classList.remove('text-center', 'py-4');
+      host.innerHTML = list.map(c => `
+        <label class="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer">
+          <input type="checkbox" class="idCardCommitteeChk" value="${c.id}">
+          <span class="text-xs font-bold text-slate-700">${c.committee_name || ('Committee #' + c.id)}${c.sub_committee ? ' · ' + c.sub_committee : ''} <span class="text-slate-400">(${Array.isArray(c.members_list) ? c.members_list.length : 0})</span></span>
+        </label>`).join('');
+    }).withFailureHandler(() => {}).getUserCommittees();
+  }
+
+  function _idCardPullCommittees() {
+    const ids = Array.from(document.querySelectorAll('.idCardCommitteeChk:checked')).map(el => el.value);
+    if (!ids.length) { showToast('Pick at least one committee', 'error'); return; }
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') { showToast((res && res.message) || 'Failed', 'error'); return; }
+      showToast(`Added ${res.added} member(s)`, 'success');
+      _idCardLoadAdmins();
+    }).withFailureHandler(() => showToast('Network error', 'error')).pullIdCardAdminsFromCommittees(myId, { committee_ids: ids });
+  }
+
+  function _idCardLoadAdmins() {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(res => {
+      _idCardManageAdmins = (res && res.result === 'success' && res.admins) || [];
+      _idCardRenderAdminsList();
+    }).withFailureHandler(() => {}).listIdCardAdmins(myId);
+  }
+
+  function _idCardRenderAdminsList() {
+    const host = document.getElementById('idCardAdminsList');
+    if (!host) return;
+    if (!_idCardManageAdmins.length) { host.innerHTML = '<p class="py-2">No one has been granted access yet (besides Admin).</p>'; return; }
+    host.classList.remove('text-center', 'py-4');
+    host.innerHTML = _idCardManageAdmins.map(a => `
+      <div class="flex items-center justify-between py-2 border-b border-slate-50 last:border-0">
+        <div><p class="text-xs font-black text-slate-800">${a.full_name}</p><p class="text-[10px] text-slate-400">${a.designation || a.user_id}</p></div>
+        <button onclick="_idCardRemoveAdmin('${a.user_id}')" class="px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest bg-red-50 text-red-600 hover:bg-red-100">Remove</button>
+      </div>`).join('');
+  }
+
+  function _idCardRemoveAdmin(userId) {
+    showConfirm("Remove this person's ID Card Admin access?", () => {
+      const myId = window.APP_USER && window.APP_USER.user_id;
+      google.script.run.withSuccessHandler(res => {
+        if (!res || res.result !== 'success') { showToast((res && res.message) || 'Failed', 'error'); return; }
+        showToast('Access removed', 'success');
+        _idCardLoadAdmins();
+      }).withFailureHandler(() => showToast('Network error', 'error')).removeIdCardAdmin(myId, { user_id: userId });
+    });
+  }
+
   // ── PERMISSION CONTROL PANEL (Admin only) ────────────────────────────────────
   // 'Student Portal Admin' / 'Canteen Admin' / 'Inventory Admin' are add-on
   // roles: each grants delegated control of one separate app/module (the
@@ -64199,6 +64577,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'omr_results',      label: 'OMR Results',        navId: 'nav-omr-results' },
     { key: 'clubs',            label: 'Clubs',              navId: 'nav-clubs' },
     { key: 'calendar',         label: 'Calendar',           navId: 'nav-calendar' },
+    { key: 'id_card_process',  label: 'ID Card Process',    navId: 'nav-id-card-process' },
     { key: 'db_backup',        label: 'DB Backups',         navId: 'nav-db-backup' },
   ];
 
@@ -64254,6 +64633,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // Excel import, Google-holiday sync) is self-gated to Admin/VP/Cord
     // inside the view itself, same pattern as clubs/registration_admin above.
     calendar: ALL_ROLES,
+    // Deliberately empty, not ALL_ROLES or a role list -- there is no "ID
+    // Card Admin" role. Admin always has access regardless (see
+    // _isModuleVisibleForRole's unconditional bypass); everyone else needs
+    // an explicit per-person grant from the module's own Manage Access tab
+    // (Admin/Cord only), same per-person mechanism Admission's Committee tab
+    // already uses to unlock its own sidebar link.
+    id_card_process: [],
     // Admin-only -- triggers/reschedules/deletes/restores real production
     // database backups. Deliberately NOT in ALL_ROLES like most of the
     // nav-visibility-only modules above; the server route re-checks the

@@ -564,7 +564,14 @@ const RESERVED = [
   // Calendar + Dashboard -- Part 20
   'loadMainDashboard','loadCalendarView','_calShowTab','_calMonthPrev','_calMonthNext',
   '_calOpenDayDetail','_calOpenEventDetail','_calEventDelete','_calEventFormSave',
-  '_calEvtHandleImportFile','_calEvtConfirmImport','_calSyncGoogleHolidays'
+  '_calEvtHandleImportFile','_calEvtConfirmImport','_calSyncGoogleHolidays',
+  // ID Card Process (QR-scan a card -> show student -> bind a fresh NFC tag,
+  // then reopen the scanner; Manage Access tab adds staff individually or
+  // bulk-pulled from existing HR committees)
+  'loadIdCardProcessView','_idCardShowTab','_idCardQrScanStart','_idCardCancelScan',
+  '_idCardSkipCard','_idCardNfcScanStart','_idCardNfcCancel','_idCardManualPrompt',
+  '_idCardCancelManualEntry','_idCardManualSubmit','_idCardStaffSearchInput',
+  '_idCardAddIndividual','_idCardPullCommittees','_idCardRemoveAdmin'
 ];
 
 // Strip HTML comments and collapse whitespace
