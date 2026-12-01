@@ -3707,6 +3707,31 @@ const handlers = {
     return { success: true, matched_teacher_count: matchedTeacherIds.size, unmatched_shortnames: Array.from(unmatched) };
   },
 
+  // Inverse of publishRoutineImport: rebuilds the exact same {className,
+  // teacherCells[56], subjectCells[56]} shape the Routine Printer tool
+  // parses from a pasted/uploaded CSV, but reads it back out of this
+  // section's currently published routine_slots instead -- lets an Admin
+  // "pull" the live routine in the same format they'd paste/upload to
+  // replace it (edit in Excel, re-upload). Read-only; same Admin/Cord gate
+  // as the publish side, since this exposes every class's full routine.
+  async exportRoutineRows([userId, sectionKey]) {
+    if (!(await _isCordOrAdmin(userId))) return { error: 'Only an Admin/Cord can export a routine.' };
+    const section = ROUTINE_SECTIONS.includes(sectionKey) ? sectionKey : null;
+    if (!section) return { error: 'Pick a section (School/College/Honours).' };
+    const rows = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(section)}&select=class_name,day_of_week,period_idx,teacher_shortnames,subject`);
+    const byClass = {};
+    (Array.isArray(rows) ? rows : []).forEach(r => {
+      const cls = byClass[r.class_name] || (byClass[r.class_name] = { className: r.class_name, teacherCells: new Array(56).fill(''), subjectCells: new Array(56).fill('') });
+      const idx = r.day_of_week * 8 + r.period_idx;
+      if (idx >= 0 && idx < 56) {
+        cls.teacherCells[idx] = (r.teacher_shortnames || []).join('/');
+        cls.subjectCells[idx] = r.subject || '';
+      }
+    });
+    const out = Object.values(byClass).sort((a, b) => a.className.localeCompare(b.className));
+    return { rows: out };
+  },
+
   // Today's (or any past, i.e. "archive") live schedule + derived
   // adjustments — Postgres-backed (teacher_staff.routine_adjustment_days +
   // routine_adjustments), replacing the old "Selected" sheet. No physical

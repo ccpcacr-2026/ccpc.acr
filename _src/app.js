@@ -3533,14 +3533,21 @@ let allStaffCache = [];
 
   function _rbOpenRoutinePrintTool() {
     _diaryShowSimpleModal('Print Class / Teacher Routines', `
-      <p class="text-[10px] font-bold text-slate-400 mb-2">Paste the weekly routine CSV export (Class, then Sun..Sat x P1..P8 — 2 rows per class: Teacher row, Subject row).</p>
+      <p class="text-[10px] font-bold text-slate-400 mb-2">Pull the currently published routine as a CSV, upload/paste a CSV in the same format to replace it, or just print.</p>
       <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Section</label>
       <select id="rbSectionSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs mb-2">
         ${ROUTINE_SECTIONS.map(s => `<option value="${s.key}" ${s.key === _routineSection ? 'selected' : ''}>${_escHtml(s.label)}</option>`).join('')}
       </select>
+      <div class="flex gap-2 mb-2">
+        <button onclick="_rbPullCsvClick()" class="flex-1 px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 transition-all">Pull Current Routine (CSV)</button>
+        <button onclick="_rbDownloadCsv()" class="flex-1 px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 transition-all">Download .csv File</button>
+      </div>
+      <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Upload a CSV file (same format: Class, then Sun..Sat x P1..P8 — 2 rows per class: Teacher row, Subject row)</label>
+      <input type="file" id="rbCsvFile" accept=".csv,text/csv" onchange="_rbCsvFileChange(this)" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[11px] mb-2">
+      <p class="text-[10px] font-bold text-slate-400 mb-1">...or paste it directly:</p>
       <textarea id="rbCsvInput" rows="6" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-[11px] font-mono mb-2" placeholder="Paste CSV here…"></textarea>
       <button onclick="_rbParseCsvClick()" class="w-full px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-slate-800 text-white hover:bg-black transition-all mb-3">Parse</button>
-      <div id="rbParsePreview" class="text-[11px] text-slate-500 mb-3">${_rbRoutineRows.length ? `Parsed ${_rbRoutineRows.length} classes (from a previous paste this session).` : ''}</div>
+      <div id="rbParsePreview" class="text-[11px] text-slate-500 mb-3">${_rbRoutineRows.length ? `Parsed ${_rbRoutineRows.length} classes (from earlier this session).` : ''}</div>
       <button onclick="_rbPublishClick()" class="w-full px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-emerald-600 text-white hover:bg-black transition-all mb-3">Publish — auto-match teachers &amp; make this "My Routine" for them</button>
       <div class="flex gap-2">
         <button onclick="_rbPrintClassRoutines()" class="flex-1 px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-indigo-600 text-white hover:bg-black transition-all">Print Class Routines</button>
@@ -3550,12 +3557,80 @@ let allStaffCache = [];
   }
   function _rbParseCsvClick() {
     const text = document.getElementById('rbCsvInput').value;
-    if (!text.trim()) { showToast('Paste the CSV first', 'error'); return; }
+    if (!text.trim()) { showToast('Paste or upload the CSV first', 'error'); return; }
     try {
       _rbRoutineRows = _rbParseRoutineCsv(text);
       document.getElementById('rbParsePreview').textContent = `Parsed ${_rbRoutineRows.length} classes.`;
       showToast(`Parsed ${_rbRoutineRows.length} classes`, 'success');
     } catch (e) { showToast('Could not parse CSV: ' + (e.message || 'unknown error'), 'error'); }
+  }
+  // Lets a .csv file (not just a paste) feed the exact same parse/publish
+  // path -- reads the file as text, drops it into the same textarea so it's
+  // still visible/editable, then parses it immediately.
+  function _rbCsvFileChange(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const ta = document.getElementById('rbCsvInput');
+      if (ta) ta.value = String(reader.result || '');
+      _rbParseCsvClick();
+    };
+    reader.onerror = () => showToast('Could not read that file', 'error');
+    reader.readAsText(file);
+  }
+  // CSV field quoting matching Google Sheets' own export convention (quote
+  // only when the cell contains a comma, quote, or newline) -- mirrors
+  // _rbParseCsvLine's own unquoting rules so a round trip is lossless.
+  function _rbCsvEscape(v) {
+    const s = String(v == null ? '' : v);
+    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  // Same 57-column, 2-rows-per-class layout _rbParseRoutineCsv reads --
+  // col 0 = class name (blank on the Subject row), cols 1..56 = Sun..Sat x
+  // P1..P8 -- plus a header row naming each period column (parse already
+  // tolerates/skips a header row whose first cell is "Class").
+  function _rbBuildCsvText(rows) {
+    const header = ['Class'];
+    for (let d = 0; d < 7; d++) for (let p = 0; p < 8; p++) header.push(`${RB_DAYS[d].slice(0, 3)}-P${p + 1}`);
+    const lines = [header.map(_rbCsvEscape).join(',')];
+    rows.forEach(row => {
+      lines.push([row.className].concat(row.teacherCells).map(_rbCsvEscape).join(','));
+      lines.push([''].concat(row.subjectCells).map(_rbCsvEscape).join(','));
+    });
+    return lines.join('\r\n');
+  }
+  // Reads this section's currently-published routine_slots back out in the
+  // exact same format the Upload/Paste box expects -- so an Admin can pull
+  // the live routine, edit it (Excel/Sheets), and re-upload rather than
+  // having to reconstruct the whole 56-column CSV from scratch.
+  function _rbPullCsvClick() {
+    const section = document.getElementById('rbSectionSelect').value;
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    showToast('Pulling current routine…', 'info');
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.error) { showToast((res && res.error) || 'Could not pull routine', 'error'); return; }
+      _rbRoutineRows = res.rows || [];
+      const ta = document.getElementById('rbCsvInput');
+      if (ta) ta.value = _rbBuildCsvText(_rbRoutineRows);
+      document.getElementById('rbParsePreview').textContent = _rbRoutineRows.length
+        ? `Pulled ${_rbRoutineRows.length} classes from the current published routine.`
+        : 'Nothing published for this section yet.';
+      showToast(_rbRoutineRows.length ? `Pulled ${_rbRoutineRows.length} classes` : 'Nothing published for this section yet', _rbRoutineRows.length ? 'success' : 'info');
+    }).withFailureHandler(() => showToast('Network error', 'error')).exportRoutineRows(myId, section);
+  }
+  function _rbDownloadCsv() {
+    if (!_rbRoutineRows.length) { showToast('Pull or parse a routine first', 'error'); return; }
+    const section = document.getElementById('rbSectionSelect').value;
+    const blob = new Blob([_rbBuildCsvText(_rbRoutineRows)], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `routine_${section}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
   // Sends the already-parsed rows to the server, which resolves every
   // teacher shortname against THIS section's own directory and replaces

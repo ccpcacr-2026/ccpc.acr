@@ -51,6 +51,7 @@ const RESERVED = [
   '_annSetType','_annSetStudentMode','_annLookupStudentId','_annOnPickClassChange','_annOnPickFilterChange',
   '_annSetListFilter','_annPickRosterStudent','_annClearPickedStudent',
   'loadUserPermsPanel','saveUserModulePermission','removeUserModulePermission',
+  '_prItSaveSettings','_prItOpenProfileForm','_prItCloseProfileForm','_prItSaveProfile','_prItDeleteProfile','_prItRefreshPreview',
   '_prOpenFieldForm','_prCloseFieldForm','_prToggleCalcModeFields','_prSaveField','_prDeleteField',
   '_prOpenFieldConditions','_prCloseFieldConditions','_prToggleFieldApplicableRole','_prToggleFieldApplicableCategory',
   '_prLogicWrapInIf','_prLogicRemoveIf','_prLogicSetJoin','_prLogicAddCondition','_prLogicRemoveCondition',
@@ -169,6 +170,7 @@ const RESERVED = [
   'loadRoutineView','_onRoutineShortnameChange','_openAdjustModal',
   '_confirmAdjustment','_openDailySetupPrompt','_generateAdjustmentPdf','_printAdjustmentsList',
   '_rbOpenRoutinePrintTool','_rbParseCsvClick','_rbPrintClassRoutines','_rbPrintPersonalRoutines','_rbPublishClick',
+  '_rbCsvFileChange','_rbPullCsvClick','_rbDownloadCsv',
   '_setRoutineMode','_selectAdjustTeacher','_toggleAdjustmentsList','_loadMyRoutinePeriods',
   '_confirmDailySetup','_openWeeklyRoutineModal','_setRoutineViewMode','_openPdfHistoryModal',
   '_setRoutineSection','_openArchiveModal','_loadArchiveDay','saveRoutineSettings','_setRoutineTopTab',
@@ -242,7 +244,7 @@ const RESERVED = [
   'markManualAttendance','openAttendanceDeviceEditor',
   '_attOnClassChange','_attSetStatus','_attSaveChanges','_attDiscardChanges',
   'saveAttendanceDeviceFromEditor','deleteAttendanceDevice','loadPunchLog',
-  'loadTodayOverview','saveDeviceConfig','_dhFilterDevices',
+  'loadTodayOverview','saveDeviceConfig','_dhFilterDevices','_dhCommandModeChange','_dhSendCommand',
   // Exams tab native port (Term/Class-Pattern/Subject/Components/Exam-Pattern
   // /Exam/Entry-Setup/Marks/Result rebuild)
   'loadAdminExamsView','switchExamsTab',
