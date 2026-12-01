@@ -1,6 +1,12 @@
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 
+// Needed for the GET (bus-log cron) handler at the bottom of this file —
+// it reads a fresh request header every invocation, so it must never be
+// statically cached/optimized away. Same reasoning vortibd-cron/route.js
+// already uses this exact declaration for.
+export const dynamic = 'force-dynamic';
+
 // ── Student Portal Admin (relocated from ccpc-students' own admin panel) ────
 // This route re-implements, verbatim in logic, the admin-only actions that
 // used to live in ccpc-students/app/api/portal/route.js. It targets the SAME
@@ -6682,4 +6688,105 @@ export async function POST(req) {
   }
 
   return NextResponse.json({ result: 'error', message: 'Unknown action' }, { status: 400 });
+}
+
+// ── Bus-location history cron — replaces ccpc-students' own /api/bus-log ───
+// That route needed its OWN separately-deployed BUS_LOG_KEY env var on a
+// different app (ccpc-students) than the admin ever manages anything else
+// through — it drifted out of sync with Coolify's actual deployed value at
+// some point and silently 403'd every single poll for ~2 days before anyone
+// noticed Route History had gone empty (see .agents/LOG.md, 2026-12-01).
+// Moved here instead: the only credential this needs to match is
+// CRON_SECRET, already proven correctly synced for this app's other 4 VPS
+// crontab jobs (/api/vortibd-cron etc.), and every other Bus Tracker admin
+// control (GP credentials, bus registry) already lives in THIS app's own
+// portal — so does this now. Reuses queryGPLocations/_getGPTokenCached
+// already defined above (same GP credentials row, same portal_settings
+// table) instead of a second, separately-maintained copy of the GP polling
+// logic. The VPS crontab's existing 15s-cadence sleep-loop line just needs
+// repointing at this URL with an Authorization: Bearer <CRON_SECRET> header
+// instead of a ?key= query param — a one-time terminal edit, not an
+// ongoing "do two env vars still match" maintenance burden.
+//
+// Trip-aware logging (not just "moved >20m"): a bus stopped at a light or
+// stuck in a jam mid-trip is still ON that trip and must keep getting
+// (throttled) points, or the route shows a straight-line jump across the
+// stop and/or the gap exceeds the frontend's own trip-boundary window
+// (ROUTE_TRIP_GAP_MINUTES=15, public/js/bus-tracking.js), wrongly splitting
+// one real trip into two. A bus with NO recent point (genuinely parked,
+// not on a trip right now) logs nothing while stationary — that's what
+// actually keeps depot/overnight GPS jitter from turning into fake trips.
+export async function GET(req) {
+  const auth = req.headers.get('authorization');
+  if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
+  try {
+    const rows = await sb('portal_settings?key=in.(gp_credentials,bus_registry)');
+    if (rows?.error) return NextResponse.json({ error: 'settings unavailable' }, { status: 500 });
+    const sm = {};
+    rows.forEach(r => { sm[r.key] = r.value; });
+    const creds = sm.gp_credentials || {};
+    const registry = Array.isArray(sm.bus_registry) ? sm.bus_registry : [];
+    if (!creds.api_key || !registry.length) {
+      return NextResponse.json({ ok: true, logged: 0, note: 'no credentials or buses configured' });
+    }
+
+    const items = await queryGPLocations(creds, registry.map(b => String(b.imei)));
+
+    const TRIP_GAP_MS = 15 * 60000;      // matches ROUTE_TRIP_GAP_MINUTES
+    const STOPPED_HEARTBEAT_MS = 60000;  // while stopped mid-trip, log at most once/minute
+
+    let logged = 0;
+    for (const d of items) {
+      const lat = parseFloat(d.latitude || 0);
+      const lng = parseFloat(d.longitude || 0);
+      if (!lat && !lng) continue;
+
+      // 2 km/h matches the Moving/Idle threshold already used elsewhere in
+      // this file (get_bus_data's own isMoving: spd > 2) and in
+      // public/js/bus-tracking.js's Route History "Waiting/Stopped" bucket.
+      const speed = parseFloat(d.speed || 0);
+      const moving = speed > 2;
+
+      const lastRows = await sb(`bus_location_history?imei=eq.${encodeURIComponent(d.imei)}&order=recorded_at.desc&limit=1&select=lat,lng,recorded_at`);
+      const last = (!lastRows?.error && lastRows[0]) ? lastRows[0] : null;
+      const lastAgeMs = last ? (Date.now() - new Date(last.recorded_at).getTime()) : Infinity;
+      const onTrip = lastAgeMs <= TRIP_GAP_MS;
+
+      if (moving) {
+        if (last) {
+          // equirectangular approximation in meters; 20 m gate de-dupes
+          // closely-spaced fixes even while genuinely moving (slow crawl).
+          const distM = 111320 * Math.sqrt(
+            Math.pow(lat - last.lat, 2) +
+            Math.pow((lng - last.lng) * Math.cos(lat * Math.PI / 180), 2)
+          );
+          if (distM <= 20) continue;
+        }
+      } else {
+        // Not moving right now: only keep logging if this is a pause
+        // within an already-active trip, throttled so a long jam doesn't
+        // flood the table with near-duplicate points every ~15s.
+        if (!onTrip || lastAgeMs < STOPPED_HEARTBEAT_MS) continue;
+      }
+
+      const bus = registry.find(b => String(b.imei) === String(d.imei));
+      const ins = await sb('bus_location_history', 'POST', {
+        imei: String(d.imei),
+        name: bus?.name || null,
+        lat, lng,
+        speed: String(d.speed ?? '0'),
+        engine: !!d.engineStatus,
+        heading: parseFloat(d.heading || 0),
+        address: d.address || '',
+        location_time: d.locationTime || '',
+      });
+      if (!ins?.error) logged++;
+    }
+
+    return NextResponse.json({ ok: true, buses: items.length, logged });
+  } catch (e) {
+    return NextResponse.json({ error: e.message }, { status: 500 });
+  }
 }
