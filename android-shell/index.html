@@ -238,13 +238,46 @@
       // {type:'ccpc-qrscan-start', requestId}; shell -> that same iframe
       // {type:'ccpc-qrscan-result', requestId, value} on a decode, or
       // {type:'ccpc-qrscan-error', requestId, error} for
-      // 'unavailable'|'denied'|'cancelled'|'failed'; iframe -> shell
-      // {type:'ccpc-qrscan-stop', requestId} just stops US from acting on a
-      // late result for a request the caller already gave up on (there is
-      // no native "cancel" for this modal API -- the user dismisses its own
-      // activity themselves).
+      // 'unavailable'|'denied'|'cancelled'|'failed'|'module_unavailable';
+      // iframe -> shell {type:'ccpc-qrscan-stop', requestId} just stops US
+      // from acting on a late result for a request the caller already gave
+      // up on (there is no native "cancel" for this modal API -- the user
+      // dismisses its own activity themselves).
       var pendingQrRequest = null; // {source, origin, requestId}
       function _qrPlugin() { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BarcodeScanner; }
+      // On Android, scan() needs the Google Barcode Scanner ML Kit module,
+      // which is NOT bundled with the app -- it's downloaded on-demand via
+      // Play Services the first time a device actually uses it (the
+      // plugin's own docs: "Attention: before using this method on Android,
+      // first check isGoogleBarcodeScannerModuleAvailable()"). Skipping this
+      // check is exactly why scan() throws outright -> generic "Scan
+      // failed", camera never even opens -- on any phone that's never
+      // triggered that download before, while already-primed phones (or
+      // ones where some other app already pulled the module in) work fine.
+      // That's the "some mobile" pattern reported: it's a once-per-device
+      // gap, not a per-call flake.
+      var _qrModuleInstallPromise = null;
+      function _ensureGoogleBarcodeModule(BC) {
+        if (!BC.isGoogleBarcodeScannerModuleAvailable) return Promise.resolve(); // older plugin build / iOS -- scan() works without this
+        return BC.isGoogleBarcodeScannerModuleAvailable().then(function (r) {
+          if (r && r.available) return;
+          if (_qrModuleInstallPromise) return _qrModuleInstallPromise;
+          _qrModuleInstallPromise = new Promise(function (resolve, reject) {
+            var handle = null;
+            var settle = function (ok) {
+              if (handle) handle.remove();
+              _qrModuleInstallPromise = null;
+              ok ? resolve() : reject(new Error('module_unavailable'));
+            };
+            BC.addListener('googleBarcodeScannerModuleInstallProgress', function (ev) {
+              if (ev.state === 4) settle(true); // COMPLETED
+              else if (ev.state === 5 || ev.state === 3) settle(false); // FAILED / CANCELED
+            }).then(function (h) { handle = h; });
+            BC.installGoogleBarcodeScannerModule().catch(function () { settle(false); });
+          });
+          return _qrModuleInstallPromise;
+        });
+      }
       function startQrScan(source, origin, requestId, attempt) {
         var BC = _qrPlugin();
         if (!BC) {
@@ -260,7 +293,9 @@
             return p.camera === 'granted' ? true : BC.requestPermissions().then(function (p2) { return p2.camera === 'granted'; });
           }).then(function (granted) {
             if (!granted) { pendingQrRequest = null; source.postMessage({ type: 'ccpc-qrscan-error', requestId: requestId, error: 'denied' }, origin); return; }
-            return BC.scan({ formats: ['QR_CODE'] }).then(function (result) {
+            return _ensureGoogleBarcodeModule(BC).then(function () {
+              return BC.scan({ formats: ['QR_CODE'] });
+            }).then(function (result) {
               // A later _admCandScanStop (stopQrScan) may have already
               // claimed/cleared this request while the native activity was
               // still open -- don't deliver a result nobody's waiting for.
@@ -270,9 +305,10 @@
               var value = b && (b.rawValue || b.displayValue);
               if (value) source.postMessage({ type: 'ccpc-qrscan-result', requestId: requestId, value: value }, origin);
               else source.postMessage({ type: 'ccpc-qrscan-error', requestId: requestId, error: 'cancelled' }, origin);
-            }).catch(function () {
+            }).catch(function (e) {
               if (pendingQrRequest && pendingQrRequest.requestId === requestId) pendingQrRequest = null;
-              source.postMessage({ type: 'ccpc-qrscan-error', requestId: requestId, error: 'failed' }, origin);
+              var errType = (e && e.message === 'module_unavailable') ? 'module_unavailable' : 'failed';
+              source.postMessage({ type: 'ccpc-qrscan-error', requestId: requestId, error: errType }, origin);
             });
           });
         }).catch(function () {

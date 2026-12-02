@@ -8663,7 +8663,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         _diaryQrHandleScannedValue(String(data.value || '').trim());
       } else if (data.type === 'ccpc-qrscan-error') {
         _diaryQrPending = null;
-        const messages = { unavailable: 'Native QR scanner not available — try Manual Entry.', denied: 'Camera permission denied — enable it in system settings.', failed: 'Scan failed — try again.' };
+        const messages = { unavailable: 'Native QR scanner not available — try Manual Entry.', denied: 'Camera permission denied — enable it in system settings.', failed: 'Scan failed — try again.', module_unavailable: 'Couldn’t set up the scanner (needs internet + Google Play Services the first time) — check your connection and try again.' };
         showToast(messages[data.error] || 'Scan failed', 'error');
       }
     });
@@ -63129,7 +63129,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         _admCandHandleScannedCode(String(data.value || '').trim());
       } else if (data.type === 'ccpc-qrscan-error') {
         _admCandNativeScanPending = null;
-        const messages = { unavailable: 'Native QR scanner not available on this device — use Manual.', denied: 'Camera permission denied — enable it in system settings.', failed: 'Scan failed — try again.' };
+        const messages = { unavailable: 'Native QR scanner not available on this device — use Manual.', denied: 'Camera permission denied — enable it in system settings.', failed: 'Scan failed — try again.', module_unavailable: 'Couldn’t set up the scanner (needs internet + Google Play Services the first time) — check your connection and try again.' };
         const msg = messages[data.error];
         _admCandScanStop(); // back to chooser -- note set AFTER, since _admCandScanStop clears it
         if (msg) { const note = document.getElementById('admCandScanNote'); if (note) note.textContent = msg; }
@@ -64403,7 +64403,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         _idCardHandleScannedCode(String(data.value || '').trim());
       } else if (data.type === 'ccpc-qrscan-error') {
         _idCardQrPending = null;
-        const messages = { unavailable: 'Native QR scanner not available — try Manual Entry.', denied: 'Camera permission denied — enable it in system settings.', failed: 'Scan failed — try again.' };
+        const messages = { unavailable: 'Native QR scanner not available — try Manual Entry.', denied: 'Camera permission denied — enable it in system settings.', failed: 'Scan failed — try again.', module_unavailable: 'Couldn’t set up the scanner (needs internet + Google Play Services the first time) — check your connection and try again.' };
         if (messages[data.error]) showToast(messages[data.error], 'error');
         _idCardState = 'idle'; _idCardRenderScanTab();
       }
