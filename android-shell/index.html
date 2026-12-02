@@ -223,102 +223,115 @@
       }
       // ── Native QR scan relay (same reasoning/shape as the NFC relay above)
       // ──────────────────────────────────────────────────────────────────
-      // Uses BarcodeScanner.scan() -- the plugin's "ready-to-use interface"
-      // -- rather than startScan()'s transparent-WebView-overlay approach,
-      // deliberately: this shell hosts the real page inside a cross-origin
-      // iframe, so making the native camera preview show "through" the
-      // WebView would also require the iframe's own document to turn
-      // transparent, which is fragile across WebView builds. scan() opens
-      // a wholly separate native Activity instead (genuinely full-screen,
-      // immune to any WebView position:fixed/transparency quirk) and just
-      // hands back the decoded value once the user is done with it -- the
-      // on-device camera full-screen bug reported in the web fallback
-      // (jsQR + <video>) doesn't exist here because nothing is rendered in
-      // the WebView at all while this is open. Protocol: iframe -> shell
+      // Three approaches were tried here, in order, against a real
+      // MIUI/HyperOS test device, before landing on this one:
+      //   1. BarcodeScanner.scan() (the @capacitor-mlkit plugin's Play-
+      //      Services-backed "ready-to-use UI") -- MIUI substitutes its own
+      //      com.xiaomi.scanner app for the activity it launches, AND
+      //      installGoogleBarcodeScannerModule() never resolves on that ROM
+      //      (confirmed live via logcat: the request reaches Play Services'
+      //      GmsApiService but no completion/failure event ever comes back).
+      //   2. Camera.takePhoto() + BarcodeScanner.readBarcodesFromImage() --
+      //      avoids the GmsBarcodeScanning-specific path, but
+      //      readBarcodesFromImage() turned out to ALSO hang forever on the
+      //      same device (confirmed live), meaning the whole
+      //      com.google.mlkit:barcode-scanning dependency chain is broken on
+      //      this ROM, not just the ready-to-use UI. It also needed an extra
+      //      shutter tap per scan either way, which the user explicitly
+      //      didn't want.
+      //   3. (Landed here) A live getUserMedia() <video> feed in a full-
+      //      screen overlay OWNED BY THIS SHELL DOCUMENT (not injected into
+      //      either cross-origin iframe), decoded continuously with jsQR --
+      //      pure JS, zero Play-Services/ML-Kit dependency, immune to the
+      //      whole class of problem above. This is the "point and done" UX
+      //      scan()/startScan() were meant to provide; the shell already
+      //      owns its own top-level viewport, so none of the "making the
+      //      iframe's own document transparent" fragility that made
+      //      startScan() unattractive in the first place applies here -- the
+      //      overlay just sits on top of the iframes like any other
+      //      top-level shell UI, no iframe changes needed. Confirmed working
+      //      on-device. No native plugin needed for this at all (removed
+      //      @capacitor-mlkit/barcode-scanning, @capacitor/camera,
+      //      @capacitor/filesystem -- dead weight from the first two
+      //      attempts).
+      // Protocol (unchanged across all three attempts, so no frontend
+      // (_src/app.js) consumer ever needed changes): iframe -> shell
       // {type:'ccpc-qrscan-start', requestId}; shell -> that same iframe
       // {type:'ccpc-qrscan-result', requestId, value} on a decode, or
       // {type:'ccpc-qrscan-error', requestId, error} for
-      // 'unavailable'|'denied'|'cancelled'|'failed'|'module_unavailable';
-      // iframe -> shell {type:'ccpc-qrscan-stop', requestId} just stops US
-      // from acting on a late result for a request the caller already gave
-      // up on (there is no native "cancel" for this modal API -- the user
-      // dismisses its own activity themselves).
-      var pendingQrRequest = null; // {source, origin, requestId}
-      function _qrPlugin() { return window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.BarcodeScanner; }
-      // On Android, scan() needs the Google Barcode Scanner ML Kit module,
-      // which is NOT bundled with the app -- it's downloaded on-demand via
-      // Play Services the first time a device actually uses it (the
-      // plugin's own docs: "Attention: before using this method on Android,
-      // first check isGoogleBarcodeScannerModuleAvailable()"). Skipping this
-      // check is exactly why scan() throws outright -> generic "Scan
-      // failed", camera never even opens -- on any phone that's never
-      // triggered that download before, while already-primed phones (or
-      // ones where some other app already pulled the module in) work fine.
-      // That's the "some mobile" pattern reported: it's a once-per-device
-      // gap, not a per-call flake.
-      var _qrModuleInstallPromise = null;
-      function _ensureGoogleBarcodeModule(BC) {
-        if (!BC.isGoogleBarcodeScannerModuleAvailable) return Promise.resolve(); // older plugin build / iOS -- scan() works without this
-        return BC.isGoogleBarcodeScannerModuleAvailable().then(function (r) {
-          if (r && r.available) return;
-          if (_qrModuleInstallPromise) return _qrModuleInstallPromise;
-          _qrModuleInstallPromise = new Promise(function (resolve, reject) {
-            var handle = null;
-            var settle = function (ok) {
-              if (handle) handle.remove();
-              _qrModuleInstallPromise = null;
-              ok ? resolve() : reject(new Error('module_unavailable'));
-            };
-            BC.addListener('googleBarcodeScannerModuleInstallProgress', function (ev) {
-              if (ev.state === 4) settle(true); // COMPLETED
-              else if (ev.state === 5 || ev.state === 3) settle(false); // FAILED / CANCELED
-            }).then(function (h) { handle = h; });
-            BC.installGoogleBarcodeScannerModule().catch(function () { settle(false); });
-          });
-          return _qrModuleInstallPromise;
+      // 'unavailable'|'denied'|'cancelled'|'failed'; iframe -> shell
+      // {type:'ccpc-qrscan-stop', requestId} just stops US from acting on a
+      // late result for a request the caller already gave up on.
+      var pendingQrRequest = null; // {source, origin, requestId, stream, timer, overlay}
+      var _qrJsQrPromise = null;
+      function _ensureJsQR() {
+        if (window.jsQR) return Promise.resolve();
+        if (_qrJsQrPromise) return _qrJsQrPromise;
+        _qrJsQrPromise = new Promise(function (resolve, reject) {
+          var s = document.createElement('script');
+          s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
+          s.onload = resolve;
+          s.onerror = function () { _qrJsQrPromise = null; reject(new Error('jsQR load failed')); };
+          document.head.appendChild(s);
         });
+        return _qrJsQrPromise;
       }
-      function startQrScan(source, origin, requestId, attempt) {
-        var BC = _qrPlugin();
-        if (!BC) {
-          attempt = attempt || 0;
-          if (attempt < 25) { setTimeout(function () { startQrScan(source, origin, requestId, attempt + 1); }, 150); return; }
-          source.postMessage({ type: 'ccpc-qrscan-error', requestId: requestId, error: 'unavailable' }, origin);
-          return;
-        }
-        pendingQrRequest = { source: source, origin: origin, requestId: requestId };
-        BC.isSupported().then(function (r) {
-          if (!r || !r.supported) { pendingQrRequest = null; source.postMessage({ type: 'ccpc-qrscan-error', requestId: requestId, error: 'unavailable' }, origin); return; }
-          return BC.checkPermissions().then(function (p) {
-            return p.camera === 'granted' ? true : BC.requestPermissions().then(function (p2) { return p2.camera === 'granted'; });
-          }).then(function (granted) {
-            if (!granted) { pendingQrRequest = null; source.postMessage({ type: 'ccpc-qrscan-error', requestId: requestId, error: 'denied' }, origin); return; }
-            return _ensureGoogleBarcodeModule(BC).then(function () {
-              return BC.scan({ formats: ['QR_CODE'] });
-            }).then(function (result) {
-              // A later _admCandScanStop (stopQrScan) may have already
-              // claimed/cleared this request while the native activity was
-              // still open -- don't deliver a result nobody's waiting for.
-              if (!pendingQrRequest || pendingQrRequest.requestId !== requestId) return;
+      function _qrTeardown() {
+        if (!pendingQrRequest) return;
+        if (pendingQrRequest.timer) clearInterval(pendingQrRequest.timer);
+        if (pendingQrRequest.stream) pendingQrRequest.stream.getTracks().forEach(function (t) { t.stop(); });
+        if (pendingQrRequest.overlay && pendingQrRequest.overlay.parentNode) pendingQrRequest.overlay.parentNode.removeChild(pendingQrRequest.overlay);
+      }
+      function startQrScan(source, origin, requestId) {
+        pendingQrRequest = { source: source, origin: origin, requestId: requestId, stream: null, timer: null, overlay: null };
+        _ensureJsQR().then(function () {
+          return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        }).then(function (stream) {
+          if (!pendingQrRequest || pendingQrRequest.requestId !== requestId) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+          pendingQrRequest.stream = stream;
+          var overlay = document.createElement('div');
+          overlay.style.cssText = 'position:fixed;inset:0;z-index:999999;background:#000;display:flex;align-items:center;justify-content:center;';
+          var video = document.createElement('video');
+          video.setAttribute('playsinline', '');
+          video.style.cssText = 'width:100%;height:100%;object-fit:cover;';
+          var closeBtn = document.createElement('div');
+          closeBtn.textContent = '✕';
+          closeBtn.style.cssText = 'position:absolute;top:env(safe-area-inset-top,16px);right:16px;width:40px;height:40px;border-radius:20px;background:rgba(0,0,0,0.55);color:#fff;font-size:20px;line-height:40px;text-align:center;';
+          closeBtn.addEventListener('click', function () { stopQrScan(requestId); });
+          overlay.appendChild(video);
+          overlay.appendChild(closeBtn);
+          document.body.appendChild(overlay);
+          pendingQrRequest.overlay = overlay;
+          video.srcObject = stream;
+          video.play();
+          var canvas = document.createElement('canvas');
+          var ctx = canvas.getContext('2d', { willReadFrequently: true });
+          pendingQrRequest.timer = setInterval(function () {
+            if (!video.videoWidth) return;
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            var code = window.jsQR(img.data, img.width, img.height);
+            if (code && code.data) {
+              var req = pendingQrRequest;
+              _qrTeardown();
               pendingQrRequest = null;
-              var b = result && result.barcodes && result.barcodes[0];
-              var value = b && (b.rawValue || b.displayValue);
-              if (value) source.postMessage({ type: 'ccpc-qrscan-result', requestId: requestId, value: value }, origin);
-              else source.postMessage({ type: 'ccpc-qrscan-error', requestId: requestId, error: 'cancelled' }, origin);
-            }).catch(function (e) {
-              if (pendingQrRequest && pendingQrRequest.requestId === requestId) pendingQrRequest = null;
-              var errType = (e && e.message === 'module_unavailable') ? 'module_unavailable' : 'failed';
-              source.postMessage({ type: 'ccpc-qrscan-error', requestId: requestId, error: errType }, origin);
-            });
-          });
-        }).catch(function () {
+              req.source.postMessage({ type: 'ccpc-qrscan-result', requestId: requestId, value: code.data.trim() }, req.origin);
+            }
+          }, 200);
+        }).catch(function (e) {
+          if (!pendingQrRequest || pendingQrRequest.requestId !== requestId) return;
+          _qrTeardown();
           pendingQrRequest = null;
-          source.postMessage({ type: 'ccpc-qrscan-error', requestId: requestId, error: 'unavailable' }, origin);
+          var denied = e && /denied|permission/i.test(e.name || e.message || '');
+          source.postMessage({ type: 'ccpc-qrscan-error', requestId: requestId, error: denied ? 'denied' : 'unavailable' }, origin);
         });
       }
       function stopQrScan(requestId) {
         if (!pendingQrRequest || pendingQrRequest.requestId !== requestId) return;
         var req = pendingQrRequest;
+        _qrTeardown();
         pendingQrRequest = null;
         req.source.postMessage({ type: 'ccpc-qrscan-error', requestId: requestId, error: 'cancelled' }, req.origin);
       }
