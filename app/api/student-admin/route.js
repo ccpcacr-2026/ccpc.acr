@@ -805,7 +805,7 @@ const ADMIN_TAB_ACTIONS = {
     'preview_fee_remission_split', 'get_fee_remission', 'save_fee_remission', 'delete_fee_remission',
     'fee_scope_options', 'fee_search_students',
   ]),
-  attendance: new Set(['get_attendance_report', 'save_manual_attendance', 'save_bulk_manual_attendance', 'get_staff_attendance_report', 'get_attendance_devices', 'save_attendance_device', 'delete_attendance_device', 'get_punch_log', 'get_device_health_list', 'get_p10_device_health_list', 'save_device_class_assignment', 'save_device_config', 'get_class_sections', 'get_absent_fee_setting', 'save_absent_fee_setting', 'get_today_attendance_overview']),
+  attendance: new Set(['get_attendance_report', 'save_manual_attendance', 'save_bulk_manual_attendance', 'get_staff_attendance_report', 'get_attendance_devices', 'save_attendance_device', 'delete_attendance_device', 'get_punch_log', 'get_device_health_list', 'get_p10_device_health_list', 'save_device_class_assignment', 'save_device_config', 'get_class_sections', 'get_absent_fee_setting', 'save_absent_fee_setting', 'get_today_attendance_overview', 'send_device_command', 'get_device_command_log']),
   exams: new Set([
     'get_exam_terms', 'save_exam_term', 'archive_exam_term',
     'get_class_pattern_setup', 'get_class_patterns', 'save_class_pattern', 'save_class_pattern_map',
@@ -3866,6 +3866,32 @@ export async function POST(req) {
     const r = await sb(`${table}?device_hash=eq.${encodeURIComponent(device_hash)}`, 'PATCH', patch);
     if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
     return NextResponse.json({ result: 'success', updated: 1 });
+  }
+
+  // ── Server -> device "webhook" equivalent (student.device_commands) ─────
+  // These classroom ESP32 units have no public IP/port-forward to receive an
+  // inbound push, so this is a pull-based substitute: the device polls this
+  // table for a pending row addressed to its own device_name (the raw
+  // identity it already sends on every heartbeat/fetch — NOT the admin-
+  // editable display name) and acks it done/failed on its own next poll
+  // (~20-30s cadence in the firmware, not instant but far faster than
+  // waiting on the hourly heartbeat/OTA check). Supported `command` values
+  // depend on which firmware is targeted — Class_in_out: reboot / resync /
+  // check_update / message (payload = text to flash on screen); p10_display:
+  // reboot / refresh (payload unused).
+  if (action === 'send_device_command') {
+    const { device_name, command, payload: cmdPayload } = payload || {};
+    if (!device_name || !command) return NextResponse.json({ result: 'error', message: 'device_name and command are required.' });
+    const r = await sb('device_commands', 'POST', { device_name, command, payload: cmdPayload || null });
+    if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
+    return NextResponse.json({ result: 'success' });
+  }
+  if (action === 'get_device_command_log') {
+    const { device_name } = payload || {};
+    if (!device_name) return NextResponse.json({ result: 'error', message: 'device_name is required.' });
+    const rows = await sb(`device_commands?device_name=eq.${encodeURIComponent(device_name)}&order=created_at.desc&limit=20`);
+    if (rows?.error) return NextResponse.json({ result: 'error', message: rows.error });
+    return NextResponse.json({ result: 'success', commands: Array.isArray(rows) ? rows : [] });
   }
 
   // ── Absent fee setting (teacher_staff.system_settings, key attendance_absent_fee) ─

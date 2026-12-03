@@ -134,8 +134,17 @@ let allStaffCache = [];
     // Main content headings/subtext pick up a subtle tint of the theme's own
     // accent too — mostly neutral so contrast on the white/glass view cards
     // never suffers, but visibly shifting hue as the theme changes.
+    // Base darkened from #94a3b8 (slate-400, ~2.6:1 on white — a real WCAG
+    // failure verified by hand against this exact hex, and the color this
+    // override replaces on literally every .text-slate-400/-500 element in
+    // #view-container) to #64748b (slate-500, ~4.76:1, just clears 4.5:1).
+    // Blend weight toward the theme accent also cut from 0.4 to 0.15 —
+    // at 0.4 the brightest presets' accents (e.g. Amber's #f59e0b) pull the
+    // mixed result back down to ~3.5:1, re-failing contrast even with the
+    // darker base; 0.15 keeps every preset's result comfortably >=4.5:1
+    // while still "visibly shifting hue" per this block's own original intent.
     root.setProperty('--view-heading', _mixHex('#0f172a', sidebarAccent, 0.22));
-    root.setProperty('--view-subtext', _mixHex('#94a3b8', sidebarAccent, 0.4));
+    root.setProperty('--view-subtext', _mixHex('#64748b', sidebarAccent, 0.15));
     document.documentElement.style.fontSize = (FONT_SCALES[(theme && theme.fontScale)] || FONT_SCALES.comfortable).size;
     root.setProperty('--app-font', (FONT_FAMILIES[(theme && theme.fontFamily)] || FONT_FAMILIES.inter).stack);
     window.APP_THEME = theme || DEFAULT_THEME;
@@ -14841,7 +14850,53 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <button onclick="saveDeviceConfig('${fleet}', '${_escHtml(key)}', '${_escHtml(d.device_hash || '')}', true)" title="Apply these fields to every ${_escHtml(cfg.label)} device" class="flex-1 px-2.5 py-1.5 border border-amber-300 text-amber-700 rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-amber-50 transition-all">Apply to All</button>
           </div>
         </div>
+        ${_dhCommandRowHtml(fleet, key, d)}
       </div>`;
+  }
+
+  // Server -> device "webhook" equivalent: writes one row into
+  // student.device_commands, which the device itself polls for (~20-30s
+  // cadence in the firmware — true inbound push isn't possible for units on
+  // classroom WiFi with no public IP). Target identity is the device's own
+  // raw device_name (what the firmware sends/matches by), never the
+  // admin-editable display name — for a P10, that's derived from whichever
+  // terminal it's paired to (see P10_DEVICE_NAME in p10_display/src/main.cpp).
+  function _dhCommandTarget(fleet, d) {
+    if (fleet === 'p10') return d.paired_device_name ? ('P10-' + d.paired_device_name) : '';
+    return d.device_name || d.device_name_by_system || '';
+  }
+  function _dhCommandOptions(fleet) {
+    return fleet === 'p10'
+      ? [['reboot', 'Reboot'], ['refresh', 'Refresh Announcements Now']]
+      : [['reboot', 'Reboot'], ['resync', 'Resync Roster Now'], ['check_update', 'Check for Update Now'], ['message', 'Send Message to Screen']];
+  }
+  function _dhCommandRowHtml(fleet, key, d) {
+    const target = _dhCommandTarget(fleet, d);
+    if (!target) return `<p class="text-[10px] text-slate-300 font-bold mt-2 italic">No remote command target yet — pair/name this device first.</p>`;
+    const opts = _dhCommandOptions(fleet).map(([v, label]) => `<option value="${v}">${label}</option>`).join('');
+    return `
+        <div class="grid grid-cols-[1fr,auto] gap-1.5 mt-2 pt-2 border-t border-slate-100">
+          <select id="dhCmd_${key}" onchange="_dhCommandModeChange('${_escHtml(key)}')" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">${opts}</select>
+          <button onclick="_dhSendCommand('${_escHtml(key)}', '${_escHtml(target)}')" class="px-2.5 py-1.5 bg-slate-800 text-white rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Send</button>
+        </div>
+        <input id="dhCmdMsg_${key}" type="text" placeholder="Message text..." class="hidden mt-1.5 w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">`;
+  }
+  function _dhCommandModeChange(key) {
+    const sel = document.getElementById('dhCmd_' + key);
+    const msg = document.getElementById('dhCmdMsg_' + key);
+    if (sel && msg) msg.classList.toggle('hidden', sel.value !== 'message');
+  }
+  function _dhSendCommand(key, device_name) {
+    const sel = document.getElementById('dhCmd_' + key);
+    const msgEl = document.getElementById('dhCmdMsg_' + key);
+    const command = sel ? sel.value : '';
+    if (!command) return;
+    if (command === 'message' && (!msgEl || !msgEl.value.trim())) { showToast('Type a message first', 'error'); return; }
+    const payload = { device_name, command, payload: command === 'message' ? msgEl.value.trim() : null };
+    _adminFetch('send_device_command', payload).then(res => {
+      if (res && res.result === 'success') showToast('Command sent — the device will pick it up shortly');
+      else showToast((res && res.message) || 'Send failed', 'error');
+    });
   }
 
   function saveDeviceConfig(fleet, key, device_hash, applyToAll) {
@@ -20263,6 +20318,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { id: 'pr-run', label: 'Run & Payslips' },
     { id: 'pr-export', label: 'Export' },
     { id: 'pr-remarks-log', label: 'Remarks Log' },
+    { id: 'pr-income-tax', label: 'Income Tax (AIT)' },
     { id: 'pr-audit', label: 'Audit Log' },
   ];
 
@@ -21417,6 +21473,132 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         </div>
       </div>
 
+      <div id="pr-income-tax" style="display:none">
+        <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-4 text-[11px] font-bold text-amber-800 leading-relaxed">
+          General reference only, from the installed "bd-payroll"/"bangladesh-pit" Claude Skills (Income Tax Act 2023 section 86: deduct at the average rate on an annual estimate — never the marginal band). Off by default and a person is only taxed once you create a profile for them below. Verify every rate against NBR before relying on it for real filings.
+        </div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 mb-4">
+          <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+            <div>
+              <p class="font-black text-slate-800 text-xs">Settings — Tax Year <span id="prItTaxYearLabel">—</span></p>
+              <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Every rate below is editable — NBR changes these most years</p>
+            </div>
+            <label class="flex items-center gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl cursor-pointer">
+              <input type="checkbox" id="prItEnabled" class="h-4 w-4">
+              <span class="font-black text-[10px] uppercase tracking-widest text-slate-600">Withholding Enabled System-wide</span>
+            </label>
+          </div>
+          <div class="grid md:grid-cols-4 gap-3 mb-3">
+            <div><label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Threshold — General</label><input type="number" id="prItThresholdGeneral" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div><label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Threshold — Women / 65+</label><input type="number" id="prItThresholdWomenSenior" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div><label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Threshold — 3rd Gender / Disability</label><input type="number" id="prItThresholdDisability" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div><label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Threshold — Freedom Fighter</label><input type="number" id="prItThresholdFreedomFighter" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+          </div>
+          <div class="grid md:grid-cols-4 gap-3 mb-3">
+            <div><label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">+ Per Dependent w/ Disability</label><input type="number" id="prItDependentAddon" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div><label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Minimum Tax</label><input type="number" id="prItMinTax" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div><label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Minimum Tax — New Taxpayer</label><input type="number" id="prItMinTaxNew" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div><label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Rebate Cap</label><input type="number" id="prItRebateCap" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+          </div>
+          <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest mb-1.5 mt-2">Bands — applied in order, above the threshold</p>
+          <div class="grid md:grid-cols-5 gap-3 mb-3">
+            <div class="flex gap-1.5"><input type="number" id="prItBand1Width" placeholder="width" class="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"><input type="number" id="prItBand1Rate" placeholder="rate" step="0.01" class="w-20 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div class="flex gap-1.5"><input type="number" id="prItBand2Width" placeholder="width" class="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"><input type="number" id="prItBand2Rate" placeholder="rate" step="0.01" class="w-20 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div class="flex gap-1.5"><input type="number" id="prItBand3Width" placeholder="width" class="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"><input type="number" id="prItBand3Rate" placeholder="rate" step="0.01" class="w-20 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div class="flex gap-1.5"><input type="number" id="prItBand4Width" placeholder="width" class="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"><input type="number" id="prItBand4Rate" placeholder="rate" step="0.01" class="w-20 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div class="flex gap-1.5"><input type="text" value="balance" disabled class="w-full px-2 py-2 bg-slate-100 border border-slate-200 rounded-lg font-bold text-xs text-slate-400"><input type="number" id="prItBand5Rate" placeholder="rate" step="0.01" class="w-20 px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+          </div>
+          <div class="grid md:grid-cols-4 gap-3 mb-4">
+            <div><label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Employment Exclusion Fraction</label><input type="number" id="prItExclusionFraction" step="0.0001" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div><label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Exclusion Cap</label><input type="number" id="prItExclusionCap" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div><label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Rebate — % of Income</label><input type="number" id="prItRebateIncomePercent" step="0.001" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+            <div><label class="text-[9px] font-black text-slate-400 uppercase mb-1 block">Rebate — % of Investment</label><input type="number" id="prItRebateInvestmentPercent" step="0.001" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"></div>
+          </div>
+          <button onclick="_prItSaveSettings()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Save Settings</button>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+            <div>
+              <p class="font-black text-slate-800 text-xs">Employee Tax Profiles</p>
+              <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Only people listed here are taxed — adding someone opts them in</p>
+            </div>
+            <button onclick="_prItOpenProfileForm(null)" class="px-3 py-2 bg-blue-600 text-white rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all flex items-center gap-1.5"><i data-lucide="plus" class="h-3.5 w-3.5"></i>Add Profile</button>
+          </div>
+          <div class="overflow-auto border border-slate-200 rounded-xl">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-50"><tr class="text-[10px] font-black text-slate-500 uppercase">
+                <th class="py-2 px-3">Name</th><th class="py-2 px-3">Category</th><th class="py-2 px-3">Investment/yr</th><th class="py-2 px-3">Bonus Est./yr</th><th class="py-2 px-3">Status</th><th class="py-2 px-3 text-right">Actions</th>
+              </tr></thead>
+              <tbody id="prItProfilesBody"><tr><td colspan="6" class="p-4 text-slate-400 font-bold text-xs text-center">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="prItProfileFormModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+        <div class="bg-white rounded-2xl p-5 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+          <div class="flex items-center justify-between mb-4">
+            <p class="font-black text-slate-800 text-sm" id="prItProfileFormTitle">Add Tax Profile</p>
+            <button onclick="_prItCloseProfileForm()" class="text-slate-400 hover:text-slate-700"><i data-lucide="x" class="h-5 w-5"></i></button>
+          </div>
+          <div class="space-y-3">
+            <div id="prItProfilePersonRow">
+              <label class="text-[10px] font-black text-slate-400 uppercase mb-1 block">Person <span class="text-red-500">*</span></label>
+              <select id="prItProfilePerson" onchange="_prItRefreshPreview()" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"></select>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="text-[10px] font-black text-slate-400 uppercase mb-1 block">Category</label>
+                <select id="prItProfileCategory" onchange="_prItRefreshPreview()" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
+                  <option value="general">General</option>
+                  <option value="women_senior">Woman / Age 65+</option>
+                  <option value="disability_third_gender">3rd Gender / Disability</option>
+                  <option value="freedom_fighter">Gazetted Freedom Fighter</option>
+                </select>
+              </div>
+              <div>
+                <label class="text-[10px] font-black text-slate-400 uppercase mb-1 block">Dependents w/ Disability</label>
+                <input type="number" id="prItProfileDependents" oninput="_prItRefreshPreview()" value="0" min="0" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="text-[10px] font-black text-slate-400 uppercase mb-1 block">Eligible Investment / yr</label>
+                <input type="number" id="prItProfileInvestment" oninput="_prItRefreshPreview()" value="0" min="0" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
+              </div>
+              <div>
+                <label class="text-[10px] font-black text-slate-400 uppercase mb-1 block">Estimated Annual Bonus</label>
+                <input type="number" id="prItProfileBonus" oninput="_prItRefreshPreview()" value="0" min="0" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
+              </div>
+            </div>
+            <div>
+              <label class="text-[10px] font-black text-slate-400 uppercase mb-1 block">Other Annual Income (rent, etc. — rare)</label>
+              <input type="number" id="prItProfileOtherIncome" oninput="_prItRefreshPreview()" value="0" min="0" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
+            </div>
+            <div class="flex items-center gap-4">
+              <label class="flex items-center gap-2"><input type="checkbox" id="prItProfileNewTaxpayer" onchange="_prItRefreshPreview()" class="h-4 w-4"><span class="font-black text-[10px] uppercase tracking-widest text-slate-600">New Taxpayer</span></label>
+              <label class="flex items-center gap-2"><input type="checkbox" id="prItProfileEnabled" checked onchange="_prItRefreshPreview()" class="h-4 w-4"><span class="font-black text-[10px] uppercase tracking-widest text-slate-600">Enabled</span></label>
+            </div>
+            <div>
+              <label class="text-[10px] font-black text-slate-400 uppercase mb-1 block">Notes</label>
+              <textarea id="prItProfileNotes" rows="2" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs resize-none"></textarea>
+            </div>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3">
+              <div class="flex items-center justify-between mb-2">
+                <p class="font-black text-[10px] uppercase tracking-widest text-slate-500">Preview — <span id="prItPreviewMonthLabel">this month</span></p>
+                <button type="button" onclick="_prItRefreshPreview()" class="px-2 py-1 border border-slate-200 bg-white rounded-lg font-black text-[9px] uppercase text-slate-500 hover:bg-slate-100">Refresh</button>
+              </div>
+              <div id="prItPreviewBody" class="text-[11px] font-bold text-slate-600 space-y-0.5">Pick a person to see a preview.</div>
+            </div>
+          </div>
+          <div class="flex justify-end gap-2 mt-5">
+            <button onclick="_prItCloseProfileForm()" class="px-4 py-2.5 bg-slate-100 text-slate-500 rounded-xl font-black text-[10px] uppercase tracking-widest">Cancel</button>
+            <button onclick="_prItSaveProfile()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Save</button>
+          </div>
+        </div>
+      </div>
+
       <div id="prVirtualColumnFormModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
         <div class="bg-white rounded-2xl p-5 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
           <div class="flex items-center justify-between mb-4">
@@ -21806,7 +21988,209 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (tabId === 'pr-run' && !_prRunTabLoaded) loadPayrollRunTab();
     if (tabId === 'pr-export' && !_prExportTabLoaded) loadPayrollExportTab();
     if (tabId === 'pr-remarks-log') loadRemarksLog();
+    if (tabId === 'pr-income-tax' && !_prIncomeTaxLoaded) loadIncomeTaxTab();
     if (tabId === 'pr-audit') loadPayrollAuditLog();
+  }
+
+  // ── Bangladesh income-tax (AIT) withholding — merged in from the
+  // installed "bd-payroll"/"bangladesh-pit" Claude Skills. Opt-in: a person
+  // is only taxed once a profile exists for them below, and the system-wide
+  // toggle above that must also be on.
+  let _prIncomeTaxLoaded = false;
+  let _prItSettingsCache = null;
+  let _prItProfilesCache = [];
+  let _prItEditingUserId = null; // set while editing an existing profile; null while adding a new one
+
+  function loadIncomeTaxTab() {
+    _prIncomeTaxLoaded = true;
+    Promise.all([
+      _payrollFetch('get_income_tax_settings', {}),
+      _payrollFetch('get_income_tax_profiles', {}),
+    ]).then(([settingsRes, profilesRes]) => {
+      _prItSettingsCache = (settingsRes && settingsRes.result === 'success' && settingsRes.settings) || null;
+      _prItProfilesCache = (profilesRes && profilesRes.result === 'success' && profilesRes.profiles) || [];
+      _prItRenderSettings();
+      _prItRenderProfiles();
+    });
+  }
+
+  function _prItRenderSettings() {
+    const s = _prItSettingsCache || {};
+    const yearLbl = document.getElementById('prItTaxYearLabel'); if (yearLbl) yearLbl.textContent = s.tax_year_label || '—';
+    const enabledEl = document.getElementById('prItEnabled'); if (enabledEl) enabledEl.checked = !!s.is_enabled;
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = (v == null ? '' : v); };
+    set('prItThresholdGeneral', s.threshold_general);
+    set('prItThresholdWomenSenior', s.threshold_women_senior);
+    set('prItThresholdDisability', s.threshold_disability_third_gender);
+    set('prItThresholdFreedomFighter', s.threshold_freedom_fighter);
+    set('prItDependentAddon', s.dependent_disability_addon);
+    set('prItMinTax', s.minimum_tax);
+    set('prItMinTaxNew', s.minimum_tax_new_taxpayer);
+    set('prItRebateCap', s.rebate_cap);
+    set('prItBand1Width', s.band1_width); set('prItBand1Rate', s.band1_rate);
+    set('prItBand2Width', s.band2_width); set('prItBand2Rate', s.band2_rate);
+    set('prItBand3Width', s.band3_width); set('prItBand3Rate', s.band3_rate);
+    set('prItBand4Width', s.band4_width); set('prItBand4Rate', s.band4_rate);
+    set('prItBand5Rate', s.band5_rate);
+    set('prItExclusionFraction', s.employment_exclusion_fraction);
+    set('prItExclusionCap', s.employment_exclusion_cap);
+    set('prItRebateIncomePercent', s.rebate_income_percent);
+    set('prItRebateInvestmentPercent', s.rebate_investment_percent);
+  }
+
+  function _prItSaveSettings() {
+    const val = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+    const payload = {
+      is_enabled: !!(document.getElementById('prItEnabled') || {}).checked,
+      tax_year_label: (_prItSettingsCache && _prItSettingsCache.tax_year_label) || '2026-2027',
+      threshold_general: val('prItThresholdGeneral'),
+      threshold_women_senior: val('prItThresholdWomenSenior'),
+      threshold_disability_third_gender: val('prItThresholdDisability'),
+      threshold_freedom_fighter: val('prItThresholdFreedomFighter'),
+      dependent_disability_addon: val('prItDependentAddon'),
+      band1_width: val('prItBand1Width'), band1_rate: val('prItBand1Rate'),
+      band2_width: val('prItBand2Width'), band2_rate: val('prItBand2Rate'),
+      band3_width: val('prItBand3Width'), band3_rate: val('prItBand3Rate'),
+      band4_width: val('prItBand4Width'), band4_rate: val('prItBand4Rate'),
+      band5_rate: val('prItBand5Rate'),
+      minimum_tax: val('prItMinTax'), minimum_tax_new_taxpayer: val('prItMinTaxNew'),
+      employment_exclusion_fraction: val('prItExclusionFraction'), employment_exclusion_cap: val('prItExclusionCap'),
+      rebate_income_percent: val('prItRebateIncomePercent'), rebate_investment_percent: val('prItRebateInvestmentPercent'),
+      rebate_cap: val('prItRebateCap'),
+    };
+    _payrollFetch('save_income_tax_settings', payload).then(res => {
+      if (res && res.result === 'success') { _prItSettingsCache = res.settings; showToast('Settings saved'); }
+      else showToast((res && res.message) || 'Save failed', 'error');
+    });
+  }
+
+  const PR_IT_CATEGORY_LABEL = { general: 'General', women_senior: 'Woman / 65+', disability_third_gender: '3rd Gender / Disability', freedom_fighter: 'Freedom Fighter' };
+
+  function _prItRenderProfiles() {
+    const tbody = document.getElementById('prItProfilesBody');
+    if (!tbody) return;
+    if (!_prItProfilesCache.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-slate-400 font-bold text-xs text-center">No profiles yet — everyone is untaxed until you add one.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = _prItProfilesCache.map(p => `<tr class="border-b border-slate-50">
+      <td class="py-2 px-3 font-bold">${_escHtml(p.full_name || p.user_id)}</td>
+      <td class="py-2 px-3">${PR_IT_CATEGORY_LABEL[p.category] || p.category}</td>
+      <td class="py-2 px-3">${_prFormatTaka(p.eligible_investment_annual || 0)}</td>
+      <td class="py-2 px-3">${_prFormatTaka(p.estimated_annual_bonus || 0)}</td>
+      <td class="py-2 px-3">${p.is_enabled === false ? '<span class="px-2 py-0.5 rounded-full text-[9px] font-black bg-slate-100 text-slate-400">Disabled</span>' : '<span class="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-700">Active</span>'}</td>
+      <td class="py-2 px-3 text-right">
+        <button onclick="_prItOpenProfileForm('${_escHtml(String(p.user_id))}')" class="px-2 py-1 border border-slate-200 rounded-lg font-black text-[9px] uppercase text-slate-500 hover:bg-slate-50 mr-1">Edit</button>
+        <button onclick="_prItDeleteProfile('${_escHtml(String(p.user_id))}')" class="px-2 py-1 border border-red-200 text-red-500 rounded-lg font-black text-[9px] uppercase hover:bg-red-50">Remove</button>
+      </td>
+    </tr>`).join('');
+  }
+
+  function _prItOpenProfileForm(userId) {
+    _prItEditingUserId = userId || null;
+    const modal = document.getElementById('prItProfileFormModal');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    document.getElementById('prItProfileFormTitle').textContent = userId ? 'Edit Tax Profile' : 'Add Tax Profile';
+    document.getElementById('prItPreviewBody').innerHTML = 'Pick a person to see a preview.';
+    const existing = userId ? _prItProfilesCache.find(p => p.user_id === userId) : null;
+    const personRow = document.getElementById('prItProfilePersonRow');
+    const fill = () => {
+      const sel = document.getElementById('prItProfilePerson');
+      if (userId) {
+        personRow.classList.add('hidden');
+        sel.innerHTML = `<option value="${_escHtml(userId)}">${_escHtml((existing && existing.full_name) || userId)}</option>`;
+      } else {
+        personRow.classList.remove('hidden');
+        const already = new Set(_prItProfilesCache.map(p => p.user_id));
+        const rows = (_prPeopleSetupCache || []).filter(p => p.is_active !== false && !already.has(p.user_id)).map(p => ({
+          id: p.user_id, name: ((allStaffCache || []).find(s => s.teacher_id === p.user_id) || {}).full_name || p.user_id,
+        })).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+        sel.innerHTML = `<option value="">— pick a person —</option>${rows.map(r => `<option value="${_escHtml(String(r.id))}">${_escHtml(r.name)}</option>`).join('')}`;
+      }
+      document.getElementById('prItProfileCategory').value = (existing && existing.category) || 'general';
+      document.getElementById('prItProfileDependents').value = (existing && existing.dependents_with_disability) || 0;
+      document.getElementById('prItProfileInvestment').value = (existing && existing.eligible_investment_annual) || 0;
+      document.getElementById('prItProfileBonus').value = (existing && existing.estimated_annual_bonus) || 0;
+      document.getElementById('prItProfileOtherIncome').value = (existing && existing.other_annual_income) || 0;
+      document.getElementById('prItProfileNewTaxpayer').checked = !!(existing && existing.is_new_taxpayer);
+      document.getElementById('prItProfileEnabled').checked = !existing || existing.is_enabled !== false;
+      document.getElementById('prItProfileNotes').value = (existing && existing.notes) || '';
+      if (userId) _prItRefreshPreview();
+      lucide.createIcons();
+    };
+    if (!(_prPeopleSetupCache || []).length) {
+      _payrollFetch('get_people_setup', {}).then(res => {
+        _prPeopleSetupCache = (res && res.result === 'success' && res.people) || [];
+        _ensureStaffCache(fill);
+      });
+    } else _ensureStaffCache(fill);
+  }
+
+  function _prItCloseProfileForm() {
+    const modal = document.getElementById('prItProfileFormModal');
+    if (modal) modal.classList.add('hidden');
+    _prItEditingUserId = null;
+  }
+
+  function _prItCurrentFormUserId() {
+    if (_prItEditingUserId) return _prItEditingUserId;
+    const sel = document.getElementById('prItProfilePerson');
+    return (sel && sel.value) || null;
+  }
+
+  function _prItSaveProfile() {
+    const targetUserId = _prItCurrentFormUserId();
+    if (!targetUserId) { showToast('Pick a person first', 'error'); return; }
+    const payload = {
+      target_user_id: targetUserId,
+      category: document.getElementById('prItProfileCategory').value,
+      dependents_with_disability: document.getElementById('prItProfileDependents').value,
+      eligible_investment_annual: document.getElementById('prItProfileInvestment').value,
+      estimated_annual_bonus: document.getElementById('prItProfileBonus').value,
+      other_annual_income: document.getElementById('prItProfileOtherIncome').value,
+      is_new_taxpayer: document.getElementById('prItProfileNewTaxpayer').checked,
+      is_enabled: document.getElementById('prItProfileEnabled').checked,
+      notes: document.getElementById('prItProfileNotes').value,
+    };
+    _payrollFetch('save_income_tax_profile', payload).then(res => {
+      if (res && res.result === 'success') { showToast('Profile saved'); _prItCloseProfileForm(); loadIncomeTaxTab(); }
+      else showToast((res && res.message) || 'Save failed', 'error');
+    });
+  }
+
+  function _prItDeleteProfile(userId) {
+    if (!confirm("Remove this person's income-tax profile? They will no longer have tax withheld.")) return;
+    _payrollFetch('delete_income_tax_profile', { target_user_id: userId }).then(res => {
+      if (res && res.result === 'success') { showToast('Removed'); loadIncomeTaxTab(); }
+      else showToast((res && res.message) || 'Failed', 'error');
+    });
+  }
+
+  function _prItRefreshPreview() {
+    const targetUserId = _prItCurrentFormUserId();
+    const body = document.getElementById('prItPreviewBody');
+    if (!targetUserId) { if (body) body.innerHTML = 'Pick a person to see a preview.'; return; }
+    if (body) body.innerHTML = 'Computing…';
+    const now = new Date();
+    _payrollFetch('get_income_tax_preview', { target_user_id: targetUserId, month: now.getMonth() + 1, year: now.getFullYear() }).then(res => {
+      if (!body) return;
+      const pv = res && res.result === 'success' ? res.preview : null;
+      if (!pv) { body.innerHTML = _escHtml((res && res.message) || 'Could not compute a preview.'); return; }
+      if (!pv.applies) { body.innerHTML = _escHtml(pv.reason || 'Does not apply.'); return; }
+      body.innerHTML = `
+        <div class="flex justify-between"><span>Annual estimate</span><span>${_prFormatTaka(pv.annual_employment_gross)}</span></div>
+        <div class="flex justify-between"><span>Employment exclusion</span><span>-${_prFormatTaka(pv.exclusion)}</span></div>
+        <div class="flex justify-between"><span>Ordinary income</span><span>${_prFormatTaka(pv.ordinary_income)}</span></div>
+        <div class="flex justify-between"><span>Threshold</span><span>${_prFormatTaka(pv.threshold)}</span></div>
+        <div class="flex justify-between"><span>Band tax</span><span>${_prFormatTaka(pv.band_tax)}</span></div>
+        <div class="flex justify-between"><span>Rebate</span><span>-${_prFormatTaka(pv.rebate)}</span></div>
+        <div class="flex justify-between font-black text-slate-800 border-t border-slate-200 pt-1 mt-1"><span>Annual tax</span><span>${_prFormatTaka(pv.annual_tax)}</span></div>
+        <div class="flex justify-between text-slate-400"><span>Already withheld this FY (${_escHtml(pv.fiscal_year)})</span><span>${_prFormatTaka(pv.already_withheld)}</span></div>
+        <div class="flex justify-between text-slate-400"><span>Remaining pay periods</span><span>${pv.remaining_periods}</span></div>
+        <div class="flex justify-between font-black text-blue-700 border-t border-slate-200 pt-1 mt-1"><span>This month's withholding</span><span>${_prFormatTaka(pv.monthly_withholding)}</span></div>
+      `;
+    }).catch(() => { if (body) body.innerHTML = 'Could not compute a preview.'; });
   }
 
   // ── MPO Amount — a pure accounting split (Gross funded by government vs.
@@ -25701,6 +26085,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (key === 'bonus_total') return 'Bonus (this month)';
       if (key === 'leave_deduction') return 'Leave / Attendance Deduction';
       if (key === 'bus_fare') return 'Staff-child Bus Fare';
+      if (key === 'income_tax') return 'Income Tax (AIT)';
       if (key.startsWith('statutory_employer:')) return `${statutoryLabels[key.split(':')[1]] || key} (Employer match — not deducted)`;
       if (key.startsWith('statutory:')) return statutoryLabels[key.split(':')[1]] || key;
       const f = _prFieldsCache.find(fc => fc.key === key);
@@ -25710,7 +26095,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     Object.entries(slip.field_values || {}).forEach(([key, amt]) => {
       if (!amt) return;
       if (key.startsWith('statutory_employer:')) { employerNotes.push({ key, amt }); return; }
-      if (key.startsWith('statutory:') || key === 'leave_deduction' || key === 'bus_fare') { deductions.push({ key, amt }); return; }
+      if (key.startsWith('statutory:') || key === 'leave_deduction' || key === 'bus_fare' || key === 'income_tax') { deductions.push({ key, amt }); return; }
       if (key === 'bonus_total') { additions.push({ key, amt }); return; }
       const f = _prFieldsCache.find(fc => fc.key === key);
       (f && f.category === 'deduction' ? deductions : additions).push({ key, amt });
@@ -27684,12 +28069,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       // always offered as export columns even for a run whose data
       // predates one of them, or where nobody triggered a non-zero value
       // this particular month.
-      const SPECIAL_FIELD_KEYS = ['bonus_total', 'leave_deduction', 'bus_fare', 'mpo_deduction'];
+      const SPECIAL_FIELD_KEYS = ['bonus_total', 'leave_deduction', 'bus_fare', 'mpo_deduction', 'income_tax'];
       const fieldKeys = new Set(SPECIAL_FIELD_KEYS);
       _prExportSlips.forEach(s => Object.keys(s.field_values || {}).forEach(k => fieldKeys.add(k)));
       const labelFor = key => {
         if (key === 'bonus_total') return 'Bonus';
         if (key === 'mpo_deduction') return 'MPO';
+        if (key === 'income_tax') return 'Income Tax (AIT)';
         if (key.startsWith('statutory_employer:')) return `${(_prStatutoryCache.find(s => s.key === key.split(':')[1]) || {}).label || key} (Employer)`;
         if (key.startsWith('statutory:')) return (_prStatutoryCache.find(s => s.key === key.split(':')[1]) || {}).label || key;
         const f = _prFieldsCache.find(f => f.key === key);
@@ -53202,12 +53588,39 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       <button type="button" onclick="${retryFnName}()" class="ml-2 px-3 py-1.5 bg-blue-600 text-white rounded-lg text-[10px] font-black uppercase">Grant Camera Permission</button>
       <br><span class="text-slate-400">If this keeps failing: in the app, open your phone's Settings → Apps → CCPC Portal → Permissions → Camera → Allow. In a web browser, tap the padlock/site-info icon next to the address bar → Permissions → Camera → Allow. Then try again.</span>`;
   }
+  // Shared by both camera-scan flows in this file -- requests a higher
+  // native resolution and hints continuous autofocus, falling back to the
+  // plain constraint if the richer one is rejected (some browsers/cameras
+  // don't support `advanced`). Without this, the browser may pick a low
+  // default stream resolution and never re-focus after the initial lock.
+  async function _admOpenScanCamera() {
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, advanced: [{ focusMode: 'continuous' }] }
+      });
+    } catch (e) {
+      return await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+    }
+  }
+  // Shared by both camera-scan flows -- sizes the decode canvas to the
+  // video's OWN aspect ratio (capped for decode speed) instead of a fixed
+  // 400x300, which squished/distorted every non-4:3 camera feed into that
+  // box and broke the QR's square module grid -- the real cause of a
+  // hazy-looking preview and failed detection on widescreen camera streams.
+  function _admSizeScanCanvas(canvas, video) {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return;
+    const maxDim = 640;
+    const scale = Math.min(1, maxDim / Math.max(vw, vh));
+    const w = Math.round(vw * scale), h = Math.round(vh * scale);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  }
   async function _admStartScan() {
     const note = document.getElementById('adm-scan-note');
     if (note) note.textContent = 'Loading scanner…';
     try { await _admEnsureJsQR(); } catch (e) { if (note) note.textContent = e.message; return; }
     try {
-      _admScanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      _admScanStream = await _admOpenScanCamera();
     } catch (e) {
       _admShowCameraPermissionError(note, e, '_admStartScan');
       return;
@@ -53220,10 +53633,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     document.getElementById('adm-scan-stop-btn').classList.remove('hidden');
     if (note) note.textContent = 'Point the camera at a QR code…';
     const canvas = document.getElementById('adm-scan-canvas');
-    canvas.width = 400; canvas.height = 300;
+    _admSizeScanCanvas(canvas, video);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     _admScanTimer = setInterval(() => {
       if (_admScanBusy || !video.videoWidth) return;
+      _admSizeScanCanvas(canvas, video);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const code = window.jsQR(img.data, img.width, img.height);
@@ -63241,7 +63655,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (note) note.textContent = 'Loading scanner…';
     try { await _admCandEnsureJsQR(); } catch (e) { if (note) note.textContent = e.message; return; }
     try {
-      _admCandScanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      _admCandScanStream = await _admOpenScanCamera();
     } catch (e) {
       _admShowCameraPermissionError(note, e, '_admCandScanStart');
       return;
@@ -63252,13 +63666,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     await video.play();
     if (note) note.textContent = 'Point the camera at a QR code…';
     const canvas = document.getElementById('admCandScanCanvas');
-    canvas.width = 400; canvas.height = 300;
+    _admSizeScanCanvas(canvas, video);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     _admCandScanTimer = setInterval(() => {
       // Marks Entry pauses decoding (not the camera/stream itself) while its
       // form is open, so Submit/Cancel resumes scanning instantly with no
       // re-tap of "Open Camera" needed -- see _admCandCloseMarksForm.
       if (_admCandScanBusy || _admCandMarksFormOpen || !video.videoWidth) return;
+      _admSizeScanCanvas(canvas, video);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const code = window.jsQR(img.data, img.width, img.height);

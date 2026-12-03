@@ -112,6 +112,137 @@ function _prAudit(actorUserId, action, entity, entityId, details) {
   }).catch(() => {});
 }
 
+// ── Bangladesh salary income-tax (AIT) withholding ──────────────────────────
+// Merged in from the installed "bd-payroll"/"bangladesh-pit" Claude Skills
+// (.agents/skills/bd-payroll) — Income Tax Act 2023 section 86: deduct at
+// the AVERAGE tax rate on estimated annual employment income, never the
+// marginal band, with every rate/threshold admin-editable via
+// payroll.income_tax_settings rather than hardcoded (NBR changes these most
+// years). Opt-in per person via payroll.income_tax_profiles — no profile
+// row means no deduction at all, regardless of the global toggle.
+
+// Core AY2026-2027 band/exclusion/rebate computation. Pure function of
+// (settings row, annual estimates, profile) — no I/O, so it's reused
+// unchanged by both the real payslip computation and the standalone
+// preview action. Mirrors the skill's own worked examples exactly (see
+// .agents/skills/bd-payroll/bangladesh-pit.md's `oa-check` blocks).
+function _computeBdIncomeTax(settings, annualEmploymentGross, otherAnnualIncome, profile) {
+  const s = settings || {};
+  const exclusion = Math.min((Number(annualEmploymentGross) || 0) * (Number(s.employment_exclusion_fraction) || 0), Number(s.employment_exclusion_cap) || 0);
+  const employmentAfterExclusion = Math.max(0, (Number(annualEmploymentGross) || 0) - exclusion);
+  const ordinaryIncome = employmentAfterExclusion + (Number(otherAnnualIncome) || 0);
+
+  const thresholdByCategory = {
+    general: Number(s.threshold_general) || 0,
+    women_senior: Number(s.threshold_women_senior) || 0,
+    disability_third_gender: Number(s.threshold_disability_third_gender) || 0,
+    freedom_fighter: Number(s.threshold_freedom_fighter) || 0,
+  };
+  const threshold = (thresholdByCategory[profile?.category] ?? thresholdByCategory.general)
+    + (Number(profile?.dependents_with_disability) || 0) * (Number(s.dependent_disability_addon) || 0);
+
+  const exceedsThreshold = ordinaryIncome > threshold;
+  const bands = [
+    { width: Number(s.band1_width) || 0, rate: Number(s.band1_rate) || 0 },
+    { width: Number(s.band2_width) || 0, rate: Number(s.band2_rate) || 0 },
+    { width: Number(s.band3_width) || 0, rate: Number(s.band3_rate) || 0 },
+    { width: Number(s.band4_width) || 0, rate: Number(s.band4_rate) || 0 },
+    { width: null, rate: Number(s.band5_rate) || 0 }, // balance above the named bands
+  ];
+  let remaining = Math.max(0, ordinaryIncome - threshold);
+  let bandTax = 0;
+  for (const b of bands) {
+    if (remaining <= 0) break;
+    const take = b.width == null ? remaining : Math.min(remaining, b.width);
+    bandTax += take * b.rate;
+    remaining -= take;
+  }
+
+  const rebate = Math.min(
+    ordinaryIncome * (Number(s.rebate_income_percent) || 0),
+    (Number(profile?.eligible_investment_annual) || 0) * (Number(s.rebate_investment_percent) || 0),
+    Number(s.rebate_cap) || 0,
+  );
+  const minimumTax = profile?.is_new_taxpayer ? (Number(s.minimum_tax_new_taxpayer) || 0) : (Number(s.minimum_tax) || 0);
+  const annualTax = exceedsThreshold ? Math.max(0, Math.round((bandTax - rebate) * 100) / 100, minimumTax) : 0;
+
+  return {
+    annual_employment_gross: Math.round((Number(annualEmploymentGross) || 0) * 100) / 100,
+    exclusion: Math.round(exclusion * 100) / 100,
+    employment_after_exclusion: Math.round(employmentAfterExclusion * 100) / 100,
+    other_annual_income: Math.round((Number(otherAnnualIncome) || 0) * 100) / 100,
+    ordinary_income: Math.round(ordinaryIncome * 100) / 100,
+    threshold: Math.round(threshold * 100) / 100,
+    exceeds_threshold: exceedsThreshold,
+    band_tax: Math.round(bandTax * 100) / 100,
+    rebate: Math.round(rebate * 100) / 100,
+    minimum_tax_applied: minimumTax,
+    annual_tax: annualTax,
+  };
+}
+
+// Bangladesh income year: July(7) through June(6) of the following
+// calendar year. Returns a stable "YYYY-YYYY" key plus how many monthly
+// pay periods remain IN that income year counting this month — the exact
+// two numbers the skill's own in-year correction method (section 86(4))
+// needs: divide whatever's left of the annual liability over whatever's
+// left of the periods.
+function _bdFiscalYear(month, year) {
+  const m = Number(month), y = Number(year);
+  const fyStartYear = m >= 7 ? y : y - 1;
+  const position = m >= 7 ? (m - 6) : (m + 6); // July=1 ... June=12
+  return { fiscalYear: `${fyStartYear}-${fyStartYear + 1}`, remainingPeriods: 12 - position + 1 };
+}
+
+// Shared by the real payslip computation and the standalone preview action.
+// `annualEmploymentGross` is this month's regular recurring gross (i.e.
+// excluding this month's one-off bonus, which is added back in separately
+// via profile.estimated_annual_bonus — see the skill's "reforecast for
+// bonus" instruction) x12. Returns both the full transparency breakdown AND
+// the one number that actually becomes a payslip line, `monthly_withholding`.
+function _computeIncomeTaxForPerson(settings, profile, annualRecurringGross, month, year, alreadyWithheldThisFy) {
+  if (!settings || !settings.is_enabled || !profile || profile.is_enabled === false) {
+    return { applies: false };
+  }
+  const annualEstimate = (Number(annualRecurringGross) || 0) + (Number(profile.estimated_annual_bonus) || 0);
+  const breakdown = _computeBdIncomeTax(settings, annualEstimate, profile.other_annual_income, profile);
+  const { fiscalYear, remainingPeriods } = _bdFiscalYear(month, year);
+  const already = Number(alreadyWithheldThisFy) || 0;
+  const remainingTax = Math.max(0, breakdown.annual_tax - already);
+  const monthlyWithholding = remainingPeriods > 0 ? Math.round(remainingTax / remainingPeriods) : Math.round(remainingTax);
+  return {
+    applies: true,
+    fiscal_year: fiscalYear,
+    remaining_periods: remainingPeriods,
+    already_withheld: Math.round(already * 100) / 100,
+    remaining_tax: Math.round(remainingTax * 100) / 100,
+    monthly_withholding: monthlyWithholding,
+    ...breakdown,
+  };
+}
+
+// Keeps payroll.income_tax_ytd in sync at the exact same two points
+// section_entries.remaining_amount already is — approve_run (sign=+1) and
+// revert_run_to_draft (sign=-1) — never during a draft recompute. Reads the
+// amount straight from each slip's already-stored field_values.income_tax
+// (not recomputed), same principle as the section_entries loops right next
+// to this call in both actions.
+async function _adjustIncomeTaxYtd(slips, month, year, sign) {
+  const { fiscalYear } = _bdFiscalYear(month, year);
+  for (const slip of slips) {
+    const amt = Number((slip.field_values || {}).income_tax) || 0;
+    if (!amt) continue;
+    const existing = await sbPayroll(`income_tax_ytd?user_id=eq.${encodeURIComponent(slip.user_id)}&fiscal_year=eq.${encodeURIComponent(fiscalYear)}&select=withheld_amount`);
+    const current = (!existing?.error && existing[0]) ? Number(existing[0].withheld_amount) || 0 : 0;
+    const next = Math.max(0, Math.round((current + sign * amt) * 100) / 100);
+    if (!existing?.error && existing.length) {
+      await sbPayroll(`income_tax_ytd?user_id=eq.${encodeURIComponent(slip.user_id)}&fiscal_year=eq.${encodeURIComponent(fiscalYear)}`, 'PATCH', { withheld_amount: next });
+    } else if (sign > 0) {
+      await sbPayroll('income_tax_ytd', 'POST', { user_id: slip.user_id, fiscal_year: fiscalYear, withheld_amount: next });
+    }
+  }
+}
+
 // ── Pay scales (National Pay Scale 2015 / 2026) ─────────────────────────────
 // The Grade x Step matrix carries a scale dimension so the 2015 and 2026
 // ladders sit side by side: a payslip for June 2026 still reproduces on the
@@ -821,6 +952,25 @@ function _computePayslipForPerson(personSetup, roles, category, ref, month, year
   });
   if (busFareTotal) { fieldValues['bus_fare'] = busFareTotal; totalDeductions += busFareTotal; }
 
+  // Bangladesh income-tax (AIT) withholding — see _computeIncomeTaxForPerson.
+  // annualRecurringGross excludes THIS month's one-off bonus (merged-into-
+  // a-field bonuses aren't separable here and are treated as recurring —
+  // a known, documented approximation; an admin facing that case should set
+  // the person's "Estimated Annual Bonus" relief input lower to compensate)
+  // so a single festival-bonus month doesn't get multiplied by 12 into a
+  // wildly wrong annual estimate; the bonus is instead added back in once,
+  // via the person's own income_tax_profiles.estimated_annual_bonus.
+  const incomeTaxProfile = ref.incomeTaxProfilesByUser[personSetup.user_id] || null;
+  if (ref.incomeTaxSettings && ref.incomeTaxSettings.is_enabled && incomeTaxProfile && incomeTaxProfile.is_enabled !== false) {
+    const annualRecurringGross = (gross - bonusTotal) * 12;
+    const alreadyWithheld = ref.incomeTaxYtdByUser[personSetup.user_id] || 0;
+    const itResult = _computeIncomeTaxForPerson(ref.incomeTaxSettings, incomeTaxProfile, annualRecurringGross, month, year, alreadyWithheld);
+    if (itResult.applies && itResult.monthly_withholding > 0) {
+      fieldValues['income_tax'] = itResult.monthly_withholding;
+      totalDeductions += itResult.monthly_withholding;
+    }
+  }
+
   const net = gross - totalDeductions;
   // Fund-source MPO/College split — mpo_deduction and mpo_payable are
   // ordinary "From Another Table" fields now (see Global Tables / the two
@@ -881,7 +1031,8 @@ function _computeEmiEntryFields(payload) {
 
 // Fetches every table the engine needs, once, for a given set of user ids + period.
 async function _loadPayrollRef(userIds, month, year) {
-  const [fields, gradeFields, gradeConditional, roleDefaults, statutoryItemsRaw, sections, sectionEntriesRaw, bonusesRaw, personFieldValuesRaw, applicableRolesRaw, conditionRulesRaw, leaveDeductionsRaw, applicableCategoriesRaw, busFareEntriesRaw, busStoppagesRaw, gradeStepValuesRaw, personFieldOverridesRaw] = await Promise.all([
+  const { fiscalYear } = _bdFiscalYear(month, year);
+  const [fields, gradeFields, gradeConditional, roleDefaults, statutoryItemsRaw, sections, sectionEntriesRaw, bonusesRaw, personFieldValuesRaw, applicableRolesRaw, conditionRulesRaw, leaveDeductionsRaw, applicableCategoriesRaw, busFareEntriesRaw, busStoppagesRaw, gradeStepValuesRaw, personFieldOverridesRaw, incomeTaxSettingsRaw, incomeTaxProfilesRaw, incomeTaxYtdRaw] = await Promise.all([
     sbPayroll('fields?is_active=eq.true&select=*'),
     sbPayroll('grade_fields?select=*'),
     sbPayroll('grade_conditional_fields?select=*'),
@@ -895,6 +1046,9 @@ async function _loadPayrollRef(userIds, month, year) {
     sbPayroll('field_condition_rules?select=*&order=priority.asc'),
     sbPayroll(`leave_deductions?month=eq.${encodeURIComponent(month)}&year=eq.${encodeURIComponent(year)}&select=*`),
     sbPayroll('field_applicable_categories?select=*'),
+    sbPayroll('income_tax_settings?id=eq.1&select=*'),
+    sbPayroll('income_tax_profiles?select=*'),
+    sbPayroll(`income_tax_ytd?fiscal_year=eq.${encodeURIComponent(fiscalYear)}&select=*`),
     sbPayroll('bus_fare_entries?is_active=eq.true&select=*'),
     _studentSchemaFetch('bus_stoppages?select=*'),
     sbPayroll(`grade_step_values?${_scaleFilter(await _adoptedScaleId(month, year))}select=*`),
@@ -950,12 +1104,23 @@ async function _loadPayrollRef(userIds, month, year) {
     }));
   }
 
+  // Income tax (AIT) — settings is a single row (id=1, always present after
+  // migration_payroll_income_tax.sql), profiles/ytd keyed by user_id. ytd is
+  // pre-filtered to THIS fiscal year above so the lookup below never needs
+  // the key to carry the year too.
+  const incomeTaxSettings = (Array.isArray(incomeTaxSettingsRaw) && incomeTaxSettingsRaw[0]) || null;
+  const incomeTaxProfilesByUser = {};
+  (incomeTaxProfilesRaw || []).forEach(p => { incomeTaxProfilesByUser[p.user_id] = p; });
+  const incomeTaxYtdByUser = {};
+  (incomeTaxYtdRaw || []).forEach(y => { incomeTaxYtdByUser[y.user_id] = Number(y.withheld_amount) || 0; });
+
   return {
     fields: fields || [], gradeFieldsByGrade, gradeConditionalSet, roleDefaults: roleDefaults || [],
     statutoryItems: statutoryItemsRaw || [], sectionsById, sectionEntriesByUser, bonusesByUser, personFieldValuesByUser,
     applicableRolesByField, conditionRulesByField, leaveDeductionsByUser, applicableCategoriesByField,
     stoppagesById, busFareEntriesByUser, gradeStepValuesByGradeStep, personFieldOverridesByUser,
     externalTableDataByField,
+    incomeTaxSettings, incomeTaxProfilesByUser, incomeTaxYtdByUser, incomeTaxFiscalYear: fiscalYear,
   };
 }
 
@@ -1085,12 +1250,13 @@ export async function POST(req) {
       if (key === 'bonus_total') return 'Bonus';
       if (key === 'leave_deduction') return 'Leave Deduction';
       if (key === 'bus_fare') return 'Bus Fare';
+      if (key === 'income_tax') return 'Income Tax (AIT)';
       if (key.startsWith('statutory_employer:')) return `${statutoryByKey[key.split(':')[1]] || key} (Employer)`;
       if (key.startsWith('statutory:')) return statutoryByKey[key.split(':')[1]] || key;
       return fieldByKey[key] ? fieldByKey[key].label : key;
     };
     const categoryForKey = key => {
-      if (key === 'leave_deduction' || key.startsWith('statutory:')) return 'deduction';
+      if (key === 'leave_deduction' || key === 'income_tax' || key.startsWith('statutory:')) return 'deduction';
       if (key === 'bonus_total' || key === 'bus_fare') return 'addition';
       return fieldByKey[key] ? fieldByKey[key].category : 'addition';
     };
@@ -2913,6 +3079,108 @@ export async function POST(req) {
   // if any ever exist (harmless no-op with the table empty); the table
   // itself was left in place, not dropped.
 
+  // ── Bangladesh income-tax (AIT) withholding — admin UI ──────────────────
+  if (action === 'get_income_tax_settings') {
+    const rows = await sbPayroll('income_tax_settings?id=eq.1&select=*');
+    if (rows?.error) return NextResponse.json({ result: 'error', message: rows.error }, { status: 500 });
+    return NextResponse.json({ result: 'success', settings: (Array.isArray(rows) && rows[0]) || null });
+  }
+
+  if (action === 'save_income_tax_settings') {
+    const p = payload || {};
+    const numericKeys = ['threshold_general', 'threshold_women_senior', 'threshold_disability_third_gender', 'threshold_freedom_fighter',
+      'dependent_disability_addon', 'band1_width', 'band1_rate', 'band2_width', 'band2_rate', 'band3_width', 'band3_rate',
+      'band4_width', 'band4_rate', 'band5_rate', 'minimum_tax', 'minimum_tax_new_taxpayer', 'employment_exclusion_fraction',
+      'employment_exclusion_cap', 'rebate_income_percent', 'rebate_investment_percent', 'rebate_cap'];
+    const rowData = { id: 1, is_enabled: !!p.is_enabled, tax_year_label: String(p.tax_year_label || '2026-2027').trim(), updated_by: user_id, updated_at: new Date().toISOString() };
+    for (const k of numericKeys) {
+      if (p[k] === '' || p[k] == null) continue;
+      const n = Number(p[k]);
+      if (!Number.isFinite(n) || n < 0) return NextResponse.json({ result: 'error', message: `"${k}" must be a non-negative number` }, { status: 400 });
+      rowData[k] = n;
+    }
+    const saved = await sbPayroll('income_tax_settings?id=eq.1', 'PATCH', rowData);
+    if (saved?.error) return NextResponse.json({ result: 'error', message: saved.error }, { status: 500 });
+    _prAudit(user_id, 'save_income_tax_settings', 'income_tax_settings', 1, rowData);
+    return NextResponse.json({ result: 'success', settings: Array.isArray(saved) ? saved[0] : saved });
+  }
+
+  if (action === 'get_income_tax_profiles') {
+    const rows = await sbPayroll('income_tax_profiles?select=*&order=updated_at.desc');
+    if (rows?.error) return NextResponse.json({ result: 'error', message: rows.error }, { status: 500 });
+    const profiles = rows || [];
+    if (!profiles.length) return NextResponse.json({ result: 'success', profiles: [] });
+    const names = await _teacherSchemaFetch(`users_profile?teacher_id=in.(${profiles.map(p => encodeURIComponent(p.user_id)).join(',')})&select=teacher_id,full_name`);
+    const nameByUser = {}; (Array.isArray(names) ? names : []).forEach(n => { nameByUser[n.teacher_id] = n.full_name; });
+    return NextResponse.json({ result: 'success', profiles: profiles.map(p => ({ ...p, full_name: nameByUser[p.user_id] || null })) });
+  }
+
+  if (action === 'save_income_tax_profile') {
+    const { target_user_id } = payload;
+    if (!target_user_id) return NextResponse.json({ result: 'error', message: 'target_user_id is required' }, { status: 400 });
+    const category = ['general', 'women_senior', 'disability_third_gender', 'freedom_fighter'].includes(payload.category) ? payload.category : 'general';
+    const toNonNegNumber = (v) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : 0; };
+    const rowData = {
+      user_id: target_user_id,
+      category,
+      dependents_with_disability: Math.max(0, Math.round(toNonNegNumber(payload.dependents_with_disability))),
+      eligible_investment_annual: toNonNegNumber(payload.eligible_investment_annual),
+      estimated_annual_bonus: toNonNegNumber(payload.estimated_annual_bonus),
+      other_annual_income: toNonNegNumber(payload.other_annual_income),
+      is_new_taxpayer: !!payload.is_new_taxpayer,
+      is_enabled: payload.is_enabled !== false,
+      notes: payload.notes ? String(payload.notes).trim() : null,
+      updated_at: new Date().toISOString(),
+    };
+    const existing = await sbPayroll(`income_tax_profiles?user_id=eq.${encodeURIComponent(target_user_id)}&select=user_id`);
+    const saved = (!existing?.error && existing.length)
+      ? await sbPayroll(`income_tax_profiles?user_id=eq.${encodeURIComponent(target_user_id)}`, 'PATCH', rowData)
+      : await sbPayroll('income_tax_profiles', 'POST', rowData);
+    if (saved?.error) return NextResponse.json({ result: 'error', message: saved.error }, { status: 500 });
+    _prAudit(user_id, 'save_income_tax_profile', 'income_tax_profiles', target_user_id, rowData);
+    return NextResponse.json({ result: 'success', profile: Array.isArray(saved) ? saved[0] : saved });
+  }
+
+  if (action === 'delete_income_tax_profile') {
+    const { target_user_id } = payload;
+    if (!target_user_id) return NextResponse.json({ result: 'error', message: 'target_user_id is required' }, { status: 400 });
+    const del = await sbPayroll(`income_tax_profiles?user_id=eq.${encodeURIComponent(target_user_id)}`, 'DELETE');
+    if (del?.error) return NextResponse.json({ result: 'error', message: del.error }, { status: 500 });
+    _prAudit(user_id, 'delete_income_tax_profile', 'income_tax_profiles', target_user_id);
+    return NextResponse.json({ result: 'success' });
+  }
+
+  // Standalone, read-only "what would this person's withholding be" check —
+  // never writes a payslip or touches income_tax_ytd. Lets an admin see the
+  // full transparency breakdown (annual estimate, exclusion, threshold, band
+  // tax, rebate, already-withheld-this-year, remaining periods) the skill's
+  // own "give the reviewer the annual estimate..." instruction calls for,
+  // before ever running real payroll with this feature on.
+  if (action === 'get_income_tax_preview') {
+    const { target_user_id, month, year } = payload;
+    if (!target_user_id || !month || !year) return NextResponse.json({ result: 'error', message: 'target_user_id, month and year are required' }, { status: 400 });
+    const [settingsRows, profileRows, personRows] = await Promise.all([
+      sbPayroll('income_tax_settings?id=eq.1&select=*'),
+      sbPayroll(`income_tax_profiles?user_id=eq.${encodeURIComponent(target_user_id)}&select=*`),
+      sbPayroll(`person_setup?user_id=eq.${encodeURIComponent(target_user_id)}&select=*`),
+    ]);
+    const settings = (!settingsRows?.error && settingsRows[0]) || null;
+    const profile = (!profileRows?.error && profileRows[0]) || null;
+    const personSetup = (!personRows?.error && personRows[0]) || null;
+    if (!personSetup) return NextResponse.json({ result: 'error', message: 'Person not found under People Setup' }, { status: 404 });
+    if (!profile) return NextResponse.json({ result: 'success', preview: { applies: false, reason: 'No income-tax profile for this person yet.' } });
+    if (!settings || !settings.is_enabled) return NextResponse.json({ result: 'success', preview: { applies: false, reason: 'Income-tax withholding is turned off system-wide (see Settings above).' } });
+
+    const [roles, categories] = await Promise.all([_rolesForUsers([target_user_id]), _categoriesForUsers([target_user_id])]);
+    const ref = await _loadPayrollRef([target_user_id], month, year);
+    const slip = _computePayslipForPerson(personSetup, roles[target_user_id] || [], categories[target_user_id] || '', ref, Number(month), Number(year));
+    const bonusThisMonth = Number(slip.field_values?.bonus_total) || 0;
+    const annualRecurringGross = (Number(slip.gross) - bonusThisMonth) * 12;
+    const alreadyWithheld = ref.incomeTaxYtdByUser[target_user_id] || 0;
+    const preview = _computeIncomeTaxForPerson(settings, profile, annualRecurringGross, Number(month), Number(year), alreadyWithheld);
+    return NextResponse.json({ result: 'success', preview });
+  }
+
   // ── Bonus / festival payments (one-off credit for a specific month) ──
   if (action === 'get_bonus_payments') {
     const { month, year } = payload;
@@ -3091,6 +3359,7 @@ export async function POST(req) {
         const toMark = (!bonusRows?.error ? bonusRows : []).filter(b => userIds.includes(b.user_id));
         for (const b of toMark) await sbPayroll(`bonus_payments?id=eq.${encodeURIComponent(b.id)}`, 'PATCH', { status: 'paid' });
       }
+      await _adjustIncomeTaxYtd(slips, runRow.month, runRow.year, 1);
     }
 
     const saved = await sbPayroll(`runs?id=eq.${encodeURIComponent(run_id)}`, 'PATCH', { status: 'finalized', approved_by: user_id, approved_at: new Date().toISOString() });
@@ -3139,6 +3408,7 @@ export async function POST(req) {
           const toRevert = (!bonusRows?.error ? bonusRows : []).filter(b => userIds.includes(b.user_id));
           for (const b of toRevert) await sbPayroll(`bonus_payments?id=eq.${encodeURIComponent(b.id)}`, 'PATCH', { status: 'pending' });
         }
+        await _adjustIncomeTaxYtd(slips, runRow.month, runRow.year, -1);
       }
     }
 

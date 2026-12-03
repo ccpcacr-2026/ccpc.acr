@@ -12,7 +12,11 @@
     radial-gradient(34rem 34rem at 18% 95%, rgba(16,185,129,0.12), transparent 62%);
   --app-font: 'Inter', sans-serif;
   --view-heading: #1e293b;
-  --view-subtext: #94a3b8;
+  /* slate-500, not slate-400 (#94a3b8) — that lighter gray is only ~2.6:1
+     contrast on white, a real WCAG AA failure (needs 4.5:1) hit by every
+     .text-slate-400/-500 label in #view-container via the override below.
+     Matches the corrected base applyTheme() now uses once JS takes over. */
+  --view-subtext: #64748b;
 }
 
 /* Main content ("view panel") heading/subtext colors ride the active theme
