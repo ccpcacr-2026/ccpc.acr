@@ -14939,6 +14939,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { id: 'ex-grades', label: 'Grade Setup' },
     { id: 'ex-board', label: 'Board Exam Records' },
     { id: 'ex-seatplan', label: 'Seat Plan' },
+    { id: 'ex-timetable', label: 'Timetable' },
   ];
   let _exTerms = [];
   let _classPatterns = [];       // exam classes (class + group from the student database), labelled
@@ -15365,6 +15366,48 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <p class="text-[11px] text-slate-400 mt-2">Room layouts (columns, rows, aisles, doors &amp; fixtures) are saved <b>globally</b> — design a room once here or in Admission and reuse it across every regular exam and admission test.</p>
         </div>
       </div>
+
+      <div id="ex-timetable" style="display:none">
+        <div id="ttUploadBox" class="bg-white rounded-2xl border border-slate-200 p-4 mb-5 hidden">
+          <div class="flex items-baseline gap-3 mb-3"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Upload Timetable</h3><span class="text-[11px] font-bold text-slate-400">A Routine Plotter CSV export — a header row, then two rows per class (teacher short names, then subjects)</span></div>
+          <div class="flex items-center gap-3 flex-wrap">
+            <input type="file" id="ttFileInput" accept=".csv,text/csv" onchange="_ttHandleFile(this)" class="text-xs font-bold">
+            <span id="ttUploadStatus" class="text-xs font-bold text-slate-500"></span>
+          </div>
+        </div>
+        <div id="ttMetaLine" class="text-[11px] font-bold text-slate-400 mb-4"></div>
+
+        <div class="grid md:grid-cols-2 gap-5">
+          <div class="bg-white rounded-2xl border border-slate-200 p-4">
+            <div class="flex items-baseline justify-between gap-2 mb-3 flex-wrap">
+              <h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Class Routine</h3>
+              <div class="flex items-center gap-2">
+                <select id="ttClassPicker" onchange="_ttLoadClassRoutine()" class="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"><option value="">— Pick a class —</option></select>
+                <button type="button" onclick="_ttPrintClassRoutine()" class="px-3 py-1.5 bg-slate-700 text-white rounded-lg text-[10px] font-black uppercase">Print</button>
+              </div>
+            </div>
+            <div class="overflow-auto" id="ttClassRoutineWrap"><div class="text-xs font-bold text-slate-400 py-6 text-center">Pick a class to see its weekly routine.</div></div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200 p-4">
+            <div class="flex items-baseline justify-between gap-2 mb-3 flex-wrap">
+              <h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Personal Routine</h3>
+              <div class="flex items-center gap-2">
+                <select id="ttTeacherPicker" onchange="_ttLoadPersonalRoutine(this.value)" class="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"><option value="">— My Routine —</option></select>
+                <button type="button" onclick="_ttPrintPersonalRoutine()" class="px-3 py-1.5 bg-slate-700 text-white rounded-lg text-[10px] font-black uppercase">Print</button>
+              </div>
+            </div>
+            <div class="overflow-auto" id="ttPersonalRoutineWrap"><div class="text-xs font-bold text-slate-400 py-6 text-center">Loading…</div></div>
+          </div>
+        </div>
+
+        <div id="ttAdminMatrixBox" class="bg-white rounded-2xl border border-slate-200 p-4 mt-5 hidden">
+          <div class="flex items-baseline justify-between gap-2 flex-wrap">
+            <div><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">In-Line Personal Routine</h3><span class="text-[11px] font-bold text-slate-400">Every teacher, one row each — for printing/export (AA:CH style)</span></div>
+            <button type="button" onclick="_ttPrintAllInline()" class="px-4 py-2 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase">Print All Teachers</button>
+          </div>
+        </div>
+      </div>
     `;
     lucide.createIcons();
     _loadClassPatternsList();
@@ -15391,8 +15434,144 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       'ex-grades': loadGradeScales,
       'ex-board': loadBoardExamRecords,
       'ex-seatplan': _exSeatLoadTab,
+      'ex-timetable': _ttLoadTab,
     };
     if (loaders[tabId]) loaders[tabId]();
+  }
+
+  // ── Timetable (uploaded Routine Plotter CSV) ────────────────────────────
+  // Parsing/building happens server-side (lib/timetable-parser.js); this is
+  // purely rendering + print. A Class Routine cell is {subject, teacher}; a
+  // Personal Routine cell is {classLine, subjectLine} — distinguished below
+  // by which keys are present, since the two shapes are never mixed.
+  let _ttMeta = null;          // { id, file_name, created_at, classes, teachers, workingDays }
+  let _ttCanUpload = false;
+  let _ttClassRoutineData = null;
+  let _ttPersonalData = null;  // { teacher_short, grid, inline }
+
+  function _ttLoadTab() {
+    _adminFetch('get_timetable_meta', {}).then(res => {
+      const metaLine = document.getElementById('ttMetaLine');
+      if (!res || res.result !== 'success') { metaLine.textContent = (res && res.message) || 'Could not load the timetable.'; return; }
+      _ttMeta = res.upload;
+      _ttCanUpload = !!res.can_upload;
+      document.getElementById('ttUploadBox').classList.toggle('hidden', !_ttCanUpload);
+      document.getElementById('ttAdminMatrixBox').classList.toggle('hidden', !_ttCanUpload);
+      if (!_ttMeta) {
+        metaLine.textContent = _ttCanUpload ? 'No timetable uploaded yet — upload a CSV above to get started.' : 'No timetable has been uploaded yet.';
+      } else {
+        metaLine.innerHTML = `Showing <b>${_escHtml(_ttMeta.file_name || 'the latest upload')}</b> — ${_ttMeta.classes.length} classes, ${_ttMeta.teachers.length} teachers, uploaded ${new Date(_ttMeta.created_at).toLocaleString()}`;
+      }
+      const classSel = document.getElementById('ttClassPicker');
+      classSel.innerHTML = '<option value="">— Pick a class —</option>' + (_ttMeta ? _ttMeta.classes.map(c => `<option value="${_escHtml(c)}">${_escHtml(c)}</option>`).join('') : '');
+      const teacherSel = document.getElementById('ttTeacherPicker');
+      teacherSel.innerHTML = '<option value="">— My Routine —</option>' + (_ttMeta ? _ttMeta.teachers.map(t => `<option value="${_escHtml(t)}">${_escHtml(t)}</option>`).join('') : '');
+      document.getElementById('ttClassRoutineWrap').innerHTML = '<div class="text-xs font-bold text-slate-400 py-6 text-center">Pick a class to see its weekly routine.</div>';
+      _ttClassRoutineData = null;
+      if (_ttMeta) _ttLoadPersonalRoutine('');
+      else document.getElementById('ttPersonalRoutineWrap').innerHTML = '<div class="text-xs font-bold text-slate-400 py-6 text-center">No timetable uploaded yet.</div>';
+    });
+  }
+
+  function _ttHandleFile(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const status = document.getElementById('ttUploadStatus');
+    status.textContent = 'Reading file…';
+    const reader = new FileReader();
+    reader.onload = () => {
+      status.textContent = 'Uploading…';
+      _adminFetch('upload_timetable', { csv_text: reader.result, file_name: file.name }).then(res => {
+        input.value = '';
+        if (!res || res.result !== 'success') { status.textContent = (res && res.message) || 'Upload failed.'; showToast((res && res.message) || 'Upload failed.', 'error'); return; }
+        status.textContent = `Uploaded — ${res.classes.length} classes, ${res.teachers.length} teachers, ${res.cellCount} periods.`;
+        showToast('Timetable uploaded.', 'success');
+        _ttLoadTab();
+      });
+    };
+    reader.onerror = () => { status.textContent = 'Could not read the file.'; };
+    reader.readAsText(file);
+  }
+
+  function _ttPeriodCellHtml(cell) {
+    if (!cell) return '<span class="text-slate-300">—</span>';
+    const line1 = cell.classLine !== undefined ? cell.classLine : cell.subject;
+    const line2 = cell.classLine !== undefined ? cell.subjectLine : cell.teacher;
+    return `<div class="font-black text-slate-800">${_escHtml(line1)}</div><div class="text-slate-500 font-bold">${_escHtml(line2)}</div>`;
+  }
+
+  function _ttRoutineTableHtml(routine) {
+    if (!routine || !routine.rows || !routine.rows.length) return '<div class="text-xs font-bold text-slate-400 py-6 text-center">No periods found.</div>';
+    const head = routine.columns.map(c => `<th class="py-2 px-2.5 text-[10px] font-black uppercase text-slate-500">${_escHtml(c)}</th>`).join('');
+    const body = routine.rows.map(r => `<tr class="border-t border-slate-100">
+      <td class="py-2 px-2.5 text-xs font-black text-slate-700 whitespace-nowrap">${_escHtml(r.weekday)}</td>
+      ${[1, 2, 3, 4, 5, 6, 7, 8].map(p => `<td class="py-2 px-2.5 text-[11px] align-top">${_ttPeriodCellHtml(r.periods[p])}</td>`).join('')}
+    </tr>`).join('');
+    return `<table class="w-full text-left border-collapse min-w-[720px]"><thead class="bg-slate-50">${head}</thead><tbody>${body}</tbody></table>`;
+  }
+
+  function _ttLoadClassRoutine() {
+    const className = document.getElementById('ttClassPicker').value;
+    if (!className) { document.getElementById('ttClassRoutineWrap').innerHTML = '<div class="text-xs font-bold text-slate-400 py-6 text-center">Pick a class to see its weekly routine.</div>'; _ttClassRoutineData = null; return; }
+    document.getElementById('ttClassRoutineWrap').innerHTML = '<div class="text-xs font-bold text-slate-400 py-6 text-center">Loading…</div>';
+    _adminFetch('get_class_routine', { class_name: className }).then(res => {
+      if (!res || res.result !== 'success') { document.getElementById('ttClassRoutineWrap').innerHTML = `<div class="text-xs font-bold text-red-500 py-6 text-center">${_escHtml((res && res.message) || 'Could not load this class.')}</div>`; _ttClassRoutineData = null; return; }
+      _ttClassRoutineData = res;
+      document.getElementById('ttClassRoutineWrap').innerHTML = _ttRoutineTableHtml(res);
+    });
+  }
+
+  function _ttLoadPersonalRoutine(teacherShort) {
+    document.getElementById('ttPersonalRoutineWrap').innerHTML = '<div class="text-xs font-bold text-slate-400 py-6 text-center">Loading…</div>';
+    _adminFetch('get_personal_routine', { teacher_short: teacherShort || '' }).then(res => {
+      if (!res || res.result !== 'success') { document.getElementById('ttPersonalRoutineWrap').innerHTML = `<div class="text-xs font-bold text-red-500 py-6 text-center">${_escHtml((res && res.message) || 'Could not load this routine.')}</div>`; _ttPersonalData = null; return; }
+      _ttPersonalData = res;
+      document.getElementById('ttPersonalRoutineWrap').innerHTML = `<div class="text-[11px] font-bold text-slate-400 mb-2">Short name: <b>${_escHtml(res.teacher_short)}</b></div>` + _ttRoutineTableHtml(res.grid);
+    });
+  }
+
+  function _ttPrintPeriodCellHtml(cell) {
+    if (!cell) return '—';
+    const line1 = cell.classLine !== undefined ? cell.classLine : cell.subject;
+    const line2 = cell.classLine !== undefined ? cell.subjectLine : cell.teacher;
+    return `<div class="tt-line1">${_escHtml(line1)}</div><div class="tt-line2">${_escHtml(line2)}</div>`;
+  }
+
+  function _ttPrintRoutineHtml(title, subtitle, routine) {
+    const head = routine.columns.map(c => `<th>${_escHtml(c)}</th>`).join('');
+    const body = (routine.rows || []).map(r => `<tr><td><b>${_escHtml(r.weekday)}</b></td>${[1, 2, 3, 4, 5, 6, 7, 8].map(p => `<td>${_ttPrintPeriodCellHtml(r.periods[p])}</td>`).join('')}</tr>`).join('');
+    return `<h2 style="margin:0 0 2px;">${_escHtml(title)}</h2><div style="font-size:9pt;color:#64748b;margin-bottom:8px;">${_escHtml(subtitle)}</div><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  }
+
+  function _ttGridPrintCss() {
+    return `@page { size: legal landscape; margin: 10mm; }
+      table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+      th, td { border: 1px solid #cbd5e1; padding: 4px 6px; text-align: left; vertical-align: top; }
+      th { background: #f1f5f9; text-transform: uppercase; font-size: 7.5pt; }
+      .tt-line1 { font-weight: 800; }
+      .tt-line2 { color: #475569; }`;
+  }
+
+  function _ttPrintClassRoutine() {
+    if (!_ttClassRoutineData) { showToast('Pick a class first.', 'error'); return; }
+    const html = _ttPrintRoutineHtml(`Class Routine — ${_ttClassRoutineData.class_name}`, `Printed ${new Date().toLocaleString()}`, _ttClassRoutineData);
+    _gfOpenPrintWindow(`Class Routine — ${_ttClassRoutineData.class_name}`, html, _ttGridPrintCss());
+  }
+
+  function _ttPrintPersonalRoutine() {
+    if (!_ttPersonalData) { showToast('Nothing to print yet.', 'error'); return; }
+    const html = _ttPrintRoutineHtml(`Personal Routine — ${_ttPersonalData.teacher_short}`, `Printed ${new Date().toLocaleString()}`, _ttPersonalData.grid);
+    _gfOpenPrintWindow(`Personal Routine — ${_ttPersonalData.teacher_short}`, html, _ttGridPrintCss());
+  }
+
+  function _ttPrintAllInline() {
+    _adminFetch('get_personal_routine_matrix', {}).then(res => {
+      if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not load the full routine.', 'error'); return; }
+      const head = res.header.map(h => `<th>${_escHtml(h)}</th>`).join('');
+      const body = res.rows.map(row => `<tr>${row.map(c => `<td>${_escHtml(c)}</td>`).join('')}</tr>`).join('');
+      const html = `<h2 style="margin:0 0 8px;">In-Line Personal Routine — All Teachers</h2><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+      _gfOpenPrintWindow('In-Line Personal Routine', html, '@page { size: legal landscape; margin: 8mm; } table { width:100%; border-collapse:collapse; font-size:6.5pt; } th,td { border:1px solid #cbd5e1; padding:2px 3px; white-space:nowrap; } th { background:#f1f5f9; }');
+    });
   }
 
   // ── Seat Plan (Part 9) ────────────────────────────────────────────────────

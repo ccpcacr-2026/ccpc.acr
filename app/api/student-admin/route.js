@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
+import { parseTimetableCsv, buildClassRoutine, buildPersonalRoutine, buildPersonalRoutineInline, buildAllInlineRoutines } from '@/lib/timetable-parser';
 
 // Needed for the GET (bus-log cron) handler at the bottom of this file —
 // it reads a fresh request header every invocation, so it must never be
@@ -255,6 +256,27 @@ async function sbExam(path, method = 'GET', body = null, extraHeaders = {}) {
   const text = await res.text();
   if (!res.ok) return { error: text };
   return text ? JSON.parse(text) : null;
+}
+
+// Same as sbAllRows() but scoped to the `exam` schema — used by the
+// Timetable feature's timetable_cells reads, which can run well past
+// PostgREST's default row cap for a school-sized upload.
+async function sbExamAllRows(path) {
+  const PAGE = 3000;
+  let all = [];
+  let offset = 0;
+  while (true) {
+    const res = await fetch(`${SB_URL}/rest/v1/${path}`, {
+      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Accept-Profile': 'exam', Range: `${offset}-${offset + PAGE - 1}` },
+    });
+    if (!res.ok) return { error: await res.text() };
+    const page = await res.json();
+    if (!Array.isArray(page)) return { error: 'Unexpected response shape' };
+    all = all.concat(page);
+    if (page.length < PAGE) break;
+    offset += PAGE;
+  }
+  return all;
 }
 
 // Part 9: cross-schema read/write into the Inventory module's rooms/
@@ -806,6 +828,10 @@ const ADMIN_TAB_ACTIONS = {
     // global physical room layouts (admission.admission_settings -> seat_plan_room_layouts).
     'listExamRooms', 'saveExamRoom', 'deleteExamRoom', 'saveGlobalRoomLayouts',
     'runExamSeatAllocation', 'clearExamSeatAllocation', 'getExamSeatPlanData',
+    // Timetable (uploaded Routine Plotter CSV) -- Class Routine + Personal
+    // Routine, built from lib/timetable-parser.js.
+    'upload_timetable', 'get_timetable_meta', 'get_class_routine', 'get_personal_routine',
+    'get_personal_routine_matrix',
   ]),
   // Leave Management lives under the Payroll nav tab (its "Leave" sub-tab) —
   // one toggle controls both, matching what the tab actually shows.
@@ -4703,6 +4729,111 @@ export async function POST(req) {
     const r = await sbExam('subject_teachers', 'POST', { pattern_id, subject_id, teacher_id, source: 'manual' });
     if (r?.error) return NextResponse.json({ result: 'error', message: /subject_teachers/.test(String(r.error)) ? 'Run migration_exam_subject_teachers.sql in Supabase first.' : r.error });
     return NextResponse.json({ result: 'success' });
+  }
+
+  // ── Timetable (uploaded Routine Plotter CSV) ────────────────────────────
+  // Parsing/building logic lives in lib/timetable-parser.js, shared between
+  // the upload action below and every render action — never re-derived here.
+  // "The active timetable" is simply the most recently uploaded one; every
+  // upload is kept (additive-only, same convention as everything else in
+  // this codebase), never overwritten/deleted.
+  async function _isTimetableAdmin(userId) {
+    const roles = await _getUserRoles(userId);
+    return roles.includes('Admin') || roles.includes('Executive');
+  }
+  async function _latestTimetableUpload() {
+    const rows = await sbExam('timetable_uploads?select=*&order=created_at.desc&limit=1');
+    if (rows?.error) return { error: /timetable_uploads/.test(String(rows.error)) ? 'Run migration_timetable.sql in Supabase first.' : rows.error };
+    return (Array.isArray(rows) && rows[0]) || null;
+  }
+  async function _timetableParsedFor(upload) {
+    const rows = await sbExamAllRows(`timetable_cells?upload_id=eq.${encodeURIComponent(upload.id)}&select=class_name,day,period,subject,teacher_raw,teachers`);
+    if (rows?.error) return { error: rows.error };
+    const cells = (Array.isArray(rows) ? rows : []).map(r => ({
+      class: r.class_name, day: r.day, period: r.period, subject: r.subject,
+      teacherRaw: r.teacher_raw, teachers: Array.isArray(r.teachers) ? r.teachers : [],
+    }));
+    return {
+      classes: Array.isArray(upload.classes) ? upload.classes : [],
+      teachers: Array.isArray(upload.teachers) ? upload.teachers : [],
+      workingDays: Array.isArray(upload.working_days) ? upload.working_days : [],
+      cells,
+    };
+  }
+
+  if (action === 'upload_timetable') {
+    if (!(await _isTimetableAdmin(user_id))) return NextResponse.json({ result: 'error', message: 'Only an Admin or Executive can upload a timetable.' });
+    const csvText = String(payload.csv_text || '');
+    if (!csvText.trim()) return NextResponse.json({ result: 'error', message: 'No file content received.' });
+    const parsed = parseTimetableCsv(csvText);
+    if (!parsed.cells.length) return NextResponse.json({ result: 'error', message: 'Could not find any class rows in this file — check it matches the Routine Plotter export format (a header row, then two rows per class: teacher short names, then subjects).' });
+    const uploadRes = await sbExam('timetable_uploads', 'POST', {
+      file_name: String(payload.file_name || '').trim() || null,
+      working_days: parsed.workingDays, classes: parsed.classes, teachers: parsed.teachers,
+      uploaded_by: user_id,
+    });
+    if (uploadRes?.error) return NextResponse.json({ result: 'error', message: /timetable_uploads/.test(String(uploadRes.error)) ? 'Run migration_timetable.sql in Supabase first.' : uploadRes.error });
+    const upload = Array.isArray(uploadRes) ? uploadRes[0] : uploadRes;
+    const rows = parsed.cells.map(c => ({
+      upload_id: upload.id, class_name: c.class, day: c.day, period: c.period,
+      subject: c.subject, teacher_raw: c.teacherRaw, teachers: c.teachers,
+    }));
+    for (let i = 0; i < rows.length; i += 500) {
+      const r = await sbExam('timetable_cells', 'POST', rows.slice(i, i + 500));
+      if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
+    }
+    return NextResponse.json({ result: 'success', upload_id: upload.id, classes: parsed.classes, teachers: parsed.teachers, workingDays: parsed.workingDays, cellCount: rows.length });
+  }
+
+  if (action === 'get_timetable_meta') {
+    const upload = await _latestTimetableUpload();
+    if (upload?.error) return NextResponse.json({ result: 'error', message: upload.error });
+    if (!upload) return NextResponse.json({ result: 'success', upload: null });
+    return NextResponse.json({
+      result: 'success',
+      upload: { id: upload.id, file_name: upload.file_name, created_at: upload.created_at, classes: upload.classes || [], teachers: upload.teachers || [], workingDays: upload.working_days || [] },
+      can_upload: await _isTimetableAdmin(user_id),
+    });
+  }
+
+  if (action === 'get_class_routine') {
+    const className = String(payload.class_name || '').trim();
+    if (!className) return NextResponse.json({ result: 'error', message: 'Pick a class first.' });
+    const upload = await _latestTimetableUpload();
+    if (upload?.error) return NextResponse.json({ result: 'error', message: upload.error });
+    if (!upload) return NextResponse.json({ result: 'error', message: 'No timetable has been uploaded yet.' });
+    const parsed = await _timetableParsedFor(upload);
+    if (parsed.error) return NextResponse.json({ result: 'error', message: parsed.error });
+    const routine = buildClassRoutine(parsed, className);
+    return NextResponse.json({ result: 'success', upload_id: upload.id, class_name: className, ...routine });
+  }
+
+  if (action === 'get_personal_routine') {
+    const upload = await _latestTimetableUpload();
+    if (upload?.error) return NextResponse.json({ result: 'error', message: upload.error });
+    if (!upload) return NextResponse.json({ result: 'error', message: 'No timetable has been uploaded yet.' });
+    let teacherShort = String(payload.teacher_short || '').trim();
+    if (!teacherShort) {
+      const rows = await sbTeacher(`users_profile?teacher_id=eq.${encodeURIComponent(user_id)}&select=shortname`);
+      teacherShort = (Array.isArray(rows) && rows[0] && rows[0].shortname) || '';
+    }
+    if (!teacherShort) return NextResponse.json({ result: 'error', message: 'No short name is set for your profile yet — ask an Admin to set it in Staff Setup, or pick a short name from the list.' });
+    const parsed = await _timetableParsedFor(upload);
+    if (parsed.error) return NextResponse.json({ result: 'error', message: parsed.error });
+    const grid = buildPersonalRoutine(parsed, teacherShort);
+    const inline = buildPersonalRoutineInline(parsed, teacherShort);
+    return NextResponse.json({ result: 'success', upload_id: upload.id, teacher_short: teacherShort, grid, inline });
+  }
+
+  if (action === 'get_personal_routine_matrix') {
+    if (!(await _isTimetableAdmin(user_id))) return NextResponse.json({ result: 'error', message: 'Only an Admin or Executive can view the full In-Line Personal Routine.' });
+    const upload = await _latestTimetableUpload();
+    if (upload?.error) return NextResponse.json({ result: 'error', message: upload.error });
+    if (!upload) return NextResponse.json({ result: 'error', message: 'No timetable has been uploaded yet.' });
+    const parsed = await _timetableParsedFor(upload);
+    if (parsed.error) return NextResponse.json({ result: 'error', message: parsed.error });
+    const matrix = buildAllInlineRoutines(parsed);
+    return NextResponse.json({ result: 'success', upload_id: upload.id, workingDays: parsed.workingDays, ...matrix });
   }
 
   // ── Subject reference sheet (codes ↔ real names, per class) ────────────

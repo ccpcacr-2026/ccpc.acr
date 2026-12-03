@@ -271,6 +271,9 @@ const RESERVED = [
   'saveBoardExamRecord',
   '_exSeatRoomBuildingSelectChange','_exSeatRoomSave','_exSeatRoomEdit','_exSeatRoomDelete',
   '_exSeatRunAllocation','_exSeatClearAllocation','_exSeatPrintSignatureSheet','_exSeatPrintRoomList',
+  // Timetable (uploaded Routine Plotter CSV) — onclick/onchange-referenced
+  '_ttHandleFile','_ttLoadClassRoutine','_ttLoadPersonalRoutine','_ttPrintClassRoutine',
+  '_ttPrintPersonalRoutine','_ttPrintAllInline',
   // Payroll tab native port
   'loadAdminPayrollView','switchPayrollTab','saveSalaryStructure','runPayroll',
   'approveLeave','_prRefreshPersonLivePreview',
