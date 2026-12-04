@@ -1187,6 +1187,13 @@ async function _invResolveReceiver(consumer) {
 // below (handlers.getCalendarEvents) — the latter has no admin gate since
 // it only ever adds/reads Google's own public holiday data, never anything
 // user-sensitive. Upserts on (event_date, title) so re-running is safe.
+//
+// The feed itself mixes two kinds of day under one block shape: a real
+// public holiday, and an "observance" it merely notes (Mother's Day,
+// Valentine's Day, Ashtami, etc.) that isn't a day off at all — confirmed
+// live by inspecting the raw feed, where DESCRIPTION reads either "Public
+// holiday" or "Observance\n...". is_observance carries that distinction
+// through so the dashboard/calendar can tell them apart.
 async function _syncGoogleHolidaysCore(triggeredBy) {
   const res = await fetch('https://calendar.google.com/calendar/ical/en.bd%23holiday%40group.v.calendar.google.com/public/basic.ics');
   if (!res.ok) throw new Error(`Google feed returned ${res.status}`);
@@ -1199,21 +1206,31 @@ async function _syncGoogleHolidaysCore(triggeredBy) {
     if (!summaryMatch || !dtstartMatch) continue;
     const raw = dtstartMatch[1];
     const date = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`;
-    holidays.push({ title: summaryMatch[1].trim(), event_date: date });
+    const isObservance = /DESCRIPTION:Observance/.test(block);
+    holidays.push({ title: summaryMatch[1].trim(), event_date: date, is_observance: isObservance });
   }
   if (!holidays.length) throw new Error('No events parsed from the Google feed — it may have changed format.');
-  let added = 0;
+  let added = 0, corrected = 0;
   for (const h of holidays) {
-    const existing = await supabaseRequest(`calendar_events?event_date=eq.${h.event_date}&title=eq.${encodeURIComponent(h.title)}&select=id`);
-    if (Array.isArray(existing) && existing.length) continue;
+    const existing = await supabaseRequest(`calendar_events?event_date=eq.${h.event_date}&title=eq.${encodeURIComponent(h.title)}&select=id,is_observance`);
+    if (Array.isArray(existing) && existing.length) {
+      // Self-heals rows imported by an earlier version of this sync, before
+      // is_observance existed — everything back then landed as a plain
+      // holiday regardless of what the feed actually said about it.
+      if (!!existing[0].is_observance !== h.is_observance) {
+        await supabaseRequest(`calendar_events?id=eq.${existing[0].id}`, 'patch', { is_observance: h.is_observance });
+        corrected++;
+      }
+      continue;
+    }
     await supabaseRequest('calendar_events', 'post', {
       title: h.title, event_date: h.event_date, event_type: 'holiday', audience: { mode: 'all' },
-      source: 'google_holiday', created_by: triggeredBy || null,
+      source: 'google_holiday', created_by: triggeredBy || null, is_observance: h.is_observance,
     });
     added++;
   }
   await handlers.updateSystemSettings([{ calendar_last_google_sync_at: new Date().toISOString() }]);
-  return { fetched: holidays.length, added };
+  return { fetched: holidays.length, added, corrected };
 }
 
 // Re-syncs at most once a week, so a normal dashboard/calendar load never
@@ -2072,7 +2089,7 @@ const handlers = {
     const events = [];
     (Array.isArray(manual) ? manual : []).forEach(e => events.push({
       id: `manual:${e.id}`, title: e.title, description: e.description, date: e.event_date, end_date: e.end_date,
-      type: e.event_type, source: 'manual', color: e.color, ref: e.id,
+      type: e.event_type, source: 'manual', color: e.color, ref: e.id, is_observance: !!e.is_observance,
     }));
     (Array.isArray(homework) ? homework : []).forEach(e => events.push({
       id: `homework:${e.id}`, title: e.subject || 'Homework', description: e.message, date: e.due_date, end_date: null,
@@ -2182,8 +2199,8 @@ const handlers = {
   async syncGoogleHolidays([callerId]) {
     if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin/VP/Cord only.' };
     try {
-      const { fetched, added } = await _syncGoogleHolidaysCore(callerId);
-      return { result: 'success', fetched, added };
+      const { fetched, added, corrected } = await _syncGoogleHolidaysCore(callerId);
+      return { result: 'success', fetched, added, corrected };
     } catch (err) {
       return { result: 'error', message: err.message };
     }

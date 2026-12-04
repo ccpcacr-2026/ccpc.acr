@@ -64019,6 +64019,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // ══════════════════════════════════════════════════════════════════════
   const CAL_TYPE_META = {
     holiday:      { label: 'Holiday',      color: 'bg-red-100 text-red-700',       dot: 'bg-red-500' },
+    observance:   { label: 'Observance',   color: 'bg-purple-100 text-purple-700', dot: 'bg-purple-500' },
     programme:    { label: 'Programme',    color: 'bg-indigo-100 text-indigo-700', dot: 'bg-indigo-500' },
     exam:         { label: 'Exam',         color: 'bg-amber-100 text-amber-700',   dot: 'bg-amber-500' },
     homework:     { label: 'Homework Due', color: 'bg-sky-100 text-sky-700',       dot: 'bg-sky-500' },
@@ -64027,6 +64028,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     other:        { label: 'Other',        color: 'bg-slate-100 text-slate-700',   dot: 'bg-slate-500' },
   };
   function _calTypeMeta(t) { return CAL_TYPE_META[t] || CAL_TYPE_META.other; }
+  // Google's holiday feed actually publishes two kinds of day under one
+  // event_type('holiday') — a real day off, and an "observance" it merely
+  // notes (Mother's Day, Valentine's Day, etc.) that isn't a holiday at
+  // all. is_observance (set by the sync, see exec/route.js) tells them
+  // apart for display without needing a second event_type value.
+  function _calEffectiveType(e) { return (e.type === 'holiday' && e.is_observance) ? 'observance' : e.type; }
   function _calFmtDate(iso) { const d = new Date(iso + 'T00:00:00'); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
 
   let _calEvents = [];
@@ -64090,22 +64097,30 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _calFetchEvents(from, to).then(events => { _renderDashboardTodayBanner(events); _renderDashboardUpcoming(events); });
   }
 
-  // Today's date, plus a tiny note when Google's synced national-holiday
-  // data (calendar_events, source:'google_holiday') says today IS one —
-  // reuses the same 14-day event fetch loadMainDashboard already makes for
-  // the "Upcoming" list, so this never costs a second network round-trip.
+  // Today's date, plus a tiny note for whatever Google's synced calendar
+  // (calendar_events, source:'google_holiday') says about today — either a
+  // real public holiday, or an "observance" it merely notes (Mother's Day,
+  // Valentine's Day, etc.) that isn't a day off at all. Reuses the same
+  // 14-day event fetch loadMainDashboard already makes for the "Upcoming"
+  // list, so this never costs a second network round-trip.
   function _renderDashboardTodayBanner(events) {
     const host = document.getElementById('dashTodayBanner');
     if (!host) return;
     const todayIso = new Date().toISOString().slice(0, 10);
     const dateFmt = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    const holidayToday = (events || []).find(e => e.type === 'holiday' && e.date === todayIso);
+    const todays = (events || []).filter(e => e.type === 'holiday' && e.date === todayIso);
+    const pills = todays.map(e => e.is_observance
+      ? `<span class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-purple-600 bg-purple-50 px-2.5 py-1 rounded-full">
+           <i data-lucide="sparkles" class="h-3 w-3"></i>${_escHtml(e.title)} — Observed Today
+         </span>`
+      : `<span class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-red-600 bg-red-50 px-2.5 py-1 rounded-full">
+           <i data-lucide="party-popper" class="h-3 w-3"></i>${_escHtml(e.title)} — National Holiday
+         </span>`
+    ).join('');
     host.innerHTML = `
       <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-white rounded-2xl border border-slate-100 shadow-sm">
         <p class="text-sm font-black text-slate-800">${_escHtml(dateFmt)}</p>
-        ${holidayToday ? `<span class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-red-600 bg-red-50 px-2.5 py-1 rounded-full">
-          <i data-lucide="party-popper" class="h-3 w-3"></i>${_escHtml(holidayToday.title)} — National Holiday
-        </span>` : ''}
+        <div class="flex flex-wrap gap-1.5">${pills}</div>
       </div>`;
     try { lucide.createIcons(); } catch (e) {}
   }
@@ -64140,7 +64155,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Upcoming (next 14 days)</p>
       <div class="space-y-2">
         ${events.slice(0, 8).map(e => {
-          const m = _calTypeMeta(e.type);
+          const m = _calTypeMeta(_calEffectiveType(e));
           return `<div class="flex items-center gap-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-3 cursor-pointer hover:shadow-md" onclick="_calOpenEventDetail('${e.id}')">
             <span class="h-2.5 w-2.5 rounded-full ${m.dot} shrink-0"></span>
             <div class="flex-1 min-w-0">
@@ -64208,7 +64223,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         cells.push(`<div class="h-16 md:h-20 border border-slate-100 rounded-lg p-1 ${isToday ? 'bg-indigo-50 border-indigo-300' : 'bg-white'} ${dayEvents.length ? 'cursor-pointer' : ''}" ${dayEvents.length ? `onclick="_calOpenDayDetail('${iso}')"` : ''}>
           <p class="text-[10px] font-black ${isToday ? 'text-indigo-600' : 'text-slate-500'}">${d}</p>
           <div class="flex flex-wrap gap-0.5 mt-1">
-            ${dayEvents.slice(0, 4).map(e => `<span class="h-1.5 w-1.5 rounded-full ${_calTypeMeta(e.type).dot}"></span>`).join('')}
+            ${dayEvents.slice(0, 4).map(e => `<span class="h-1.5 w-1.5 rounded-full ${_calTypeMeta(_calEffectiveType(e)).dot}"></span>`).join('')}
           </div>
         </div>`);
       }
@@ -64235,7 +64250,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (dayEvents.length === 1) { _calOpenEventDetail(dayEvents[0].id); return; }
     _calShowOverlay(`<p class="text-sm font-black text-slate-800 mb-3">${_calFmtDate(iso)}</p>
       <div class="space-y-2">
-        ${dayEvents.map(e => { const m = _calTypeMeta(e.type); return `<div class="flex items-center gap-2 cursor-pointer" onclick="_calOpenEventDetail('${e.id}')">
+        ${dayEvents.map(e => { const m = _calTypeMeta(_calEffectiveType(e)); return `<div class="flex items-center gap-2 cursor-pointer" onclick="_calOpenEventDetail('${e.id}')">
           <span class="h-2 w-2 rounded-full ${m.dot}"></span>
           <p class="text-xs font-bold text-slate-700">${_escHtml(e.title)}</p>
         </div>`; }).join('')}
@@ -64245,7 +64260,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _calOpenEventDetail(id) {
     const e = _calEvents.find(x => x.id === id);
     if (!e) return;
-    const m = _calTypeMeta(e.type);
+    const m = _calTypeMeta(_calEffectiveType(e));
     const isAdmin = _calIsAdmin();
     _calShowOverlay(`
       <span class="inline-block text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-full ${m.color} mb-2">${m.label}</span>
@@ -64290,7 +64305,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (!host) return;
       if (!events.length) { host.innerHTML = `<div class="text-center py-12 text-slate-400 text-xs font-black uppercase tracking-widest">No upcoming events</div>`; return; }
       host.innerHTML = `<div class="space-y-2">
-        ${events.map(e => { const m = _calTypeMeta(e.type); return `<div class="flex items-center gap-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-3 cursor-pointer hover:shadow-md" onclick="_calOpenEventDetail('${e.id}')">
+        ${events.map(e => { const m = _calTypeMeta(_calEffectiveType(e)); return `<div class="flex items-center gap-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-3 cursor-pointer hover:shadow-md" onclick="_calOpenEventDetail('${e.id}')">
           <span class="h-2.5 w-2.5 rounded-full ${m.dot} shrink-0"></span>
           <div class="flex-1 min-w-0">
             <p class="text-xs font-black text-slate-800 truncate">${_escHtml(e.title)}</p>
@@ -64430,7 +64445,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (status) status.textContent = 'Syncing…';
     google.script.run.withSuccessHandler(res => {
       if (!res || res.result !== 'success') { if (status) status.textContent = (res && res.message) || 'Failed'; return; }
-      if (status) status.textContent = `Added ${res.added} of ${res.fetched} fetched.`;
+      if (status) status.textContent = `Added ${res.added} of ${res.fetched} fetched${res.corrected ? `, relabeled ${res.corrected} observance(s)` : ''}.`;
     }).withFailureHandler(() => { if (status) status.textContent = 'Failed.'; }).syncGoogleHolidays(myId);
   }
 
