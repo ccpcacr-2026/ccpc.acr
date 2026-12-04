@@ -64111,17 +64111,16 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const todays = (events || []).filter(e => e.type === 'holiday' && e.date === todayIso);
     const hasHoliday = todays.some(e => !e.is_observance);
     const hasObservance = todays.some(e => e.is_observance);
-    // A full-bleed vertical gradient behind the top of the Dashboard,
-    // themed by what today actually is (a real day off vs. a mere
-    // observance vs. an ordinary day) — colored stops fade all the way to
-    // transparent at the bottom edge, so the banner blends into whatever
-    // sits underneath (dark mode included) rather than into a guessed,
-    // hardcoded page-background color.
+    // A short, contained gradient band for just this one card — NOT a
+    // full-page/hero-height bleed — themed by what today actually is (a
+    // real day off vs. a mere observance vs. an ordinary day). Stops fade
+    // to transparent well before the card's own bottom edge, so the fade
+    // stays inside this banner instead of reading as a page-wide tint.
     const grad = hasHoliday
-      ? 'linear-gradient(to bottom, rgba(220,38,38,0.95) 0%, rgba(249,115,22,0.55) 55%, rgba(249,115,22,0) 100%)'
+      ? 'linear-gradient(to bottom, rgba(220,38,38,0.95) 0%, rgba(249,115,22,0.5) 65%, rgba(249,115,22,0) 100%)'
       : hasObservance
-        ? 'linear-gradient(to bottom, rgba(126,34,206,0.95) 0%, rgba(219,39,119,0.55) 55%, rgba(219,39,119,0) 100%)'
-        : 'linear-gradient(to bottom, rgba(67,56,202,0.95) 0%, rgba(99,102,241,0.55) 55%, rgba(99,102,241,0) 100%)';
+        ? 'linear-gradient(to bottom, rgba(126,34,206,0.95) 0%, rgba(219,39,119,0.5) 65%, rgba(219,39,119,0) 100%)'
+        : 'linear-gradient(to bottom, rgba(67,56,202,0.95) 0%, rgba(99,102,241,0.5) 65%, rgba(99,102,241,0) 100%)';
     const pills = todays.map(e => e.is_observance
       ? `<span class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-white bg-white/20 px-2.5 py-1 rounded-full">
            <i data-lucide="sparkles" class="h-3 w-3"></i>${_escHtml(e.title)} — Observed Today
@@ -64131,10 +64130,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
          </span>`
     ).join('');
     host.innerHTML = `
-      <div class="relative overflow-hidden rounded-3xl -mx-1 px-5 pt-7 pb-12" style="background-image:${grad};">
+      <div class="relative overflow-hidden rounded-3xl px-5 py-4" style="background-image:${grad}; min-height:84px;">
         <p class="text-[10px] font-black uppercase tracking-widest text-white/75">Today</p>
-        <p class="text-lg sm:text-xl font-black text-white mt-0.5 drop-shadow-sm">${_escHtml(dateFmt)}</p>
-        <div class="flex flex-wrap gap-1.5 mt-2.5">${pills}</div>
+        <p class="text-base sm:text-lg font-black text-white mt-0.5 drop-shadow-sm">${_escHtml(dateFmt)}</p>
+        ${pills ? `<div class="flex flex-wrap gap-1.5 mt-2">${pills}</div>` : ''}
       </div>`;
     try { lucide.createIcons(); } catch (e) {}
   }
