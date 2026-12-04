@@ -64109,18 +64109,32 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const todayIso = new Date().toISOString().slice(0, 10);
     const dateFmt = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const todays = (events || []).filter(e => e.type === 'holiday' && e.date === todayIso);
+    const hasHoliday = todays.some(e => !e.is_observance);
+    const hasObservance = todays.some(e => e.is_observance);
+    // A full-bleed vertical gradient behind the top of the Dashboard,
+    // themed by what today actually is (a real day off vs. a mere
+    // observance vs. an ordinary day) — colored stops fade all the way to
+    // transparent at the bottom edge, so the banner blends into whatever
+    // sits underneath (dark mode included) rather than into a guessed,
+    // hardcoded page-background color.
+    const grad = hasHoliday
+      ? 'linear-gradient(to bottom, rgba(220,38,38,0.95) 0%, rgba(249,115,22,0.55) 55%, rgba(249,115,22,0) 100%)'
+      : hasObservance
+        ? 'linear-gradient(to bottom, rgba(126,34,206,0.95) 0%, rgba(219,39,119,0.55) 55%, rgba(219,39,119,0) 100%)'
+        : 'linear-gradient(to bottom, rgba(67,56,202,0.95) 0%, rgba(99,102,241,0.55) 55%, rgba(99,102,241,0) 100%)';
     const pills = todays.map(e => e.is_observance
-      ? `<span class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-purple-600 bg-purple-50 px-2.5 py-1 rounded-full">
+      ? `<span class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-white bg-white/20 px-2.5 py-1 rounded-full">
            <i data-lucide="sparkles" class="h-3 w-3"></i>${_escHtml(e.title)} — Observed Today
          </span>`
-      : `<span class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-red-600 bg-red-50 px-2.5 py-1 rounded-full">
+      : `<span class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-white bg-white/20 px-2.5 py-1 rounded-full">
            <i data-lucide="party-popper" class="h-3 w-3"></i>${_escHtml(e.title)} — National Holiday
          </span>`
     ).join('');
     host.innerHTML = `
-      <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-white rounded-2xl border border-slate-100 shadow-sm">
-        <p class="text-sm font-black text-slate-800">${_escHtml(dateFmt)}</p>
-        <div class="flex flex-wrap gap-1.5">${pills}</div>
+      <div class="relative overflow-hidden rounded-3xl -mx-1 px-5 pt-7 pb-12" style="background-image:${grad};">
+        <p class="text-[10px] font-black uppercase tracking-widest text-white/75">Today</p>
+        <p class="text-lg sm:text-xl font-black text-white mt-0.5 drop-shadow-sm">${_escHtml(dateFmt)}</p>
+        <div class="flex flex-wrap gap-1.5 mt-2.5">${pills}</div>
       </div>`;
     try { lucide.createIcons(); } catch (e) {}
   }
