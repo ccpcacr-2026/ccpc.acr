@@ -64062,6 +64062,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const container = document.getElementById('view-container');
     if (!container) return;
     container.innerHTML = `<div class="pt-4 max-w-5xl mx-auto pb-10 space-y-5">
+      <div id="dashTodayBanner"></div>
       <div id="dashWelcome" class="flex items-center gap-3"></div>
       <div id="dashUpcoming"><div class="text-center py-8 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div></div>
       <div id="dashAnnouncements"></div>
@@ -64071,6 +64072,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       </div>
     </div>`;
     lucide.createIcons();
+    // Date shows immediately; the holiday note (if any) fills in once the
+    // same event fetch below resolves — no separate network round-trip.
+    _renderDashboardTodayBanner([]);
     // Same "render with whatever's cached, then refresh once the real fetch
     // resolves" pattern _renderSidebarUserCard already uses — a profile
     // fetched at login (_myProfileStable) may not have landed yet the very
@@ -64083,7 +64087,27 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const today = new Date();
     const from = today.toISOString().slice(0, 10);
     const to = new Date(today.getTime() + 13 * 86400000).toISOString().slice(0, 10);
-    _calFetchEvents(from, to).then(events => _renderDashboardUpcoming(events));
+    _calFetchEvents(from, to).then(events => { _renderDashboardTodayBanner(events); _renderDashboardUpcoming(events); });
+  }
+
+  // Today's date, plus a tiny note when Google's synced national-holiday
+  // data (calendar_events, source:'google_holiday') says today IS one —
+  // reuses the same 14-day event fetch loadMainDashboard already makes for
+  // the "Upcoming" list, so this never costs a second network round-trip.
+  function _renderDashboardTodayBanner(events) {
+    const host = document.getElementById('dashTodayBanner');
+    if (!host) return;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const dateFmt = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const holidayToday = (events || []).find(e => e.type === 'holiday' && e.date === todayIso);
+    host.innerHTML = `
+      <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-white rounded-2xl border border-slate-100 shadow-sm">
+        <p class="text-sm font-black text-slate-800">${_escHtml(dateFmt)}</p>
+        ${holidayToday ? `<span class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-red-600 bg-red-50 px-2.5 py-1 rounded-full">
+          <i data-lucide="party-popper" class="h-3 w-3"></i>${_escHtml(holidayToday.title)} — National Holiday
+        </span>` : ''}
+      </div>`;
+    try { lucide.createIcons(); } catch (e) {}
   }
 
   function _renderDashboardWelcome(p) {

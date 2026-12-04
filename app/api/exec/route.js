@@ -1181,6 +1181,57 @@ async function _invResolveReceiver(consumer) {
   return null;
 }
 
+// Google's public, read-only, no-API-key-needed country-holiday calendar
+// feed. Shared core used by both the Admin-triggered manual "Sync Now"
+// button (handlers.syncGoogleHolidays) and the opportunistic auto-refresh
+// below (handlers.getCalendarEvents) — the latter has no admin gate since
+// it only ever adds/reads Google's own public holiday data, never anything
+// user-sensitive. Upserts on (event_date, title) so re-running is safe.
+async function _syncGoogleHolidaysCore(triggeredBy) {
+  const res = await fetch('https://calendar.google.com/calendar/ical/en.bd%23holiday%40group.v.calendar.google.com/public/basic.ics');
+  if (!res.ok) throw new Error(`Google feed returned ${res.status}`);
+  const ics = await res.text();
+  const blocks = ics.split('BEGIN:VEVENT').slice(1);
+  const holidays = [];
+  for (const block of blocks) {
+    const summaryMatch = block.match(/SUMMARY:(.+)/);
+    const dtstartMatch = block.match(/DTSTART(?:;VALUE=DATE)?:(\d{8})/);
+    if (!summaryMatch || !dtstartMatch) continue;
+    const raw = dtstartMatch[1];
+    const date = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`;
+    holidays.push({ title: summaryMatch[1].trim(), event_date: date });
+  }
+  if (!holidays.length) throw new Error('No events parsed from the Google feed — it may have changed format.');
+  let added = 0;
+  for (const h of holidays) {
+    const existing = await supabaseRequest(`calendar_events?event_date=eq.${h.event_date}&title=eq.${encodeURIComponent(h.title)}&select=id`);
+    if (Array.isArray(existing) && existing.length) continue;
+    await supabaseRequest('calendar_events', 'post', {
+      title: h.title, event_date: h.event_date, event_type: 'holiday', audience: { mode: 'all' },
+      source: 'google_holiday', created_by: triggeredBy || null,
+    });
+    added++;
+  }
+  await handlers.updateSystemSettings([{ calendar_last_google_sync_at: new Date().toISOString() }]);
+  return { fetched: holidays.length, added };
+}
+
+// Re-syncs at most once a week, so a normal dashboard/calendar load never
+// pays for a Google fetch beyond that cadence — holidays don't change often
+// enough to need anything tighter, and this avoids needing a dedicated cron.
+async function _ensureGoogleHolidaysFresh(callerId) {
+  try {
+    const rows = await supabaseRequest(`system_settings?key=eq.calendar_last_google_sync_at&select=value`);
+    const last = Array.isArray(rows) && rows[0] && rows[0].value;
+    const staleMs = 7 * 24 * 60 * 60 * 1000;
+    if (last && (Date.now() - new Date(last).getTime()) < staleMs) return;
+    await _syncGoogleHolidaysCore(callerId);
+  } catch (e) {
+    // Best-effort — a dashboard load should never fail just because Google's
+    // feed is slow/unreachable/changed shape.
+  }
+}
+
 // ─── All handler functions ────────────────────────────────────────────────────
 
 const handlers = {
@@ -2007,6 +2058,7 @@ const handlers = {
   // for — the frontend calls both and merges client-side.
 
   async getCalendarEvents([callerId, { from_date, to_date }]) {
+    await _ensureGoogleHolidaysFresh(callerId);
     const from = from_date, to = to_date;
     const [manual, homework, announcements, caller] = await Promise.all([
       supabaseRequest(`calendar_events?or=(and(event_date.gte.${from},event_date.lte.${to}),and(end_date.gte.${from},event_date.lte.${to}))&order=event_date.asc`),
@@ -2123,40 +2175,15 @@ const handlers = {
     return { result: 'success', imported: list.length };
   },
 
-  // Google's public, read-only, no-API-key-needed country-holiday calendar
-  // feed (the standard way Google publishes these). Parses just the two
-  // fields this needs (SUMMARY/DTSTART) out of the VEVENT blocks rather than
-  // pulling in a full iCal library for one feed. Upserts on (event_date,
-  // title) so re-running this is always safe -- never duplicates.
+  // Manual "Sync Now" button — Admin/VP/Cord only. getCalendarEvents above
+  // also calls the same core automatically (no gate there) on a weekly
+  // staleness check, so this button is for an on-demand refresh, not the
+  // only way the data ever updates.
   async syncGoogleHolidays([callerId]) {
     if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin/VP/Cord only.' };
     try {
-      const res = await fetch('https://calendar.google.com/calendar/ical/en.bd%23holiday%40group.v.calendar.google.com/public/basic.ics');
-      if (!res.ok) return { result: 'error', message: `Google feed returned ${res.status}` };
-      const ics = await res.text();
-      const blocks = ics.split('BEGIN:VEVENT').slice(1);
-      const holidays = [];
-      for (const block of blocks) {
-        const summaryMatch = block.match(/SUMMARY:(.+)/);
-        const dtstartMatch = block.match(/DTSTART(?:;VALUE=DATE)?:(\d{8})/);
-        if (!summaryMatch || !dtstartMatch) continue;
-        const raw = dtstartMatch[1];
-        const date = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`;
-        holidays.push({ title: summaryMatch[1].trim(), event_date: date });
-      }
-      if (!holidays.length) return { result: 'error', message: 'No events parsed from the Google feed — it may have changed format.' };
-      let added = 0;
-      for (const h of holidays) {
-        const existing = await supabaseRequest(`calendar_events?event_date=eq.${h.event_date}&title=eq.${encodeURIComponent(h.title)}&select=id`);
-        if (Array.isArray(existing) && existing.length) continue;
-        await supabaseRequest('calendar_events', 'post', {
-          title: h.title, event_date: h.event_date, event_type: 'holiday', audience: { mode: 'all' },
-          source: 'google_holiday', created_by: callerId,
-        });
-        added++;
-      }
-      await handlers.updateSystemSettings([{ calendar_last_google_sync_at: new Date().toISOString() }]);
-      return { result: 'success', fetched: holidays.length, added };
+      const { fetched, added } = await _syncGoogleHolidaysCore(callerId);
+      return { result: 'success', fetched, added };
     } catch (err) {
       return { result: 'error', message: err.message };
     }
