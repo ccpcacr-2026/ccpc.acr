@@ -53615,7 +53615,62 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const w = Math.round(vw * scale), h = Math.round(vh * scale);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   }
+  // ── Native-overlay QR scan (Android shell only) -- relays through the
+  // shell's own top-level getUserMedia+jsQR overlay (android-shell/index.html
+  // 's ccpc-qrscan-* protocol), the SAME mechanism already proven reliable
+  // for the Candidates/Diary/ID-card scan flows after three rounds of
+  // on-device debugging (see that file's own comment). Added here because
+  // the in-iframe web camera path below -- even after the resolution/canvas
+  // fixes above -- still showed unreliable autofocus/detection on at least
+  // one real device; the shell's own top-level overlay sidesteps both the
+  // cross-origin iframe's camera-permission-policy quirks and whatever was
+  // limiting this iframe's own getUserMedia stream. Falls back to the plain
+  // in-page jsQR path below only when there's no parent shell to relay to
+  // (e.g. testing this tab directly in a desktop browser tab).
+  let _admNativeScanReqSeq = 0;
+  let _admNativeScanPending = null;
+  let _admNativeScanListenerBound = false;
+  let _admScanInputMode = null; // 'native' | 'web' | null
+  function _admIsInShell() { try { return !!(window.parent && window.parent !== window); } catch (e) { return false; } }
+  function _admNativeScanEnsureListener() {
+    if (_admNativeScanListenerBound) return;
+    _admNativeScanListenerBound = true;
+    window.addEventListener('message', ev => {
+      const data = ev.data;
+      if (!data || typeof data.type !== 'string' || data.requestId !== _admNativeScanPending) return;
+      const note = document.getElementById('adm-scan-note');
+      if (data.type === 'ccpc-qrscan-result') {
+        _admNativeScanPending = null;
+        _admScanBusy = true;
+        _admHandleScannedCode(String(data.value || '').trim()).then(() => {
+          if (_admScanInputMode === 'native') _admNativeScanStart();
+        });
+      } else if (data.type === 'ccpc-qrscan-error') {
+        _admNativeScanPending = null;
+        if (data.error === 'cancelled') { _admStopScan(); return; }
+        const messages = { unavailable: 'Camera unavailable on this device.', denied: 'Camera permission denied — enable it in system settings.' };
+        if (note) note.textContent = (messages[data.error] || 'Scan failed') + ' — keep scanning.';
+        if (_admScanInputMode === 'native') _admNativeScanStart();
+      }
+    });
+  }
+  function _admNativeScanStart() {
+    _admNativeScanEnsureListener();
+    _admScanInputMode = 'native';
+    const requestId = 'admscan' + (++_admNativeScanReqSeq);
+    _admNativeScanPending = requestId;
+    document.getElementById('adm-scan-start-btn')?.classList.add('hidden');
+    document.getElementById('adm-scan-stop-btn')?.classList.remove('hidden');
+    const note = document.getElementById('adm-scan-note'); if (note) note.textContent = 'Opening camera…';
+    window.parent.postMessage({ type: 'ccpc-qrscan-start', requestId }, '*');
+  }
+  function _admNativeScanStop() {
+    if (_admNativeScanPending) window.parent.postMessage({ type: 'ccpc-qrscan-stop', requestId: _admNativeScanPending }, '*');
+    _admNativeScanPending = null;
+  }
   async function _admStartScan() {
+    if (_admIsInShell()) { _admNativeScanStart(); return; }
+    _admScanInputMode = 'web';
     const note = document.getElementById('adm-scan-note');
     if (note) note.textContent = 'Loading scanner…';
     try { await _admEnsureJsQR(); } catch (e) { if (note) note.textContent = e.message; return; }
@@ -53645,6 +53700,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }, 150);
   }
   function _admStopScan() {
+    _admNativeScanStop();
+    _admScanInputMode = null;
     if (_admScanTimer) { clearInterval(_admScanTimer); _admScanTimer = null; }
     if (_admScanStream) { _admScanStream.getTracks().forEach(t => t.stop()); _admScanStream = null; }
     const video = document.getElementById('adm-scan-video');
