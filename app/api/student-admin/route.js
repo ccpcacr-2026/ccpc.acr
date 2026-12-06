@@ -1093,6 +1093,7 @@ async function _searchStudents(filters, projectFields, extraFilter) {
   if (f.section) clauses.push(`section=eq.${encodeURIComponent(f.section)}`);
   if (f.roll) clauses.push(`roll=eq.${encodeURIComponent(f.roll)}`);
   if (f.group) clauses.push(`group=eq.${encodeURIComponent(f.group)}`);
+  if (f.session) clauses.push(`session=eq.${encodeURIComponent(f.session)}`);
   if (extraFilter) {
     Object.entries(extraFilter).forEach(([col, vals]) => {
       if (Array.isArray(vals) && vals.length) clauses.push(`${encodeURIComponent(col)}=in.(${vals.map(encodeURIComponent).join(',')})`);

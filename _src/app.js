@@ -12004,14 +12004,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _tabAccessDefaults = {}, _tabAccessMatrix = {};
   let _fieldCategories = [];
   let _fieldGrants = {};
-  let _stuSearchRows = [], _stuSearchHeaders = [];
   // Advanced Filters (Students screen): full roster, every column, loaded
-  // once on first panel open and filtered entirely client-side -- same
-  // "load once via sbAllRows, filter locally" model loadRegistrationAdminView
-  // already uses for its own roster browse/search. Quick Search above keeps
-  // its existing server-side 6-field behavior untouched; this is a wholly
-  // separate, opt-in path that only takes over the results table once at
-  // least one real condition exists (_stuAdvActive()).
+  // once (eagerly, as soon as the Students view opens -- not just on first
+  // panel open) and filtered entirely client-side -- same "load once via
+  // sbAllRows, filter locally" model loadRegistrationAdminView already uses
+  // for its own roster browse/search. Quick Search's fields (_stuReadQuick
+  // Filters/_stuQuickMatchRow) are combined with whatever Advanced Filter
+  // conditions are active -- both narrow the SAME cached roster together,
+  // rather than being two mutually-exclusive result sources.
   let _stuAdvAllRows = null;
   let _stuAdvLoading = false;
   let _stuAdvPanelOpen = false;
@@ -12183,13 +12183,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
         <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
           <p class="font-black text-slate-800 text-sm flex items-center gap-2 mb-3"><i data-lucide="search" class="h-4 w-4 text-blue-600"></i>Search &amp; Update Students</p>
-          <div class="grid grid-cols-2 md:grid-cols-7 gap-2 mb-3">
+          <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-2 mb-3">
             <input type="search" id="stuSearchId" placeholder="Student ID" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-stu-search-id">
             <input type="search" id="stuSearchName" placeholder="Name" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-stu-search-name">
-            <input type="search" id="stuSearchClass" placeholder="Class" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-stu-search-class">
-            <input type="search" id="stuSearchSection" placeholder="Section" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-stu-search-section">
+            <select id="stuSearchClass" onchange="searchStudentsAdmin()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none"><option value="">Class</option></select>
+            <select id="stuSearchSection" onchange="searchStudentsAdmin()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none"><option value="">Section</option></select>
             <input type="search" id="stuSearchRoll" placeholder="Roll" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-stu-search-roll">
-            <input type="search" id="stuSearchGroup" placeholder="Group" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-stu-search-group">
+            <select id="stuSearchGroup" onchange="searchStudentsAdmin()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none"><option value="">Group</option></select>
+            <select id="stuSearchSession" onchange="searchStudentsAdmin()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none"><option value="">Session</option></select>
             <button onclick="searchStudentsAdmin()" class="px-3 py-2 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all flex items-center justify-center gap-1"><i data-lucide="search" class="h-3.5 w-3.5"></i>Search</button>
           </div>
           <div class="flex items-center justify-between mb-2 flex-wrap gap-2">
@@ -12239,6 +12240,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       </div>
     `;
     lucide.createIcons();
+    // Eager, background load (not gated behind opening the Advanced Filters
+    // panel) -- Quick Search's Class/Section/Group/Session dropdowns need
+    // the real distinct values before the user can search at all, and this
+    // same cached roster is what lets Quick Search and Advanced Filters
+    // combine against one shared row set.
+    _stuAdvLoadAllIfNeeded().then(_stuPopulateQuickDropdowns);
   }
 
   // ── Class Teacher data (student.class_teacher_assignments) ──────────────────
@@ -12961,30 +12968,56 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // students inside their granted combos, with edit rights when checked.
   let _cwaClassSections = [], _cwaGrants = {};
 
-  function searchStudentsAdmin() {
-    const payload = {
-      student_id: document.getElementById('stuSearchId').value.trim(),
-      student_name: document.getElementById('stuSearchName').value.trim(),
-      class: document.getElementById('stuSearchClass').value.trim(),
-      section: document.getElementById('stuSearchSection').value.trim(),
-      roll: document.getElementById('stuSearchRoll').value.trim(),
-      group: document.getElementById('stuSearchGroup').value.trim(),
+  // Quick Search's own 7 fields, read straight off the DOM -- combined
+  // (AND) with whatever Advanced Filter conditions are active, against the
+  // same cached full-roster rows (_stuAdvAllRows). Class/Section/Group/
+  // Session are dropdowns (_stuPopulateQuickDropdowns) so they're always an
+  // exact match against a real value; the rest stay free text.
+  function _stuReadQuickFilters() {
+    const v = id => String((document.getElementById(id) || {}).value || '').trim();
+    return {
+      student_id: v('stuSearchId'), student_name: v('stuSearchName'),
+      class: v('stuSearchClass'), section: v('stuSearchSection'),
+      roll: v('stuSearchRoll'), group: v('stuSearchGroup'), session: v('stuSearchSession'),
     };
-    _adminFetch('search_students', payload).then(res => {
-      if (!res || res.result !== 'success') { showToast((res && res.message) || 'Search failed', 'error'); return; }
-      _stuSearchRows = res.rows || [];
-      _stuSearchHeaders = _stuSearchRows.length ? Object.keys(_stuSearchRows[0]) : [];
-      _stuUpdateKnownHeaders(_stuSearchRows);
-      _stuRenderCurrent();
-    });
+  }
+  function _stuQuickActive(q) { q = q || _stuReadQuickFilters(); return Object.values(q).some(Boolean); }
+  function _stuQuickMatchRow(row, q) {
+    if (q.student_id && String(row.student_id ?? '') !== q.student_id) return false;
+    if (q.student_name && !String(row.student_name ?? '').toLowerCase().includes(q.student_name.toLowerCase())) return false;
+    if (q.class && String(row.class ?? '') !== q.class) return false;
+    if (q.section && String(row.section ?? '') !== q.section) return false;
+    if (q.roll && String(row.roll ?? '') !== q.roll) return false;
+    if (q.group && String(row.group ?? '') !== q.group) return false;
+    if (q.session && String(row.session ?? '') !== q.session) return false;
+    return true;
+  }
+  function _stuPopulateQuickDropdowns() {
+    if (!_stuAdvAllRows) return;
+    const fill = (id, label, field) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const current = el.value;
+      const values = _stuFieldDistinctValues(field, 999) || [];
+      el.innerHTML = `<option value="">${label}</option>` + values.map(val => `<option value="${_escHtml(val)}" ${val === current ? 'selected' : ''}>${_escHtml(val)}</option>`).join('');
+    };
+    fill('stuSearchClass', 'Class', 'class');
+    fill('stuSearchSection', 'Section', 'section');
+    fill('stuSearchGroup', 'Group', 'group');
+    fill('stuSearchSession', 'Session', 'session');
+  }
+  function searchStudentsAdmin() {
+    _stuAdvPage = 1;
+    _stuRenderCurrent();
   }
 
-  // ── Shared results rendering — used by both Quick Search (_stuSearchRows)
-  // and Advanced Filters (a paginated slice of the filtered full roster).
-  // Desktop gets the existing table (now wrapped inv-desktop-block); mobile
-  // gets its own card list — per this project's standing convention that a
-  // dense table/dashboard needs a real separate mobile rendering, not a
-  // responsive squeeze. ─────────────────────────────────────────────────────
+  // ── Shared results rendering — Quick Search and Advanced Filters combine
+  // into ONE pipeline: both narrow the same cached full roster together
+  // (_stuAdvAllRows), rather than being two mutually-exclusive result
+  // sources. Desktop gets the existing table (wrapped inv-desktop-block);
+  // mobile gets its own card list — per this project's standing convention
+  // that a dense table/dashboard needs a real separate mobile rendering,
+  // not a responsive squeeze. ─────────────────────────────────────────────
   function _stuUpdateKnownHeaders(rows) {
     if (Array.isArray(rows) && rows.length) {
       _stuKnownHeaders = Object.keys(rows[0]).filter(h => h !== 'photo');
@@ -12992,29 +13025,38 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }
   }
   function _stuRenderCurrent() {
-    if (_stuAdvActive()) {
-      if (!_stuAdvAllRows) { _stuAdvLoadAllIfNeeded().then(() => _stuRenderCurrent()); return; }
-      const filtered = _stuAdvFilteredRows();
-      const totalPages = Math.max(1, Math.ceil(filtered.length / STU_ADV_PAGE_SIZE));
-      if (_stuAdvPage > totalPages) _stuAdvPage = totalPages;
-      const start = (_stuAdvPage - 1) * STU_ADV_PAGE_SIZE;
-      _stuRenderResults(filtered.slice(start, start + STU_ADV_PAGE_SIZE));
-      _stuRenderAdvPager(filtered.length);
-    } else {
-      const pager = document.getElementById('stuAdvPager');
+    const quick = _stuReadQuickFilters();
+    const quickActive = _stuQuickActive(quick);
+    const advActive = _stuAdvActive();
+    const pager = document.getElementById('stuAdvPager');
+    if (!quickActive && !advActive) {
       if (pager) pager.classList.add('hidden');
-      _stuRenderResults(_stuSearchRows);
+      _stuRenderResults([], 'Search above to see results.');
+      return;
     }
+    if (!_stuAdvAllRows) {
+      if (pager) pager.classList.add('hidden');
+      if (!_stuAdvLoading) _stuAdvLoadAllIfNeeded().then(() => _stuRenderCurrent());
+      _stuRenderResults([], 'Loading students…');
+      return;
+    }
+    const filtered = _stuAdvAllRows.filter(r => _stuQuickMatchRow(r, quick) && _stuAdvMatchRow(r));
+    const totalPages = Math.max(1, Math.ceil(filtered.length / STU_ADV_PAGE_SIZE));
+    if (_stuAdvPage > totalPages) _stuAdvPage = totalPages;
+    const start = (_stuAdvPage - 1) * STU_ADV_PAGE_SIZE;
+    _stuRenderResults(filtered.slice(start, start + STU_ADV_PAGE_SIZE));
+    _stuRenderAdvPager(filtered.length);
   }
-  function _stuRenderResults(rows) {
+  function _stuRenderResults(rows, emptyMessage) {
     const headEl = document.getElementById('stuSearchHeaders');
     const bodyEl = document.getElementById('stuSearchBody');
     const cardsEl = document.getElementById('stuSearchCards');
     if (!headEl || !bodyEl || !cardsEl) return;
     if (!rows.length) {
+      const msg = emptyMessage || 'No students matched.';
       headEl.innerHTML = '';
-      bodyEl.innerHTML = '<tr><td class="p-3 text-slate-400 font-bold text-xs">No students matched.</td></tr>';
-      cardsEl.innerHTML = '<p class="p-3 text-slate-400 font-bold text-xs bg-white border border-slate-200 rounded-xl">No students matched.</p>';
+      bodyEl.innerHTML = `<tr><td class="p-3 text-slate-400 font-bold text-xs">${msg}</td></tr>`;
+      cardsEl.innerHTML = `<p class="p-3 text-slate-400 font-bold text-xs bg-white border border-slate-200 rounded-xl">${msg}</p>`;
       updateStuSelectedCount();
       return;
     }
@@ -13049,9 +13091,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     lucide.createIcons();
   }
   function _stuRenderAdvPager(totalMatched) {
+    // Called only from the combined quick+advanced branch of
+    // _stuRenderCurrent -- the empty/loading branches hide this pager
+    // themselves, so no extra "is anything active" guard is needed here.
     const el = document.getElementById('stuAdvPager');
     if (!el) return;
-    if (!_stuAdvActive()) { el.classList.add('hidden'); return; }
     const totalPages = Math.max(1, Math.ceil(totalMatched / STU_ADV_PAGE_SIZE));
     el.classList.remove('hidden');
     el.innerHTML = `
@@ -13158,7 +13202,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
   function _stuAdvRefreshRoster() {
     _stuAdvAllRows = null;
-    _stuAdvLoadAllIfNeeded().then(() => { _stuAdvRenderPanel(); _stuRenderCurrent(); });
+    _stuAdvLoadAllIfNeeded().then(() => { _stuAdvRenderPanel(); _stuPopulateQuickDropdowns(); _stuRenderCurrent(); });
   }
   function _stuInferFieldType(field) {
     if (!_stuAdvAllRows || !_stuAdvAllRows.length) return 'text';
@@ -13471,7 +13515,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       document.getElementById('bulkEditModal').classList.add('hidden');
       if (res && (res.result === 'success' || res.result === 'partial')) {
         showToast(`Updated ${res.updated} student${res.updated === 1 ? '' : 's'}${res.errors && res.errors.length ? ' (' + res.errors.length + ' failed)' : ''}`, res.result === 'success' ? 'success' : 'error');
-        searchStudentsAdmin();
+        _stuAdvRefreshRoster();
       } else showToast((res && res.message) || 'Update failed', 'error');
     });
   }
@@ -13513,7 +13557,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       });
     };
     if (studentId) {
-      const cached = _stuSearchRows.find(r => r.student_id === studentId);
+      const cached = (_stuAdvAllRows || []).find(r => r.student_id === studentId);
       if (cached) { buildModal(cached); return; }
       _adminFetch('search_students', { student_id: studentId }).then(res => {
         buildModal((res && res.rows && res.rows[0]) || null);
@@ -13534,7 +13578,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not create student', 'error'); return; }
         document.getElementById('studentFormOverlay')?.remove();
         showToast('Student created');
-        searchStudentsAdmin();
+        _stuAdvRefreshRoster();
       });
       return;
     }
@@ -13544,7 +13588,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         if (!res || (res.result !== 'success' && res.result !== 'partial')) { showToast((res && res.message) || 'Save failed', 'error'); return; }
         document.getElementById('studentFormOverlay')?.remove();
         showToast('Student updated');
-        searchStudentsAdmin();
+        _stuAdvRefreshRoster();
       });
     };
 
