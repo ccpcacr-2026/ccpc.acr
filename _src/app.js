@@ -12005,6 +12005,27 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _fieldCategories = [];
   let _fieldGrants = {};
   let _stuSearchRows = [], _stuSearchHeaders = [];
+  // Advanced Filters (Students screen): full roster, every column, loaded
+  // once on first panel open and filtered entirely client-side -- same
+  // "load once via sbAllRows, filter locally" model loadRegistrationAdminView
+  // already uses for its own roster browse/search. Quick Search above keeps
+  // its existing server-side 6-field behavior untouched; this is a wholly
+  // separate, opt-in path that only takes over the results table once at
+  // least one real condition exists (_stuAdvActive()).
+  let _stuAdvAllRows = null;
+  let _stuAdvLoading = false;
+  let _stuAdvPanelOpen = false;
+  let _stuAdvGroups = [_stuNewAdvGroup()];
+  let _stuAdvPage = 1;
+  const STU_ADV_PAGE_SIZE = 50;
+  // Known columns (schema is the same students_data table regardless of
+  // which path populated it) and the Columns-picker's visible subset --
+  // localStorage-persisted, per-device convenience only, never sent to the
+  // server.
+  let _stuKnownHeaders = [];
+  let _stuVisibleCols = null;
+  let _stuColPanelOpen = false;
+  const STU_COL_DEFAULT_PRESET = ['student_id', 'student_name', 'class', 'section', 'roll', 'group', 'session'];
   // Unified staff picker shared by Field Category access, Class-Wide Access
   // and Class Teacher assignment below — search once, manage everything
   // about that person in one place, instead of three separate copies of
@@ -12171,11 +12192,16 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <input type="search" id="stuSearchGroup" placeholder="Group" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-stu-search-group">
             <button onclick="searchStudentsAdmin()" class="px-3 py-2 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all flex items-center justify-center gap-1"><i data-lucide="search" class="h-3.5 w-3.5"></i>Search</button>
           </div>
-          <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center justify-between mb-2 flex-wrap gap-2">
             <label class="flex items-center gap-2 text-xs font-bold text-slate-500 cursor-pointer">
               <input type="checkbox" id="stuSearchSelectAll" onchange="toggleAllStudentRows(this.checked)">Select all
             </label>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <button onclick="_stuAdvTogglePanel()" class="relative px-3 py-2 border border-slate-200 text-slate-600 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-50 transition-all flex items-center gap-1.5">
+                <i data-lucide="sliders-horizontal" class="h-3.5 w-3.5"></i>Advanced Filters
+                <span id="stuAdvBadge" class="hidden absolute -top-1.5 -right-1.5 bg-blue-600 text-white text-[9px] font-black rounded-full h-4 min-w-[16px] px-1 flex items-center justify-center"></span>
+              </button>
+              <button onclick="_stuColPickerToggle()" class="px-3 py-2 border border-slate-200 text-slate-600 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-50 transition-all flex items-center gap-1.5"><i data-lucide="columns-3" class="h-3.5 w-3.5"></i>Columns</button>
               <button onclick="openStudentFormModal(null)" class="px-4 py-2 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all flex items-center gap-1.5"><i data-lucide="user-plus" class="h-3.5 w-3.5"></i>Add Student</button>
               <button id="stuBulkEditBtn" onclick="openBulkEditModal()" disabled
                 class="px-4 py-2 border border-slate-200 text-slate-500 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-50 disabled:opacity-40 transition-all">
@@ -12183,12 +12209,18 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
               </button>
             </div>
           </div>
-          <div class="overflow-auto border border-slate-200 rounded-xl" style="max-height:360px">
+
+          <div id="stuAdvFilterPanel" class="hidden mb-3 p-4 bg-slate-50 border border-slate-200 rounded-2xl"></div>
+          <div id="stuColPanel" class="hidden mb-3 p-4 bg-slate-50 border border-slate-200 rounded-2xl"></div>
+
+          <div class="inv-desktop-block overflow-auto border border-slate-200 rounded-xl" style="max-height:480px">
             <table class="w-full text-left border-collapse text-xs">
               <thead class="bg-slate-50"><tr id="stuSearchHeaders"></tr></thead>
               <tbody id="stuSearchBody"><tr><td class="p-3 text-slate-400 font-bold">Search above to see results.</td></tr></tbody>
             </table>
           </div>
+          <div id="stuSearchCards" class="md:hidden space-y-2"></div>
+          <div id="stuAdvPager" class="hidden mt-3 flex items-center justify-between"></div>
         </div>
       </div>
 
@@ -12942,33 +12974,457 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (!res || res.result !== 'success') { showToast((res && res.message) || 'Search failed', 'error'); return; }
       _stuSearchRows = res.rows || [];
       _stuSearchHeaders = _stuSearchRows.length ? Object.keys(_stuSearchRows[0]) : [];
-      renderStuSearchTable();
+      _stuUpdateKnownHeaders(_stuSearchRows);
+      _stuRenderCurrent();
     });
   }
 
-  function renderStuSearchTable() {
+  // ── Shared results rendering — used by both Quick Search (_stuSearchRows)
+  // and Advanced Filters (a paginated slice of the filtered full roster).
+  // Desktop gets the existing table (now wrapped inv-desktop-block); mobile
+  // gets its own card list — per this project's standing convention that a
+  // dense table/dashboard needs a real separate mobile rendering, not a
+  // responsive squeeze. ─────────────────────────────────────────────────────
+  function _stuUpdateKnownHeaders(rows) {
+    if (Array.isArray(rows) && rows.length) {
+      _stuKnownHeaders = Object.keys(rows[0]).filter(h => h !== 'photo');
+      _stuEnsureVisibleColsInit(_stuKnownHeaders);
+    }
+  }
+  function _stuRenderCurrent() {
+    if (_stuAdvActive()) {
+      if (!_stuAdvAllRows) { _stuAdvLoadAllIfNeeded().then(() => _stuRenderCurrent()); return; }
+      const filtered = _stuAdvFilteredRows();
+      const totalPages = Math.max(1, Math.ceil(filtered.length / STU_ADV_PAGE_SIZE));
+      if (_stuAdvPage > totalPages) _stuAdvPage = totalPages;
+      const start = (_stuAdvPage - 1) * STU_ADV_PAGE_SIZE;
+      _stuRenderResults(filtered.slice(start, start + STU_ADV_PAGE_SIZE));
+      _stuRenderAdvPager(filtered.length);
+    } else {
+      const pager = document.getElementById('stuAdvPager');
+      if (pager) pager.classList.add('hidden');
+      _stuRenderResults(_stuSearchRows);
+    }
+  }
+  function _stuRenderResults(rows) {
     const headEl = document.getElementById('stuSearchHeaders');
     const bodyEl = document.getElementById('stuSearchBody');
-    if (!_stuSearchRows.length) {
+    const cardsEl = document.getElementById('stuSearchCards');
+    if (!headEl || !bodyEl || !cardsEl) return;
+    if (!rows.length) {
       headEl.innerHTML = '';
       bodyEl.innerHTML = '<tr><td class="p-3 text-slate-400 font-bold text-xs">No students matched.</td></tr>';
+      cardsEl.innerHTML = '<p class="p-3 text-slate-400 font-bold text-xs bg-white border border-slate-200 rounded-xl">No students matched.</p>';
       updateStuSelectedCount();
       return;
     }
     // "photo" rides along in the full record (same select as the profile
     // editor) but shown raw it's just a storage URL string, not a column
     // anyone wants to read - pulled out of the dynamic header list and
-    // rendered as a proper left-side avatar instead.
-    const textHeaders = _stuSearchHeaders.filter(h => h !== 'photo');
+    // rendered as a proper avatar instead.
+    _stuEnsureVisibleColsInit(_stuKnownHeaders);
+    const textHeaders = (_stuKnownHeaders || []).filter(h => _stuVisibleCols.has(h));
     headEl.innerHTML = '<th style="width:28px"></th><th style="width:34px"></th>' + textHeaders.map(h => `<th class="py-2 px-2 font-black text-[10px] text-slate-500 uppercase">${h.replace(/_/g,' ')}</th>`).join('') + '<th style="width:36px"></th>';
-    bodyEl.innerHTML = _stuSearchRows.map(r => `<tr class="border-b border-slate-50">
+    bodyEl.innerHTML = rows.map(r => `<tr class="border-b border-slate-50">
       <td class="px-2"><input type="checkbox" class="stu-row-check" value="${String(r.student_id).replace(/"/g,'&quot;')}" onchange="updateStuSelectedCount()"></td>
       <td class="px-2">${_avatar(r.student_name || r.student_id, r.photo, 'w-7 h-7')}</td>
       ${textHeaders.map(h => `<td class="py-1.5 px-2 text-slate-600">${r[h] ?? ''}</td>`).join('')}
       <td class="px-2"><button onclick="openStudentFormModal('${String(r.student_id).replace(/'/g,"\\'")}')" title="Edit Student" class="p-1.5 hover:bg-indigo-50 text-indigo-500 rounded-lg transition-all"><i data-lucide="pencil" class="h-3.5 w-3.5"></i></button></td>
     </tr>`).join('');
+    cardsEl.innerHTML = rows.map(r => `
+      <div class="bg-white border border-slate-200 rounded-2xl p-3">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <label class="flex items-center gap-2 min-w-0">
+            <input type="checkbox" class="stu-row-check" value="${String(r.student_id).replace(/"/g,'&quot;')}" onchange="updateStuSelectedCount()">
+            ${_avatar(r.student_name || r.student_id, r.photo, 'w-8 h-8')}
+            <span class="font-black text-xs text-slate-800 truncate">${r.student_name || r.student_id}</span>
+          </label>
+          <button onclick="openStudentFormModal('${String(r.student_id).replace(/'/g,"\\'")}')" title="Edit Student" class="p-1.5 hover:bg-indigo-50 text-indigo-500 rounded-lg transition-all flex-shrink-0"><i data-lucide="pencil" class="h-3.5 w-3.5"></i></button>
+        </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          ${textHeaders.map(h => `<div class="text-[11px]"><span class="text-slate-400 font-bold uppercase text-[9px] block">${h.replace(/_/g,' ')}</span><span class="text-slate-700 font-bold break-words">${r[h] ?? '—'}</span></div>`).join('')}
+        </div>
+      </div>`).join('');
     updateStuSelectedCount();
     lucide.createIcons();
+  }
+  function _stuRenderAdvPager(totalMatched) {
+    const el = document.getElementById('stuAdvPager');
+    if (!el) return;
+    if (!_stuAdvActive()) { el.classList.add('hidden'); return; }
+    const totalPages = Math.max(1, Math.ceil(totalMatched / STU_ADV_PAGE_SIZE));
+    el.classList.remove('hidden');
+    el.innerHTML = `
+      <p class="text-[11px] font-bold text-slate-500">${totalMatched} matched &middot; page ${_stuAdvPage} of ${totalPages}</p>
+      <div class="flex items-center gap-1.5">
+        <button onclick="_stuAdvPrevPage()" ${_stuAdvPage <= 1 ? 'disabled' : ''} class="px-3 py-1.5 border border-slate-200 rounded-lg text-[10px] font-black uppercase disabled:opacity-40">Prev</button>
+        <button onclick="_stuAdvNextPage()" ${_stuAdvPage >= totalPages ? 'disabled' : ''} class="px-3 py-1.5 border border-slate-200 rounded-lg text-[10px] font-black uppercase disabled:opacity-40">Next</button>
+      </div>`;
+  }
+  function _stuAdvPrevPage() { if (_stuAdvPage > 1) { _stuAdvPage--; _stuRenderCurrent(); } }
+  function _stuAdvNextPage() { _stuAdvPage++; _stuRenderCurrent(); }
+
+  // ── Columns picker — client-side only (localStorage), per-device. ───────
+  function _stuColDefaultSet(allHeaders) {
+    const s = new Set(STU_COL_DEFAULT_PRESET.filter(h => allHeaders.includes(h)));
+    _stuAdvGroups.forEach(g => g.conditions.forEach(c => { if (c.field) s.add(c.field); }));
+    if (!s.size) allHeaders.forEach(h => s.add(h));
+    return s;
+  }
+  function _stuColLoadPrefs(allHeaders) {
+    try {
+      const raw = localStorage.getItem('ccpc_stu_visible_cols');
+      if (raw) {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr) && arr.length) return new Set(arr.filter(h => allHeaders.includes(h)));
+      }
+    } catch (e) {}
+    return _stuColDefaultSet(allHeaders);
+  }
+  function _stuColSavePrefs() {
+    try { localStorage.setItem('ccpc_stu_visible_cols', JSON.stringify([..._stuVisibleCols])); } catch (e) {}
+  }
+  function _stuEnsureVisibleColsInit(allHeaders) {
+    allHeaders = allHeaders || _stuKnownHeaders || [];
+    if (!_stuVisibleCols) _stuVisibleCols = _stuColLoadPrefs(allHeaders);
+    return _stuVisibleCols;
+  }
+  function _stuColPickerToggle() {
+    _stuColPanelOpen = !_stuColPanelOpen;
+    const panel = document.getElementById('stuColPanel');
+    if (!panel) return;
+    panel.classList.toggle('hidden', !_stuColPanelOpen);
+    if (_stuColPanelOpen) _stuColRenderPanel();
+  }
+  function _stuColRenderPanel() {
+    const host = document.getElementById('stuColPanel');
+    if (!host) return;
+    _stuEnsureVisibleColsInit(_stuKnownHeaders);
+    host.innerHTML = `
+      <div class="flex items-center justify-between mb-2">
+        <p class="font-black text-slate-800 text-xs uppercase tracking-widest">Columns shown</p>
+        <div class="flex items-center gap-3">
+          <button onclick="_stuColSelectAll()" class="text-[10px] font-black text-slate-500 uppercase">All</button>
+          <button onclick="_stuColSelectNone()" class="text-[10px] font-black text-slate-500 uppercase">None</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-1.5">
+        ${(_stuKnownHeaders || []).map(h => `
+          <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
+            <input type="checkbox" onchange="_stuColSetVisible('${h}', this.checked)" ${_stuVisibleCols.has(h) ? 'checked' : ''}>${h.replace(/_/g,' ')}
+          </label>`).join('')}
+      </div>`;
+  }
+  function _stuColSetVisible(col, checked) {
+    if (checked) _stuVisibleCols.add(col); else _stuVisibleCols.delete(col);
+    _stuColSavePrefs();
+    _stuRenderCurrent();
+  }
+  function _stuColSelectAll() { _stuVisibleCols = new Set(_stuKnownHeaders); _stuColSavePrefs(); _stuColRenderPanel(); _stuRenderCurrent(); }
+  function _stuColSelectNone() { _stuVisibleCols = new Set(); _stuColSavePrefs(); _stuColRenderPanel(); _stuRenderCurrent(); }
+
+  // ── Advanced Filters — groups of conditions, each level independently
+  // AND/OR-able against the previous one (same two-level shape Airtable's
+  // own filter UI uses, not an arbitrary nested tree): a group is a set of
+  // conditions combined by ONE joiner relative to the previous condition;
+  // the whole-row result combines each group by ONE joiner relative to the
+  // previous group. An empty group is skipped entirely (never forces a
+  // non-match). Operators are inferred per-field from the real loaded data,
+  // not hardcoded per column name, and every field always offers an
+  // explicit "has value"/"no value" pair regardless of its inferred type. ──
+  function _stuNewAdvCondition(field, type) {
+    type = type || 'text';
+    const op = _stuOperatorsForType(type)[0];
+    return { joiner: 'AND', field: field || '', type, operator: op, value: '', value2: '', values: [] };
+  }
+  function _stuNewAdvGroup() { return { joiner: 'AND', conditions: [] }; }
+  function _stuAdvActive() { return _stuAdvGroups.some(g => g.conditions.length > 0); }
+
+  function _stuAdvLoadAllIfNeeded() {
+    if (_stuAdvAllRows || _stuAdvLoading) return Promise.resolve();
+    _stuAdvLoading = true;
+    if (_stuAdvPanelOpen) _stuAdvRenderPanel();
+    return _adminFetch('get_students_full_for_filter', {}).then(res => {
+      _stuAdvLoading = false;
+      if (!res || res.result !== 'success') {
+        showToast((res && res.message) || 'Could not load roster for filtering', 'error');
+        if (_stuAdvPanelOpen) _stuAdvRenderPanel();
+        return;
+      }
+      _stuAdvAllRows = res.rows || [];
+      _stuUpdateKnownHeaders(_stuAdvAllRows);
+      if (_stuAdvPanelOpen) _stuAdvRenderPanel();
+    });
+  }
+  function _stuAdvRefreshRoster() {
+    _stuAdvAllRows = null;
+    _stuAdvLoadAllIfNeeded().then(() => { _stuAdvRenderPanel(); _stuRenderCurrent(); });
+  }
+  function _stuInferFieldType(field) {
+    if (!_stuAdvAllRows || !_stuAdvAllRows.length) return 'text';
+    let seen = 0, numOk = 0, dateOk = 0;
+    for (const r of _stuAdvAllRows) {
+      const v = r[field];
+      if (v === null || v === undefined || v === '') continue;
+      seen++;
+      const s = String(v).trim();
+      if (/^-?\d+(\.\d+)?$/.test(s)) numOk++;
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) dateOk++;
+      if (seen >= 200) break;
+    }
+    if (!seen) return 'text';
+    if (numOk === seen) return 'number';
+    if (dateOk === seen) return 'date';
+    return 'text';
+  }
+  function _stuFieldDistinctValues(field, cap) {
+    cap = cap || 40;
+    if (!_stuAdvAllRows) return null;
+    const set = new Set();
+    for (const r of _stuAdvAllRows) {
+      const v = r[field];
+      if (v === null || v === undefined || v === '') continue;
+      set.add(String(v));
+      if (set.size > cap) return null;
+    }
+    return [...set].sort();
+  }
+  const STU_OP_LABELS = {
+    equals: 'Equals', not_equals: 'Not equals', contains: 'Contains', not_contains: 'Does not contain',
+    starts_with: 'Starts with', ends_with: 'Ends with',
+    gt: '>', gte: '≥', lt: '<', lte: '≤', between: 'Between',
+    date_on: 'On date', date_before: 'Before', date_after: 'After', date_between: 'Between',
+    has_value: 'Has value', no_value: 'Has no value', is_any_of: 'Is any of',
+  };
+  function _stuOperatorsForType(type) {
+    if (type === 'number') return ['equals', 'not_equals', 'gt', 'gte', 'lt', 'lte', 'between', 'has_value', 'no_value'];
+    if (type === 'date') return ['date_on', 'date_before', 'date_after', 'date_between', 'has_value', 'no_value'];
+    return ['equals', 'not_equals', 'contains', 'not_contains', 'starts_with', 'ends_with', 'has_value', 'no_value'];
+  }
+  function _stuOperatorsForField(field, type) {
+    const ops = _stuOperatorsForType(type).slice();
+    const distinct = _stuFieldDistinctValues(field);
+    if (distinct && distinct.length) ops.splice(ops.length - 2, 0, 'is_any_of');
+    return ops;
+  }
+  function _stuValEmpty(v) { return v === null || v === undefined || String(v).trim() === ''; }
+  function _stuAdvMatchCondition(row, cond) {
+    const v = row[cond.field];
+    if (cond.operator === 'has_value') return !_stuValEmpty(v);
+    if (cond.operator === 'no_value') return _stuValEmpty(v);
+    if (cond.operator === 'is_any_of') return !_stuValEmpty(v) && (cond.values || []).map(String).includes(String(v));
+    if (_stuValEmpty(v)) return false; // every remaining operator needs a real row value to compare against
+    const type = cond.type || 'text';
+    if (type === 'number') {
+      const n = parseFloat(v), a = parseFloat(cond.value), b = parseFloat(cond.value2);
+      if (isNaN(n)) return false;
+      if (cond.operator === 'equals') return !isNaN(a) && n === a;
+      if (cond.operator === 'not_equals') return isNaN(a) || n !== a;
+      if (cond.operator === 'gt') return !isNaN(a) && n > a;
+      if (cond.operator === 'gte') return !isNaN(a) && n >= a;
+      if (cond.operator === 'lt') return !isNaN(a) && n < a;
+      if (cond.operator === 'lte') return !isNaN(a) && n <= a;
+      if (cond.operator === 'between') return !isNaN(a) && !isNaN(b) && n >= Math.min(a, b) && n <= Math.max(a, b);
+      return false;
+    }
+    if (type === 'date') {
+      const d = Date.parse(v), a = Date.parse(cond.value), b = Date.parse(cond.value2);
+      if (isNaN(d)) return false;
+      if (cond.operator === 'date_on') return !isNaN(a) && new Date(d).toDateString() === new Date(a).toDateString();
+      if (cond.operator === 'date_before') return !isNaN(a) && d < a;
+      if (cond.operator === 'date_after') return !isNaN(a) && d > a;
+      if (cond.operator === 'date_between') return !isNaN(a) && !isNaN(b) && d >= Math.min(a, b) && d <= Math.max(a, b);
+      return false;
+    }
+    const s = String(v).toLowerCase(), q = String(cond.value || '').toLowerCase();
+    if (cond.operator === 'equals') return s === q;
+    if (cond.operator === 'not_equals') return s !== q;
+    if (cond.operator === 'contains') return s.includes(q);
+    if (cond.operator === 'not_contains') return !s.includes(q);
+    if (cond.operator === 'starts_with') return s.startsWith(q);
+    if (cond.operator === 'ends_with') return s.endsWith(q);
+    return false;
+  }
+  function _stuAdvMatchGroup(row, group) {
+    if (!group.conditions.length) return null; // no constraint -- skipped at the row level
+    let result = null;
+    group.conditions.forEach((c, i) => {
+      const m = _stuAdvMatchCondition(row, c);
+      result = i === 0 ? m : (c.joiner === 'OR' ? (result || m) : (result && m));
+    });
+    return result;
+  }
+  function _stuAdvMatchRow(row) {
+    let result = null;
+    _stuAdvGroups.forEach(g => {
+      const m = _stuAdvMatchGroup(row, g);
+      if (m === null) return;
+      result = result === null ? m : (g.joiner === 'OR' ? (result || m) : (result && m));
+    });
+    return result === null ? true : result;
+  }
+  function _stuAdvFilteredRows() { return _stuAdvAllRows ? _stuAdvAllRows.filter(_stuAdvMatchRow) : []; }
+
+  function _stuAdvTogglePanel() {
+    _stuAdvPanelOpen = !_stuAdvPanelOpen;
+    const panel = document.getElementById('stuAdvFilterPanel');
+    if (!panel) return;
+    panel.classList.toggle('hidden', !_stuAdvPanelOpen);
+    if (_stuAdvPanelOpen) _stuAdvLoadAllIfNeeded().then(() => _stuAdvRenderPanel());
+  }
+  function _stuAdvFieldOptions(selected) {
+    return (_stuKnownHeaders || []).map(h => `<option value="${h}" ${h === selected ? 'selected' : ''}>${h.replace(/_/g,' ')}</option>`).join('');
+  }
+  function _stuAdvOperatorOptions(field, type, selected) {
+    return _stuOperatorsForField(field, type).map(o => `<option value="${o}" ${o === selected ? 'selected' : ''}>${STU_OP_LABELS[o]}</option>`).join('');
+  }
+  function _stuAdvValueControlHtml(gi, ci, cond) {
+    const inputType = cond.type === 'number' ? 'number' : cond.type === 'date' ? 'date' : 'text';
+    if (cond.operator === 'has_value' || cond.operator === 'no_value') return '';
+    if (cond.operator === 'is_any_of') {
+      const distinct = _stuFieldDistinctValues(cond.field) || [];
+      return `<div class="flex flex-wrap gap-1 mt-1.5">` + distinct.map(v => {
+        const on = (cond.values || []).includes(v);
+        return `<button type="button" onclick="_stuAdvToggleChipValue(${gi},${ci},'${String(v).replace(/'/g,"\\'")}')" class="px-2 py-1 rounded-full text-[10px] font-black border ${on ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-200'}">${v}</button>`;
+      }).join('') + `</div>`;
+    }
+    if (cond.operator === 'between' || cond.operator === 'date_between') {
+      return `<div class="flex items-center gap-1.5 mt-1.5">
+        <input type="${inputType}" data-filter-ref="${gi}:${ci}:value" value="${cond.value || ''}" placeholder="From" class="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+        <span class="text-[10px] text-slate-400 font-black">to</span>
+        <input type="${inputType}" data-filter-ref="${gi}:${ci}:value2" value="${cond.value2 || ''}" placeholder="To" class="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+      </div>`;
+    }
+    return `<input type="${inputType}" data-filter-ref="${gi}:${ci}:value" value="${cond.value || ''}" placeholder="Value" class="w-full mt-1.5 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">`;
+  }
+  function _stuAdvConditionRowHtml(gi, ci, cond) {
+    return `
+      <div class="bg-white border border-slate-200 rounded-xl p-2.5">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          ${ci > 0
+            ? `<select onchange="_stuAdvSetJoiner('condition',${gi},${ci},this.value)" class="px-1.5 py-1 bg-slate-100 rounded-lg text-[10px] font-black">
+                <option value="AND" ${cond.joiner === 'AND' ? 'selected' : ''}>AND</option>
+                <option value="OR" ${cond.joiner === 'OR' ? 'selected' : ''}>OR</option>
+              </select>`
+            : `<span class="text-[9px] font-black uppercase text-slate-400" style="min-width:36px">Where</span>`}
+          <select onchange="_stuAdvSetField(${gi},${ci},this.value)" class="flex-1 min-w-[120px] px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold">${_stuAdvFieldOptions(cond.field)}</select>
+          <select onchange="_stuAdvSetOperator(${gi},${ci},this.value)" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold">${_stuAdvOperatorOptions(cond.field, cond.type, cond.operator)}</select>
+          <button onclick="_stuAdvRemoveCondition(${gi},${ci})" class="p-1.5 text-slate-400 hover:text-red-500"><i data-lucide="x" class="h-3.5 w-3.5"></i></button>
+        </div>
+        ${_stuAdvValueControlHtml(gi, ci, cond)}
+      </div>`;
+  }
+  function _stuAdvGroupHtml(gi, group) {
+    return `
+      <div class="border-2 border-dashed border-slate-200 rounded-2xl p-3">
+        ${gi > 0 ? `<div class="flex items-center gap-1.5 mb-2">
+          <select onchange="_stuAdvSetJoiner('group',${gi},0,this.value)" class="px-1.5 py-1 bg-slate-800 text-white rounded-lg text-[10px] font-black">
+            <option value="AND" ${group.joiner === 'AND' ? 'selected' : ''}>AND</option>
+            <option value="OR" ${group.joiner === 'OR' ? 'selected' : ''}>OR</option>
+          </select>
+          <span class="text-[9px] font-black uppercase text-slate-400">group</span>
+          <button onclick="_stuAdvRemoveGroup(${gi})" class="ml-auto p-1 text-slate-400 hover:text-red-500"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button>
+        </div>` : ''}
+        <div class="space-y-2">${group.conditions.map((c, ci) => _stuAdvConditionRowHtml(gi, ci, c)).join('') || '<p class="text-[11px] text-slate-400 font-bold">No conditions yet.</p>'}</div>
+        <button onclick="_stuAdvAddCondition(${gi})" class="mt-2 text-[10px] font-black text-blue-600 uppercase tracking-widest flex items-center gap-1"><i data-lucide="plus" class="h-3 w-3"></i>Add condition</button>
+      </div>`;
+  }
+  function _stuAdvRenderPanel() {
+    const host = document.getElementById('stuAdvFilterPanel');
+    if (!host) return;
+    if (_stuAdvLoading) { host.innerHTML = '<p class="text-xs font-bold text-slate-400">Loading roster for filtering…</p>'; return; }
+    if (!_stuAdvAllRows) { host.innerHTML = '<p class="text-xs font-bold text-slate-400">Could not load roster. <button onclick="_stuAdvLoadAllIfNeeded().then(()=>_stuAdvRenderPanel())" class="text-blue-600 underline">Retry</button></p>'; return; }
+    host.innerHTML = `
+      <div class="flex items-center justify-between mb-3">
+        <p class="font-black text-slate-800 text-xs uppercase tracking-widest">Advanced Filters</p>
+        <div class="flex items-center gap-3">
+          <button onclick="_stuAdvRefreshRoster()" class="text-[10px] font-black text-slate-400 hover:text-slate-600 uppercase flex items-center gap-1"><i data-lucide="refresh-cw" class="h-3 w-3"></i>Refresh roster</button>
+          <button onclick="_stuAdvClearAll()" class="text-[10px] font-black text-red-500 uppercase">Clear all</button>
+        </div>
+      </div>
+      <div class="space-y-2">${_stuAdvGroups.map((g, gi) => _stuAdvGroupHtml(gi, g)).join('')}</div>
+      <div class="flex items-center justify-between mt-3">
+        <button onclick="_stuAdvAddGroup()" class="text-[10px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-1"><i data-lucide="plus" class="h-3 w-3"></i>Add condition group</button>
+        <button onclick="_stuAdvApply()" class="px-4 py-2 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Apply</button>
+      </div>`;
+    lucide.createIcons();
+  }
+  function _stuAdvAddGroup() { _stuAdvGroups.push(_stuNewAdvGroup()); _stuAdvAddCondition(_stuAdvGroups.length - 1); }
+  function _stuAdvRemoveGroup(gi) {
+    _stuAdvGroups.splice(gi, 1);
+    if (!_stuAdvGroups.length) _stuAdvGroups.push(_stuNewAdvGroup());
+    _stuAdvRenderPanel();
+    _stuAdvUpdateBadgeAndRender();
+  }
+  function _stuAdvAddCondition(gi) {
+    const field = (_stuKnownHeaders || [])[0] || '';
+    const type = _stuInferFieldType(field);
+    _stuAdvGroups[gi].conditions.push(_stuNewAdvCondition(field, type));
+    _stuAdvRenderPanel();
+    _stuAdvUpdateBadgeAndRender();
+  }
+  function _stuAdvRemoveCondition(gi, ci) {
+    _stuAdvGroups[gi].conditions.splice(ci, 1);
+    _stuAdvRenderPanel();
+    _stuAdvUpdateBadgeAndRender();
+  }
+  function _stuAdvSetField(gi, ci, field) {
+    const cond = _stuAdvGroups[gi].conditions[ci];
+    cond.field = field;
+    cond.type = _stuInferFieldType(field);
+    cond.operator = _stuOperatorsForType(cond.type)[0];
+    cond.value = ''; cond.value2 = ''; cond.values = [];
+    _stuAdvRenderPanel();
+    _stuAdvUpdateBadgeAndRender();
+  }
+  function _stuAdvSetOperator(gi, ci, op) {
+    const cond = _stuAdvGroups[gi].conditions[ci];
+    cond.operator = op;
+    cond.value = ''; cond.value2 = ''; cond.values = [];
+    _stuAdvRenderPanel();
+    _stuAdvUpdateBadgeAndRender();
+  }
+  function _stuAdvSetJoiner(level, gi, ci, val) {
+    if (level === 'group') _stuAdvGroups[gi].joiner = val;
+    else _stuAdvGroups[gi].conditions[ci].joiner = val;
+    _stuAdvUpdateBadgeAndRender();
+  }
+  function _stuAdvToggleChipValue(gi, ci, value) {
+    const cond = _stuAdvGroups[gi].conditions[ci];
+    const i = (cond.values || []).indexOf(value);
+    if (i === -1) cond.values = [...(cond.values || []), value]; else cond.values.splice(i, 1);
+    _stuAdvRenderPanel();
+    _stuAdvUpdateBadgeAndRender();
+  }
+  function _stuAdvClearAll() {
+    _stuAdvGroups = [_stuNewAdvGroup()];
+    _stuAdvPage = 1;
+    _stuAdvRenderPanel();
+    _stuAdvUpdateBadgeAndRender();
+  }
+  function _stuAdvApply() {
+    // Typed-value inputs (text/number/date, incl. the between/date_between
+    // pairs) aren't wired with oninput -- read every one straight off the
+    // DOM right before filtering, the same fallback _admApplyFilters already
+    // proved necessary for a date/number input's onchange being unreliable
+    // in some Android WebView builds.
+    const host = document.getElementById('stuAdvFilterPanel');
+    if (host) {
+      host.querySelectorAll('[data-filter-ref]').forEach(el => {
+        const [gi, ci, key] = el.getAttribute('data-filter-ref').split(':');
+        const cond = _stuAdvGroups[+gi] && _stuAdvGroups[+gi].conditions[+ci];
+        if (cond) cond[key] = el.value;
+      });
+    }
+    _stuAdvPage = 1;
+    _stuAdvUpdateBadgeAndRender();
+  }
+  function _stuAdvUpdateBadgeAndRender() {
+    const n = _stuAdvGroups.reduce((sum, g) => sum + g.conditions.length, 0);
+    const badge = document.getElementById('stuAdvBadge');
+    if (badge) { badge.textContent = n || ''; badge.classList.toggle('hidden', !n); }
+    _stuAdvPage = 1;
+    _stuRenderCurrent();
   }
 
   function toggleAllStudentRows(checked) {

@@ -860,7 +860,7 @@ const ADMIN_TAB_ACTIONS = {
   // assignments. get_student_data_headers stays listed under Access too
   // (shared utility read, same precedent as get_staff_directory elsewhere
   // in this file — only needs ONE of its tabs to clear).
-  students: new Set(['get_student_data_headers', 'search_students', 'bulk_update_students', 'create_student', 'preview_rename_student_id_impact']),
+  students: new Set(['get_student_data_headers', 'search_students', 'bulk_update_students', 'create_student', 'preview_rename_student_id_impact', 'get_students_full_for_filter']),
   history: new Set(['search_edit_history', 'list_portal_visits', 'list_student_portal_visits']),
   photo: new Set(['get_student_basic', 'upload_photo']),
   notices: new Set(['get_notices_admin', 'save_notice', 'delete_notice', 'reorder_notices']),
@@ -6458,6 +6458,17 @@ export async function POST(req) {
     const rows = await sb('students_data?limit=1');
     if (!rows?.error && rows.length) return NextResponse.json(Object.keys(rows[0]));
     return NextResponse.json(['student_id', 'student_name', 'class', 'section', 'roll']);
+  }
+  // Full roster, every column — backs the Students screen's Advanced
+  // Filters panel, which needs to build per-column operator lists (and
+  // "is any of" chip values) from the REAL data rather than a fixed field
+  // list, then filter entirely client-side. Admin-only (not in
+  // VIEWER_SAFE_ACTIONS) since an all-column, all-row dump bypasses the
+  // field/row restrictions a category-viewer grant is supposed to enforce.
+  if (action === 'get_students_full_for_filter') {
+    const rows = await sbAllRows('students_data?select=*');
+    if (rows?.error) return NextResponse.json({ result: 'error', message: rows.error });
+    return NextResponse.json({ result: 'success', rows });
   }
 
   // ── Search / bulk-update / category download — editor (full-admin) path.

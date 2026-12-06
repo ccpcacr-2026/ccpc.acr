@@ -226,6 +226,12 @@ const RESERVED = [
   '_saCtUpdateDraftBase','_saCtUpdateDraftExtra','_saCtAddCombo','_saCtRemoveCombo','_saCtSaveAssignment',
   'searchStudentsAdmin','toggleAllStudentRows','updateStuSelectedCount',
   'openBulkEditModal','submitBulkEdit','downloadByCategoryAdmin',
+  // Students screen: Advanced Filters (AND/OR condition groups, per-field
+  // operators incl. has/no-value + is-any-of) and the Columns picker.
+  '_stuAdvTogglePanel','_stuAdvAddGroup','_stuAdvRemoveGroup','_stuAdvAddCondition','_stuAdvRemoveCondition',
+  '_stuAdvSetField','_stuAdvSetOperator','_stuAdvSetJoiner','_stuAdvToggleChipValue','_stuAdvClearAll',
+  '_stuAdvApply','_stuAdvRefreshRoster','_stuAdvLoadAllIfNeeded','_stuAdvPrevPage','_stuAdvNextPage',
+  '_stuColPickerToggle','_stuColSetVisible','_stuColSelectAll','_stuColSelectNone','_stuAdvRenderPanel',
   // Fees tab native port
   'loadAdminFeesView','switchFeesTab','openFeeTypeEditor','saveFeeTypeFromEditor',
   'deleteFeeType','saveFeeStructure','deleteFeeStructure','generateClasswiseFees',
