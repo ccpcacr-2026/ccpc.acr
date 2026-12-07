@@ -611,8 +611,8 @@ async function groupFormRuleAppliesToTeacher(rule, teacherUserId) {
 // re-derives everything server-side, same as get_group_form_roster_for_rule.
 async function _isAuthorizedForGroupFormTeam(team, actorId, requireReviewerAdmin) {
   const roles = await _getUserRoles(actorId);
-  const matrix = await _getAdminTabVisibility();
-  if (_isSuperAdmin(actorId) || _isTabAllowed('group_forms', roles, matrix)) return true;
+  const [matrix, userGrants] = await Promise.all([_getAdminTabVisibility(), _getAdminTabUserGrants()]);
+  if (_isSuperAdmin(actorId) || _isTabAllowed('group_forms', roles, matrix, actorId, userGrants)) return true;
 
   const formRows = await sb(`group_forms?id=eq.${encodeURIComponent(team.group_form_id)}`);
   const form = (!formRows?.error && formRows[0]) ? formRows[0] : null;
@@ -928,10 +928,24 @@ async function _getAdminTabVisibility() {
   return rows[0].value || {};
 }
 
-function _isTabAllowed(tabKey, roles, matrix) {
+// Per-person tab grants — additive to the role matrix above, same storage
+// idiom (teacher_staff.system_settings, key 'admin_tab_user_grants'), shaped
+// { tabKey: [user_id, ...] } so an Admin can hand one specific teacher the
+// Students tab (or any other) without opening it to their whole role.
+async function _getAdminTabUserGrants() {
+  const rows = await sbTeacher(`system_settings?key=eq.admin_tab_user_grants&select=value`);
+  if (rows?.error || !Array.isArray(rows) || !rows.length) return {};
+  return rows[0].value || {};
+}
+
+function _isTabAllowed(tabKey, roles, matrix, userId, userGrants) {
   if (roles.includes('Admin')) return true;
   const allowed = (matrix && matrix[tabKey]) || ADMIN_TAB_DEFAULTS[tabKey] || [];
-  return allowed.some(r => roles.includes(r));
+  if (allowed.some(r => roles.includes(r))) return true;
+  if (userId && userGrants && Array.isArray(userGrants[tabKey])) {
+    return userGrants[tabKey].includes(String(userId));
+  }
+  return false;
 }
 
 // ── Field-level access (viewers) ─────────────────────────────────────────
@@ -1190,9 +1204,11 @@ export async function POST(req) {
   // Admin-only via get_admin_tab_visibility above).
   if (action === 'get_my_tab_access') {
     const roles = await _getUserRoles(user_id);
-    if (!roles.length) return NextResponse.json({ result: 'success', tabs: [] });
+    const userGrants = await _getAdminTabUserGrants();
+    const hasAnyUserGrant = Object.values(userGrants).some(list => Array.isArray(list) && list.includes(String(user_id)));
+    if (!roles.length && !hasAnyUserGrant) return NextResponse.json({ result: 'success', tabs: [] });
     const matrix = await _getAdminTabVisibility();
-    let tabs = Object.keys(ADMIN_TAB_ACTIONS).filter(tab => _isTabAllowed(tab, roles, matrix));
+    let tabs = Object.keys(ADMIN_TAB_ACTIONS).filter(tab => _isTabAllowed(tab, roles, matrix, user_id, userGrants));
     // Super-Admin-only tabs never come back for anyone else, regardless of
     // what the (Admin-editable) matrix says — see SUPER_ADMIN_ONLY_TABS.
     if (!_isSuperAdmin(user_id)) tabs = tabs.filter(tab => !SUPER_ADMIN_ONLY_TABS.has(tab));
@@ -1285,8 +1301,8 @@ export async function POST(req) {
     isAdmin = true;
   } else if (tabKeys.length) {
     const roles = await _getUserRoles(user_id);
-    const matrix = await _getAdminTabVisibility();
-    isAdmin = _isSuperAdmin(user_id) || tabKeys.some(tk => _isTabAllowed(tk, roles, matrix));
+    const [matrix, userGrants] = await Promise.all([_getAdminTabVisibility(), _getAdminTabUserGrants()]);
+    isAdmin = _isSuperAdmin(user_id) || tabKeys.some(tk => _isTabAllowed(tk, roles, matrix, user_id, userGrants));
     if (!isAdmin && !VIEWER_SAFE_ACTIONS.has(action)) {
       return NextResponse.json({ result: 'error', message: 'This module requires additional permissions.' }, { status: 403 });
     }
@@ -3109,6 +3125,40 @@ export async function POST(req) {
       body: JSON.stringify({ key: 'admin_tab_visibility', value: clean }),
     });
     if (!upRes.ok) return NextResponse.json({ result: 'error', message: await upRes.text() });
+    return NextResponse.json({ result: 'success', matrix: clean });
+  }
+
+  // Per-person tab grants — same Admin-only wall as the role matrix above,
+  // additive to it (a grant only ever adds a tab for one specific user_id,
+  // never removes what their role already gives them).
+  if (action === 'get_admin_tab_user_grants' || action === 'save_admin_tab_user_grants') {
+    const roles = await _getUserRoles(user_id);
+    if (!roles.includes('Admin')) {
+      return NextResponse.json({ result: 'error', message: 'Only Admin can view or change per-person tab access.' }, { status: 403 });
+    }
+    if (action === 'get_admin_tab_user_grants') {
+      const matrix = await _getAdminTabUserGrants();
+      return NextResponse.json({ result: 'success', tabs: Object.keys(ADMIN_TAB_ACTIONS), matrix });
+    }
+    const { matrix } = payload;
+    const clean = {};
+    Object.keys(ADMIN_TAB_ACTIONS).forEach(tab => {
+      const userList = Array.isArray(matrix?.[tab]) ? matrix[tab].filter(u => typeof u === 'string' && u) : [];
+      clean[tab] = [...new Set(userList)];
+    });
+    const upUserRes = await fetch(`${SB_URL}/rest/v1/system_settings?on_conflict=key`, {
+      method: 'POST',
+      headers: {
+        apikey: SB_KEY,
+        Authorization: `Bearer ${SB_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal',
+        'Accept-Profile': 'teacher_staff',
+        'Content-Profile': 'teacher_staff',
+      },
+      body: JSON.stringify({ key: 'admin_tab_user_grants', value: clean }),
+    });
+    if (!upUserRes.ok) return NextResponse.json({ result: 'error', message: await upUserRes.text() });
     return NextResponse.json({ result: 'success', matrix: clean });
   }
 

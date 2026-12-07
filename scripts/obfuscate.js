@@ -222,7 +222,7 @@ const RESERVED = [
   // Unified Staff Access & Roles panel (Field Category + Class-Wide + Class
   // Teacher, one shared staff picker)
   'filterStaffAccess','selectStaffAccessUser','_syncSaCatEditCheckbox','_toggleSaCatScope',
-  'saveSaFieldCategories','_toggleAllSaCwa','saveSaClassWideAccess',
+  'saveSaFieldCategories','_toggleAllSaCwa','saveSaClassWideAccess','saveSaTabAccess',
   '_saCtUpdateDraftBase','_saCtUpdateDraftExtra','_saCtAddCombo','_saCtRemoveCombo','_saCtSaveAssignment',
   'searchStudentsAdmin','toggleAllStudentRows','updateStuSelectedCount',
   'openBulkEditModal','submitBulkEdit','downloadByCategoryAdmin',

@@ -12002,6 +12002,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   };
   const TAB_ACCESS_ROLES = ['Student Portal Admin', 'HR', 'Principal', 'VP', 'Teacher', 'Staff', 'Class Teacher'];
   let _tabAccessDefaults = {}, _tabAccessMatrix = {};
+  // Per-person tab grants (additive to the role matrix above) -- lets an
+  // Admin hand ONE specific teacher a tab (e.g. Students) without opening
+  // it to everyone who shares their role. { tabKey: [user_id, ...] }.
+  let _tabUserGrantsMatrix = {};
   let _fieldCategories = [];
   let _fieldGrants = {};
   // Advanced Filters (Students screen): full roster, every column, loaded
@@ -12294,7 +12298,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _adminFetch('get_class_teacher_assignments', {}),
       _adminFetch('get_class_sections', {}),
       _adminFetch('get_scope_column_values', {}),
-    ]).then(([staff, fieldGrantsRes, cwaGrantsRes, ctRes, sections, scopeRes]) => {
+      _adminFetch('get_admin_tab_user_grants', {}),
+    ]).then(([staff, fieldGrantsRes, cwaGrantsRes, ctRes, sections, scopeRes, tabGrantsRes]) => {
       _saStaff = Array.isArray(staff) ? staff.slice().sort((a, b) => (a.full_name || a.user_id).localeCompare(b.full_name || b.user_id)) : [];
       _fieldGrants = {};
       ((fieldGrantsRes && fieldGrantsRes.grants) || []).forEach(g => { _fieldGrants[g.user_id] = g.categories || []; });
@@ -12303,6 +12308,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _ctAssignments = (ctRes && ctRes.result === 'success') ? (ctRes.assignments || []) : [];
       _cwaClassSections = Array.isArray(sections) ? sections : [];
       _scopeColumnValues = (scopeRes && scopeRes.result === 'success' && scopeRes.values) || {};
+      _tabUserGrantsMatrix = (tabGrantsRes && tabGrantsRes.result === 'success' && tabGrantsRes.matrix) || {};
       renderStaffAccessList();
       renderStaffAccessDetail();
     }).catch(() => {
@@ -12316,11 +12322,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!list) return;
     if (!_saStaff.length) { list.innerHTML = '<div class="text-xs text-slate-400 font-bold p-2">No staff accounts found.</div>'; return; }
     const ctByUser = _ctAssignmentsByUser();
+    const tabsGrantedTo = (uid) => Object.keys(_tabUserGrantsMatrix).filter(tab => (_tabUserGrantsMatrix[tab] || []).includes(uid));
     // Granted staff float to the top (still alphabetical within each group)
     // so "who already has access" is answerable at a glance without
     // scrolling the whole directory hunting for badges.
     const withAccessFlag = _saStaff.map(u => {
-      const hasAccess = (_fieldGrants[u.user_id] || []).length > 0 || (_cwaGrants[u.user_id] || []).length > 0 || (ctByUser[u.user_id] || []).length > 0;
+      const hasAccess = (_fieldGrants[u.user_id] || []).length > 0 || (_cwaGrants[u.user_id] || []).length > 0 || (ctByUser[u.user_id] || []).length > 0 || tabsGrantedTo(u.user_id).length > 0;
       return { u, hasAccess };
     });
     withAccessFlag.sort((a, b) => (b.hasAccess - a.hasAccess));
@@ -12345,10 +12352,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const catCount = (_fieldGrants[u.user_id] || []).length;
       const cwaNames = (_cwaGrants[u.user_id] || []).map(classLabel);
       const ctNames = (ctByUser[u.user_id] || []).map(_ctComboLabel);
+      const tabNames = tabsGrantedTo(u.user_id).map(t => TAB_ACCESS_LABELS[t] || t);
       const badges = [
         catCount ? `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-black shrink-0 ${selected ? 'bg-white text-blue-600' : 'bg-blue-100 text-blue-600'}">${catCount} cat</span>` : '',
         pillList(cwaNames, 'bg-emerald-100 text-emerald-600', 'bg-white text-emerald-600', selected, 3),
         pillList(ctNames, 'bg-amber-100 text-amber-600', 'bg-white text-amber-600', selected, 3),
+        pillList(tabNames, 'bg-violet-100 text-violet-600', 'bg-white text-violet-600', selected, 3),
       ].filter(Boolean).join(' ');
       return `<div class="sa-staff-row py-1.5 px-2.5 rounded-lg mb-1 cursor-pointer ${selected ? 'bg-blue-600 text-white' : 'hover:bg-slate-50'}" data-uid="${u.user_id}" data-has-access="${hasAccess ? '1' : '0'}" data-search="${search.replace(/"/g, '&quot;')}" onclick="selectStaffAccessUser(this.dataset.uid)">
         <div class="flex items-center gap-2.5">
@@ -12455,6 +12464,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       </div>`;
     }).join('');
 
+    // ── Admin Tab Access (per-person, additive to role matrix) ──
+    const tabGrantHtml = Object.keys(TAB_ACCESS_LABELS).map(tab => {
+      const isGranted = (_tabUserGrantsMatrix[tab] || []).includes(uid);
+      return `<label class="flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-bold cursor-pointer ${isGranted ? 'bg-violet-50 border-violet-200' : ''}">
+        <input type="checkbox" class="sa-tab-check" value="${tab}" ${isGranted ? 'checked' : ''}>${TAB_ACCESS_LABELS[tab]}
+      </label>`;
+    }).join('');
+
     // ── Class Teacher combo builder ──
     const d = _saCtDraft;
     const classes = [...new Set(_ctSectionRows.map(r => r.class))].sort();
@@ -12505,6 +12522,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         </div>
         <div class="flex flex-col gap-1 mb-2" style="max-height:220px;overflow-y:auto">${cwaHtml}</div>
         <button onclick="saveSaClassWideAccess()" class="w-full px-4 py-2 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Save Class-Wide Access</button>
+      </div>
+
+      <div class="mb-5 pb-5 border-b border-slate-100">
+        <p class="text-xs font-black text-slate-700 mb-2 flex items-center gap-1.5"><i data-lucide="toggle-right" class="h-3.5 w-3.5 text-blue-600"></i>Admin Tab Access (this person only)</p>
+        <p class="text-[10px] text-slate-400 font-bold mb-2">Opens one of the admin-console tabs (e.g. Students) for THIS person specifically, on top of whatever their role already grants everyone — doesn't change the role matrix in the card above.</p>
+        <div class="flex flex-wrap gap-1.5 mb-2">${tabGrantHtml}</div>
+        <button onclick="saveSaTabAccess()" class="w-full px-4 py-2 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Save Admin Tab Access</button>
       </div>
 
       <div>
@@ -12596,6 +12620,28 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         showToast(`${res.count} class-section${res.count === 1 ? '' : 's'} granted`);
       } else showToast((res && res.message) || 'Save failed', 'error');
     });
+  }
+
+  function saveSaTabAccess() {
+    if (!_saSelectedUser) return;
+    const uid = _saSelectedUser;
+    const checked = new Set(Array.from(document.querySelectorAll('.sa-tab-check:checked')).map(c => c.value));
+    const next = JSON.parse(JSON.stringify(_tabUserGrantsMatrix || {}));
+    Object.keys(TAB_ACCESS_LABELS).forEach(tab => {
+      const list = next[tab] || [];
+      const has = list.includes(uid);
+      const shouldHave = checked.has(tab);
+      if (shouldHave && !has) list.push(uid);
+      if (!shouldHave && has) next[tab] = list.filter(u => u !== uid);
+      else next[tab] = list;
+    });
+    _adminFetch('save_admin_tab_user_grants', { matrix: next }).then(res => {
+      if (res && res.result === 'success') {
+        _tabUserGrantsMatrix = res.matrix;
+        renderStaffAccessList();
+        showToast('Admin tab access updated');
+      } else showToast((res && res.message) || 'Save failed', 'error');
+    }).catch(() => showToast('Network error', 'error'));
   }
 
   function _saCtUpdateDraftBase(field, value) {
