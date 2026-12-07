@@ -58727,21 +58727,30 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const customRooms = _admSpRooms.filter(r => _admSpRoomLayouts && _admSpRoomLayouts[String(r.id)]);
     const choices = ['5col_212 (5 Cols, 2+1+2)', '4col_22 (4 Cols, 2+2)', '6col_pairs (6 Cols, 3 Pairs)', '3col_row (3 Cols, Row-wise)']
       .concat(customRooms.slice(0, 6).map(r => `Copy from ${r.room_name}`));
-    const pick = prompt(`Apply common auto-adapting layout to ${ids.length} selected room(s).\nType preset number (1-${choices.length}):\n` + choices.map((c, i) => `${i + 1}. ${c}`).join('\n'), '1');
+    const pick = prompt(`Apply common auto-adapting layout to ${ids.length} selected room(s) -- each room's columns are sized to that room's own allotted seat count, split evenly.\nType preset number (1-${choices.length}):\n` + choices.map((c, i) => `${i + 1}. ${c}`).join('\n'), '1');
     if (pick === null) return;
     const idx = parseInt(pick, 10) - 1;
     if (idx < 0 || idx >= choices.length) { showToast('Invalid choice', 'error'); return; }
     const srcVal = idx === 0 ? 'preset:5col_212' : (idx === 1 ? 'preset:4col_22' : (idx === 2 ? 'preset:6col_pairs' : (idx === 3 ? 'preset:3col_row' : `room:${customRooms[idx - 4].id}`)));
     const baseLayout = _admBuildCommonLayoutFromSource(srcVal, _admSpRooms);
+    // Each selected room keeps the SAME column count/shape (from the chosen
+    // preset/source room) but is sized to that room's own allotted seat
+    // count -- not its full capacity -- so e.g. a 100-cap room with 90
+    // allotted gets its 90 split evenly across the columns instead of 100,
+    // same as the single-room "Auto Allot Equally" button.
+    const cur = _admSpActiveSchedule();
+    const comp = cur ? _admSpCompute(cur) : null;
     ids.forEach(id => {
       const rm = _admSpRooms.find(r => r.id === id);
-      _admSpRoomLayouts[String(id)] = _admSpAdaptLayoutToSeats(baseLayout, (rm && rm.capacity) || 40);
+      const allotted = comp ? (comp.byRoom[id] || []).length : 0;
+      const target = allotted || (rm && rm.capacity) || 40;
+      _admSpRoomLayouts[String(id)] = _admSpAdaptLayoutToSeats(baseLayout, target);
     });
     try {
       const res = await _admCandFetch('saveSeatPlanRoomLayouts', { circular_id: _admCandActiveCircularId, room_layouts: _admSpRoomLayouts });
       if (res.error) { showToast(res.error, 'error'); return; }
       _admSpRenderStudio();
-      showToast(`Applied common layout (auto-adapted) to ${ids.length} selected room(s)!`, 'success');
+      showToast(`Applied common layout to ${ids.length} selected room(s), each sized to its own allotted seats!`, 'success');
     } catch (e) { showToast(e.message || 'Failed to save layouts', 'error'); }
   }
 
@@ -60400,7 +60409,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                   <button type="button" onclick="_admSpLayApplyPreset('4col_22')" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-[10px] font-bold">4 Cols (2+2)</button>
                   <button type="button" onclick="_admSpLayApplyPreset('5col_212')" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-[10px] font-bold">5 Cols (2+1+2)</button>
                   <button type="button" onclick="_admSpLayApplyPreset('6col_pairs')" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-[10px] font-bold">6 Cols (3 Pairs)</button>
-                  <button type="button" onclick="_admSpLayAutoFitCapacity(${Math.max(room.capacity, entries.length)})" class="px-2 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-[10px] font-black">Auto-Fit ${Math.max(room.capacity, entries.length)}</button>
+                  <button type="button" onclick="_admSpLayAutoFitCapacity(${entries.length || room.capacity})" class="px-2 py-1 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-[10px] font-black" title="${entries.length ? `Equally distributes the ${entries.length} allotted seat(s) across every column, ignoring the room's unused ${room.capacity - entries.length} spare capacity` : `No one allotted yet — equally distributes the room's full ${room.capacity} capacity`}">Auto Allot Equally (${entries.length || room.capacity})</button>
                 ` : ''}
               </div>
               <div class="flex items-center gap-2 flex-wrap">
