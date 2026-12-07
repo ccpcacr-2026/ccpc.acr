@@ -57565,6 +57565,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _admSpCampusSatLoading = false;
   let _admSpCampusPreviewCam = { rx: 52, rz: -24, scale: 0.88 };
   let _admSpCampusDrag = null;
+  // Reception Plan -- exam-day field reception (play-card lines grouping
+  // rooms, received by that line's teacher, handed back to guardians by the
+  // same line) -- genuinely per-circular, unlike the shared _admSpCampusMap
+  // above, so it's kept as its own array/flag rather than living inside it.
+  let _admSpReceptionLines = []; // [{id,label,entrance_label,room_ids:[],x,y,w,h}]
+  let _admSpReceptionPublished = false;
+  let _admSpReceptionDirty = false;
+  let _admSpRlSelectedId = null;
   let _admSpCustomCols = [];
   let _admSpScanOptions = [];
   let _admSpSmsConfig = { api_key: '', sender_id: '8809617611050', has_api_key: false };
@@ -57874,6 +57882,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _admSpCampusDirty = false;
       if (!_admSpCampusSelectedId || (!_admSpCampusMap.buildings.some(b => b.id === _admSpCampusSelectedId) && _admSpCampusSelectedId !== '__gate__')) {
         _admSpCampusSelectedId = (_admSpCampusMap.buildings[0] && _admSpCampusMap.buildings[0].id) || '__gate__';
+      }
+      _admSpReceptionLines = (res.reception_plan && Array.isArray(res.reception_plan.lines)) ? res.reception_plan.lines : [];
+      _admSpReceptionPublished = !!(res.reception_plan && res.reception_plan.published);
+      _admSpReceptionDirty = false;
+      if (!_admSpRlSelectedId || !_admSpReceptionLines.some(l => l.id === _admSpRlSelectedId)) {
+        _admSpRlSelectedId = (_admSpReceptionLines[0] && _admSpReceptionLines[0].id) || null;
       }
       _admSpCustomCols = Array.isArray(res.custom_columns) ? res.custom_columns : [];
       _admSpScanOptions = Array.isArray(res.scan_options) ? res.scan_options : [];
@@ -59440,6 +59454,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       bodyHtml = _admSpRenderLayoutDesignerHtml(sched, comp);
     } else if (_admSpActiveSubView === 'campus') {
       bodyHtml = _admSpRenderCampusDesignerHtml(sched, comp);
+    } else if (_admSpActiveSubView === 'reception') {
+      bodyHtml = _admSpRenderReceptionPlanHtml(sched, comp);
     } else if (_admSpActiveSubView === 'sms') {
       bodyHtml = _admSpRenderSmsPanelHtml(sched, comp);
     }
@@ -59537,6 +59553,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <button type="button" onclick="_admSpSetSubView('planner')" class="px-3 py-1.5 rounded-lg text-[11px] font-black transition-all ${_admSpActiveSubView === 'planner' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}">Live Planner</button>
             <button type="button" onclick="_admSpSetSubView('layout')" class="px-3 py-1.5 rounded-lg text-[11px] font-black transition-all ${_admSpActiveSubView === 'layout' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}">🪑 Room Layout</button>
             <button type="button" onclick="_admSpSetSubView('campus')" class="px-3 py-1.5 rounded-lg text-[11px] font-black transition-all ${_admSpActiveSubView === 'campus' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}">🗺️ 3D Campus Map</button>
+            <button type="button" onclick="_admSpSetSubView('reception')" class="px-3 py-1.5 rounded-lg text-[11px] font-black transition-all ${_admSpActiveSubView === 'reception' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}">🎟️ Reception Plan${_admSpReceptionPublished ? ' <span class="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[9px]">Live</span>' : ''}</button>
             <button type="button" onclick="_admSpSetSubView('outputs')" class="px-3 py-1.5 rounded-lg text-[11px] font-black transition-all ${_admSpActiveSubView === 'outputs' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}">Print Sheets &amp; Excel</button>
             <button type="button" onclick="_admSpSetSubView('sms')" class="px-3 py-1.5 rounded-lg text-[11px] font-black transition-all ${_admSpActiveSubView === 'sms' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'}">Bulk SMS <span class="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[9px]">${smsSentCount}/${seatedCount}</span></button>
           </div>
@@ -61921,6 +61938,261 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _admSpRenderStudio();
       showToast('3D Campus Map, Roads & Building Photos saved globally! All /seat links updated.', 'success');
     } catch (e) { showToast(e.message || 'Failed to save campus map', 'error'); }
+  }
+
+  // ── Reception Plan -- exam-day field layout (play-card lines grouping
+  // rooms, received by that line's teacher, handed back to guardians by the
+  // same line/entrance after the exam). Per-circular (unlike the shared
+  // Campus Map above), published separately via a one-click toggle to a
+  // public, no-login poster at /field-layout/<circularId>. Reuses the same
+  // ground_image background + gate marker as the Campus Map (read-only here)
+  // and the same 640x390 drag/resize coordinate convention. ─────────────────
+  function _admSpRlLineCounts(line, comp) {
+    const roomIds = Array.isArray(line.room_ids) ? line.room_ids : [];
+    const assigned = roomIds.reduce((s, rid) => s + ((comp.byRoom[rid] || []).length), 0);
+    const capacity = roomIds.reduce((s, rid) => {
+      const r = _admSpRooms.find(x => x.id === rid);
+      return s + (r ? (parseInt(r.capacity, 10) || 0) : 0);
+    }, 0);
+    return { assigned, capacity };
+  }
+  function _admSpRlGetSelected() {
+    return _admSpReceptionLines.find(l => l.id === _admSpRlSelectedId) || null;
+  }
+  function _admSpRenderReceptionPlanHtml(sched, comp) {
+    const cm = _admSpGetCampusMap();
+    const sel = _admSpRlGetSelected();
+    const lineListHtml = _admSpReceptionLines.map(l => {
+      const { assigned, capacity } = _admSpRlLineCounts(l, comp);
+      const isSel = l.id === _admSpRlSelectedId;
+      return `<button type="button" onclick="_admSpRlSelectItem('${_escHtml(l.id)}')" class="w-full text-left px-3 py-2 border-b border-slate-100 text-xs font-black transition-colors ${isSel ? 'bg-emerald-600 text-white' : 'hover:bg-slate-50 text-slate-700'}">
+        🎟️ ${_escHtml(l.label || 'Line')}
+        <div class="text-[10px] font-bold ${isSel ? 'text-emerald-100' : 'text-slate-400'}">${assigned}/${capacity || assigned} · ${_escHtml(l.entrance_label || 'No entrance set')}</div>
+      </button>`;
+    }).join('');
+    const markersHtml = _admSpReceptionLines.map(l => {
+      const { assigned, capacity } = _admSpRlLineCounts(l, comp);
+      const isSel = l.id === _admSpRlSelectedId;
+      return `<div onmousedown="_admSpRlStartDrag(event,'${_escHtml(l.id)}')" style="position:absolute;left:${l.x}px;top:${l.y}px;width:${l.w}px;height:${l.h}px;cursor:move" class="rounded-xl border-2 flex flex-col items-center justify-center text-center select-none shadow-lg px-2 py-1 ${isSel ? 'border-amber-300 ring-2 ring-amber-300/70 z-30 bg-emerald-700/90' : 'border-emerald-400/70 z-20 bg-emerald-900/80'} text-white">
+        <div class="font-black text-[11px] leading-tight truncate max-w-full">${_escHtml(l.label || 'Line')}</div>
+        ${l.entrance_label ? `<div class="text-[9px] opacity-90 font-bold truncate max-w-full">🚪 ${_escHtml(l.entrance_label)}</div>` : ''}
+        <div class="text-[9px] opacity-80 font-mono">${assigned}/${capacity || assigned}</div>
+        ${(_admSpCanEdit) ? `<div onmousedown="_admSpRlStartResize(event,'${_escHtml(l.id)}')" title="Drag to resize" class="absolute right-0 bottom-0 w-3.5 h-3.5 bg-amber-400 rounded-tl-md rounded-br-lg cursor-nwse-resize"></div>` : ''}
+      </div>`;
+    }).join('');
+    const gateHtml = cm.gate ? `<div style="position:absolute;left:${cm.gate.x}px;top:${cm.gate.y}px;transform:translate(-50%,-50%)" class="px-2.5 py-1 rounded-lg bg-blue-600 border-2 border-blue-300 text-white text-[10px] font-black shadow-lg z-10 whitespace-nowrap pointer-events-none">🏫 ${_escHtml(cm.gate.label || 'MAIN GATE')}</div>` : '';
+
+    const roomChecklistHtml = sel ? _admSpRooms.map(r => {
+      const checked = (sel.room_ids || []).includes(r.id);
+      const takenBy = _admSpReceptionLines.find(l => l.id !== sel.id && (l.room_ids || []).includes(r.id));
+      return `<label class="flex items-center gap-2 px-2 py-1 border border-slate-200 rounded-lg text-xs font-bold cursor-pointer ${checked ? 'bg-emerald-50 border-emerald-300' : ''} ${takenBy ? 'opacity-50' : ''}" title="${takenBy ? `Already in "${_escHtml(takenBy.label)}"` : ''}">
+        <input type="checkbox" ${checked ? 'checked' : ''} ${_admSpCanEdit ? '' : 'disabled'} onchange="_admSpRlToggleRoom('${_escHtml(r.id)}', this.checked)">
+        ${_escHtml(r.room_name)} <span class="text-slate-400">(${r.capacity || 0})</span>${takenBy ? ` <span class="text-amber-600">· ${_escHtml(takenBy.label)}</span>` : ''}
+      </label>`;
+    }).join('') : '';
+
+    const inspectorHtml = sel ? `
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-black text-emerald-700 uppercase">🎟️ Reception Line Settings</span>
+          ${_admSpCanEdit ? `<button type="button" onclick="_admSpRlDeleteSelected()" class="px-2 py-0.5 text-red-600 bg-red-50 hover:bg-red-600 hover:text-white rounded text-[10px] font-black">Delete</button>` : ''}
+        </div>
+        <div>
+          <label class="text-[9px] uppercase font-black text-slate-400">Line / Class Label</label>
+          <input type="text" value="${_escHtml(sel.label || '')}" ${_admSpCanEdit ? '' : 'disabled'} oninput="_admSpRlUpdateSelected('label', this.value)" placeholder="e.g. Class III-BV" class="w-full mt-0.5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold">
+        </div>
+        <div>
+          <label class="text-[9px] uppercase font-black text-slate-400">Entrance Label</label>
+          <input type="text" value="${_escHtml(sel.entrance_label || '')}" ${_admSpCanEdit ? '' : 'disabled'} oninput="_admSpRlUpdateSelected('entrance_label', this.value)" placeholder="e.g. Left Block Entrance" class="w-full mt-0.5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold">
+        </div>
+        <div>
+          <label class="text-[9px] uppercase font-black text-slate-400">Rooms in this line (${(sel.room_ids || []).length})</label>
+          <div class="flex flex-col gap-1 mt-1" style="max-height:220px;overflow-y:auto">${roomChecklistHtml || '<p class="text-[11px] text-slate-400 italic">No rooms yet — set up rooms in Seat Plan first.</p>'}</div>
+        </div>
+      </div>` : '<p class="text-xs text-slate-400 font-bold py-4 text-center">Pick a line on the left, or add a new one.</p>';
+
+    return `
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <div class="xl:col-span-3 bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+          <div class="p-3 bg-slate-50 border-b border-slate-100 flex items-center justify-between gap-2">
+            <h4 class="font-black text-slate-800 text-xs uppercase tracking-wider">Lines (${_admSpReceptionLines.length})</h4>
+            ${_admSpCanEdit ? `<button type="button" onclick="_admSpRlAdd()" class="px-2 py-1 bg-emerald-600 text-white rounded-lg text-[10px] font-black uppercase hover:bg-black">+ Line</button>` : ''}
+          </div>
+          <div>${lineListHtml || '<p class="p-2.5 text-[11px] text-slate-400">No reception lines yet.</p>'}</div>
+          ${_admSpCanEdit ? `<div class="p-2.5 border-t border-slate-100"><button type="button" onclick="_admSpRlAutoArrange()" class="w-full px-2 py-1.5 bg-slate-800 text-white rounded-lg text-[10px] font-black uppercase hover:bg-black">⚡ Auto-Arrange from Rooms</button><p class="text-[9px] text-slate-400 mt-1">Creates one line per room (grouped by building), laid out left-to-right — a starting point you can still drag/edit/regroup.</p></div>` : ''}
+        </div>
+
+        <div class="xl:col-span-9 space-y-4">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4">
+            <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h3 class="font-black text-slate-900 text-base">🎟️ Exam-Day Reception Plan</h3>
+                  ${_admSpReceptionPublished ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-black">🌐 Published</span>' : '<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] font-black">Not published</span>'}
+                  ${_admSpReceptionDirty ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">Unsaved Changes</span>' : ''}
+                </div>
+                <p class="text-[11px] text-slate-400 font-semibold mt-0.5">Drag each line onto the field, assign its rooms, then publish a guardian-facing poster.</p>
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${_admSpReceptionPublished ? `<a href="/field-layout/${_admCandActiveCircularId}" target="_blank" class="px-2.5 py-1.5 border border-emerald-200 text-emerald-700 rounded-xl text-[10px] font-black uppercase hover:bg-emerald-50">Open Public Link</a>` : ''}
+                <button type="button" onclick="_admSpRlPrintPoster()" class="px-2.5 py-1.5 border border-slate-200 text-slate-600 rounded-xl text-[10px] font-black uppercase hover:bg-slate-50">🖨️ Print Poster</button>
+                ${_admSpCanEdit ? `
+                  <button type="button" onclick="_admSpRlTogglePublish()" class="px-3 py-1.5 rounded-xl text-[10px] font-black uppercase transition-all ${_admSpReceptionPublished ? 'bg-amber-500 text-white hover:bg-amber-600' : 'bg-emerald-600 text-white hover:bg-black'}">${_admSpReceptionPublished ? 'Unpublish' : 'Publish'}</button>
+                  <button type="button" onclick="_admSpRlSave()" class="px-4 py-1.5 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black shadow-sm">Save Reception Plan</button>
+                ` : ''}
+              </div>
+            </div>
+            <div class="overflow-x-auto pb-1">
+              <div id="admSpRlCanvas" style="position:relative;width:640px;height:390px;margin:0 auto;background-color:#0f172a;background-image:linear-gradient(to right,rgba(148,163,184,0.12) 1px,transparent 1px),linear-gradient(to bottom,rgba(148,163,184,0.12) 1px,transparent 1px);background-size:20px 20px" class="rounded-2xl border-2 border-slate-700 overflow-hidden shadow-xl select-none">
+                ${cm.ground_image ? `<img src="${_escHtml(cm.ground_image)}" style="${_admSpCmGroundImgStyle(cm)}">` : ''}
+                ${gateHtml}
+                ${markersHtml}
+              </div>
+            </div>
+            <p class="text-center text-[11px] font-bold mt-2 text-slate-400">Drag a line to reposition · drag its amber corner to resize · the background &amp; gate come from the shared 3D Campus Map.</p>
+          </div>
+
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4">${inspectorHtml}</div>
+        </div>
+      </div>`;
+  }
+  function _admSpRlSelectItem(id) {
+    _admSpRlSelectedId = id;
+    _admSpRenderStudio();
+  }
+  function _admSpRlAdd() {
+    if (!_admSpCanEdit) return;
+    const n = _admSpReceptionLines.length + 1;
+    const id = 'rl_' + Date.now().toString(36);
+    _admSpReceptionLines.push({ id, label: `Line ${n}`, entrance_label: '', room_ids: [], x: 40 + (n % 5) * 115, y: 60 + Math.floor(n / 5) * 90, w: 105, h: 70 });
+    _admSpRlSelectedId = id;
+    _admSpReceptionDirty = true;
+    _admSpRenderStudio();
+  }
+  // One line per room, grouped by building when available -- a quick
+  // starting point the admin can still drag/regroup/rename afterward, not a
+  // forced final layout.
+  function _admSpRlAutoArrange() {
+    if (!_admSpCanEdit) return;
+    if (!_admSpRooms.length) { showToast('No rooms found — set up rooms in Seat Plan first', 'error'); return; }
+    const groups = {};
+    _admSpRooms.forEach(r => { const key = r.building || r.room_name; (groups[key] = groups[key] || []).push(r); });
+    const keys = Object.keys(groups);
+    _admSpReceptionLines = keys.map((key, i) => ({
+      id: 'rl_' + Date.now().toString(36) + '_' + i,
+      label: key,
+      entrance_label: '',
+      room_ids: groups[key].map(r => r.id),
+      x: 20 + (i % 5) * 120,
+      y: 60 + Math.floor(i / 5) * 95,
+      w: 110,
+      h: 75,
+    }));
+    _admSpRlSelectedId = (_admSpReceptionLines[0] && _admSpReceptionLines[0].id) || null;
+    _admSpReceptionDirty = true;
+    _admSpRenderStudio();
+    showToast(`Created ${_admSpReceptionLines.length} reception line(s) from rooms`, 'success');
+  }
+  function _admSpRlDeleteSelected() {
+    if (!_admSpCanEdit) return;
+    const idx = _admSpReceptionLines.findIndex(l => l.id === _admSpRlSelectedId);
+    if (idx < 0) return;
+    _admSpReceptionLines.splice(idx, 1);
+    _admSpRlSelectedId = (_admSpReceptionLines[0] && _admSpReceptionLines[0].id) || null;
+    _admSpReceptionDirty = true;
+    _admSpRenderStudio();
+  }
+  function _admSpRlUpdateSelected(prop, val) {
+    if (!_admSpCanEdit) return;
+    const sel = _admSpRlGetSelected();
+    if (!sel) return;
+    sel[prop] = val;
+    _admSpReceptionDirty = true;
+  }
+  function _admSpRlToggleRoom(roomId, checked) {
+    if (!_admSpCanEdit) return;
+    const sel = _admSpRlGetSelected();
+    if (!sel) return;
+    if (!Array.isArray(sel.room_ids)) sel.room_ids = [];
+    const rid = /^\d+$/.test(roomId) ? parseInt(roomId, 10) : roomId;
+    sel.room_ids = sel.room_ids.filter(x => x !== rid);
+    if (checked) sel.room_ids.push(rid);
+    _admSpReceptionDirty = true;
+    _admSpRenderStudio();
+  }
+  function _admSpRlStartDrag(ev, lineId) {
+    if (!_admSpCanEdit) return;
+    ev.stopPropagation();
+    ev.preventDefault();
+    _admSpRlSelectedId = lineId;
+    const target = _admSpReceptionLines.find(l => l.id === lineId);
+    if (!target) return;
+    const startX = ev.clientX, startY = ev.clientY;
+    const origX = Number(target.x) || 0, origY = Number(target.y) || 0;
+    const onMove = (me) => {
+      const dx = me.clientX - startX, dy = me.clientY - startY;
+      target.x = Math.max(4, Math.min(640 - (target.w || 100), Math.round(origX + dx)));
+      target.y = Math.max(4, Math.min(390 - (target.h || 60), Math.round(origY + dy)));
+      _admSpReceptionDirty = true;
+      _admSpRenderStudio();
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      _admSpRenderStudio();
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+  function _admSpRlStartResize(ev, lineId) {
+    if (!_admSpCanEdit) return;
+    ev.stopPropagation();
+    ev.preventDefault();
+    _admSpRlSelectedId = lineId;
+    const target = _admSpReceptionLines.find(l => l.id === lineId);
+    if (!target) return;
+    const startX = ev.clientX, startY = ev.clientY;
+    const origW = Number(target.w) || 105, origH = Number(target.h) || 70;
+    const onMove = (me) => {
+      target.w = Math.max(70, Math.min(640 - target.x, Math.round(origW + (me.clientX - startX))));
+      target.h = Math.max(50, Math.min(390 - target.y, Math.round(origH + (me.clientY - startY))));
+      _admSpReceptionDirty = true;
+      _admSpRenderStudio();
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      _admSpRenderStudio();
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+  async function _admSpRlSave() {
+    if (!_admSpCanEdit) return;
+    try {
+      const res = await _admCandFetch('saveSeatPlanReceptionPlan', {
+        circular_id: _admCandActiveCircularId,
+        lines: _admSpReceptionLines,
+        published: _admSpReceptionPublished,
+      });
+      if (res.error) { showToast(res.error, 'error'); return; }
+      _admSpReceptionDirty = false;
+      _admSpRenderStudio();
+      showToast('Reception Plan saved', 'success');
+    } catch (e) { showToast(e.message || 'Failed to save reception plan', 'error'); }
+  }
+  async function _admSpRlTogglePublish() {
+    if (!_admSpCanEdit) return;
+    _admSpReceptionPublished = !_admSpReceptionPublished;
+    await _admSpRlSave();
+  }
+  function _admSpRlPrintPoster() {
+    const circId = _admCandActiveCircularId;
+    if (!circId) return;
+    if (_admSpReceptionDirty || !_admSpReceptionPublished) {
+      showToast('Save & Publish first so the poster reflects the latest plan', 'info');
+    }
+    window.open(`/field-layout/${circId}`, '_blank');
   }
 
   // ══════════════════════════════════════════════════════════════════════════
