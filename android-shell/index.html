@@ -282,10 +282,37 @@
         if (pendingQrRequest.stream) pendingQrRequest.stream.getTracks().forEach(function (t) { t.stop(); });
         if (pendingQrRequest.overlay && pendingQrRequest.overlay.parentNode) pendingQrRequest.overlay.parentNode.removeChild(pendingQrRequest.overlay);
       }
+      // Decode frames are capped to this many pixels on the longer side.
+      // Several real devices (confirmed via user report) open the live
+      // preview fine but never decode a single frame -- the back camera's
+      // default "environment" stream on those devices comes back at full
+      // sensor resolution (often 3000px+ on the long side) with no
+      // resolution constraint applied, so ctx.drawImage()+getImageData()
+      // on every 200ms tick is doing multi-megapixel work every time; on
+      // slower/older SoCs that one JS-thread call alone can take longer
+      // than the whole scan is given before the user moves the phone,
+      // so jsQR is fed a frame late or never gets a clean decode window
+      // in time. Requesting an 'ideal' resolution in getUserMedia doesn't
+      // guarantee the device honours it, so the frame is also explicitly
+      // downscaled right before decode -- cheap (one small drawImage) and
+      // makes decode time, and therefore reliability, independent of
+      // whatever resolution the camera actually handed back.
+      var QR_DECODE_MAX_DIM = 900;
       function startQrScan(source, origin, requestId) {
         pendingQrRequest = { source: source, origin: origin, requestId: requestId, stream: null, timer: null, overlay: null };
         _ensureJsQR().then(function () {
-          return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          return navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: 'environment',
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+              // Ignored harmlessly on devices/browsers that don't support
+              // it; on the devices that DO, this is what keeps a QR code
+              // held at normal arm's-length distance in focus instead of
+              // whatever fixed/slow-hunting focus the stream defaults to.
+              advanced: [{ focusMode: 'continuous' }]
+            }
+          });
         }).then(function (stream) {
           if (!pendingQrRequest || pendingQrRequest.requestId !== requestId) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
           pendingQrRequest.stream = stream;
@@ -306,13 +333,17 @@
           video.play();
           var canvas = document.createElement('canvas');
           var ctx = canvas.getContext('2d', { willReadFrequently: true });
+          var busy = false;
           pendingQrRequest.timer = setInterval(function () {
-            if (!video.videoWidth) return;
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
+            if (!video.videoWidth || busy) return;
+            busy = true;
+            var scale = Math.min(1, QR_DECODE_MAX_DIM / Math.max(video.videoWidth, video.videoHeight));
+            canvas.width = Math.round(video.videoWidth * scale);
+            canvas.height = Math.round(video.videoHeight * scale);
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            var code = window.jsQR(img.data, img.width, img.height);
+            var code = window.jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
+            busy = false;
             if (code && code.data) {
               var req = pendingQrRequest;
               _qrTeardown();
