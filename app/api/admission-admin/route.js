@@ -681,7 +681,11 @@ export async function POST(req) {
         p_year: String(data.session || new Date().getFullYear()),
         p_class: counterKey,
       });
-      data.index_id   = buildIndexId(indexSettings, data, counter);
+      // Index ID is editable in the admin form -- an admin-typed value here
+      // overrides the auto-generated one (the counter still increments
+      // either way, so the symbol-based counter stays in sync even when an
+      // override is used).
+      if (!data.index_id) data.index_id = buildIndexId(indexSettings, data, counter);
       data.created_at = new Date().toISOString();
       data.status     = data.status || 'Pending';
 

@@ -50076,7 +50076,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         ${_admFBlock('Quota', _admFInput('adm-f-quota', { type: 'select', editable: true, options: ['No','Freedom Fighter'] }))}
         ${_admFBlock('Status', _admFInput('adm-f-status', { type: 'select', editable: true, options: ADM_STATUSES }))}
         ${_admFBlock('Tracking ID (auto)', _admFInput('adm-f-tracking-id', { readonly: true, placeholder: 'Auto on save' }))}
-        ${_admFBlock('Index ID (auto)', _admFInput('adm-f-index-id', { readonly: true, placeholder: 'Auto on save' }))}
+        ${_admFBlock('Index ID', _admFInput('adm-f-index-id', { placeholder: 'Auto on save — or type to override' }))}
       </div></div>`;
     const student = `<div id="adm-s-student" class="hidden bg-white rounded-2xl border border-slate-100 shadow-sm p-5">
       <p class="text-xs font-black text-slate-700 uppercase tracking-widest mb-4">Student Details</p>
@@ -52111,7 +52111,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   /* ─── Form (new/edit application) ───────────────── */
   const ADM_FORM_FIELDS = [
-    'adm-f-session','adm-f-class','adm-f-category','adm-f-version','adm-f-quota','adm-f-status',
+    'adm-f-session','adm-f-class','adm-f-category','adm-f-version','adm-f-quota','adm-f-status','adm-f-index-id',
     'adm-f-name-en','adm-f-name-bn','adm-f-dob','adm-f-blood','adm-f-gender','adm-f-religion','adm-f-birth-reg','adm-f-nationality',
     'adm-f-emergency','adm-f-height','adm-f-last-class','adm-f-last-version','adm-f-last-institute','adm-f-present-address','adm-f-permanent-address','adm-f-co-curricular',
     'adm-f-father-name','adm-f-father-profession','adm-f-father-designation','adm-f-father-education','adm-f-father-contact','adm-f-father-nid','adm-f-father-office','adm-f-father-income',
@@ -52359,7 +52359,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       return;
     }
     const wasExisting = !!_admCurrentId;
-    if (_admCurrentId) { delete data.tracking_id; delete data.index_id; }
+    // Index ID is editable (manual override) -- a non-blank value here is
+    // sent along either way: on a new application it skips auto-generation
+    // server-side, on an existing one it overwrites the stored id. A blank
+    // field means "auto on save" for a new application and "leave it
+    // alone" for an existing one (never silently nulled out).
+    const manualIndexId = (_admV('adm-f-index-id') || '').trim();
+    if (manualIndexId) data.index_id = manualIndexId;
+    if (_admCurrentId) { delete data.tracking_id; }
     try {
       const r = await _admAdminFetch('saveApplication', { id: _admCurrentId, data, circular_id: _admCandActiveCircularId });
       if (r.error) { showToast(r.error, 'error'); return; }
