@@ -36992,8 +36992,16 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { header: 'First ID', get: r => (r && r.first_id) || '', isPhone: false },
     { header: 'Last ID', get: r => (r && r.last_id) || '', isPhone: false },
     { header: 'Source Label', get: r => (r && r.source_label) || '', isPhone: false },
+    // Distinct, comma-joined per-room lists (a room's students can span
+    // several classes/categories/versions, so there's no single value) --
+    // each value already resolved through _admResolveFieldCombine before
+    // dedup, so a Combine Values rule (e.g. Army+Retired Army+Defence ->
+    // Army) collapses duplicates here too, not just on the applicant list.
+    { header: 'Class', get: r => (r && r.class_list) || '', isPhone: false },
+    { header: 'Category', get: r => (r && r.category_list) || '', isPhone: false },
+    { header: 'Version', get: r => (r && r.version_list) || '', isPhone: false },
   ];
-  const _admCoverSampleRow = { room_name: '101', building: 'Main Building', total_count: 32, first_id: '26BA300001', last_id: '26BA300032', source_label: 'Written Copy Top Pages' };
+  const _admCoverSampleRow = { room_name: '101', building: 'Main Building', total_count: 32, first_id: '26BA300001', last_id: '26BA300032', source_label: 'Written Copy Top Pages', class_list: 'Nine, Ten', category_list: 'General, Quota', version_list: 'Bangla' };
 
   const ADM_TOP_PAPER_MAP = {
     a4_p: [210, 297, 'A4 Portrait (210 × 297 mm)'],
@@ -37342,7 +37350,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           border_inset: 8,
           bg_color: '#ffffff',
           elements: [],
+          ...(isCover ? { list_delimiter: ', ' } : {}),
         };
+    if (isCover && _admTopDraft.list_delimiter === undefined) _admTopDraft.list_delimiter = ', ';
     _admTopSelectedElId = _admTopDraft.elements[0]?.id || null;
     _admTopRenderBuilder();
   }
@@ -37714,6 +37724,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             </div>
           </div>
 
+          ${_admTopMode === 'cover' ? `
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
+            <p class="text-[9px] font-black text-slate-400 uppercase" title="Used to join Class/Category/Version when a room has more than one distinct value, e.g. Nine, Ten">List Delimiter (Class/Category/Version)</p>
+            <input id="admTopListDelim" value="${_escHtml(d.list_delimiter ?? ', ')}" oninput="_admTopDraft.list_delimiter=this.value" placeholder="e.g. , " class="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+            <div class="flex gap-1 flex-wrap">
+              ${[[', ', 'Comma'], ['; ', 'Semicolon'], [' / ', 'Slash'], [' | ', 'Pipe'], [' ', 'Space']].map(([v, l]) => `<button type="button" onclick="_admTopSetListDelim('${v}')" class="px-1.5 py-0.5 bg-white hover:bg-indigo-50 border border-slate-200 rounded text-[9px] font-bold text-slate-600">${l}</button>`).join('')}
+            </div>
+          </div>` : ''}
+
           <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
             <p class="text-[9px] font-black text-slate-400 uppercase">Page Border &amp; Background</p>
             <div class="grid grid-cols-6 gap-1">
@@ -37896,6 +37915,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _admTopPaperChange(paperKey) {
     _admTopDraft.paper = paperKey;
     _admTopRenderBuilder();
+  }
+  function _admTopSetListDelim(v) {
+    _admTopDraft.list_delimiter = v;
+    const input = document.getElementById('admTopListDelim');
+    if (input) input.value = v;
   }
   function _admTopMergeSliceModeChange() {
     const m = document.getElementById('admTopMergeSliceMode')?.value;
@@ -38822,8 +38846,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}${_admTopTextCss(el)}">${txt}</div>`;
     }).join('');
   }
-  function _admTopRoomMetaToRow(rm) {
-    return { room_name: rm.name, building: rm.building, total_count: rm.count, first_id: rm.firstId, last_id: rm.lastId, source_label: _admTopSourceLabel || 'Written Copy Top Pages' };
+  function _admTopRoomMetaToRow(rm, delimiter) {
+    const delim = delimiter ?? ', ';
+    const joinDistinct = set => set && set.size ? Array.from(set).sort().join(delim) : '';
+    return {
+      room_name: rm.name, building: rm.building, total_count: rm.count, first_id: rm.firstId, last_id: rm.lastId,
+      source_label: _admTopSourceLabel || 'Written Copy Top Pages',
+      class_list: joinDistinct(rm.classes), category_list: joinDistinct(rm.categories), version_list: joinDistinct(rm.versions),
+    };
   }
   function _admTopRenderCoverPageHtml(coverTpl, roomRow, isLast) {
     const { wPx, hPx } = _admTopPaperPx(coverTpl.paper);
@@ -38858,16 +38888,26 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const { wMm, hMm, wPx, hPx } = coverOnly ? _admTopPaperPx(coverTpl.paper) : _admTopPaperPx(tpl.paper);
     const borderFrameHtml = coverOnly ? '' : _admTopBuildPageBorderHtml(tpl);
 
-    // Precompute room summaries when Insert Room Cover Page is enabled
+    // Precompute room summaries when Insert Room Cover Page is enabled.
+    // Class/Category/Version are collected as distinct sets (a room's
+    // students can span several), each value resolved through
+    // _admResolveFieldCombine first so a Combine Values rule collapses
+    // duplicates here too (e.g. Army + Retired Army -> just "Army").
     const roomMeta = {};
     if (includeCover) {
       printItems.forEach(r => {
         const rn = _admTopResolveRoomName(r) || 'Unassigned';
-        if (!roomMeta[rn]) roomMeta[rn] = { name: rn, building: r.building || '', count: 0, firstId: '', lastId: '' };
+        if (!roomMeta[rn]) roomMeta[rn] = { name: rn, building: r.building || '', count: 0, firstId: '', lastId: '', classes: new Set(), categories: new Set(), versions: new Set() };
         const idVal = String(r.index_id || r.tracking_id || r.token || r.external_key || '').trim();
         roomMeta[rn].count++;
         if (!roomMeta[rn].firstId && idVal) roomMeta[rn].firstId = idVal;
         if (idVal) roomMeta[rn].lastId = idVal;
+        const cls = _admResolveFieldCombine('class', r.class);
+        const cat = _admResolveFieldCombine('category', r.category);
+        const ver = _admResolveFieldCombine('version', r.version);
+        if (cls) roomMeta[rn].classes.add(cls);
+        if (cat) roomMeta[rn].categories.add(cat);
+        if (ver) roomMeta[rn].versions.add(ver);
       });
     }
 
@@ -38875,7 +38915,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (coverOnly) {
       const roomNames = Object.keys(roomMeta);
       roomNames.forEach((rn, i) => {
-        pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn]), i === roomNames.length - 1));
+        pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn], coverTpl.list_delimiter), i === roomNames.length - 1));
       });
     } else {
       let lastRoomSeen = null;
@@ -38884,7 +38924,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           const rn = _admTopResolveRoomName(row) || 'Unassigned';
           if (rn !== lastRoomSeen) {
             lastRoomSeen = rn;
-            pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn]), false));
+            pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn], coverTpl.list_delimiter), false));
           }
         }
         const inner = _admTopRenderElementsHtml(tpl.elements, row);
