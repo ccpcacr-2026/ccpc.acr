@@ -1952,11 +1952,15 @@ let allStaffCache = [];
     `;
 
     lucide.createIcons();
+    // loadCommitteeData() now resolves chairman/member names via staffLabel()
+    // (_committeeDisplayName) -- must run after the staff cache is actually
+    // populated, not in parallel with it, or its first render can still show
+    // raw ids if that network call hasn't resolved yet.
     _ensureStaffCache(() => {
       loadUserData_forSystem();
       initCommitteeForm();
+      loadCommitteeData();
     });
-    loadCommitteeData();
     initSettingsTab();
     initThemeTab();
   }
@@ -67785,7 +67789,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const myId = window.APP_USER && window.APP_USER.user_id;
     const targets = (members||[]).filter(m => m.user_id !== myId);
     document.getElementById('commMemberList').innerHTML = targets.length
-      ? targets.map(m=>`<div class="flex items-center justify-between p-4 bg-slate-50 rounded-2xl"><div><p class="font-black text-slate-800">${m.name||m.user_id}</p><p class="text-[10px] text-slate-400 font-bold uppercase">${m.role||'Member'}</p></div><div class="flex items-center gap-3"><label class="text-[10px] font-black text-slate-400 uppercase">Score 0–5</label><input type="number" min="0" max="5" step="0.5" placeholder="0" class="w-20 px-3 py-2 bg-white border border-slate-200 rounded-xl font-black text-center focus:ring-2 focus:ring-blue-600 outline-none" onchange="submitCommEval(${commId},'${m.user_id}',this.value,'${(m.role||'member').toLowerCase()}')"></div></div>`).join('')
+      ? targets.map(m=>`<div class="flex items-center justify-between p-4 bg-slate-50 rounded-2xl"><div><p class="font-black text-slate-800">${_committeeDisplayName(m)}</p><p class="text-[10px] text-slate-400 font-bold uppercase">${m.role||'Member'}</p></div><div class="flex items-center gap-3"><label class="text-[10px] font-black text-slate-400 uppercase">Score 0–5</label><input type="number" min="0" max="5" step="0.5" placeholder="0" class="w-20 px-3 py-2 bg-white border border-slate-200 rounded-xl font-black text-center focus:ring-2 focus:ring-blue-600 outline-none" onchange="submitCommEval(${commId},'${m.user_id}',this.value,'${(m.role||'member').toLowerCase()}')"></div></div>`).join('')
       : `<p class="text-center text-slate-400 font-bold py-6 text-xs">No other members to evaluate</p>`;
     document.getElementById('commEvalModal').classList.remove('hidden');
     lucide.createIcons();
@@ -67963,11 +67967,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           ${dateStr ? `<div>${dateStr}</div>` : ''}
           <div>
             <p class="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Chairman</p>
-            <span class="px-2.5 py-1 bg-indigo-100 text-indigo-700 rounded-full text-[10px] font-black">${ch?.name || ch?.user_id || '—'}</span>
+            <span class="px-2.5 py-1 bg-indigo-100 text-indigo-700 rounded-full text-[10px] font-black">${ch ? _committeeDisplayName(ch) : '—'}</span>
           </div>
           <div class="flex-1">
             <p class="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">${members.length} Member${members.length === 1 ? '' : 's'}</p>
-            <div class="flex flex-wrap gap-1">${members.map(x => `<span class="px-2 py-0.5 bg-slate-100 text-slate-500 rounded-full text-[10px] font-bold">${x.name || x.user_id}</span>`).join('') || '<span class="text-[10px] text-slate-300">None</span>'}</div>
+            <div class="flex flex-wrap gap-1">${members.map(x => `<span class="px-2 py-0.5 bg-slate-100 text-slate-500 rounded-full text-[10px] font-bold">${_committeeDisplayName(x)}</span>`).join('') || '<span class="text-[10px] text-slate-300">None</span>'}</div>
           </div>
           <div class="flex items-center flex-wrap gap-2 pt-2 border-t border-slate-100">
             ${canChat ? `<button onclick="openCommChat(${g.id},'${safeName}')" class="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
@@ -68154,9 +68158,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           chairDrop.classList.remove('hidden');
         };
         chairSrch.onblur = () => setTimeout(() => chairDrop.classList.add('hidden'), 150);
-        chairDrop.onclick = e => {
+        // mousedown (not click) fires before the input's blur, so a single
+        // click registers reliably -- same fix already proven on the
+        // Create-Committee combobox above; this Edit-modal copy was missing
+        // it, which is why a tap could get swallowed by blur's 150ms hide
+        // racing ahead of a plain click handler.
+        chairDrop.onmousedown = e => {
           const item = e.target.closest('[data-uid]');
           if (!item) return;
+          e.preventDefault();
           const uid = item.dataset.uid;
           const st  = allStaffCache.find(s => s.teacher_id === uid);
           const nm  = st && st.full_name   ? st.full_name   : uid;
@@ -68184,9 +68194,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           msDrop.classList.remove('hidden');
         };
         ms.onblur = () => setTimeout(() => msDrop.classList.add('hidden'), 150);
-        msDrop.onclick = e => {
+        // Same mousedown-before-blur fix as the chairman combobox above.
+        msDrop.onmousedown = e => {
           const item = e.target.closest('[data-uid]');
           if (!item) return;
+          e.preventDefault();
           const uid = item.dataset.uid;
           if (!_editMemberIds.includes(uid)) {
             _editMemberIds.push(uid);
@@ -68194,6 +68206,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           }
           ms.value = '';
           msDrop.classList.add('hidden');
+          ms.focus();
         };
       }
 
@@ -68217,15 +68230,37 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _editMemberIds = [];
   // committee_groups' members_list isn't staff-only (e.g. a "Student
   // Councilling Committee" has student members) -- a member id not found in
-  // allUsersCache is looked up here against students_data instead of just
+  // allStaffCache is looked up here against students_data instead of just
   // falling back to showing the raw id.
+  //
+  // This used to look staff members up in allUsersCache instead of
+  // allStaffCache -- but allUsersCache comes from the app_users table, which
+  // has no full_name column at all (see getAppUsers/saveAppUser's own
+  // comment on that split), so u.full_name was always undefined and every
+  // staff chairman/member fell straight through to the bare user_id. Route
+  // through staffLabel() first instead -- the same allStaffCache-backed
+  // "Full Name — Designation" resolution the Create-Committee form already
+  // uses -- so this only drops to the student-cache/raw-id fallback for an
+  // id that's genuinely not a staff member.
   let _committeeStudentCache = {};
   function _committeeMemberLabel(id) {
-    const u = (allUsersCache || []).find(x => x.user_id === id);
-    if (u) return u.full_name || u.user_id;
+    const staffResolved = staffLabel(id);
+    if (staffResolved !== id) return staffResolved;
     const s = _committeeStudentCache[id];
     if (s) return s.student_name + (s.class ? ` (${s.class}${s.section ? '/' + s.section : ''})` : '');
     return id;
+  }
+  // For a {user_id, name} member record already loaded from the DB (the
+  // committee list cards, the chat mention row, the evaluation modal) --
+  // prefers a live staffLabel() resolution so a record saved while the
+  // allUsersCache bug above was live self-heals on next render, instead of
+  // staying stuck showing the raw id until someone re-opens and re-saves
+  // that committee. Falls back to whatever name was actually stored only
+  // for a member staffLabel can't resolve (e.g. a student).
+  function _committeeDisplayName(m) {
+    if (!m) return '';
+    const live = staffLabel(m.user_id);
+    return live !== m.user_id ? live : (m.name || m.user_id);
   }
   function _renderEditMembers() {
     const div = document.getElementById('commEditMembers');
@@ -68508,7 +68543,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const color = _chatColor(m.user_id);
       const alias = _chatAliases[m.user_id] || '';
       return `<div style="display:flex;flex-direction:column;align-items:center;gap:.2rem;background:#fff;border:1px solid #e0f2fe;border-radius:.7rem;padding:.4rem .5rem;min-width:4.5rem;">
-        <span style="color:${color};font-size:.62rem;font-weight:900;text-align:center;max-width:5rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${_escHtml(m.name||m.user_id)}">${_escHtml(m.name||m.user_id)}</span>
+        <span style="color:${color};font-size:.62rem;font-weight:900;text-align:center;max-width:5rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${_escHtml(_committeeDisplayName(m))}">${_escHtml(_committeeDisplayName(m))}</span>
         <input type="text" value="${_escHtml(alias)}" placeholder="Short name"
           data-uid="${_escHtml(m.user_id)}"
           maxlength="12"
