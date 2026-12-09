@@ -52614,16 +52614,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <div class="space-y-1">
             ${lbl('Pattern String')}
             <input type="text" id="adm-ip-pattern" class="${inp} font-mono" placeholder="{YY}{CLASS}{SEQ4}" oninput="_admUpdateIndexPreview()">
-            <div class="flex flex-wrap gap-1.5 mt-2">
-              ${['{YY}', '{YYYY}', '{CLASS}', '{CAT}', '{SEQ3}', '{SEQ4}', '{SEQ5}'].map(t => `<span class="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-[10px] font-bold font-mono cursor-pointer" onclick="_admInsertToken('${t}')">${t}</span>`).join('')}
-            </div>
-            <p class="text-[10px] text-slate-400">YY/YYYY = year · CLASS = class code from table · CAT = category code · SEQ = counter</p>
+            <div id="adm-ip-tokens" class="flex flex-wrap gap-1.5 mt-2"></div>
+            <p class="text-[10px] text-slate-400">YY/YYYY = year · SEQ = counter · each field below adds its own token — leave a field's codes empty to skip it</p>
           </div>
           <div class="bg-blue-50 rounded-xl p-4 space-y-3">
             <p class="text-[10px] font-black text-blue-700 uppercase tracking-widest">Live Preview</p>
             <div class="flex flex-wrap gap-3 items-center">
-              <select id="adm-ip-test-class" class="px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold" onchange="_admUpdateIndexPreview()"></select>
-              <select id="adm-ip-test-cat" class="px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold" onchange="_admUpdateIndexPreview()"></select>
+              <div id="adm-ip-test-fields" class="flex flex-wrap gap-2"></div>
               <select id="adm-ip-test-session" class="px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold" onchange="_admUpdateIndexPreview()">
                 <option>2026</option><option>2025</option><option>2027</option>
               </select>
@@ -52631,20 +52628,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
               <code id="adm-ip-preview" class="text-lg font-black text-blue-700 bg-white px-3 py-1 rounded-lg shadow-sm border border-blue-100">—</code>
             </div>
           </div>
-          <div class="space-y-2">
-            <div class="flex items-center justify-between">
-              <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Class Codes</p>
-              <button onclick="_admIndexAddCode('class')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-[10px] font-black uppercase">+ Add Class</button>
-            </div>
-            <div id="adm-class-codes-table" class="grid gap-1.5" style="grid-template-columns:repeat(3,1fr)"></div>
-          </div>
-          <div class="space-y-2">
-            <div class="flex items-center justify-between">
-              <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Category Codes</p>
-              <button onclick="_admIndexAddCode('cat')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-[10px] font-black uppercase">+ Add Category</button>
-            </div>
-            <div id="adm-cat-codes-table" class="grid gap-1.5" style="grid-template-columns:repeat(2,1fr)"></div>
-          </div>
+          <div id="adm-index-fields-container" class="space-y-5"></div>
+          <p class="text-[10px] text-slate-400">Version / Quota and any custom "fill in" field flagged <b>Use for Index Code</b> (in the Applicant Form Fields tab) show up here automatically.</p>
           <button onclick="_admSaveIndexSettings()" class="w-full py-3 bg-blue-600 text-white text-xs font-black uppercase tracking-widest rounded-xl hover:bg-black transition-all">Save Index Settings</button>
         </div>
       </div>
@@ -53466,11 +53451,42 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
 
   // ── Index Pattern + Circular shared state ────────────────────────────────
-  const _admDEFAULT_INDEX = {
-    pattern: '{YY}{CLASS}{SEQ4}',
-    classCodes: { Nursery: 'NU', KG: 'KG', One: '01', Two: '02', Three: '03', Four: '04', Five: '05', Six: '06', Seven: '07', Eight: '08', Nine: '09', Ten: '10', Eleven: '11', Twelve: '12' },
-    categoryCodes: { Army: 'A', Civil: 'C', Defence: 'D', 'CCPC Teacher': 'T', Staff: 'S' },
+  // Any Academic Info field (Class/Category/Version/Quota) or custom
+  // "Applicant Form Field" flagged use_for_index can be an Index ID
+  // dimension -- indexFields is the single list driving both the pattern
+  // tokens and the per-value code tables. Class/Category/Version/Quota are
+  // permanent built-ins (always present, even with empty code tables --
+  // leaving a field's codes empty is the "skip" option); custom fields are
+  // merged in/out of this list automatically as their use_for_index flag
+  // changes in the Applicant Form Fields tab.
+  const _admINDEX_BUILTIN_DEFAULTS = {
+    class:    { label: 'Class',    token: 'CLASS',   codes: { Nursery: 'NU', KG: 'KG', One: '01', Two: '02', Three: '03', Four: '04', Five: '05', Six: '06', Seven: '07', Eight: '08', Nine: '09', Ten: '10', Eleven: '11', Twelve: '12' } },
+    category: { label: 'Category', token: 'CAT',     codes: { Army: 'A', Civil: 'C', Defence: 'D', 'CCPC Teacher': 'T', Staff: 'S' } },
+    version:  { label: 'Version',  token: 'VERSION', codes: {} },
+    quota:    { label: 'Quota',    token: 'QUOTA',   codes: {} },
   };
+  function _admIndexTokenFor(key) { return 'F_' + String(key).toUpperCase().replace(/[^A-Z0-9]/g, '_'); }
+  // Reconciles the saved {pattern, indexFields} with the live Applicant Form
+  // Fields list: built-ins always stay, a custom field's entry appears only
+  // while use_for_index is checked (dropping the flag just hides/unused its
+  // code table on next save -- harmless, and re-checking it starts fresh).
+  function _admMergeIndexFields(saved, formFields) {
+    const savedFields = (saved && Array.isArray(saved.indexFields)) ? saved.indexFields : [];
+    const byKey = {};
+    savedFields.forEach(f => { if (f && f.key) byKey[f.key] = f; });
+    const out = [];
+    Object.keys(_admINDEX_BUILTIN_DEFAULTS).forEach(key => {
+      const def = _admINDEX_BUILTIN_DEFAULTS[key];
+      const existing = byKey[key];
+      const codes = (existing && existing.codes && Object.keys(existing.codes).length) ? existing.codes : Object.assign({}, def.codes);
+      out.push({ key, label: def.label, token: def.token, codes });
+    });
+    (formFields || []).filter(f => f && f.use_for_index && f.key).forEach(f => {
+      const existing = byKey[f.key];
+      out.push({ key: f.key, label: f.label || f.key, token: (existing && existing.token) || _admIndexTokenFor(f.key), codes: (existing && existing.codes) || {} });
+    });
+    return { pattern: (saved && saved.pattern) || '{YY}{CLASS}{SEQ4}', indexFields: out };
+  }
   const _admDEFAULT_CIRCULAR = {
     title: 'Admission Circular', session: new Date().getFullYear().toString(),
     publishedDate: '', description: '', useSymbolCounter: false,
@@ -53491,9 +53507,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   async function _admLoadIndexAndCircular() {
     try {
-      const r = await _admAdminFetch('getSettings', { circular_id: _admCandActiveCircularId });
+      const [r, fr] = await Promise.all([
+        _admAdminFetch('getSettings', { circular_id: _admCandActiveCircularId }),
+        _admAdminFetch('getFormFields', {}),
+      ]);
       const s = r.settings || {};
-      _admIndexSettings = Object.assign({}, _admDEFAULT_INDEX, s.index_settings || {});
+      if (!fr.error) _admFFState = fr.fields || _admFFState;
+      _admIndexSettings = _admMergeIndexFields(s.index_settings, _admFFState);
       if (!_admCurrentCircular) {
         const cd = s.circular_settings || {};
         _admCurrentCircular = Object.assign({}, _admDEFAULT_CIRCULAR, cd);
@@ -53507,23 +53527,47 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     } catch (e) { showToast(e.message || 'Could not load settings', 'error'); }
   }
 
+  function _admIndexFieldByKey(key) { return (_admIndexSettings && _admIndexSettings.indexFields || []).find(f => f.key === key); }
   function _admPopulateIndexSettings(s) {
     _admSetV('adm-ip-pattern', s.pattern || '{YY}{CLASS}{SEQ4}');
-    const classCodes = Object.assign({}, s.classCodes || {});
-    const catCodes = Object.assign({}, s.categoryCodes || {});
-    const circClassKeys = new Set(), circCatKeys = new Set();
+    const fields = Array.isArray(s.indexFields) ? s.indexFields : [];
+    // Class/Category code tables can also be pre-filled from the Circular
+    // tab's own per-option symbol -- preserved from the original 2-field
+    // implementation so a symbol entered there still seeds the code table.
+    const circKeysByField = {};
     if (_admCurrentCircular && Array.isArray(_admCurrentCircular.dimensions)) {
-      const classDim = _admCurrentCircular.dimensions.find(d => d.label === 'Class');
-      const catDim = _admCurrentCircular.dimensions.find(d => d.label === 'Category');
-      if (classDim) (classDim.options || []).forEach(opt => { if (opt.value) { if (!(opt.value in classCodes)) classCodes[opt.value] = opt.symbol || ''; circClassKeys.add(opt.value); } });
-      if (catDim) (catDim.options || []).forEach(opt => { if (opt.value) { if (!(opt.value in catCodes)) catCodes[opt.value] = opt.symbol || ''; circCatKeys.add(opt.value); } });
+      fields.forEach(f => {
+        const dimLabel = f.key === 'class' ? 'Class' : f.key === 'category' ? 'Category' : null;
+        if (!dimLabel) return;
+        const dim = _admCurrentCircular.dimensions.find(d => d.label === dimLabel);
+        if (!dim) return;
+        const keys = new Set();
+        (dim.options || []).forEach(opt => { if (opt.value) { if (!(opt.value in f.codes)) f.codes[opt.value] = opt.symbol || ''; keys.add(opt.value); } });
+        circKeysByField[f.key] = keys;
+      });
     }
-    _admRenderCodeTable('adm-class-codes-table', classCodes, 'class', circClassKeys);
-    _admRenderCodeTable('adm-cat-codes-table', catCodes, 'cat', circCatKeys);
-    _admRefreshIndexDropdowns(classCodes, catCodes);
+    const tokensEl = document.getElementById('adm-ip-tokens');
+    if (tokensEl) {
+      const baseTokens = ['{YY}', '{YYYY}', '{SEQ3}', '{SEQ4}', '{SEQ5}'];
+      const fieldTokens = fields.map(f => '{' + f.token + '}');
+      tokensEl.innerHTML = baseTokens.concat(fieldTokens).map(t => `<span class="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded-lg text-[10px] font-bold font-mono cursor-pointer" onclick="_admInsertToken('${t}')">${t}</span>`).join('');
+    }
+    const container = document.getElementById('adm-index-fields-container');
+    if (container) {
+      container.innerHTML = fields.map(f => `
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">${_escHtml(f.label)} Codes <span class="text-slate-300 font-mono">{${f.token}}</span></p>
+            <button onclick="_admIndexAddCode('${f.key}')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-[10px] font-black uppercase">+ Add ${_escHtml(f.label)}</button>
+          </div>
+          <div id="adm-codes-table-${f.key}" class="grid gap-1.5" style="grid-template-columns:repeat(3,1fr)"></div>
+        </div>`).join('');
+      fields.forEach(f => _admRenderCodeTable('adm-codes-table-' + f.key, f.codes, f.key, circKeysByField[f.key]));
+    }
+    _admRefreshIndexDropdowns(fields);
     _admUpdateIndexPreview();
   }
-  function _admRenderCodeTable(containerId, codes, prefix, circKeys) {
+  function _admRenderCodeTable(containerId, codes, fieldKey, circKeys) {
     const el = document.getElementById(containerId); if (!el) return;
     const ck = circKeys || new Set();
     el.innerHTML = Object.entries(codes).map(([k, val]) => {
@@ -53531,68 +53575,71 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       return `<div class="flex items-center gap-1 ${fromCirc ? 'bg-indigo-50 border-indigo-200' : 'bg-slate-50 border-slate-200'} border rounded-lg px-2 py-1.5">
         <span class="text-xs font-bold text-slate-700 shrink-0" style="min-width:90px">${_escHtml(k)}${fromCirc ? '<span style="font-size:8px;color:#6366f1;margin-left:3px" title="From Circular">●</span>' : ''}</span>
         <span class="text-slate-300 px-0.5">→</span>
-        <input type="text" data-prefix="${prefix}" data-key="${_escHtml(k)}" value="${_escHtml(val)}" maxlength="6" class="flex-1 min-w-0 px-2 py-1 bg-white border border-slate-200 rounded-lg text-center font-mono font-black text-blue-600 text-xs" oninput="_admUpdateIndexPreview()">
-        <button onclick="_admIndexDelCode('${prefix}','${_escHtml(k)}')" title="Remove ${_escHtml(k)}" class="shrink-0 ml-0.5 w-5 h-5 text-red-500 font-black text-xs">×</button>
+        <input type="text" data-field="${fieldKey}" data-key="${_escHtml(k)}" value="${_escHtml(val)}" maxlength="6" class="flex-1 min-w-0 px-2 py-1 bg-white border border-slate-200 rounded-lg text-center font-mono font-black text-blue-600 text-xs" oninput="_admUpdateIndexPreview()">
+        <button onclick="_admIndexDelCode('${fieldKey}','${_escHtml(k)}')" title="Remove ${_escHtml(k)}" class="shrink-0 ml-0.5 w-5 h-5 text-red-500 font-black text-xs">×</button>
       </div>`;
     }).join('');
   }
   function _admSyncCodeTables() {
     if (!_admIndexSettings) return;
-    if (!_admIndexSettings.classCodes) _admIndexSettings.classCodes = {};
-    if (!_admIndexSettings.categoryCodes) _admIndexSettings.categoryCodes = {};
-    document.querySelectorAll('[data-prefix="class"]').forEach(el => { _admIndexSettings.classCodes[el.dataset.key] = el.value.trim().toUpperCase(); });
-    document.querySelectorAll('[data-prefix="cat"]').forEach(el => { _admIndexSettings.categoryCodes[el.dataset.key] = el.value.trim().toUpperCase(); });
+    (_admIndexSettings.indexFields || []).forEach(f => {
+      document.querySelectorAll(`[data-field="${f.key}"]`).forEach(el => { f.codes[el.dataset.key] = el.value.trim().toUpperCase(); });
+    });
   }
-  function _admIndexDelCode(prefix, key) {
+  function _admIndexDelCode(fieldKey, key) {
     _admSyncCodeTables();
-    if (prefix === 'class') delete _admIndexSettings.classCodes[key]; else delete _admIndexSettings.categoryCodes[key];
+    const f = _admIndexFieldByKey(fieldKey);
+    if (f) delete f.codes[key];
     _admPopulateIndexSettings(_admIndexSettings);
   }
-  function _admIndexAddCode(prefix) {
-    const lblName = prefix === 'class' ? 'class' : 'category';
-    const key = prompt(`Enter ${lblName} name (e.g. "Thirteen", "Staff"):`);
+  function _admIndexAddCode(fieldKey) {
+    const f = _admIndexFieldByKey(fieldKey); if (!f) return;
+    const key = prompt(`Enter ${f.label.toLowerCase()} value (e.g. "Thirteen", "Staff"):`);
     if (!key || !key.trim()) return;
     const k = key.trim();
     _admSyncCodeTables();
-    const target = prefix === 'class' ? _admIndexSettings.classCodes : _admIndexSettings.categoryCodes;
-    if (k in target) { showToast(`"${k}" already exists`, 'error'); return; }
-    target[k] = '';
+    if (k in f.codes) { showToast(`"${k}" already exists`, 'error'); return; }
+    f.codes[k] = '';
     _admPopulateIndexSettings(_admIndexSettings);
   }
-  function _admRefreshIndexDropdowns(classCodes, catCodes) {
-    const classSel = document.getElementById('adm-ip-test-class');
-    const catSel = document.getElementById('adm-ip-test-cat');
-    if (classSel && Object.keys(classCodes).length) {
-      const prev = classSel.value;
-      classSel.innerHTML = Object.keys(classCodes).map(k => `<option${k === prev ? ' selected' : ''}>${k}</option>`).join('');
-    }
-    if (catSel && Object.keys(catCodes).length) {
-      const prev = catSel.value;
-      catSel.innerHTML = Object.keys(catCodes).map(k => `<option${k === prev ? ' selected' : ''}>${k}</option>`).join('');
-    }
+  function _admRefreshIndexDropdowns(fields) {
+    const host = document.getElementById('adm-ip-test-fields');
+    if (!host) return;
+    host.innerHTML = fields.map(f => {
+      const keys = Object.keys(f.codes || {});
+      if (keys.length) {
+        return `<select data-testfield="${f.key}" class="px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold" onchange="_admUpdateIndexPreview()" title="${_escHtml(f.label)}">${keys.map(k => `<option>${_escHtml(k)}</option>`).join('')}</select>`;
+      }
+      return `<input data-testfield="${f.key}" type="text" placeholder="${_escHtml(f.label)}" class="px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold w-24" oninput="_admUpdateIndexPreview()">`;
+    }).join('');
   }
   function _admCollectIndexSettings() {
-    const classCodes = {}, catCodes = {};
-    document.querySelectorAll('[data-prefix="class"]').forEach(el => { classCodes[el.dataset.key] = el.value.trim().toUpperCase(); });
-    document.querySelectorAll('[data-prefix="cat"]').forEach(el => { catCodes[el.dataset.key] = el.value.trim().toUpperCase(); });
-    return { pattern: _admV('adm-ip-pattern') || '{YY}{CLASS}{SEQ4}', classCodes, categoryCodes: catCodes };
+    const fields = (_admIndexSettings && _admIndexSettings.indexFields || []).map(f => {
+      const codes = {};
+      document.querySelectorAll(`[data-field="${f.key}"]`).forEach(el => { codes[el.dataset.key] = el.value.trim().toUpperCase(); });
+      return { key: f.key, label: f.label, token: f.token, codes };
+    });
+    return { pattern: _admV('adm-ip-pattern') || '{YY}{CLASS}{SEQ4}', indexFields: fields };
   }
-  function _admBuildIndexPreview(settings, cls, cat, session) {
+  function _admBuildIndexPreview(settings, testValues, session) {
     const p = settings.pattern || '{YY}{CLASS}{SEQ4}';
     const yr = String(session || new Date().getFullYear());
-    const classCode = (settings.classCodes || {})[cls] || '';
-    const catCode = (settings.categoryCodes || {})[cat] || 'X';
     const seq = 1;
-    return p.replace('{YYYY}', yr).replace('{YY}', yr.slice(-2)).replace('{CLASS}', classCode).replace('{CAT}', catCode)
+    let out = p.replace('{YYYY}', yr).replace('{YY}', yr.slice(-2))
       .replace('{SEQ5}', String(seq).padStart(5, '0')).replace('{SEQ4}', String(seq).padStart(4, '0')).replace('{SEQ3}', String(seq).padStart(3, '0'));
+    (settings.indexFields || []).forEach(f => {
+      const raw = (testValues || {})[f.key] || '';
+      out = out.replace('{' + f.token + '}', (f.codes && f.codes[raw]) || '');
+    });
+    return out;
   }
   function _admUpdateIndexPreview() {
     const settings = _admCollectIndexSettings();
-    const cls = document.getElementById('adm-ip-test-class')?.value || 'Nursery';
-    const cat = document.getElementById('adm-ip-test-cat')?.value || 'Army';
+    const testValues = {};
+    document.querySelectorAll('[data-testfield]').forEach(el => { testValues[el.dataset.testfield] = el.value; });
     const sess = document.getElementById('adm-ip-test-session')?.value || '2026';
     const el = document.getElementById('adm-ip-preview');
-    if (el) el.textContent = _admBuildIndexPreview(settings, cls, cat, sess);
+    if (el) el.textContent = _admBuildIndexPreview(settings, testValues, sess);
   }
   function _admInsertToken(token) {
     const inp = document.getElementById('adm-ip-pattern'); if (!inp) return;
@@ -53649,8 +53696,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     } catch (e) { showToast(e.message || 'Could not save', 'error'); }
   }
   const _admCIRC_VERSIONS = ['Bangla', 'English'];
-  function _admCircAllClasses() { return Object.keys((_admIndexSettings && _admIndexSettings.classCodes) || {}); }
-  function _admCircAllCategories() { return Object.keys((_admIndexSettings && _admIndexSettings.categoryCodes) || {}); }
+  function _admCircAllClasses() { const f = _admIndexFieldByKey('class'); return Object.keys((f && f.codes) || {}); }
+  function _admCircAllCategories() { const f = _admIndexFieldByKey('category'); return Object.keys((f && f.codes) || {}); }
   function _admCircAvailClasses() {
     const used = new Set((_admCurrentCircular.classes || []).map(c => c.class));
     return _admCircAllClasses().filter(c => !used.has(c));
@@ -53777,6 +53824,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const rightCell = f.built_in
       ? `<label class="flex items-center gap-1 text-[11px] text-slate-500 whitespace-nowrap"><input type="checkbox" ${f.visible !== false ? 'checked' : ''} onchange="_admFFUpdateProp('${f.key}','visible',this.checked)"> Visible</label>`
       : `<button onclick="_admFFDelete('${f.key}')" class="px-2 py-1 text-[10px] font-black text-red-500 border border-red-200 rounded-lg">Delete</button>`;
+    const indexCell = `<label class="flex items-center gap-1 text-[11px] text-indigo-500 whitespace-nowrap" title="Make this field usable as an Index ID coding dimension (Settings → Index Pattern)"><input type="checkbox" ${f.use_for_index ? 'checked' : ''} onchange="_admFFUpdateProp('${f.key}','use_for_index',this.checked)"> Use for Index Code</label>`;
     return `<div class="flex items-start gap-2 border border-slate-100 rounded-xl p-2.5">
       <div class="flex flex-col gap-0.5">
         <button onclick="_admFFMove('${f.key}',-1)" class="px-1.5 py-0.5 border border-slate-200 rounded text-[10px]">↑</button>
@@ -53791,7 +53839,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         ${typeCell}
       </div>
       <label class="flex items-center gap-1 text-[11px] text-slate-500 self-center whitespace-nowrap"><input type="checkbox" ${f.required ? 'checked' : ''} onchange="_admFFUpdateProp('${f.key}','required',this.checked)"> Required</label>
-      ${rightCell}
+      <div class="flex flex-col gap-1 items-end self-center">
+        ${indexCell}
+        ${rightCell}
+      </div>
     </div>`;
   }
   function _admFFUpdateProp(key, prop, val) { const f = _admFFState.find(x => x.key === key); if (f) f[prop] = val; }
@@ -53815,7 +53866,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _admFFAdd() {
     const key = 'custom_' + Math.random().toString(36).slice(2, 10);
     const firstSection = ((_admFFSections.find(s => s.visible !== false) || _admFFSections[0] || {}).key) || 'student';
-    _admFFState.push({ key, label: 'New field', type: 'text', section: firstSection, required: false, visible: true, built_in: false });
+    _admFFState.push({ key, label: 'New field', type: 'text', section: firstSection, required: false, visible: true, built_in: false, use_for_index: false });
     _admFFRender();
   }
   function _admFFDelete(key) {

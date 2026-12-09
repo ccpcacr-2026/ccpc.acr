@@ -313,21 +313,51 @@ function findCircularEntry(appData, circ) {
     });
   });
 }
-function buildIndexId(settings, session, cls, cat, counter) {
-  const pattern    = settings.pattern || '{YY}{CLASS}{SEQ4}';
-  const classCodes = settings.classCodes || {};
-  const catCodes   = settings.categoryCodes || {};
-  const yr         = String(session || new Date().getFullYear());
-  const classCode  = classCodes[cls] || '';
-  const seq        = counter || 1;
-  return pattern
+// Old shape was fixed to exactly {pattern, classCodes, categoryCodes}. Now
+// generalized to an arbitrary list of codeable fields (built-in Academic
+// Info fields like Version/Quota, plus any custom Form Field flagged
+// use_for_index) -- old stored settings are migrated to the new shape on
+// read so existing circulars keep working unchanged.
+function normalizeIndexSettings(raw) {
+  const s = raw || {};
+  if (Array.isArray(s.indexFields)) return s;
+  return {
+    pattern: s.pattern || '{YY}{CLASS}{SEQ4}',
+    indexFields: [
+      { key: 'class',    label: 'Class',    token: 'CLASS', codes: s.classCodes || {} },
+      { key: 'category', label: 'Category', token: 'CAT',   codes: s.categoryCodes || {} },
+      { key: 'version',  label: 'Version',  token: 'VERSION', codes: {} },
+      { key: 'quota',    label: 'Quota',    token: 'QUOTA',   codes: {} },
+    ],
+  };
+}
+// Resolves a codeable field's raw value off the application record -- real
+// top-level columns (class/category/version/quota/...) first, falling back
+// to extra_fields for any custom field flagged use_for_index.
+function resolveIndexFieldValue(data, key) {
+  if (!data) return '';
+  if (data[key] !== undefined && data[key] !== null) return data[key];
+  const extra = data.extra_fields || {};
+  return extra[key] !== undefined && extra[key] !== null ? extra[key] : '';
+}
+function buildIndexId(settings, data, counter) {
+  const pattern = settings.pattern || '{YY}{CLASS}{SEQ4}';
+  const fields  = Array.isArray(settings.indexFields) ? settings.indexFields : [];
+  const yr      = String((data && data.session) || new Date().getFullYear());
+  const seq     = counter || 1;
+  let out = pattern
     .replace('{YYYY}', yr)
     .replace('{YY}', yr.slice(-2))
-    .replace('{CLASS}', classCode)
-    .replace('{CAT}', catCodes[cat] || 'X')
     .replace('{SEQ5}', String(seq).padStart(5, '0'))
     .replace('{SEQ4}', String(seq).padStart(4, '0'))
     .replace('{SEQ3}', String(seq).padStart(3, '0'));
+  fields.forEach(f => {
+    if (!f || !f.token) return;
+    const raw  = resolveIndexFieldValue(data, f.key);
+    const code = (f.codes && f.codes[raw]) || '';
+    out = out.replace('{' + f.token + '}', code);
+  });
+  return out;
 }
 
 export async function POST(req) {
@@ -637,7 +667,7 @@ export async function POST(req) {
         sbAdmission('admission_settings?key=eq.index_settings'),
         sbAdmission(`exam_circulars?id=eq.${circularId}&select=index_dimensions`),
       ]);
-      const indexSettings = settingsRows?.find(r => r.key === 'index_settings')?.value || {};
+      const indexSettings = normalizeIndexSettings(settingsRows?.find(r => r.key === 'index_settings')?.value);
       const circSettings  = (Array.isArray(circRows) && circRows[0] && circRows[0].index_dimensions) || {};
       let counterKey = data.class || '';
       if (circSettings.useSymbolCounter && circSettings.entries && circSettings.dimensions) {
@@ -651,7 +681,7 @@ export async function POST(req) {
         p_year: String(data.session || new Date().getFullYear()),
         p_class: counterKey,
       });
-      data.index_id   = buildIndexId(indexSettings, data.session, data.class, data.category, counter);
+      data.index_id   = buildIndexId(indexSettings, data, counter);
       data.created_at = new Date().toISOString();
       data.status     = data.status || 'Pending';
 
@@ -799,6 +829,7 @@ export async function POST(req) {
     if (!rows || rows.error) return NextResponse.json({ settings: {} });
     const settings = {};
     rows.forEach(r => { settings[r.key] = r.value; });
+    settings.index_settings = normalizeIndexSettings(settings.index_settings);
     const circularId = parseInt(payload.circular_id, 10);
     if (circularId) {
       const circRows = await sbAdmission(`exam_circulars?id=eq.${circularId}&select=index_dimensions`);
@@ -840,8 +871,8 @@ export async function POST(req) {
 
   // ── Phase 2: Index Pattern preview + Counters ────────────────────────────
   if (action === 'previewIndexId') {
-    const { settings, session, cls, cat, counter = 1 } = payload;
-    return NextResponse.json({ preview: buildIndexId(settings, session, cls, cat, counter) });
+    const { settings, sampleData, counter = 1 } = payload;
+    return NextResponse.json({ preview: buildIndexId(normalizeIndexSettings(settings), sampleData || {}, counter) });
   }
   if (action === 'resetCounter') {
     const { year, cls } = payload;
