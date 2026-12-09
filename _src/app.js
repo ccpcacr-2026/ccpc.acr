@@ -37018,7 +37018,40 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     id_ranges: '26BA300001–26BA300032, 26NI400001–26NI400018',
     index_id_ranges: '26BA300001–26BA300032, 26NI400001–26NI400018',
     tracking_id_ranges: 'TRK-0091–TRK-0122',
+    // Raw (unjoined) data behind the default-joined strings above, so a
+    // per-object Delimiter Override on a Class/Category/Version/ID Ranges
+    // field element can re-join with its own delimiter even in the builder
+    // preview (see ADM_TOP_MULTIVALUE_HEADERS / _admTopJoinRawForHeader).
+    _raw: {
+      classes: ['Nine', 'Ten'], categories: ['General', 'Quota'], versions: ['Bangla'],
+      indexIds: ['26BA300001', '26BA300015', '26BA300032', '26NI400001', '26NI400010', '26NI400018'],
+      trackingIds: ['TRK-0091', 'TRK-0105', 'TRK-0122'],
+      idFields: ['index_id', 'tracking_id'],
+    },
   };
+  // Field-element headers whose value is a joined list/range (a room spans
+  // several students) rather than one value -- these are the only ones a
+  // per-object Delimiter Override makes sense for (see mergeExtra's sibling
+  // block in the inspector, and _admTopEvalElement's 'field' branch).
+  const ADM_TOP_MULTIVALUE_HEADERS = ['Class', 'Category', 'Version', 'ID Ranges', 'Index ID Ranges', 'Tracking ID Ranges'];
+  function _admTopJoinRawForHeader(header, raw, delim) {
+    if (!raw) return null;
+    const sortedJoin = arr => (arr && arr.length) ? Array.from(new Set(arr)).sort().join(delim) : '';
+    if (header === 'Class') return sortedJoin(raw.classes);
+    if (header === 'Category') return sortedJoin(raw.categories);
+    if (header === 'Version') return sortedJoin(raw.versions);
+    if (header === 'Index ID Ranges') return _admTopFormatIdRanges(raw.indexIds, delim);
+    if (header === 'Tracking ID Ranges') return _admTopFormatIdRanges(raw.trackingIds, delim);
+    if (header === 'ID Ranges') {
+      const fields = (Array.isArray(raw.idFields) && raw.idFields.length) ? raw.idFields : ['index_id', 'tracking_id'];
+      const combined = [].concat(
+        fields.includes('index_id') ? (raw.indexIds || []) : [],
+        fields.includes('tracking_id') ? (raw.trackingIds || []) : []
+      );
+      return _admTopFormatIdRanges(combined, delim);
+    }
+    return null;
+  }
 
   const ADM_TOP_PAPER_MAP = {
     a4_p: [210, 297, 'A4 Portrait (210 × 297 mm)'],
@@ -37367,9 +37400,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           border_inset: 8,
           bg_color: '#ffffff',
           elements: [],
-          ...(isCover ? { list_delimiter: ', ', id_fields: ['index_id', 'tracking_id'] } : {}),
+          ...(isCover ? { list_delimiter: ', ', id_range_delimiter: ', ', id_fields: ['index_id', 'tracking_id'] } : {}),
         };
     if (isCover && _admTopDraft.list_delimiter === undefined) _admTopDraft.list_delimiter = ', ';
+    if (isCover && _admTopDraft.id_range_delimiter === undefined) _admTopDraft.id_range_delimiter = ', ';
     if (isCover && !Array.isArray(_admTopDraft.id_fields)) _admTopDraft.id_fields = ['index_id', 'tracking_id'];
     _admTopSelectedElId = _admTopDraft.elements[0]?.id || null;
     _admTopRenderBuilder();
@@ -37395,7 +37429,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (el.type === 'col_header') return el.header || '';
     if (el.type === 'field') {
       const col = byHeader[el.header];
-      const val = col && row ? _ccpcPlainCell(col.get(row), col.isPhone) : `[${el.header}]`;
+      // A per-object Delimiter Override (inspector, cover mode, multivalue
+      // headers only) re-joins the room's raw data with its own delimiter
+      // instead of the template-default-joined string col.get(row) carries.
+      const overridden = (el.delimiter !== undefined && row && row._raw) ? _admTopJoinRawForHeader(el.header, row._raw, el.delimiter) : null;
+      const val = overridden !== null ? overridden : (col && row ? _ccpcPlainCell(col.get(row), col.isPhone) : `[${el.header}]`);
       return el.show_label ? `${el.header}: ${val}` : val;
     }
     if (el.type === 'slice') {
@@ -37744,10 +37782,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
           ${_admTopMode === 'cover' ? `
           <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
-            <p class="text-[9px] font-black text-slate-400 uppercase" title="Used to join Class/Category/Version, and to separate each ID Ranges/Index ID Ranges/Tracking ID Ranges sequence, when a room has more than one">List / Range Delimiter</p>
+            <p class="text-[9px] font-black text-slate-400 uppercase" title="Used to join Class/Category/Version when a room has more than one distinct value, e.g. Nine, Ten">List Delimiter (Class/Category/Version)</p>
             <input id="admTopListDelim" value="${_escHtml(d.list_delimiter ?? ', ')}" oninput="_admTopDraft.list_delimiter=this.value" placeholder="e.g. , " class="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
             <div class="flex gap-1 flex-wrap">
               ${[[', ', 'Comma'], ['; ', 'Semicolon'], [' / ', 'Slash'], [' | ', 'Pipe'], [' ', 'Space'], ['\n', 'New Line']].map(([v, l]) => `<button type="button" onclick="_admTopSetListDelim('${_escJs(v)}')" class="px-1.5 py-0.5 bg-white hover:bg-indigo-50 border border-slate-200 rounded text-[9px] font-bold text-slate-600">${l}</button>`).join('')}
+            </div>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
+            <p class="text-[9px] font-black text-slate-400 uppercase" title="Separate setting from the List Delimiter above -- used to separate each distinct sequence inside ID Ranges/Index ID Ranges/Tracking ID Ranges when a room has more than one">ID Sequence Delimiter</p>
+            <input id="admTopIdRangeDelim" value="${_escHtml(d.id_range_delimiter ?? ', ')}" oninput="_admTopDraft.id_range_delimiter=this.value" placeholder="e.g. , " class="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+            <div class="flex gap-1 flex-wrap">
+              ${[[', ', 'Comma'], ['; ', 'Semicolon'], [' / ', 'Slash'], [' | ', 'Pipe'], [' ', 'Space'], ['\n', 'New Line']].map(([v, l]) => `<button type="button" onclick="_admTopSetIdRangeDelim('${_escJs(v)}')" class="px-1.5 py-0.5 bg-white hover:bg-indigo-50 border border-slate-200 rounded text-[9px] font-bold text-slate-600">${l}</button>`).join('')}
             </div>
           </div>
           <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
@@ -37944,6 +37989,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _admTopSetListDelim(v) {
     _admTopDraft.list_delimiter = v;
     const input = document.getElementById('admTopListDelim');
+    if (input) input.value = v;
+  }
+  function _admTopSetIdRangeDelim(v) {
+    _admTopDraft.id_range_delimiter = v;
+    const input = document.getElementById('admTopIdRangeDelim');
     if (input) input.value = v;
   }
   function _admTopToggleIdField(key, checked) {
@@ -38647,6 +38697,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <button type="button" onclick="_admTopElMergeAddPart('${el.id}','slice')" class="px-1.5 py-0.5 bg-violet-600 text-white rounded text-[9px] font-black uppercase">+Portion</button>
         </div>
       </div>` : '';
+    const delimOverrideExtra = (el.type === 'field' && _admTopMode === 'cover' && ADM_TOP_MULTIVALUE_HEADERS.includes(el.header)) ? `
+      <div class="mt-1.5 pt-1.5 border-t border-slate-200 space-y-1">
+        <div class="flex gap-1 items-center flex-wrap">
+          <span class="text-[9px] font-black text-slate-400 uppercase" title="Overrides the template's List/ID Sequence Delimiter just for this one object on the canvas">Delimiter Override:</span>
+          <input value="${_escHtml(el.delimiter ?? '')}" placeholder="Template default" oninput="_admTopUpdateEl('${el.id}','delimiter',this.value)" class="w-28 px-1.5 py-0.5 bg-white border border-slate-200 rounded text-[11px]">
+          ${el.delimiter !== undefined ? `<button type="button" onclick="_admTopClearElDelim('${el.id}')" class="px-1.5 py-0.5 bg-slate-100 hover:bg-red-50 text-slate-500 hover:text-red-600 rounded text-[9px] font-bold uppercase">Use Default</button>` : ''}
+        </div>
+      </div>` : '';
     const fontOpts = ADM_TOP_FONT_OPTS;
     box.innerHTML = `
       <div class="flex items-center justify-between mb-1"><span class="text-[10px] font-black text-indigo-700 uppercase truncate">${_escHtml(title)}</span><button type="button" onclick="_admTopDeleteEl('${el.id}')" class="px-2 py-0.5 text-[10px] font-black text-red-500 border border-red-200 rounded">Delete</button></div>
@@ -38702,7 +38760,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           ${[0, 90, 180, -180].map(a => `<button type="button" onclick="_admTopSetCurve('${el.id}',${a})" class="px-1 py-0.5 bg-white hover:bg-indigo-50 border border-slate-200 rounded text-[9px] font-bold text-slate-600">${a}°</button>`).join('')}
         </span>` : ''}
         ${el.type === 'text' ? `<input value="${_escHtml(el.text || '')}" oninput="_admTopUpdateEl('${el.id}','text',this.value)" class="flex-1 min-w-[140px] px-2 py-0.5 bg-white border border-slate-200 rounded text-xs">` : ''}
-      </div>${mergeExtra}`;
+      </div>${mergeExtra}${delimOverrideExtra}`;
   }
   function _admTopSetCurve(elId, deg) {
     const el = _admTopDraft && _admTopDraft.elements.find(e => e.id === elId);
@@ -38814,6 +38872,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admTopRedrawCanvas();
     if (prop === 'curve' || prop === 'locked' || prop === 'line_design') _admTopRenderInspector();
   }
+  function _admTopClearElDelim(elId) {
+    const el = _admTopDraft && _admTopDraft.elements.find(e => e.id === elId);
+    if (!el) return;
+    delete el.delimiter;
+    _admTopRedrawCanvas();
+    _admTopRenderInspector();
+  }
   function _admTopDeleteEl(elId) {
     if (!_admTopDraft) return;
     _admTopDraft.elements = _admTopDraft.elements.filter(e => e.id !== elId);
@@ -38899,8 +38964,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const ranges = _admIdSequenceRanges(ids);
     return ranges.map(g => g.first === g.last ? g.first : `${g.first}–${g.last}`).join(delim);
   }
-  function _admTopRoomMetaToRow(rm, delimiter, idFields) {
+  function _admTopRoomMetaToRow(rm, delimiter, idFields, idRangeDelimiter) {
     const delim = delimiter ?? ', ';
+    // ID Sequence Delimiter is its own setting, independent from the List
+    // Delimiter above -- the two join conceptually different things (a flat
+    // list of distinct values vs. multiple numeric id sequences) and an
+    // admin may want them to look different, e.g. commas for Class/Category
+    // but one range per line for ID Ranges.
+    const idDelim = idRangeDelimiter ?? delim;
     const joinDistinct = set => set && set.size ? Array.from(set).sort().join(delim) : '';
     // Which id field(s) feed the combined First ID/Last ID/ID Ranges tokens
     // is admin-selected per template (ID Fields For Ranges, cover mode only)
@@ -38915,11 +38986,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const lastId = ranges.length ? ranges[ranges.length - 1].last : '';
     return {
       room_name: rm.name, building: rm.building, total_count: rm.count, first_id: firstId, last_id: lastId,
-      id_ranges: _admTopFormatIdRanges(combinedIds, delim),
-      index_id_ranges: _admTopFormatIdRanges(rm.indexIds, delim),
-      tracking_id_ranges: _admTopFormatIdRanges(rm.trackingIds, delim),
+      id_ranges: _admTopFormatIdRanges(combinedIds, idDelim),
+      index_id_ranges: _admTopFormatIdRanges(rm.indexIds, idDelim),
+      tracking_id_ranges: _admTopFormatIdRanges(rm.trackingIds, idDelim),
       source_label: _admTopSourceLabel || 'Written Copy Top Pages',
       class_list: joinDistinct(rm.classes), category_list: joinDistinct(rm.categories), version_list: joinDistinct(rm.versions),
+      // Raw data behind the default-joined strings above, read by
+      // _admTopJoinRawForHeader when a 'field' element has its own
+      // per-object Delimiter Override set (see _admTopEvalElement).
+      _raw: { classes: Array.from(rm.classes || []), categories: Array.from(rm.categories || []), versions: Array.from(rm.versions || []), indexIds: rm.indexIds, trackingIds: rm.trackingIds, idFields: fields },
     };
   }
   function _admTopRenderCoverPageHtml(coverTpl, roomRow, isLast) {
@@ -38992,7 +39067,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (coverOnly) {
       const roomNames = Object.keys(roomMeta);
       roomNames.forEach((rn, i) => {
-        pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn], coverTpl.list_delimiter, coverTpl.id_fields), i === roomNames.length - 1));
+        pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn], coverTpl.list_delimiter, coverTpl.id_fields, coverTpl.id_range_delimiter), i === roomNames.length - 1));
       });
     } else {
       let lastRoomSeen = null;
@@ -39001,7 +39076,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           const rn = _admTopResolveRoomName(row) || 'Unassigned';
           if (rn !== lastRoomSeen) {
             lastRoomSeen = rn;
-            pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn], coverTpl.list_delimiter, coverTpl.id_fields), false));
+            pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn], coverTpl.list_delimiter, coverTpl.id_fields, coverTpl.id_range_delimiter), false));
           }
         }
         const inner = _admTopRenderElementsHtml(tpl.elements, row);
