@@ -35976,6 +35976,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       ]);
       const settings = (res && res.settings) || {};
       if (Array.isArray(settings.custom_merged_columns)) _admCustomMergedCols = settings.custom_merged_columns;
+      if (settings.field_value_combines && typeof settings.field_value_combines === 'object') _admFieldValueCombinesAll = settings.field_value_combines;
       const sampleFull = (sampleRes && Array.isArray(sampleRes.applications) && sampleRes.applications[0]) || apps[0] || null;
       const colRows = sampleFull ? [sampleFull, ...apps.slice(1, 50)] : [];
       const built = _admBuildExportColsFromRows(colRows);
@@ -37175,6 +37176,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       ]);
       const settings = (res && res.settings) || {};
       if (Array.isArray(settings.custom_merged_columns)) _admCustomMergedCols = settings.custom_merged_columns;
+      if (settings.field_value_combines && typeof settings.field_value_combines === 'object') _admFieldValueCombinesAll = settings.field_value_combines;
       const fetchedSample = (sampleRes && Array.isArray(sampleRes.applications) && sampleRes.applications[0]) || null;
       const sampleFull = fetchedSample
         ? { ...fetchedSample, room_id: apps[0].room_id ?? fetchedSample.room_id, room_name: apps[0].room_name || fetchedSample.room_name || '', room_no: apps[0].room_no || fetchedSample.room_no || '', building: apps[0].building || '', seat_no: apps[0].seat_no ?? fetchedSample.seat_no }
@@ -38934,6 +38936,34 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // columns already carry that value, so the raw jsonb underneath it adds
   // nothing but noise.
   const CCPC_CSV_RAW_JSON_COLS = new Set(['scan_values', 'scan_dates', 'tags', 'marks']);
+  // Admin-defined "merge several raw values into one display value" rules,
+  // per circular, per column header -- e.g. category values "Army",
+  // "Retired Army", "Defence" all displaying as just "Army" everywhere that
+  // column is shown (export, print, Top Page Coder merge tokens, on-screen
+  // table), without touching the stored raw value or the Applications
+  // filter panel (which still filters by the real underlying value).
+  // Shape: { [circularId]: { [header]: [{label, values: [...]}, ...] } }.
+  // Loaded once in _admEnterAdmissionModule (same global-settings fetch that
+  // already loads _admCustomMergedCols), persisted via the generic
+  // admission_settings key 'field_value_combines' -- no DB migration needed.
+  let _admFieldValueCombinesAll = {};
+  function _admFieldCombinesForCircular() {
+    const m = _admFieldValueCombinesAll[_admCandActiveCircularId];
+    return (m && typeof m === 'object') ? m : {};
+  }
+  function _admResolveFieldCombine(header, rawValue) {
+    if (rawValue === null || rawValue === undefined || rawValue === '') return rawValue;
+    const rules = _admFieldCombinesForCircular()[header];
+    if (!Array.isArray(rules) || !rules.length) return rawValue;
+    const sv = String(rawValue);
+    const rule = rules.find(r => Array.isArray(r.values) && r.values.some(v => String(v) === sv));
+    return rule ? rule.label : rawValue;
+  }
+  function _admSaveFieldValueCombinesAll() {
+    _admAdminFetch('saveSettings', { key: 'field_value_combines', value: _admFieldValueCombinesAll })
+      .then(res => { if (res && res.error) showToast(res.error, 'error'); })
+      .catch(err => showToast(err.message || 'Failed to save combine settings', 'error'));
+  }
   let _admCustomMergedCols = [];
   let _admCustomColStaging = [];
   let _admCustomColEditId = null;
@@ -38991,11 +39021,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // templates, applied here so EVERY CSV export built from this shared
     // helper (Applications tab's own export included, not just Candidates')
     // gets it, instead of each caller needing its own copy of this override.
-    const cols = Array.from(topKeys).map(k => ({
-      header: k,
-      isPhone: isPhoneKey(k),
-      get: k === 'tracking_id' ? (r => r.tracking_id || r.token || r.external_key || '') : (r => r[k]),
-    }));
+    const cols = Array.from(topKeys).map(k => {
+      const rawGet = k === 'tracking_id' ? (r => r.tracking_id || r.token || r.external_key || '') : (r => r[k]);
+      // rawGet kept alongside the resolved get() so the Combine Values
+      // editor can list genuinely raw distinct values to group, instead of
+      // the already-combined ones (which would hide values once merged).
+      return { header: k, isPhone: isPhoneKey(k), rawGet, get: r => _admResolveFieldCombine(k, rawGet(r)) };
+    });
     // Always expose Seat Plan room/seat/building columns on every applicant
     // dataset so they can be added anywhere (Custom Columns, Export Templates,
     // Lottery Tokens, Top Page Coder, CSV) even if only some or no rows yet
@@ -39039,7 +39071,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       let header = def ? def.label : k;
       if (usedHeaders.has(header)) header += ' (imported field)';
       usedHeaders.add(header);
-      cols.push({ header, isPhone: isPhoneKey(k), get: r => (r.extra_fields || {})[k] });
+      const rawGet = r => (r.extra_fields || {})[k];
+      cols.push({ header, isPhone: isPhoneKey(k), rawGet, get: r => _admResolveFieldCombine(header, rawGet(r)) });
     });
     if (_admCustomMergedCols.length) {
       const byHeader = {};
@@ -49981,7 +50014,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <button onclick="_admExportCsvConfigureColumns()" title="Choose which columns Export CSV includes" class="flex items-center gap-1.5 px-3 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
             <i data-lucide="sliders-horizontal" class="h-3.5 w-3.5"></i> Columns
           </button>
-          <label title="Include active filter columns (class, category, version, status, source) in Export CSV" class="flex items-center gap-1.5 px-2.5 py-2 bg-white border border-slate-200 text-slate-600 text-[10px] font-bold rounded-xl cursor-pointer select-none">
+          <button onclick="_admOpenFieldCombinesModal()" title="Merge several raw values of a column (e.g. Army + Retired Army + Defence) into one display value, everywhere that column is shown" class="flex items-center gap-1.5 px-3 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
+            <i data-lucide="git-merge" class="h-3.5 w-3.5"></i> Combine Values
+          </button>
+          <label title="Include active filter columns (status, source) in Export CSV" class="flex items-center gap-1.5 px-2.5 py-2 bg-white border border-slate-200 text-slate-600 text-[10px] font-bold rounded-xl cursor-pointer select-none">
             <input type="checkbox" id="admExportIncludeFilteredCols" class="rounded border-slate-300">
             <span>Include filtered col</span>
           </label>
@@ -51437,7 +51473,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   const ADM_APP_FIELD_CATALOG_BUILTIN = [
     { key: 'tracking_id', label: 'Tracking ID', render: a => `<span class="font-black text-blue-600 text-xs font-mono">${_escHtml(a.tracking_id || a.token || '—')}</span>` },
     { key: 'name', label: 'Student Name', render: a => `<p class="font-bold text-sm text-slate-800">${_escHtml(a.name_english || '—')}</p>${a.name_bangla ? `<p class="text-[10px] text-slate-400">${_escHtml(a.name_bangla)}</p>` : ''}` },
-    { key: 'class_cat_version', label: 'Class / Category / Version', render: a => { const v = [a.class, a.category, a.version].filter(Boolean).join(' · '); return v ? `<p class="text-[10px] text-slate-500 font-bold">${_escHtml(v)}</p>` : ''; } },
+    { key: 'class_cat_version', label: 'Class / Category / Version', render: a => { const v = [_admResolveFieldCombine('class', a.class), _admResolveFieldCombine('category', a.category), _admResolveFieldCombine('version', a.version)].filter(Boolean).join(' · '); return v ? `<p class="text-[10px] text-slate-500 font-bold">${_escHtml(v)}</p>` : ''; } },
     { key: 'session', label: 'Session', render: a => a.session ? `<p class="text-xs text-slate-600">${_escHtml(a.session)}</p>` : '' },
     { key: 'mobile', label: 'Mobile', render: a => a.mobile ? `<p class="text-xs text-slate-600">${_escHtml(a.mobile)}</p>` : '' },
     { key: 'room_seat', label: 'Room / Seat', render: a => (a.room_name || a.room_no) ? `<span class="inline-block px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 text-[9px] font-bold">Room ${_escHtml(a.room_name || a.room_no)}${a.seat_no ? ' · Seat ' + _escHtml(a.seat_no) : ''}</span>` : '' },
@@ -52620,16 +52656,22 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!full.length) { showToast('No applications to export', 'error'); return null; }
     return _admBuildExportColsFromRows(full);
   }
-  // A Set-based Applications-tab filter (class/category/version/status/
-  // source) pins every currently-matching row to the exact same value for
-  // that field -- showing it as its own export column is pure redundant
-  // noise while that filter is active, so it's dropped from the exportable
-  // column list entirely (never just hidden-but-still-picked), and its
-  // active value(s) go into the export's own filter-summary header row
-  // instead. Range filters (scanFrom/scanTo) aren't included here -- rows
-  // can genuinely differ in their own scan date, so there's no single
-  // constant value to summarize/omit for those.
-  const ADM_EXPORT_FILTER_FIELD_COLS = { class: 'class', category: 'category', version: 'version', status: 'status', source: 'source' };
+  // A Set-based Applications-tab filter (status/source) pins every
+  // currently-matching row to the exact same value for that field --
+  // showing it as its own export/print column is pure redundant noise while
+  // that filter is active, so it's dropped from the exportable column list
+  // entirely (never just hidden-but-still-picked), and its active value(s)
+  // go into the export's own filter-summary header row instead. Range
+  // filters (scanFrom/scanTo) aren't included here -- rows can genuinely
+  // differ in their own scan date, so there's no single constant value to
+  // summarize/omit for those. class/category/version are deliberately NOT
+  // in this map (even though the Applications filter can narrow by them
+  // too) -- a multi-select filter on these fields can match several
+  // distinct values at once, so the rows shown don't actually share one
+  // pinned value the way a true single-value filter would; omitting the
+  // column here previously hid real, varying per-row data in both the
+  // Export CSV/Columns picker and Print.
+  const ADM_EXPORT_FILTER_FIELD_COLS = { status: 'status', source: 'source' };
   function _admExportActiveFilterFields() {
     return Object.keys(ADM_EXPORT_FILTER_FIELD_COLS).filter(f => _admFilterState[f] instanceof Set && _admFilterState[f].size);
   }
@@ -52678,6 +52720,107 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       ? [[MPO_INSTITUTION_NAME], _admExportFilterSummaryRow()]
       : [[MPO_INSTITUTION_NAME]];
     _ccpcExportCsvWithColumns({ title: 'Choose columns to export', storageKey: 'admExportCsvCols_applications', filename: 'admission_applications.csv', items: data.items, cols, extraRows, forceConfigure: true });
+  }
+  // ── Combine Values: merge several raw column values into one display
+  // value (e.g. category "Army" + "Retired Army" + "Defence" -> "Army"),
+  // per circular, per column -- resolved by _admResolveFieldCombine and
+  // applied everywhere that column is shown (Export CSV, Top Page Coder
+  // merge tokens, Print, the on-screen Applications table), never in the
+  // Applications filter panel (which must keep filtering by the real raw
+  // value). Class/Category/Version are offered first since they're the
+  // common case, but any other real column can be picked too.
+  let _admFieldCombineEditHeader = null;
+  function _admFieldCombineHeaders() {
+    const known = ['class', 'category', 'version'];
+    const fromData = _ccpcCsvColumnsFromRows(_admAllApps || [], _admCandFormFieldDefs).filter(c => c.rawGet).map(c => c.header);
+    return Array.from(new Set([...known, ...fromData]));
+  }
+  // Raw (pre-combine) distinct values actually present for a column, so a
+  // value already folded into an earlier rule can still be found and
+  // re-grouped -- reading col.get() here instead would hide it forever.
+  function _admFieldCombineValueOptions(header) {
+    const byHeader = {};
+    _ccpcCsvColumnsFromRows(_admAllApps || [], _admCandFormFieldDefs).forEach(c => { byHeader[c.header] = c; });
+    const col = byHeader[header];
+    if (!col || !col.rawGet) return [];
+    const set = new Set();
+    (_admAllApps || []).forEach(a => { const v = col.rawGet(a); if (v !== null && v !== undefined && v !== '') set.add(String(v)); });
+    return Array.from(set).sort();
+  }
+  function _admOpenFieldCombinesModal() {
+    const headers = _admFieldCombineHeaders();
+    if (!_admFieldCombineEditHeader || !headers.includes(_admFieldCombineEditHeader)) _admFieldCombineEditHeader = headers[0] || null;
+    _admRenderFieldCombinesModal();
+  }
+  function _admFieldCombineHeaderChange(h) {
+    _admFieldCombineEditHeader = h;
+    _admRenderFieldCombinesModal();
+  }
+  function _admFieldCombineAdd() {
+    const header = _admFieldCombineEditHeader;
+    if (!header) return;
+    const label = (document.getElementById('admFieldCombineLabel') || {}).value;
+    const boxes = document.querySelectorAll('#admFieldCombineValuePicker input[type=checkbox]:checked');
+    const values = [...boxes].map(b => b.value);
+    if (!label || !label.trim() || !values.length) { showToast('Pick a label and at least one value to combine', 'error'); return; }
+    const circId = _admCandActiveCircularId;
+    if (!_admFieldValueCombinesAll[circId]) _admFieldValueCombinesAll[circId] = {};
+    if (!Array.isArray(_admFieldValueCombinesAll[circId][header])) _admFieldValueCombinesAll[circId][header] = [];
+    _admFieldValueCombinesAll[circId][header].push({ label: label.trim(), values });
+    _admSaveFieldValueCombinesAll();
+    _admRenderFieldCombinesModal();
+    _admFilterApps();
+  }
+  function _admFieldCombineRemove(header, idx) {
+    const circId = _admCandActiveCircularId;
+    const rules = _admFieldValueCombinesAll[circId] && _admFieldValueCombinesAll[circId][header];
+    if (!Array.isArray(rules)) return;
+    rules.splice(idx, 1);
+    _admSaveFieldValueCombinesAll();
+    _admRenderFieldCombinesModal();
+    _admFilterApps();
+  }
+  function _admRenderFieldCombinesModal() {
+    const headers = _admFieldCombineHeaders();
+    const header = _admFieldCombineEditHeader || headers[0] || '';
+    const rules = (_admFieldCombinesForCircular()[header]) || [];
+    const combinedValues = new Set();
+    rules.forEach(r => (r.values || []).forEach(v => combinedValues.add(String(v))));
+    const options = _admFieldCombineValueOptions(header);
+    const headerOptsHtml = headers.map(h => `<option value="${_escHtml(h)}" ${h === header ? 'selected' : ''}>${_escHtml(h)}</option>`).join('');
+    const rulesHtml = rules.length
+      ? rules.map((r, i) => `
+        <div class="flex items-center gap-2 p-2 bg-slate-50 border border-slate-200 rounded-lg mb-1.5">
+          <span class="px-2 py-0.5 bg-indigo-100 text-indigo-700 rounded text-[10px] font-black uppercase">${_escHtml(r.label)}</span>
+          <span class="text-[11px] text-slate-500 flex-1">${(r.values || []).map(v => _escHtml(v)).join(', ')}</span>
+          <button type="button" onclick="_admFieldCombineRemove('${_escHtml(header).replace(/'/g, "\\'")}', ${i})" class="text-red-500 hover:underline text-[10px] font-bold uppercase">Remove</button>
+        </div>`).join('')
+      : '<p class="text-[11px] text-slate-400">No combine rules yet for this column.</p>';
+    const valuePickerHtml = options.length
+      ? options.map(v => `
+        <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 cursor-pointer py-0.5">
+          <input type="checkbox" value="${_escHtml(v)}" class="rounded border-slate-300">
+          ${_escHtml(v)}${combinedValues.has(v) ? ' <span class="text-indigo-400 font-normal">(already combined)</span>' : ''}
+        </label>`).join('')
+      : '<p class="text-[11px] text-slate-400">No values found yet for this column.</p>';
+    _diaryShowSimpleModal('Combine Values', `
+      <div class="space-y-3">
+        <p class="text-[11px] text-slate-500">Merge several raw values of a column into one display value — e.g. Army + Retired Army + Defence &rarr; Army. Applies to Export CSV, Top Page Coder, Print, and the on-screen table. The Applications filter still uses the real raw values.</p>
+        <div>
+          <label class="text-[9px] font-black text-slate-400 uppercase block mb-0.5">Column</label>
+          <select onchange="_admFieldCombineHeaderChange(this.value)" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold">${headerOptsHtml}</select>
+        </div>
+        <div>
+          <label class="text-[9px] font-black text-slate-400 uppercase block mb-0.5">Existing Combine Rules</label>
+          ${rulesHtml}
+        </div>
+        <div class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 space-y-1.5">
+          <label class="text-[9px] font-black text-slate-400 uppercase block mb-0.5">Add a Combine Rule</label>
+          <input id="admFieldCombineLabel" placeholder="Display value, e.g. Army" class="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+          <div id="admFieldCombineValuePicker" class="max-h-40 overflow-y-auto border border-slate-200 bg-white rounded-lg p-2">${valuePickerHtml}</div>
+          <button type="button" onclick="_admFieldCombineAdd()" class="w-full px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase">Add Combine</button>
+        </div>
+      </div>`);
   }
   // Opens the shared (Applications + Candidates) named-template manager --
   // passes current active filter metadata so the modal's top checkmark can
@@ -54648,6 +54791,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admAdminFetch('getSettings', {}).then(res => {
       const raw = res && res.settings && res.settings.custom_merged_columns;
       if (Array.isArray(raw)) _admCustomMergedCols = raw;
+      const fvc = res && res.settings && res.settings.field_value_combines;
+      if (fvc && typeof fvc === 'object') _admFieldValueCombinesAll = fvc;
     }).catch(() => {});
     if (_admCandMyAccess.is_full_admin) _admCandLoadSessions();
     else _admCandShowMyCircularsGate();
