@@ -36971,6 +36971,28 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _admTopZoom = 0.75;
   let _admTopMergeStaging = [];
   let _admTopActiveCell = { elId: null, r: 0, c: 0 };
+  // Room Cover Page templates are a second, parallel template type (own
+  // settings key, own saved array) built with the SAME canvas designer as
+  // the written-copy top-page templates above -- the whole engine
+  // (_admTopEvalElement/_admTopResolvePattern/_admTopRenderTableHtml) is
+  // already generic over "whatever _admTopCols/row happen to be", so a
+  // cover-page design session just swaps those two globals for the
+  // room-summary versions below, runs the SAME _admTopBuilderOpen/
+  // _admTopSave code path, and swaps them back on exit -- see
+  // _admTopOpenCoverDesigner/_admTopExitCoverDesigner.
+  let _admTopMode = 'top'; // 'top' | 'cover' -- which template type the shared builder/save functions are currently acting on
+  let _admCoverTemplates = [];
+  let _admTopSavedCols = null;
+  let _admTopSavedSampleRow = null;
+  const _admCoverCols = [
+    { header: 'Room Name', get: r => (r && r.room_name) || '', isPhone: false },
+    { header: 'Building', get: r => (r && r.building) || '', isPhone: false },
+    { header: 'Total Count', get: r => (r && r.total_count != null) ? String(r.total_count) : '', isPhone: false },
+    { header: 'First ID', get: r => (r && r.first_id) || '', isPhone: false },
+    { header: 'Last ID', get: r => (r && r.last_id) || '', isPhone: false },
+    { header: 'Source Label', get: r => (r && r.source_label) || '', isPhone: false },
+  ];
+  const _admCoverSampleRow = { room_name: '101', building: 'Main Building', total_count: 32, first_id: '26BA300001', last_id: '26BA300032', source_label: 'Written Copy Top Pages' };
 
   const ADM_TOP_PAPER_MAP = {
     a4_p: [210, 297, 'A4 Portrait (210 × 297 mm)'],
@@ -37102,13 +37124,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }
     return list;
   }
+  // Persisted across modal re-renders (unlike the other room-picker
+  // checkboxes) so saving/deleting a Room Cover Page template and
+  // returning to this screen doesn't hide the very controls just used.
+  let _admTopCoverEnabled = false;
   function _admTopToggleCoverOpts() {
-    const on = !!document.getElementById('admTopRoomCoverPage')?.checked;
-    document.getElementById('admTopCoverPaper')?.classList.toggle('hidden', !on);
-    document.getElementById('admTopCoverOrientation')?.classList.toggle('hidden', !on);
-    const wrap = document.getElementById('admTopCoverOnlyWrap');
-    if (wrap) wrap.style.display = on ? 'flex' : 'none';
-    if (!on) { const co = document.getElementById('admTopCoverOnly'); if (co) co.checked = false; }
+    _admTopCoverEnabled = !!document.getElementById('admTopRoomCoverPage')?.checked;
+    const row = document.getElementById('admTopCoverOptsRow');
+    if (row) row.style.display = _admTopCoverEnabled ? 'flex' : 'none';
+    if (!_admTopCoverEnabled) { const co = document.getElementById('admTopCoverOnly'); if (co) co.checked = false; }
     _admTopUpdatePrintBtn();
   }
   // Counts distinct rooms among the currently filtered items -- used for the
@@ -37162,6 +37186,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _admTopSampleRow = sampleFull;
       const raw = settings.written_top_page_templates;
       _admTopTemplates = Array.isArray(raw) ? raw : [];
+      const rawCover = settings.room_cover_page_templates;
+      _admCoverTemplates = Array.isArray(rawCover) ? rawCover : [];
+      _admTopMode = 'top';
       ensureQRCodeGen().catch(() => {});
       _admTopRenderSelectModal();
     } catch (e) {
@@ -37197,18 +37224,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <input type="checkbox" id="admTopSortByRoomSeat" checked class="rounded border-slate-300"> Order by Room &amp; Seat No.
           </label>
           <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 cursor-pointer">
-            <input type="checkbox" id="admTopRoomCoverPage" class="rounded border-slate-300" onchange="_admTopToggleCoverOpts()"> Insert Room Cover Page
+            <input type="checkbox" id="admTopRoomCoverPage" ${_admTopCoverEnabled ? 'checked' : ''} class="rounded border-slate-300" onchange="_admTopToggleCoverOpts()"> Insert Room Cover Page
           </label>
-          <select id="admTopCoverPaper" class="hidden px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold">
-            <option value="legal">Full Page — Legal</option>
-            <option value="a4">Full Page — A4</option>
-            <option value="letter">Full Page — Letter</option>
+        </div>
+        <div id="admTopCoverOptsRow" style="display:${_admTopCoverEnabled ? 'flex' : 'none'}" class="flex items-center gap-1.5 flex-wrap mt-2 pt-2 border-t border-slate-200">
+          <select id="admTopCoverTplSelect" class="flex-1 min-w-[140px] px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold">
+            ${_admCoverTemplates.length ? _admCoverTemplates.map(t => `<option value="${_escHtml(t.id)}">${_escHtml(t.name)}</option>`).join('') : '<option value="">— No cover page templates yet —</option>'}
           </select>
-          <select id="admTopCoverOrientation" class="hidden px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold">
-            <option value="p">Portrait</option>
-            <option value="l">Landscape</option>
-          </select>
-          <label id="admTopCoverOnlyWrap" style="display:none" class="items-center gap-1.5 text-[11px] font-bold text-indigo-600 cursor-pointer">
+          <button type="button" onclick="_admTopOpenCoverDesigner()" class="px-2 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase whitespace-nowrap">+ New</button>
+          <button type="button" onclick="_admTopCoverEditSelected()" class="px-2 py-1.5 border border-slate-200 rounded-lg text-[10px] font-black uppercase">Edit</button>
+          <button type="button" onclick="_admTopCoverDeleteSelected()" class="px-2 py-1.5 border border-red-200 text-red-500 rounded-lg text-[10px] font-black uppercase">Delete</button>
+          <label class="flex items-center gap-1.5 text-[11px] font-bold text-indigo-600 cursor-pointer whitespace-nowrap">
             <input type="checkbox" id="admTopCoverOnly" class="rounded border-slate-300" onchange="_admTopUpdatePrintBtn()"> Cover Pages Only (skip top pages)
           </label>
         </div>
@@ -37260,15 +37286,53 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     showToast('Deleted', 'success');
     _admTopRenderSelectModal();
   }
+  // Switches the shared canvas designer over to the Room Cover Page template
+  // type: stashes the applicant _admTopCols/_admTopSampleRow (restored by
+  // _admTopExitCoverDesigner) and points them at the small, fixed
+  // room-summary field set instead, then opens the SAME builder screen
+  // _admTopBuilderOpen already renders for top-page templates.
+  function _admTopOpenCoverDesigner(editId) {
+    _admTopMode = 'cover';
+    _admTopSavedCols = _admTopCols;
+    _admTopSavedSampleRow = _admTopSampleRow;
+    _admTopCols = _admCoverCols;
+    _admTopSampleRow = _admCoverSampleRow;
+    _admTopBuilderOpen(editId || null);
+  }
+  function _admTopExitCoverDesigner() {
+    if (_admTopSavedCols) { _admTopCols = _admTopSavedCols; _admTopSavedCols = null; }
+    if (_admTopSavedSampleRow) { _admTopSampleRow = _admTopSavedSampleRow; _admTopSavedSampleRow = null; }
+    _admTopMode = 'top';
+  }
+  function _admTopBuilderBack() {
+    if (_admTopMode === 'cover') _admTopExitCoverDesigner();
+    _admTopRenderSelectModal();
+  }
+  function _admTopCoverEditSelected() {
+    const id = document.getElementById('admTopCoverTplSelect')?.value;
+    if (!id) { showToast('Pick a cover page template first, or use + New', 'error'); return; }
+    _admTopOpenCoverDesigner(id);
+  }
+  async function _admTopCoverDeleteSelected() {
+    const id = document.getElementById('admTopCoverTplSelect')?.value;
+    if (!id) { showToast('Pick a cover page template first', 'error'); return; }
+    if (!confirm('Delete this room cover page template?')) return;
+    _admCoverTemplates = _admCoverTemplates.filter(t => String(t.id) !== String(id));
+    await _admAdminFetch('saveSettings', { key: 'room_cover_page_templates', value: _admCoverTemplates });
+    showToast('Deleted', 'success');
+    _admTopRenderSelectModal();
+  }
   function _admTopBuilderOpen(editId) {
-    const tpl = editId ? _admTopTemplates.find(t => String(t.id) === String(editId)) : null;
+    const isCover = _admTopMode === 'cover';
+    const templates = isCover ? _admCoverTemplates : _admTopTemplates;
+    const tpl = editId ? templates.find(t => String(t.id) === String(editId)) : null;
     _admTopEditId = tpl ? tpl.id : null;
     _admTopDraft = tpl
       ? JSON.parse(JSON.stringify(tpl))
       : {
-          id: 'top_' + Date.now(),
+          id: (isCover ? 'cover_' : 'top_') + Date.now(),
           name: '',
-          paper: 'a4_p',
+          paper: isCover ? 'legal_p' : 'a4_p',
           border_w: 2,
           border_style: 'solid',
           border_color: '#0f172a',
@@ -37280,8 +37344,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admTopSelectedElId = _admTopDraft.elements[0]?.id || null;
     _admTopRenderBuilder();
   }
-  function _admTopResolvePattern(pat, row) {
-    const byHeader = {}; _admTopCols.forEach(c => { byHeader[c.header] = c; });
+  function _admTopResolvePattern(pat, row, colsOverride) {
+    const byHeader = {}; (colsOverride || _admTopCols).forEach(c => { byHeader[c.header] = c; });
     return String(pat || '').replace(/\{([^}]+)\}/g, (_, h) => {
       const col = byHeader[h];
       return col && row ? _ccpcPlainCell(col.get(row), col.isPhone) : `[${h}]`;
@@ -37295,8 +37359,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const end = Math.max(start + 1, parseInt(toIdx, 10) || start + 2);
     return s.slice(start, end);
   }
-  function _admTopEvalElement(el, row) {
-    const byHeader = {}; _admTopCols.forEach(c => { byHeader[c.header] = c; });
+  function _admTopEvalElement(el, row, colsOverride) {
+    const byHeader = {}; (colsOverride || _admTopCols).forEach(c => { byHeader[c.header] = c; });
     if (el.type === 'text') return el.text || '';
     if (el.type === 'col_header') return el.header || '';
     if (el.type === 'field') {
@@ -37536,7 +37600,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }
     return `<div style="width:${w}px;height:${h}px;border:${bw}px ${_escHtml(bs)} ${bc};background:${bg};border-radius:${rad};box-sizing:border-box;${rot}"></div>`;
   }
-  function _admTopRenderTableHtml(el, row) {
+  function _admTopRenderTableHtml(el, row, colsOverride) {
     const rCount = Math.max(1, el.rows || 3);
     const cCount = Math.max(1, el.cols || 3);
     const defaultCw = Math.max(24, el.cell_w || 95);
@@ -37554,7 +37618,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       let tds = '';
       for (let c = 0; c < cCount; c++) {
         const raw = (el.cells && el.cells[r] && el.cells[r][c]) || '';
-        const val = row ? _admTopResolvePattern(raw, row) : raw;
+        const val = row ? _admTopResolvePattern(raw, row, colsOverride) : raw;
         const colCfg = el.col_widths && el.col_widths[c];
         const isAuto = colCfg && colCfg.mode === 'auto';
         const cw = (colCfg && colCfg.width) ? Math.max(20, colCfg.width) : defaultCw;
@@ -37629,7 +37693,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       `<button type="button" onclick="_admTopInsertBcToken('${_escHtml(c.header).replace(/'/g, "\\'")}')" class="px-1.5 py-0.5 bg-slate-100 hover:bg-cyan-100 text-slate-700 rounded text-[9px] font-bold">{${_escHtml(c.header)}}</button>`
     ).join('');
 
-    _diaryShowSimpleModal(_admTopEditId ? 'Edit Written Copy Top Page' : 'New Written Copy Top Page', `
+    _diaryShowSimpleModal(_admTopMode === 'cover'
+      ? (_admTopEditId ? 'Edit Room Cover Page' : 'New Room Cover Page')
+      : (_admTopEditId ? 'Edit Written Copy Top Page' : 'New Written Copy Top Page'), `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
         <!-- Left controls -->
         <div class="lg:col-span-4 space-y-2 max-h-[78vh] overflow-y-auto pr-1">
@@ -37804,8 +37870,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <div id="admTopLayers" class="flex flex-wrap gap-1 items-center"></div>
           <div id="admTopInspector" class="bg-slate-50 border border-slate-200 rounded-xl p-2.5 max-h-[24vh] overflow-y-auto"></div>
           <div class="flex gap-2">
-            <button type="button" onclick="_admTopRenderSelectModal()" class="px-4 py-2 border border-slate-200 rounded-xl text-xs font-black uppercase text-slate-600">Back</button>
-            <button type="button" onclick="_admTopSave()" class="flex-1 px-4 py-2 rounded-xl font-black text-xs uppercase tracking-widest bg-indigo-600 text-white hover:bg-black transition-all">Save Top Page Template</button>
+            <button type="button" onclick="_admTopBuilderBack()" class="px-4 py-2 border border-slate-200 rounded-xl text-xs font-black uppercase text-slate-600">Back</button>
+            <button type="button" onclick="_admTopSave()" class="flex-1 px-4 py-2 rounded-xl font-black text-xs uppercase tracking-widest bg-indigo-600 text-white hover:bg-black transition-all">Save ${_admTopMode === 'cover' ? 'Room Cover Page' : 'Top Page'} Template</button>
           </div>
         </div>
       </div>
@@ -38703,30 +38769,73 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const name = (document.getElementById('admTopName')?.value || _admTopDraft.name || '').trim();
     if (!name) { showToast('Enter a template name', 'error'); return; }
     _admTopDraft.name = name;
-    const idx = _admTopTemplates.findIndex(t => String(t.id) === String(_admTopDraft.id));
-    if (idx >= 0) _admTopTemplates[idx] = _admTopDraft;
-    else _admTopTemplates.push(_admTopDraft);
-    const res = await _admAdminFetch('saveSettings', { key: 'written_top_page_templates', value: _admTopTemplates });
+    const isCover = _admTopMode === 'cover';
+    const templates = isCover ? _admCoverTemplates : _admTopTemplates;
+    const idx = templates.findIndex(t => String(t.id) === String(_admTopDraft.id));
+    if (idx >= 0) templates[idx] = _admTopDraft;
+    else templates.push(_admTopDraft);
+    const key = isCover ? 'room_cover_page_templates' : 'written_top_page_templates';
+    const res = await _admAdminFetch('saveSettings', { key, value: templates });
     if (res && res.error) { showToast(res.error, 'error'); return; }
-    showToast('Top page template saved', 'success');
+    showToast(`${isCover ? 'Room cover page' : 'Top page'} template saved`, 'success');
+    const savedId = _admTopDraft.id;
+    if (isCover) { _admTopExitCoverDesigner(); _admTopCoverEnabled = true; }
     _admTopRenderSelectModal();
-    const sel = document.getElementById('admTopSelect');
-    if (sel) sel.value = _admTopDraft.id;
+    const sel = document.getElementById(isCover ? 'admTopCoverTplSelect' : 'admTopSelect');
+    if (sel) sel.value = savedId;
   }
-  function _admTopCoverPageHtml(rm, wPx, hPx, isLast) {
-    return `<div style="page:roomcover;position:relative;width:${wPx}px;height:${hPx}px;overflow:hidden;background:#ffffff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:60px;${isLast ? '' : 'page-break-after:always;'}">
-      <div style="border:4px solid #0f172a;border-radius:20px;padding:70px 90px;width:78%">
-        <div style="font-size:20px;font-weight:800;letter-spacing:3px;color:#475569;text-transform:uppercase">${_escHtml(_admTopSourceLabel || 'Written Copy Top Pages')}</div>
-        <div style="font-size:92px;font-weight:900;color:#0f172a;margin:26px 0 12px">ROOM: ${_escHtml(rm.name)}</div>
-        ${rm.building ? `<div style="font-size:26px;font-weight:700;color:#334155;margin-bottom:26px">${_escHtml(rm.building)}</div>` : ''}
-        <div style="font-size:36px;font-weight:900;color:#1d4ed8;margin-top:18px">Total Top Pages: ${rm.count}</div>
-        ${rm.firstId ? `<div style="font-size:22px;font-family:monospace;font-weight:800;color:#0f172a;margin-top:16px">Range: ${_escHtml(rm.firstId)} — ${_escHtml(rm.lastId)}</div>` : ''}
-      </div>
-    </div>`;
+  // Shared per-element renderer for both a body top-page and a room cover
+  // page -- identical rendering, parametrized only by which field set
+  // ("cols") the element's tokens resolve against, so a cover page's own
+  // designed layout (tpl.elements) reads the room-summary fields via
+  // _admCoverCols while a body page keeps reading applicant columns
+  // (cols omitted -> _admTopEvalElement/_admTopRenderTableHtml fall back
+  // to the ambient _admTopCols).
+  function _admTopRenderElementsHtml(elements, row, cols) {
+    return (elements || []).map((el, elIdx) => {
+      const z = `z-index:${elIdx + 1};`;
+      if (el.type === 'qr') {
+        return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTokenMakeQrSvg(_admTopEvalElement(el, row, cols), el.size || 72)}</div>`;
+      }
+      if (el.type === 'barcode') {
+        const w = el.width || 220, h = el.height || 56;
+        const rot = el.rotate ? `transform:rotate(${el.rotate}deg);` : '';
+        return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${w}px;height:${h}px;${z}${rot}">${_admMakeBarcodeSvg(_admTopEvalElement(el, row, cols), w, h, { showText: el.show_text !== false, color: el.color || '#0f172a' })}</div>`;
+      }
+      if (el.type === 'photo_field' || el.type === 'image') {
+        const src = _admTopEvalElement(el, row, cols);
+        if (!src) return '';
+        return `<img src="${_escHtml(src)}" style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.width || 72}px;height:${el.height || 84}px;object-fit:${el.fit || 'cover'};border-radius:${el.radius || 0}px;${z}">`;
+      }
+      if (el.type === 'shape') {
+        return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTopRenderShapeHtml(el)}</div>`;
+      }
+      if (el.type === 'table') {
+        return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTopRenderTableHtml(el, row, cols)}</div>`;
+      }
+      if ((el.type === 'text' || el.type === 'merged') && (parseInt(el.curve, 10) || 0) !== 0) {
+        return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTopRenderCurvedTextSvg(el, _admTopEvalElement(el, row, cols))}</div>`;
+      }
+      const txt = _escHtml(_admTopEvalElement(el, row, cols)).replace(/\r\n|\r|\n/g, '<br>');
+      return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}${_admTopTextCss(el)}">${txt}</div>`;
+    }).join('');
+  }
+  function _admTopRoomMetaToRow(rm) {
+    return { room_name: rm.name, building: rm.building, total_count: rm.count, first_id: rm.firstId, last_id: rm.lastId, source_label: _admTopSourceLabel || 'Written Copy Top Pages' };
+  }
+  function _admTopRenderCoverPageHtml(coverTpl, roomRow, isLast) {
+    const { wPx, hPx } = _admTopPaperPx(coverTpl.paper);
+    const borderFrameHtml = _admTopBuildPageBorderHtml(coverTpl);
+    const inner = _admTopRenderElementsHtml(coverTpl.elements, roomRow, _admCoverCols);
+    return `<div style="page:roomcover;position:relative;width:${wPx}px;height:${hPx}px;overflow:hidden;background:${_escHtml(coverTpl.bg_color || '#ffffff')};${isLast ? '' : 'page-break-after:always;'}">${borderFrameHtml}${inner}</div>`;
   }
   async function _admTopPrintAll() {
     const includeCover = !!document.getElementById('admTopRoomCoverPage')?.checked;
     const coverOnly = includeCover && !!document.getElementById('admTopCoverOnly')?.checked;
+
+    const coverTplId = document.getElementById('admTopCoverTplSelect')?.value;
+    const coverTpl = includeCover ? _admCoverTemplates.find(t => String(t.id) === String(coverTplId)) : null;
+    if (includeCover && !coverTpl) { showToast('Design or pick a Room Cover Page template first', 'error'); return; }
 
     let tpl = null;
     if (!coverOnly) {
@@ -38744,17 +38853,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       catch (e) { showToast(e.message || 'Could not load applicant data for print', 'error'); return; }
     }
 
-    // Room Cover Page is a divider sheet, not a copy of the (often small,
-    // index-card-sized) top-page template -- it gets its own full page
-    // size (size + orientation picked independently), named via CSS Paged
-    // Media so the same print job can carry two physical page sizes at
-    // once. In "Cover Pages Only" mode there's no body template at all, so
-    // the cover's own size doubles as the default page size too.
-    const coverBase = document.getElementById('admTopCoverPaper')?.value || 'legal';
-    const coverOrientation = document.getElementById('admTopCoverOrientation')?.value || 'p';
-    const cover = _admTopPaperPx(coverBase + '_' + coverOrientation);
-
-    const { wMm, hMm, wPx, hPx } = coverOnly ? cover : _admTopPaperPx(tpl.paper);
+    const { wMm, hMm, wPx, hPx } = coverOnly ? _admTopPaperPx(coverTpl.paper) : _admTopPaperPx(tpl.paper);
     const borderFrameHtml = coverOnly ? '' : _admTopBuildPageBorderHtml(tpl);
 
     // Precompute room summaries when Insert Room Cover Page is enabled
@@ -38774,7 +38873,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (coverOnly) {
       const roomNames = Object.keys(roomMeta);
       roomNames.forEach((rn, i) => {
-        pages.push(_admTopCoverPageHtml(roomMeta[rn], cover.wPx, cover.hPx, i === roomNames.length - 1));
+        pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn]), i === roomNames.length - 1));
       });
     } else {
       let lastRoomSeen = null;
@@ -38783,36 +38882,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           const rn = _admTopResolveRoomName(row) || 'Unassigned';
           if (rn !== lastRoomSeen) {
             lastRoomSeen = rn;
-            pages.push(_admTopCoverPageHtml(roomMeta[rn], cover.wPx, cover.hPx, false));
+            pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn]), false));
           }
         }
-        const inner = (tpl.elements || []).map((el, elIdx) => {
-          const z = `z-index:${elIdx + 1};`;
-          if (el.type === 'qr') {
-            return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTokenMakeQrSvg(_admTopEvalElement(el, row), el.size || 72)}</div>`;
-          }
-          if (el.type === 'barcode') {
-            const w = el.width || 220, h = el.height || 56;
-            const rot = el.rotate ? `transform:rotate(${el.rotate}deg);` : '';
-            return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${w}px;height:${h}px;${z}${rot}">${_admMakeBarcodeSvg(_admTopEvalElement(el, row), w, h, { showText: el.show_text !== false, color: el.color || '#0f172a' })}</div>`;
-          }
-          if (el.type === 'photo_field' || el.type === 'image') {
-            const src = _admTopEvalElement(el, row);
-            if (!src) return '';
-            return `<img src="${_escHtml(src)}" style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.width || 72}px;height:${el.height || 84}px;object-fit:${el.fit || 'cover'};border-radius:${el.radius || 0}px;${z}">`;
-          }
-          if (el.type === 'shape') {
-            return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTopRenderShapeHtml(el)}</div>`;
-          }
-          if (el.type === 'table') {
-            return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTopRenderTableHtml(el, row)}</div>`;
-          }
-          if ((el.type === 'text' || el.type === 'merged') && (parseInt(el.curve, 10) || 0) !== 0) {
-            return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTopRenderCurvedTextSvg(el, _admTopEvalElement(el, row))}</div>`;
-          }
-          const txt = _escHtml(_admTopEvalElement(el, row)).replace(/\r\n|\r|\n/g, '<br>');
-          return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}${_admTopTextCss(el)}">${txt}</div>`;
-        }).join('');
+        const inner = _admTopRenderElementsHtml(tpl.elements, row);
         const isLast = idx === printItems.length - 1;
         pages.push(`<div style="position:relative;width:${wPx}px;height:${hPx}px;overflow:hidden;background:${_escHtml(tpl.bg_color || '#ffffff')};${isLast ? '' : 'page-break-after:always;'}">${borderFrameHtml}${inner}</div>`);
       });
@@ -38821,7 +38894,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
     const titleSuffix = (_admTopSelectedRoom && _admTopSelectedRoom !== 'ALL' && _admTopSelectedRoom !== 'SEATED' && _admTopSelectedRoom !== 'UNASSIGNED')
       ? ` — Room ${_admTopSelectedRoom}` : '';
-    const coverPageCss = includeCover ? `@page roomcover { size: ${cover.wMm}mm ${cover.hMm}mm; margin: 10mm; }` : '';
+    const coverPaperMm = includeCover ? _admTopPaperPx(coverTpl.paper) : null;
+    const coverPageCss = includeCover ? `@page roomcover { size: ${coverPaperMm.wMm}mm ${coverPaperMm.hMm}mm; margin: 0; }` : '';
     const css = `@page { size: ${wMm}mm ${hMm}mm; margin: 0; } ${coverPageCss} body { margin: 0; font-family: Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; } * { box-sizing: border-box; }`;
     const titleLabel = coverOnly ? 'Room Cover Pages' : 'Written Copy Top Pages';
     _gfOpenPrintWindow(`${titleLabel}${titleSuffix}`, pagesHtml, css);
