@@ -36995,8 +36995,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // has its own counter (buildIndexId/increment_index_counter, scoped per
     // class), so a mixed-class room genuinely has multiple disjoint ID
     // sequences. First/Last ID above show only the overall span; ID Ranges
-    // lists every distinct sequence found in the room.
+    // lists every distinct sequence found in the room (combined, whichever
+    // of index_id/tracking_id/token/external_key each applicant has).
+    // Index ID / Tracking ID are genuinely separate fields -- a row can have
+    // one, both, or neither -- so they get their own range tokens too.
     { header: 'ID Ranges', get: r => (r && r.id_ranges) || '', isPhone: false },
+    { header: 'Index ID Ranges', get: r => (r && r.index_id_ranges) || '', isPhone: false },
+    { header: 'Tracking ID Ranges', get: r => (r && r.tracking_id_ranges) || '', isPhone: false },
     { header: 'Source Label', get: r => (r && r.source_label) || '', isPhone: false },
     // Distinct, comma-joined per-room lists (a room's students can span
     // several classes/categories/versions, so there's no single value) --
@@ -37007,7 +37012,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { header: 'Category', get: r => (r && r.category_list) || '', isPhone: false },
     { header: 'Version', get: r => (r && r.version_list) || '', isPhone: false },
   ];
-  const _admCoverSampleRow = { room_name: '101', building: 'Main Building', total_count: 32, first_id: '26BA300001', last_id: '26NI400018', source_label: 'Written Copy Top Pages', class_list: 'Nine, Ten', category_list: 'General, Quota', version_list: 'Bangla', id_ranges: '26BA300001–26BA300032, 26NI400001–26NI400018' };
+  const _admCoverSampleRow = {
+    room_name: '101', building: 'Main Building', total_count: 32, first_id: '26BA300001', last_id: '26NI400018',
+    source_label: 'Written Copy Top Pages', class_list: 'Nine, Ten', category_list: 'General, Quota', version_list: 'Bangla',
+    id_ranges: '26BA300001–26BA300032, 26NI400001–26NI400018',
+    index_id_ranges: '26BA300001–26BA300032, 26NI400001–26NI400018',
+    tracking_id_ranges: 'TRK-0091–TRK-0122',
+  };
 
   const ADM_TOP_PAPER_MAP = {
     a4_p: [210, 297, 'A4 Portrait (210 × 297 mm)'],
@@ -37732,10 +37743,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
           ${_admTopMode === 'cover' ? `
           <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
-            <p class="text-[9px] font-black text-slate-400 uppercase" title="Used to join Class/Category/Version when a room has more than one distinct value, e.g. Nine, Ten">List Delimiter (Class/Category/Version)</p>
+            <p class="text-[9px] font-black text-slate-400 uppercase" title="Used to join Class/Category/Version, and to separate each ID Ranges/Index ID Ranges/Tracking ID Ranges sequence, when a room has more than one">List / Range Delimiter</p>
             <input id="admTopListDelim" value="${_escHtml(d.list_delimiter ?? ', ')}" oninput="_admTopDraft.list_delimiter=this.value" placeholder="e.g. , " class="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
             <div class="flex gap-1 flex-wrap">
-              ${[[', ', 'Comma'], ['; ', 'Semicolon'], [' / ', 'Slash'], [' | ', 'Pipe'], [' ', 'Space']].map(([v, l]) => `<button type="button" onclick="_admTopSetListDelim('${v}')" class="px-1.5 py-0.5 bg-white hover:bg-indigo-50 border border-slate-200 rounded text-[9px] font-bold text-slate-600">${l}</button>`).join('')}
+              ${[[', ', 'Comma'], ['; ', 'Semicolon'], [' / ', 'Slash'], [' | ', 'Pipe'], [' ', 'Space'], ['\n', 'New Line']].map(([v, l]) => `<button type="button" onclick="_admTopSetListDelim('${_escJs(v)}')" class="px-1.5 py-0.5 bg-white hover:bg-indigo-50 border border-slate-200 rounded text-[9px] font-bold text-slate-600">${l}</button>`).join('')}
             </div>
           </div>` : ''}
 
@@ -38871,15 +38882,21 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     });
     return Array.from(groups.values()).sort((a, b) => a.prefix.localeCompare(b.prefix, undefined, { numeric: true }));
   }
+  function _admTopFormatIdRanges(ids, delim) {
+    const ranges = _admIdSequenceRanges(ids);
+    return ranges.map(g => g.first === g.last ? g.first : `${g.first}–${g.last}`).join(delim);
+  }
   function _admTopRoomMetaToRow(rm, delimiter) {
     const delim = delimiter ?? ', ';
     const joinDistinct = set => set && set.size ? Array.from(set).sort().join(delim) : '';
     const ranges = _admIdSequenceRanges(rm.ids);
     const firstId = ranges.length ? ranges[0].first : '';
     const lastId = ranges.length ? ranges[ranges.length - 1].last : '';
-    const idRanges = ranges.map(g => g.first === g.last ? g.first : `${g.first}–${g.last}`).join(delim);
     return {
-      room_name: rm.name, building: rm.building, total_count: rm.count, first_id: firstId, last_id: lastId, id_ranges: idRanges,
+      room_name: rm.name, building: rm.building, total_count: rm.count, first_id: firstId, last_id: lastId,
+      id_ranges: _admTopFormatIdRanges(rm.ids, delim),
+      index_id_ranges: _admTopFormatIdRanges(rm.indexIds, delim),
+      tracking_id_ranges: _admTopFormatIdRanges(rm.trackingIds, delim),
       source_label: _admTopSourceLabel || 'Written Copy Top Pages',
       class_list: joinDistinct(rm.classes), category_list: joinDistinct(rm.categories), version_list: joinDistinct(rm.versions),
     };
@@ -38922,18 +38939,28 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // students can span several), each value resolved through
     // _admResolveFieldCombine first so a Combine Values rule collapses
     // duplicates here too (e.g. Army + Retired Army -> just "Army").
-    // IDs are collected raw into rm.ids -- a room's index IDs are NOT one
+    // IDs are collected raw per kind -- a room's index IDs are NOT one
     // global sequence (each class/symbol has its own counter), so there can
-    // be several disjoint sequences in one room; _admTopRoomMetaToRow groups
-    // them (see _admIdSequenceRanges) instead of taking first-seen/last-seen.
+    // be several disjoint sequences in one room, and Index ID/Tracking ID
+    // are genuinely different fields that can each have their own gaps
+    // (a row may have one, both, or neither). rm.ids is the legacy combined
+    // list (first non-empty of index_id/tracking_id/token/external_key per
+    // row, kept for the existing First ID/Last ID/ID Ranges tokens); rm.indexIds
+    // and rm.trackingIds track each kind independently for their own tokens.
+    // _admTopRoomMetaToRow groups each (see _admIdSequenceRanges) instead of
+    // taking first-seen/last-seen.
     const roomMeta = {};
     if (includeCover) {
       printItems.forEach(r => {
         const rn = _admTopResolveRoomName(r) || 'Unassigned';
-        if (!roomMeta[rn]) roomMeta[rn] = { name: rn, building: r.building || '', count: 0, ids: [], classes: new Set(), categories: new Set(), versions: new Set() };
+        if (!roomMeta[rn]) roomMeta[rn] = { name: rn, building: r.building || '', count: 0, ids: [], indexIds: [], trackingIds: [], classes: new Set(), categories: new Set(), versions: new Set() };
         const idVal = String(r.index_id || r.tracking_id || r.token || r.external_key || '').trim();
+        const indexIdVal = String(r.index_id || '').trim();
+        const trackingIdVal = String(r.tracking_id || r.token || r.external_key || '').trim();
         roomMeta[rn].count++;
         if (idVal) roomMeta[rn].ids.push(idVal);
+        if (indexIdVal) roomMeta[rn].indexIds.push(indexIdVal);
+        if (trackingIdVal) roomMeta[rn].trackingIds.push(trackingIdVal);
         const cls = _admResolveFieldCombine('class', r.class);
         const cat = _admResolveFieldCombine('category', r.category);
         const ver = _admResolveFieldCombine('version', r.version);
