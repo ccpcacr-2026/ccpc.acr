@@ -37102,6 +37102,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }
     return list;
   }
+  function _admTopToggleCoverOpts() {
+    const on = !!document.getElementById('admTopRoomCoverPage')?.checked;
+    document.getElementById('admTopCoverPaper')?.classList.toggle('hidden', !on);
+  }
   function _admTopRoomChange(val) {
     _admTopSelectedRoom = val || 'ALL';
     const filtered = _admTopGetFilteredItems(false);
@@ -37171,8 +37175,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <input type="checkbox" id="admTopSortByRoomSeat" checked class="rounded border-slate-300"> Order by Room &amp; Seat No.
           </label>
           <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 cursor-pointer">
-            <input type="checkbox" id="admTopRoomCoverPage" class="rounded border-slate-300"> Insert Room Cover Page
+            <input type="checkbox" id="admTopRoomCoverPage" class="rounded border-slate-300" onchange="_admTopToggleCoverOpts()"> Insert Room Cover Page
           </label>
+          <select id="admTopCoverPaper" class="hidden px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold">
+            <option value="legal_p">Full Page — Legal Portrait</option>
+            <option value="legal_l">Full Page — Legal Landscape</option>
+            <option value="a4_p">Full Page — A4 Portrait</option>
+            <option value="letter_p">Full Page — Letter Portrait</option>
+          </select>
         </div>
       </div>` : '';
 
@@ -38691,6 +38701,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const { wMm, hMm, wPx, hPx } = _admTopPaperPx(tpl.paper);
     const borderFrameHtml = _admTopBuildPageBorderHtml(tpl);
 
+    // Room Cover Page is a divider sheet, not a copy of the (often small,
+    // index-card-sized) top-page template -- it gets its own full page
+    // size, independent of tpl.paper, named via CSS Paged Media so the
+    // same print job can carry two physical page sizes at once.
+    const coverPaperKey = document.getElementById('admTopCoverPaper')?.value || 'legal_p';
+    const cover = _admTopPaperPx(coverPaperKey);
+
     // Precompute room summaries when Insert Room Cover Page is enabled
     const roomMeta = {};
     if (includeCover) {
@@ -38712,13 +38729,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         if (rn !== lastRoomSeen) {
           lastRoomSeen = rn;
           const rm = roomMeta[rn];
-          pages.push(`<div style="position:relative;width:${wPx}px;height:${hPx}px;overflow:hidden;background:#ffffff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:48px;page-break-after:always;">
-            <div style="border:3px solid #0f172a;border-radius:16px;padding:42px 54px;width:82%">
-              <div style="font-size:14px;font-weight:800;letter-spacing:2px;color:#475569;text-transform:uppercase">${_escHtml(_admTopSourceLabel || 'Written Copy Top Pages')}</div>
-              <div style="font-size:52px;font-weight:900;color:#0f172a;margin:18px 0 8px">ROOM: ${_escHtml(rm.name)}</div>
-              ${rm.building ? `<div style="font-size:18px;font-weight:700;color:#334155;margin-bottom:18px">${_escHtml(rm.building)}</div>` : ''}
-              <div style="font-size:24px;font-weight:900;color:#1d4ed8;margin-top:12px">Total Top Pages: ${rm.count}</div>
-              ${rm.firstId ? `<div style="font-size:16px;font-family:monospace;font-weight:800;color:#0f172a;margin-top:10px">Range: ${_escHtml(rm.firstId)} — ${_escHtml(rm.lastId)}</div>` : ''}
+          pages.push(`<div style="page:roomcover;position:relative;width:${cover.wPx}px;height:${cover.hPx}px;overflow:hidden;background:#ffffff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:60px;page-break-after:always;">
+            <div style="border:4px solid #0f172a;border-radius:20px;padding:70px 90px;width:78%">
+              <div style="font-size:20px;font-weight:800;letter-spacing:3px;color:#475569;text-transform:uppercase">${_escHtml(_admTopSourceLabel || 'Written Copy Top Pages')}</div>
+              <div style="font-size:92px;font-weight:900;color:#0f172a;margin:26px 0 12px">ROOM: ${_escHtml(rm.name)}</div>
+              ${rm.building ? `<div style="font-size:26px;font-weight:700;color:#334155;margin-bottom:26px">${_escHtml(rm.building)}</div>` : ''}
+              <div style="font-size:36px;font-weight:900;color:#1d4ed8;margin-top:18px">Total Top Pages: ${rm.count}</div>
+              ${rm.firstId ? `<div style="font-size:22px;font-family:monospace;font-weight:800;color:#0f172a;margin-top:16px">Range: ${_escHtml(rm.firstId)} — ${_escHtml(rm.lastId)}</div>` : ''}
             </div>
           </div>`);
         }
@@ -38757,7 +38774,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
     const titleSuffix = (_admTopSelectedRoom && _admTopSelectedRoom !== 'ALL' && _admTopSelectedRoom !== 'SEATED' && _admTopSelectedRoom !== 'UNASSIGNED')
       ? ` — Room ${_admTopSelectedRoom}` : '';
-    const css = `@page { size: ${wMm}mm ${hMm}mm; margin: 0; } body { margin: 0; font-family: Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; } * { box-sizing: border-box; }`;
+    const coverPageCss = includeCover ? `@page roomcover { size: ${cover.wMm}mm ${cover.hMm}mm; margin: 10mm; }` : '';
+    const css = `@page { size: ${wMm}mm ${hMm}mm; margin: 0; } ${coverPageCss} body { margin: 0; font-family: Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; } * { box-sizing: border-box; }`;
     _gfOpenPrintWindow(`Written Copy Top Pages${titleSuffix}`, pagesHtml, css);
   }
 
