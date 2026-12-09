@@ -36991,6 +36991,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { header: 'Total Count', get: r => (r && r.total_count != null) ? String(r.total_count) : '', isPhone: false },
     { header: 'First ID', get: r => (r && r.first_id) || '', isPhone: false },
     { header: 'Last ID', get: r => (r && r.last_id) || '', isPhone: false },
+    // A room's index IDs are not one global sequence -- each class/symbol
+    // has its own counter (buildIndexId/increment_index_counter, scoped per
+    // class), so a mixed-class room genuinely has multiple disjoint ID
+    // sequences. First/Last ID above show only the overall span; ID Ranges
+    // lists every distinct sequence found in the room.
+    { header: 'ID Ranges', get: r => (r && r.id_ranges) || '', isPhone: false },
     { header: 'Source Label', get: r => (r && r.source_label) || '', isPhone: false },
     // Distinct, comma-joined per-room lists (a room's students can span
     // several classes/categories/versions, so there's no single value) --
@@ -37001,7 +37007,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { header: 'Category', get: r => (r && r.category_list) || '', isPhone: false },
     { header: 'Version', get: r => (r && r.version_list) || '', isPhone: false },
   ];
-  const _admCoverSampleRow = { room_name: '101', building: 'Main Building', total_count: 32, first_id: '26BA300001', last_id: '26BA300032', source_label: 'Written Copy Top Pages', class_list: 'Nine, Ten', category_list: 'General, Quota', version_list: 'Bangla' };
+  const _admCoverSampleRow = { room_name: '101', building: 'Main Building', total_count: 32, first_id: '26BA300001', last_id: '26NI400018', source_label: 'Written Copy Top Pages', class_list: 'Nine, Ten', category_list: 'General, Quota', version_list: 'Bangla', id_ranges: '26BA300001–26BA300032, 26NI400001–26NI400018' };
 
   const ADM_TOP_PAPER_MAP = {
     a4_p: [210, 297, 'A4 Portrait (210 × 297 mm)'],
@@ -38846,11 +38852,34 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}${_admTopTextCss(el)}">${txt}</div>`;
     }).join('');
   }
+  // Groups a room's raw index IDs by their non-numeric prefix (everything
+  // before the trailing digit run) so each class/symbol's own counter
+  // sequence is kept separate instead of collapsed into one misleading
+  // first-seen/last-seen pair. Returns groups sorted by prefix, each with
+  // the true numeric min/max id string within that sequence.
+  function _admIdSequenceRanges(ids) {
+    const groups = new Map();
+    (ids || []).forEach(idVal => {
+      if (!idVal) return;
+      const m = String(idVal).match(/^(.*?)(\d+)$/);
+      const prefix = m ? m[1] : String(idVal);
+      const num = m ? parseInt(m[2], 10) : NaN;
+      let g = groups.get(prefix);
+      if (!g) { groups.set(prefix, { prefix, first: idVal, last: idVal, minNum: num, maxNum: num }); return; }
+      if (!isNaN(num) && (isNaN(g.minNum) || num < g.minNum)) { g.minNum = num; g.first = idVal; }
+      if (!isNaN(num) && (isNaN(g.maxNum) || num > g.maxNum)) { g.maxNum = num; g.last = idVal; }
+    });
+    return Array.from(groups.values()).sort((a, b) => a.prefix.localeCompare(b.prefix, undefined, { numeric: true }));
+  }
   function _admTopRoomMetaToRow(rm, delimiter) {
     const delim = delimiter ?? ', ';
     const joinDistinct = set => set && set.size ? Array.from(set).sort().join(delim) : '';
+    const ranges = _admIdSequenceRanges(rm.ids);
+    const firstId = ranges.length ? ranges[0].first : '';
+    const lastId = ranges.length ? ranges[ranges.length - 1].last : '';
+    const idRanges = ranges.map(g => g.first === g.last ? g.first : `${g.first}–${g.last}`).join(delim);
     return {
-      room_name: rm.name, building: rm.building, total_count: rm.count, first_id: rm.firstId, last_id: rm.lastId,
+      room_name: rm.name, building: rm.building, total_count: rm.count, first_id: firstId, last_id: lastId, id_ranges: idRanges,
       source_label: _admTopSourceLabel || 'Written Copy Top Pages',
       class_list: joinDistinct(rm.classes), category_list: joinDistinct(rm.categories), version_list: joinDistinct(rm.versions),
     };
@@ -38893,15 +38922,18 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // students can span several), each value resolved through
     // _admResolveFieldCombine first so a Combine Values rule collapses
     // duplicates here too (e.g. Army + Retired Army -> just "Army").
+    // IDs are collected raw into rm.ids -- a room's index IDs are NOT one
+    // global sequence (each class/symbol has its own counter), so there can
+    // be several disjoint sequences in one room; _admTopRoomMetaToRow groups
+    // them (see _admIdSequenceRanges) instead of taking first-seen/last-seen.
     const roomMeta = {};
     if (includeCover) {
       printItems.forEach(r => {
         const rn = _admTopResolveRoomName(r) || 'Unassigned';
-        if (!roomMeta[rn]) roomMeta[rn] = { name: rn, building: r.building || '', count: 0, firstId: '', lastId: '', classes: new Set(), categories: new Set(), versions: new Set() };
+        if (!roomMeta[rn]) roomMeta[rn] = { name: rn, building: r.building || '', count: 0, ids: [], classes: new Set(), categories: new Set(), versions: new Set() };
         const idVal = String(r.index_id || r.tracking_id || r.token || r.external_key || '').trim();
         roomMeta[rn].count++;
-        if (!roomMeta[rn].firstId && idVal) roomMeta[rn].firstId = idVal;
-        if (idVal) roomMeta[rn].lastId = idVal;
+        if (idVal) roomMeta[rn].ids.push(idVal);
         const cls = _admResolveFieldCombine('class', r.class);
         const cat = _admResolveFieldCombine('category', r.category);
         const ver = _admResolveFieldCombine('version', r.version);
