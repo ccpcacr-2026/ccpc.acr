@@ -37367,9 +37367,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           border_inset: 8,
           bg_color: '#ffffff',
           elements: [],
-          ...(isCover ? { list_delimiter: ', ' } : {}),
+          ...(isCover ? { list_delimiter: ', ', id_fields: ['index_id', 'tracking_id'] } : {}),
         };
     if (isCover && _admTopDraft.list_delimiter === undefined) _admTopDraft.list_delimiter = ', ';
+    if (isCover && !Array.isArray(_admTopDraft.id_fields)) _admTopDraft.id_fields = ['index_id', 'tracking_id'];
     _admTopSelectedElId = _admTopDraft.elements[0]?.id || null;
     _admTopRenderBuilder();
   }
@@ -37748,6 +37749,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <div class="flex gap-1 flex-wrap">
               ${[[', ', 'Comma'], ['; ', 'Semicolon'], [' / ', 'Slash'], [' | ', 'Pipe'], [' ', 'Space'], ['\n', 'New Line']].map(([v, l]) => `<button type="button" onclick="_admTopSetListDelim('${_escJs(v)}')" class="px-1.5 py-0.5 bg-white hover:bg-indigo-50 border border-slate-200 rounded text-[9px] font-bold text-slate-600">${l}</button>`).join('')}
             </div>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
+            <p class="text-[9px] font-black text-slate-400 uppercase" title="Which id field(s) feed the First ID / Last ID / ID Ranges tokens. Index ID Ranges and Tracking ID Ranges are always available regardless of this.">ID Fields For Ranges</p>
+            <div class="flex gap-3">
+              <label class="flex items-center gap-1 text-[10px] font-bold text-slate-600"><input type="checkbox" ${(d.id_fields || []).includes('index_id') ? 'checked' : ''} onchange="_admTopToggleIdField('index_id', this.checked)"> Index ID</label>
+              <label class="flex items-center gap-1 text-[10px] font-bold text-slate-600"><input type="checkbox" ${(d.id_fields || []).includes('tracking_id') ? 'checked' : ''} onchange="_admTopToggleIdField('tracking_id', this.checked)"> Tracking ID</label>
+            </div>
           </div>` : ''}
 
           <div class="bg-slate-50 border border-slate-200 rounded-xl p-2 space-y-1.5">
@@ -37937,6 +37945,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admTopDraft.list_delimiter = v;
     const input = document.getElementById('admTopListDelim');
     if (input) input.value = v;
+  }
+  function _admTopToggleIdField(key, checked) {
+    const cur = new Set(Array.isArray(_admTopDraft.id_fields) ? _admTopDraft.id_fields : ['index_id', 'tracking_id']);
+    if (checked) cur.add(key); else cur.delete(key);
+    _admTopDraft.id_fields = Array.from(cur);
   }
   function _admTopMergeSliceModeChange() {
     const m = document.getElementById('admTopMergeSliceMode')?.value;
@@ -38886,15 +38899,23 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const ranges = _admIdSequenceRanges(ids);
     return ranges.map(g => g.first === g.last ? g.first : `${g.first}–${g.last}`).join(delim);
   }
-  function _admTopRoomMetaToRow(rm, delimiter) {
+  function _admTopRoomMetaToRow(rm, delimiter, idFields) {
     const delim = delimiter ?? ', ';
     const joinDistinct = set => set && set.size ? Array.from(set).sort().join(delim) : '';
-    const ranges = _admIdSequenceRanges(rm.ids);
+    // Which id field(s) feed the combined First ID/Last ID/ID Ranges tokens
+    // is admin-selected per template (ID Fields For Ranges, cover mode only)
+    // -- defaults to both when a template predates this control.
+    const fields = (Array.isArray(idFields) && idFields.length) ? idFields : ['index_id', 'tracking_id'];
+    const combinedIds = [].concat(
+      fields.includes('index_id') ? (rm.indexIds || []) : [],
+      fields.includes('tracking_id') ? (rm.trackingIds || []) : []
+    );
+    const ranges = _admIdSequenceRanges(combinedIds);
     const firstId = ranges.length ? ranges[0].first : '';
     const lastId = ranges.length ? ranges[ranges.length - 1].last : '';
     return {
       room_name: rm.name, building: rm.building, total_count: rm.count, first_id: firstId, last_id: lastId,
-      id_ranges: _admTopFormatIdRanges(rm.ids, delim),
+      id_ranges: _admTopFormatIdRanges(combinedIds, delim),
       index_id_ranges: _admTopFormatIdRanges(rm.indexIds, delim),
       tracking_id_ranges: _admTopFormatIdRanges(rm.trackingIds, delim),
       source_label: _admTopSourceLabel || 'Written Copy Top Pages',
@@ -38943,22 +38964,19 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // global sequence (each class/symbol has its own counter), so there can
     // be several disjoint sequences in one room, and Index ID/Tracking ID
     // are genuinely different fields that can each have their own gaps
-    // (a row may have one, both, or neither). rm.ids is the legacy combined
-    // list (first non-empty of index_id/tracking_id/token/external_key per
-    // row, kept for the existing First ID/Last ID/ID Ranges tokens); rm.indexIds
-    // and rm.trackingIds track each kind independently for their own tokens.
-    // _admTopRoomMetaToRow groups each (see _admIdSequenceRanges) instead of
-    // taking first-seen/last-seen.
+    // (a row may have one, both, or neither). rm.indexIds/rm.trackingIds
+    // track each kind independently; _admTopRoomMetaToRow groups each (see
+    // _admIdSequenceRanges) instead of taking first-seen/last-seen, and
+    // combines whichever kind(s) the template's "ID Fields For Ranges"
+    // selection picks into the First ID/Last ID/ID Ranges tokens.
     const roomMeta = {};
     if (includeCover) {
       printItems.forEach(r => {
         const rn = _admTopResolveRoomName(r) || 'Unassigned';
-        if (!roomMeta[rn]) roomMeta[rn] = { name: rn, building: r.building || '', count: 0, ids: [], indexIds: [], trackingIds: [], classes: new Set(), categories: new Set(), versions: new Set() };
-        const idVal = String(r.index_id || r.tracking_id || r.token || r.external_key || '').trim();
+        if (!roomMeta[rn]) roomMeta[rn] = { name: rn, building: r.building || '', count: 0, indexIds: [], trackingIds: [], classes: new Set(), categories: new Set(), versions: new Set() };
         const indexIdVal = String(r.index_id || '').trim();
         const trackingIdVal = String(r.tracking_id || r.token || r.external_key || '').trim();
         roomMeta[rn].count++;
-        if (idVal) roomMeta[rn].ids.push(idVal);
         if (indexIdVal) roomMeta[rn].indexIds.push(indexIdVal);
         if (trackingIdVal) roomMeta[rn].trackingIds.push(trackingIdVal);
         const cls = _admResolveFieldCombine('class', r.class);
@@ -38974,7 +38992,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (coverOnly) {
       const roomNames = Object.keys(roomMeta);
       roomNames.forEach((rn, i) => {
-        pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn], coverTpl.list_delimiter), i === roomNames.length - 1));
+        pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn], coverTpl.list_delimiter, coverTpl.id_fields), i === roomNames.length - 1));
       });
     } else {
       let lastRoomSeen = null;
@@ -38983,7 +39001,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           const rn = _admTopResolveRoomName(row) || 'Unassigned';
           if (rn !== lastRoomSeen) {
             lastRoomSeen = rn;
-            pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn], coverTpl.list_delimiter), false));
+            pages.push(_admTopRenderCoverPageHtml(coverTpl, _admTopRoomMetaToRow(roomMeta[rn], coverTpl.list_delimiter, coverTpl.id_fields), false));
           }
         }
         const inner = _admTopRenderElementsHtml(tpl.elements, row);
