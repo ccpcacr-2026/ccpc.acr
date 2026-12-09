@@ -37105,15 +37105,37 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _admTopToggleCoverOpts() {
     const on = !!document.getElementById('admTopRoomCoverPage')?.checked;
     document.getElementById('admTopCoverPaper')?.classList.toggle('hidden', !on);
+    document.getElementById('admTopCoverOrientation')?.classList.toggle('hidden', !on);
+    const wrap = document.getElementById('admTopCoverOnlyWrap');
+    if (wrap) wrap.style.display = on ? 'flex' : 'none';
+    if (!on) { const co = document.getElementById('admTopCoverOnly'); if (co) co.checked = false; }
+    _admTopUpdatePrintBtn();
+  }
+  // Counts distinct rooms among the currently filtered items -- used for the
+  // print button's label when "Cover Pages Only" is on, since that mode
+  // prints one page per room rather than one per applicant.
+  function _admTopCountRooms(items) {
+    const seen = new Set();
+    items.forEach(r => seen.add(_admTopResolveRoomName(r) || 'Unassigned'));
+    return seen.size;
+  }
+  function _admTopUpdatePrintBtn() {
+    const filtered = _admTopGetFilteredItems(false);
+    const coverOnly = !!document.getElementById('admTopRoomCoverPage')?.checked && !!document.getElementById('admTopCoverOnly')?.checked;
+    const btn = document.getElementById('admTopPrintBtn');
+    if (btn) {
+      btn.textContent = coverOnly
+        ? `Print Room Cover Pages Only (${_admTopCountRooms(filtered)})`
+        : `Print Top Pages (${filtered.length})`;
+    }
   }
   function _admTopRoomChange(val) {
     _admTopSelectedRoom = val || 'ALL';
     const filtered = _admTopGetFilteredItems(false);
-    const btn = document.getElementById('admTopPrintBtn');
-    if (btn) btn.textContent = `Print Top Pages (${filtered.length})`;
     const lbl = document.getElementById('admTopCountLabel');
     if (lbl) lbl.textContent = `${filtered.length} applicant${filtered.length === 1 ? '' : 's'} selected`;
     if (filtered.length) _admTopSampleRow = filtered[0];
+    _admTopUpdatePrintBtn();
   }
   async function _admOpenTopPageModal(overrideApps, opts) {
     const rawApps = Array.isArray(overrideApps) ? overrideApps : (_admLastFiltered.length ? _admLastFiltered : (_admAllApps || []));
@@ -37178,11 +37200,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <input type="checkbox" id="admTopRoomCoverPage" class="rounded border-slate-300" onchange="_admTopToggleCoverOpts()"> Insert Room Cover Page
           </label>
           <select id="admTopCoverPaper" class="hidden px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold">
-            <option value="legal_p">Full Page — Legal Portrait</option>
-            <option value="legal_l">Full Page — Legal Landscape</option>
-            <option value="a4_p">Full Page — A4 Portrait</option>
-            <option value="letter_p">Full Page — Letter Portrait</option>
+            <option value="legal">Full Page — Legal</option>
+            <option value="a4">Full Page — A4</option>
+            <option value="letter">Full Page — Letter</option>
           </select>
+          <select id="admTopCoverOrientation" class="hidden px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold">
+            <option value="p">Portrait</option>
+            <option value="l">Landscape</option>
+          </select>
+          <label id="admTopCoverOnlyWrap" style="display:none" class="items-center gap-1.5 text-[11px] font-bold text-indigo-600 cursor-pointer">
+            <input type="checkbox" id="admTopCoverOnly" class="rounded border-slate-300" onchange="_admTopUpdatePrintBtn()"> Cover Pages Only (skip top pages)
+          </label>
         </div>
       </div>` : '';
 
@@ -38685,28 +38713,49 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const sel = document.getElementById('admTopSelect');
     if (sel) sel.value = _admTopDraft.id;
   }
+  function _admTopCoverPageHtml(rm, wPx, hPx, isLast) {
+    return `<div style="page:roomcover;position:relative;width:${wPx}px;height:${hPx}px;overflow:hidden;background:#ffffff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:60px;${isLast ? '' : 'page-break-after:always;'}">
+      <div style="border:4px solid #0f172a;border-radius:20px;padding:70px 90px;width:78%">
+        <div style="font-size:20px;font-weight:800;letter-spacing:3px;color:#475569;text-transform:uppercase">${_escHtml(_admTopSourceLabel || 'Written Copy Top Pages')}</div>
+        <div style="font-size:92px;font-weight:900;color:#0f172a;margin:26px 0 12px">ROOM: ${_escHtml(rm.name)}</div>
+        ${rm.building ? `<div style="font-size:26px;font-weight:700;color:#334155;margin-bottom:26px">${_escHtml(rm.building)}</div>` : ''}
+        <div style="font-size:36px;font-weight:900;color:#1d4ed8;margin-top:18px">Total Top Pages: ${rm.count}</div>
+        ${rm.firstId ? `<div style="font-size:22px;font-family:monospace;font-weight:800;color:#0f172a;margin-top:16px">Range: ${_escHtml(rm.firstId)} — ${_escHtml(rm.lastId)}</div>` : ''}
+      </div>
+    </div>`;
+  }
   async function _admTopPrintAll() {
-    const id = document.getElementById('admTopSelect')?.value;
-    const tpl = _admTopTemplates.find(t => String(t.id) === String(id));
-    if (!tpl) { showToast('Select or create a top page template first', 'error'); return; }
-    const sortByRoom = !!document.getElementById('admTopSortByRoomSeat')?.checked;
     const includeCover = !!document.getElementById('admTopRoomCoverPage')?.checked;
+    const coverOnly = includeCover && !!document.getElementById('admTopCoverOnly')?.checked;
+
+    let tpl = null;
+    if (!coverOnly) {
+      const id = document.getElementById('admTopSelect')?.value;
+      tpl = _admTopTemplates.find(t => String(t.id) === String(id));
+      if (!tpl) { showToast('Select or create a top page template first', 'error'); return; }
+    }
+    const sortByRoom = !!document.getElementById('admTopSortByRoomSeat')?.checked;
     const targetItems = _admTopGetFilteredItems(sortByRoom);
     if (!targetItems.length) { showToast('No applicants to print for the selected room', 'error'); return; }
     try { await ensureQRCodeGen(); } catch (_) {}
-    let printItems;
-    try { printItems = await _admEnsureFullRowsIfNeeded(tpl, targetItems); }
-    catch (e) { showToast(e.message || 'Could not load applicant data for print', 'error'); return; }
-
-    const { wMm, hMm, wPx, hPx } = _admTopPaperPx(tpl.paper);
-    const borderFrameHtml = _admTopBuildPageBorderHtml(tpl);
+    let printItems = targetItems;
+    if (!coverOnly) {
+      try { printItems = await _admEnsureFullRowsIfNeeded(tpl, targetItems); }
+      catch (e) { showToast(e.message || 'Could not load applicant data for print', 'error'); return; }
+    }
 
     // Room Cover Page is a divider sheet, not a copy of the (often small,
     // index-card-sized) top-page template -- it gets its own full page
-    // size, independent of tpl.paper, named via CSS Paged Media so the
-    // same print job can carry two physical page sizes at once.
-    const coverPaperKey = document.getElementById('admTopCoverPaper')?.value || 'legal_p';
-    const cover = _admTopPaperPx(coverPaperKey);
+    // size (size + orientation picked independently), named via CSS Paged
+    // Media so the same print job can carry two physical page sizes at
+    // once. In "Cover Pages Only" mode there's no body template at all, so
+    // the cover's own size doubles as the default page size too.
+    const coverBase = document.getElementById('admTopCoverPaper')?.value || 'legal';
+    const coverOrientation = document.getElementById('admTopCoverOrientation')?.value || 'p';
+    const cover = _admTopPaperPx(coverBase + '_' + coverOrientation);
+
+    const { wMm, hMm, wPx, hPx } = coverOnly ? cover : _admTopPaperPx(tpl.paper);
+    const borderFrameHtml = coverOnly ? '' : _admTopBuildPageBorderHtml(tpl);
 
     // Precompute room summaries when Insert Room Cover Page is enabled
     const roomMeta = {};
@@ -38721,62 +38770,61 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       });
     }
 
-    let lastRoomSeen = null;
     const pages = [];
-    printItems.forEach((row, idx) => {
-      if (includeCover) {
-        const rn = _admTopResolveRoomName(row) || 'Unassigned';
-        if (rn !== lastRoomSeen) {
-          lastRoomSeen = rn;
-          const rm = roomMeta[rn];
-          pages.push(`<div style="page:roomcover;position:relative;width:${cover.wPx}px;height:${cover.hPx}px;overflow:hidden;background:#ffffff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:60px;page-break-after:always;">
-            <div style="border:4px solid #0f172a;border-radius:20px;padding:70px 90px;width:78%">
-              <div style="font-size:20px;font-weight:800;letter-spacing:3px;color:#475569;text-transform:uppercase">${_escHtml(_admTopSourceLabel || 'Written Copy Top Pages')}</div>
-              <div style="font-size:92px;font-weight:900;color:#0f172a;margin:26px 0 12px">ROOM: ${_escHtml(rm.name)}</div>
-              ${rm.building ? `<div style="font-size:26px;font-weight:700;color:#334155;margin-bottom:26px">${_escHtml(rm.building)}</div>` : ''}
-              <div style="font-size:36px;font-weight:900;color:#1d4ed8;margin-top:18px">Total Top Pages: ${rm.count}</div>
-              ${rm.firstId ? `<div style="font-size:22px;font-family:monospace;font-weight:800;color:#0f172a;margin-top:16px">Range: ${_escHtml(rm.firstId)} — ${_escHtml(rm.lastId)}</div>` : ''}
-            </div>
-          </div>`);
+    if (coverOnly) {
+      const roomNames = Object.keys(roomMeta);
+      roomNames.forEach((rn, i) => {
+        pages.push(_admTopCoverPageHtml(roomMeta[rn], cover.wPx, cover.hPx, i === roomNames.length - 1));
+      });
+    } else {
+      let lastRoomSeen = null;
+      printItems.forEach((row, idx) => {
+        if (includeCover) {
+          const rn = _admTopResolveRoomName(row) || 'Unassigned';
+          if (rn !== lastRoomSeen) {
+            lastRoomSeen = rn;
+            pages.push(_admTopCoverPageHtml(roomMeta[rn], cover.wPx, cover.hPx, false));
+          }
         }
-      }
-      const inner = (tpl.elements || []).map((el, elIdx) => {
-        const z = `z-index:${elIdx + 1};`;
-        if (el.type === 'qr') {
-          return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTokenMakeQrSvg(_admTopEvalElement(el, row), el.size || 72)}</div>`;
-        }
-        if (el.type === 'barcode') {
-          const w = el.width || 220, h = el.height || 56;
-          const rot = el.rotate ? `transform:rotate(${el.rotate}deg);` : '';
-          return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${w}px;height:${h}px;${z}${rot}">${_admMakeBarcodeSvg(_admTopEvalElement(el, row), w, h, { showText: el.show_text !== false, color: el.color || '#0f172a' })}</div>`;
-        }
-        if (el.type === 'photo_field' || el.type === 'image') {
-          const src = _admTopEvalElement(el, row);
-          if (!src) return '';
-          return `<img src="${_escHtml(src)}" style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.width || 72}px;height:${el.height || 84}px;object-fit:${el.fit || 'cover'};border-radius:${el.radius || 0}px;${z}">`;
-        }
-        if (el.type === 'shape') {
-          return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTopRenderShapeHtml(el)}</div>`;
-        }
-        if (el.type === 'table') {
-          return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTopRenderTableHtml(el, row)}</div>`;
-        }
-        if ((el.type === 'text' || el.type === 'merged') && (parseInt(el.curve, 10) || 0) !== 0) {
-          return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTopRenderCurvedTextSvg(el, _admTopEvalElement(el, row))}</div>`;
-        }
-        const txt = _escHtml(_admTopEvalElement(el, row)).replace(/\r\n|\r|\n/g, '<br>');
-        return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}${_admTopTextCss(el)}">${txt}</div>`;
-      }).join('');
-      const isLast = idx === printItems.length - 1;
-      pages.push(`<div style="position:relative;width:${wPx}px;height:${hPx}px;overflow:hidden;background:${_escHtml(tpl.bg_color || '#ffffff')};${isLast ? '' : 'page-break-after:always;'}">${borderFrameHtml}${inner}</div>`);
-    });
+        const inner = (tpl.elements || []).map((el, elIdx) => {
+          const z = `z-index:${elIdx + 1};`;
+          if (el.type === 'qr') {
+            return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTokenMakeQrSvg(_admTopEvalElement(el, row), el.size || 72)}</div>`;
+          }
+          if (el.type === 'barcode') {
+            const w = el.width || 220, h = el.height || 56;
+            const rot = el.rotate ? `transform:rotate(${el.rotate}deg);` : '';
+            return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;width:${w}px;height:${h}px;${z}${rot}">${_admMakeBarcodeSvg(_admTopEvalElement(el, row), w, h, { showText: el.show_text !== false, color: el.color || '#0f172a' })}</div>`;
+          }
+          if (el.type === 'photo_field' || el.type === 'image') {
+            const src = _admTopEvalElement(el, row);
+            if (!src) return '';
+            return `<img src="${_escHtml(src)}" style="position:absolute;left:${el.x}px;top:${el.y}px;width:${el.width || 72}px;height:${el.height || 84}px;object-fit:${el.fit || 'cover'};border-radius:${el.radius || 0}px;${z}">`;
+          }
+          if (el.type === 'shape') {
+            return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTopRenderShapeHtml(el)}</div>`;
+          }
+          if (el.type === 'table') {
+            return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTopRenderTableHtml(el, row)}</div>`;
+          }
+          if ((el.type === 'text' || el.type === 'merged') && (parseInt(el.curve, 10) || 0) !== 0) {
+            return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}">${_admTopRenderCurvedTextSvg(el, _admTopEvalElement(el, row))}</div>`;
+          }
+          const txt = _escHtml(_admTopEvalElement(el, row)).replace(/\r\n|\r|\n/g, '<br>');
+          return `<div style="position:absolute;left:${el.x}px;top:${el.y}px;${z}${_admTopTextCss(el)}">${txt}</div>`;
+        }).join('');
+        const isLast = idx === printItems.length - 1;
+        pages.push(`<div style="position:relative;width:${wPx}px;height:${hPx}px;overflow:hidden;background:${_escHtml(tpl.bg_color || '#ffffff')};${isLast ? '' : 'page-break-after:always;'}">${borderFrameHtml}${inner}</div>`);
+      });
+    }
     const pagesHtml = pages.join('');
 
     const titleSuffix = (_admTopSelectedRoom && _admTopSelectedRoom !== 'ALL' && _admTopSelectedRoom !== 'SEATED' && _admTopSelectedRoom !== 'UNASSIGNED')
       ? ` — Room ${_admTopSelectedRoom}` : '';
     const coverPageCss = includeCover ? `@page roomcover { size: ${cover.wMm}mm ${cover.hMm}mm; margin: 10mm; }` : '';
     const css = `@page { size: ${wMm}mm ${hMm}mm; margin: 0; } ${coverPageCss} body { margin: 0; font-family: Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; } * { box-sizing: border-box; }`;
-    _gfOpenPrintWindow(`Written Copy Top Pages${titleSuffix}`, pagesHtml, css);
+    const titleLabel = coverOnly ? 'Room Cover Pages' : 'Written Copy Top Pages';
+    _gfOpenPrintWindow(`${titleLabel}${titleSuffix}`, pagesHtml, css);
   }
 
   // Shared by both the CSV formatter below and import-time normalization
