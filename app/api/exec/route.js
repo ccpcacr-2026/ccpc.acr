@@ -2564,7 +2564,12 @@ const handlers = {
     const SB_URL = process.env.SUPABASE_URL;
     const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
 
-    const uploadRes = await fetch(`${SB_URL}/storage/v1/object/photos/${fileName}`, {
+    // Bucket is 'teacher_staff', not 'photos' -- the VPS self-hosting
+    // migration (Nov 2026) recreated storage buckets per-module instead of
+    // the old Supabase Cloud project's generic 'photos' bucket (its 130KB
+    // file_size_limit matches this function's own JPEG compression target),
+    // but this call site was never updated to match -- every upload 404'd.
+    const uploadRes = await fetch(`${SB_URL}/storage/v1/object/teacher_staff/${fileName}`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${SB_KEY}`,
@@ -2577,7 +2582,7 @@ const handlers = {
 
     // Storage object path is constant per teacher (overwritten via x-upsert) — no duplicate files.
     // Cache-bust the stored URL so the freshly overwritten image is shown instead of a CDN-cached one.
-    const publicUrl = `${SB_URL}/storage/v1/object/public/photos/${fileName}?v=${Date.now()}`;
+    const publicUrl = `${SB_URL}/storage/v1/object/public/teacher_staff/${fileName}?v=${Date.now()}`;
     if (teacherId) {
       await supabaseRequest(`users_profile?teacher_id=eq.${teacherId}`, 'patch', { photo_url: publicUrl });
     }
