@@ -61220,6 +61220,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
       const isLast = rIdx === roomIds.length - 1;
       return `<div style="${isLast ? '' : 'page-break-after:always;'}display:flex;flex-direction:column">
+        ${_gfPrintLetterheadHtml()}
         <!-- Attractive Dark Header Banner -->
         <div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#ffffff;border-radius:10px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px">
           <div>
@@ -62856,7 +62857,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       sched.start_time ? `Time: ${sched.start_time}` : '',
       extraSub || '',
     ].filter(Boolean);
-    return `<div style="text-align:center;margin-bottom:10px;border-bottom:2px solid #0f172a;padding-bottom:6px">
+    return `${_gfPrintLetterheadHtml()}<div style="text-align:center;margin-bottom:10px;border-bottom:2px solid #0f172a;padding-bottom:6px">
       <div style="font-size:15px;font-weight:900;letter-spacing:0.3px;text-transform:uppercase">${_escHtml(titleLine || 'CCPC Admission Test')}</div>
       <div style="font-size:13px;font-weight:800;margin-top:2px">${_escHtml(title)}</div>
       <div style="font-size:10px;color:#334155;margin-top:2px;font-weight:600">${_escHtml(metaParts.join('  |  '))}</div>
@@ -63007,6 +63008,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       }).join('');
 
       const body = `
+        ${_gfPrintLetterheadHtml()}
         <div style="background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;border-radius:10px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px">
           <div>
             <div style="font-size:12pt;font-weight:900;text-transform:uppercase">${_escHtml(titleLine)} — ALL ROOMS VISUAL SUMMARY LAYOUT</div>
@@ -63328,6 +63330,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       }
       const isLast = rIdx === roomIds.length - 1;
       return `<div style="${isLast ? '' : 'page-break-after:always;'}">
+        ${_gfPrintLetterheadHtml()}
         <div style="display:flex;justify-content:space-between;align-items:center;border:2px solid #0f172a;padding:8px 12px;margin-bottom:8px;background:#f8fafc">
           <div>
             <div style="font-size:18pt;font-weight:900">ROOM: ${_escHtml(rs.room.room_name)}</div>
