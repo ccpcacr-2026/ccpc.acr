@@ -801,6 +801,34 @@ button { user-select: none; }
     min-height: 44px !important;
   }
 
+  /* Profile edit's floating Cancel/Preview/Save Profile bar matches the
+     generic button-row rule above (all-button ".flex.gap-3") and got
+     stacked into 3 full-width rows on mobile — it's a fixed, bottom-
+     centered pill bar, not an in-page button group, so it needs to stay
+     a single compact row instead. Scoped to #profileSaveBar so it doesn't
+     touch the generic rule's intended targets elsewhere. */
+  #profileSaveBar {
+    min-width: auto !important;
+    max-width: calc(100vw - 1.5rem) !important;
+    padding: 0.5rem 0.75rem !important;
+  }
+  #profileSaveBar .ml-auto {
+    flex-direction: row !important;
+    width: auto !important;
+    gap: 0.4rem !important;
+  }
+  #profileSaveBar .ml-auto > button {
+    width: auto !important;
+    min-height: 40px !important;
+    padding: 0.5rem 0.65rem !important;
+    font-size: 9px !important;
+    gap: 0.3rem !important;
+  }
+  #profileSaveBar .ml-auto > button i {
+    width: 13px !important;
+    height: 13px !important;
+  }
+
   /* Sidebar adjustment */
   #main-sidebar {
     width: 280px !important;
