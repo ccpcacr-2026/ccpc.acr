@@ -84,9 +84,9 @@ const DEMO_APP = {
   nationality:'Bangladeshi', emergency_contact:'01700000000', height:'48', co_curricular:'Football, Drawing',
   last_institute:'Demo Primary School', last_class:'5', last_version:'Bangla',
   present_address:'123 Test Road, Cantonment, Chattogram', permanent_address:'Village: Demo, PO: Test, PS: Sample, Chattogram',
-  father_name:'MD. DEMO FATHER', father_profession:'Army Officer', father_designation:'Major', father_education:'MSc Physics',
+  father_name:'MD. DEMO FATHER', father_age:'45', father_date_of_decease:'', father_profession:'Army Officer', father_designation:'Major', father_education:'MSc Physics',
   father_contact:'01700000001', father_nid:'1234567890123', father_office_address:'33 Artillery Brigade, Cantonment', father_yearly_income:'1200000',
-  mother_name:'MRS. DEMO MOTHER', mother_profession:'Housewife', mother_designation:'', mother_education:'BA',
+  mother_name:'MRS. DEMO MOTHER', mother_age:'40', mother_date_of_decease:'', mother_profession:'Housewife', mother_designation:'', mother_education:'BA',
   mother_contact:'01700000002', mother_nid:'9876543210987', mother_office_address:'', mother_yearly_income:'0',
   guardian_name:'MD. DEMO GUARDIAN', guardian_profession:'Civil Service', guardian_designation:'Executive Officer', guardian_education:'MBA',
   guardian_contact:'01700000003', guardian_relation:'Uncle', guardian_office_address:'Demo Office, Agrabad, Chattogram',
@@ -125,8 +125,13 @@ const DEFAULT_FORM = {
     birth_reg: true, nationality: true, emergency: true, height: true,
     co_curr: true, last_inst: true, last_cls: true, last_ver: true, present: true, permanent: true,
   },
-  fatherFields:  { name: true, prof: true, desig: true, edu: true, contact: true, nid: true, office: true, income: true },
-  motherFields:  { name: true, prof: true, desig: true, edu: true, contact: true, nid: true, office: true, income: true },
+  // Father's/Mother's Details is Name/Age/Date of Decease/Occupation by
+  // default now -- desig/edu/contact/nid/office/income are kept here (never
+  // removed, so a circular that already saved one of these as `true` keeps
+  // showing it -- see generateFormHtml's `fs.fatherFields||DEFAULT_FORM...`
+  // fallback) but default to hidden.
+  fatherFields:  { name: true, age: true, decease: true, prof: true, desig: false, edu: false, contact: false, nid: false, office: false, income: false },
+  motherFields:  { name: true, age: true, decease: true, prof: true, desig: false, edu: false, contact: false, nid: false, office: false, income: false },
   guardianFields:{ name: true, prof: true, desig: true, edu: true, contact: true, relation: true, office: true },
   terms: { visible: true, text: 'I hereby declare that all information provided in this application is true and correct to the best of my knowledge. Any false information may result in cancellation of admission.\nI agree to abide by all rules and regulations of Chattogram Cantonment Public College.' },
   tables: {
@@ -301,7 +306,8 @@ function generateFormHtml(a,fs,isPreview=false){
     <div class="pr-section"><div class="pr-sec-hdr" style="background:${sh.bgColor};color:${sh.textColor}">${sec.father.label||"Father's Details"}</div>
     <div class="pr-body"><div class="pr-row-photo">
       <div class="pr-fields"><table class="pr-table">
-        ${prPairRow("Father's Name",`<strong>${a.father_name||''}</strong>`,ff.name,'Profession / Occupation',a.father_profession,ff.prof,lw.father_name,lw.father_prof)}
+        ${prPairRow("Father's Name",`<strong>${a.father_name||''}</strong>`,ff.name,'Occupation',a.father_profession,ff.prof,lw.father_name,lw.father_prof)}
+        ${prPairRow('Age',a.father_age,ff.age,'Date of Decease (if not alive)',a.father_date_of_decease,ff.decease,lw.father_age,lw.father_decease)}
         ${prPairRow('Designation / Rank',a.father_designation,ff.desig,'Education',a.father_education,ff.edu,lw.father_desig,lw.father_edu)}
         ${prPairRow('Contact No',a.father_contact,ff.contact,'NID',a.father_nid,ff.nid,lw.father_contact,lw.father_nid)}
         ${prPairRow('Office Address / Unit',a.father_office_address,ff.office,'Yearly Income',a.father_yearly_income,ff.income,lw.father_office,lw.father_income)}
@@ -313,7 +319,8 @@ function generateFormHtml(a,fs,isPreview=false){
     <div class="pr-section"><div class="pr-sec-hdr" style="background:${sh.bgColor};color:${sh.textColor}">${sec.mother.label||"Mother's Details"}</div>
     <div class="pr-body"><div class="pr-row-photo">
       <div class="pr-fields"><table class="pr-table">
-        ${prPairRow("Mother's Name",`<strong>${a.mother_name||''}</strong>`,mf.name,'Profession / Occupation',a.mother_profession,mf.prof,lw.mother_name,lw.mother_prof)}
+        ${prPairRow("Mother's Name",`<strong>${a.mother_name||''}</strong>`,mf.name,'Occupation',a.mother_profession,mf.prof,lw.mother_name,lw.mother_prof)}
+        ${prPairRow('Age',a.mother_age,mf.age,'Date of Decease (if not alive)',a.mother_date_of_decease,mf.decease,lw.mother_age,lw.mother_decease)}
         ${prPairRow('Designation / Rank',a.mother_designation,mf.desig,'Education',a.mother_education,mf.edu,lw.mother_desig,lw.mother_edu)}
         ${prPairRow('Contact No',a.mother_contact,mf.contact,'NID',a.mother_nid,mf.nid,lw.mother_contact,lw.mother_nid)}
         ${prPairRow('Office Address / Unit',a.mother_office_address,mf.office,'Yearly Income',a.mother_yearly_income,mf.income,lw.mother_office,lw.mother_income)}

@@ -234,23 +234,33 @@ const BUILTIN_FORM_FIELDS = [
   { key: 'student_photo', label: "Student's photo", type: 'photo', section: 'student', required: true, visible: true, built_in: true, wide: true },
 
   { key: 'father_name', label: "Father's name", type: 'text', section: 'father', required: false, visible: true, built_in: true },
-  { key: 'father_profession', label: 'Profession / occupation', type: 'text', section: 'father', required: false, visible: true, built_in: true },
-  { key: 'father_designation', label: 'Designation / rank', type: 'text', section: 'father', required: false, visible: true, built_in: true },
-  { key: 'father_education', label: 'Education', type: 'text', section: 'father', required: false, visible: true, built_in: true },
-  { key: 'father_contact', label: 'Contact no.', type: 'phone', section: 'father', required: false, visible: true, built_in: true },
-  { key: 'father_nid', label: 'NID', type: 'text', section: 'father', required: false, visible: true, built_in: true },
-  { key: 'father_office_address', label: 'Office address / unit', type: 'text', section: 'father', required: false, visible: true, built_in: true, wide: true },
-  { key: 'father_yearly_income', label: 'Yearly income', type: 'text', section: 'father', required: false, visible: true, built_in: true },
+  { key: 'father_age', label: "Father's age", type: 'text', section: 'father', required: false, visible: true, built_in: true },
+  { key: 'father_date_of_decease', label: 'Date of decease (if not alive)', type: 'text', section: 'father', required: false, visible: true, built_in: true },
+  { key: 'father_profession', label: 'Occupation', type: 'text', section: 'father', required: false, visible: true, built_in: true },
+  // Kept defined (never dropped -- existing data stays intact) but hidden by
+  // default now that Father's/Mother's Details is Name/Age/Date of Decease/
+  // Occupation only. A circular that already has its own saved Form Fields
+  // list with one of these marked visible keeps that choice (see
+  // reconcileFormFields above) -- this only changes the default for
+  // circulars that never touched it.
+  { key: 'father_designation', label: 'Designation / rank', type: 'text', section: 'father', required: false, visible: false, built_in: true },
+  { key: 'father_education', label: 'Education', type: 'text', section: 'father', required: false, visible: false, built_in: true },
+  { key: 'father_contact', label: 'Contact no.', type: 'phone', section: 'father', required: false, visible: false, built_in: true },
+  { key: 'father_nid', label: 'NID', type: 'text', section: 'father', required: false, visible: false, built_in: true },
+  { key: 'father_office_address', label: 'Office address / unit', type: 'text', section: 'father', required: false, visible: false, built_in: true, wide: true },
+  { key: 'father_yearly_income', label: 'Yearly income', type: 'text', section: 'father', required: false, visible: false, built_in: true },
   { key: 'father_photo', label: "Father's photo", type: 'photo', section: 'father', required: false, visible: true, built_in: true, wide: true },
 
   { key: 'mother_name', label: "Mother's name", type: 'text', section: 'mother', required: false, visible: true, built_in: true },
-  { key: 'mother_profession', label: 'Profession / occupation', type: 'text', section: 'mother', required: false, visible: true, built_in: true },
-  { key: 'mother_designation', label: 'Designation / rank', type: 'text', section: 'mother', required: false, visible: true, built_in: true },
-  { key: 'mother_education', label: 'Education', type: 'text', section: 'mother', required: false, visible: true, built_in: true },
-  { key: 'mother_contact', label: 'Contact no.', type: 'phone', section: 'mother', required: false, visible: true, built_in: true },
-  { key: 'mother_nid', label: 'NID', type: 'text', section: 'mother', required: false, visible: true, built_in: true },
-  { key: 'mother_office_address', label: 'Office address / unit', type: 'text', section: 'mother', required: false, visible: true, built_in: true, wide: true },
-  { key: 'mother_yearly_income', label: 'Yearly income', type: 'text', section: 'mother', required: false, visible: true, built_in: true },
+  { key: 'mother_age', label: "Mother's age", type: 'text', section: 'mother', required: false, visible: true, built_in: true },
+  { key: 'mother_date_of_decease', label: 'Date of decease (if not alive)', type: 'text', section: 'mother', required: false, visible: true, built_in: true },
+  { key: 'mother_profession', label: 'Occupation', type: 'text', section: 'mother', required: false, visible: true, built_in: true },
+  { key: 'mother_designation', label: 'Designation / rank', type: 'text', section: 'mother', required: false, visible: false, built_in: true },
+  { key: 'mother_education', label: 'Education', type: 'text', section: 'mother', required: false, visible: false, built_in: true },
+  { key: 'mother_contact', label: 'Contact no.', type: 'phone', section: 'mother', required: false, visible: false, built_in: true },
+  { key: 'mother_nid', label: 'NID', type: 'text', section: 'mother', required: false, visible: false, built_in: true },
+  { key: 'mother_office_address', label: 'Office address / unit', type: 'text', section: 'mother', required: false, visible: false, built_in: true, wide: true },
+  { key: 'mother_yearly_income', label: 'Yearly income', type: 'text', section: 'mother', required: false, visible: false, built_in: true },
   { key: 'mother_photo', label: "Mother's photo", type: 'photo', section: 'mother', required: false, visible: true, built_in: true, wide: true },
 
   { key: 'guardian_name', label: "Guardian's name", type: 'text', section: 'guardian', required: false, visible: true, built_in: true },

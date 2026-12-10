@@ -50454,7 +50454,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _admPersonSection(id, title, role, extraFields) {
     const fields = [
       _admFBlock(`${title.split("'")[0]}'s Name`, _admFInput(`adm-f-${role}-name`)),
-      _admFBlock('Profession / Occupation', _admFInput(`adm-f-${role}-profession`)),
+      _admFBlock('Age', _admFInput(`adm-f-${role}-age`)),
+      _admFBlock('Date of Decease (if not alive)', _admFInput(`adm-f-${role}-decease`, { type: 'date' })),
+      _admFBlock('Occupation', _admFInput(`adm-f-${role}-profession`)),
       _admFBlock('Designation / Rank', _admFInput(`adm-f-${role}-designation`)),
       _admFBlock('Education', _admFInput(`adm-f-${role}-education`)),
       _admFBlock('Contact No.', _admFInput(`adm-f-${role}-contact`, { type: 'tel' })),
@@ -52619,11 +52621,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _admSetV('adm-f-last-class', a.last_class); _admSetV('adm-f-last-version', a.last_version); _admSetV('adm-f-last-institute', a.last_institute);
       _admSetV('adm-f-present-address', a.present_address); _admSetV('adm-f-permanent-address', a.permanent_address);
       _admSetV('adm-f-co-curricular', a.co_curricular);
-      _admSetV('adm-f-father-name', a.father_name); _admSetV('adm-f-father-profession', a.father_profession);
+      _admSetV('adm-f-father-name', a.father_name); _admSetV('adm-f-father-age', a.father_age);
+      _admSetV('adm-f-father-decease', a.father_date_of_decease ? _admCandNormalizeDateToISO(a.father_date_of_decease.split('T')[0]) : '');
+      _admSetV('adm-f-father-profession', a.father_profession);
       _admSetV('adm-f-father-designation', a.father_designation); _admSetV('adm-f-father-education', a.father_education);
       _admSetV('adm-f-father-contact', a.father_contact); _admSetV('adm-f-father-nid', a.father_nid);
       _admSetV('adm-f-father-office', a.father_office_address); _admSetV('adm-f-father-income', a.father_yearly_income);
-      _admSetV('adm-f-mother-name', a.mother_name); _admSetV('adm-f-mother-profession', a.mother_profession);
+      _admSetV('adm-f-mother-name', a.mother_name); _admSetV('adm-f-mother-age', a.mother_age);
+      _admSetV('adm-f-mother-decease', a.mother_date_of_decease ? _admCandNormalizeDateToISO(a.mother_date_of_decease.split('T')[0]) : '');
+      _admSetV('adm-f-mother-profession', a.mother_profession);
       _admSetV('adm-f-mother-designation', a.mother_designation); _admSetV('adm-f-mother-education', a.mother_education);
       _admSetV('adm-f-mother-contact', a.mother_contact); _admSetV('adm-f-mother-nid', a.mother_nid);
       _admSetV('adm-f-mother-office', a.mother_office_address); _admSetV('adm-f-mother-income', a.mother_yearly_income);
@@ -52737,12 +52743,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       last_class: _admV('adm-f-last-class') || null, last_version: _admV('adm-f-last-version') || null, last_institute: _admV('adm-f-last-institute') || null,
       present_address: _admV('adm-f-present-address') || null, permanent_address: _admV('adm-f-permanent-address') || null, co_curricular: _admV('adm-f-co-curricular') || null,
       student_photo: document.getElementById('adm-f-student-photo')?.value || null,
-      father_name: _admV('adm-f-father-name') || null, father_profession: _admV('adm-f-father-profession') || null,
+      father_name: _admV('adm-f-father-name') || null, father_age: _admV('adm-f-father-age') || null,
+      father_date_of_decease: _admV('adm-f-father-decease') || null, father_profession: _admV('adm-f-father-profession') || null,
       father_designation: _admV('adm-f-father-designation') || null, father_education: _admV('adm-f-father-education') || null,
       father_contact: _admV('adm-f-father-contact') || null, father_nid: _admV('adm-f-father-nid') || null,
       father_office_address: _admV('adm-f-father-office') || null, father_yearly_income: _admV('adm-f-father-income') || null,
       father_photo: document.getElementById('adm-f-father-photo')?.value || null,
-      mother_name: _admV('adm-f-mother-name') || null, mother_profession: _admV('adm-f-mother-profession') || null,
+      mother_name: _admV('adm-f-mother-name') || null, mother_age: _admV('adm-f-mother-age') || null,
+      mother_date_of_decease: _admV('adm-f-mother-decease') || null, mother_profession: _admV('adm-f-mother-profession') || null,
       mother_designation: _admV('adm-f-mother-designation') || null, mother_education: _admV('adm-f-mother-education') || null,
       mother_contact: _admV('adm-f-mother-contact') || null, mother_nid: _admV('adm-f-mother-nid') || null,
       mother_office_address: _admV('adm-f-mother-office') || null, mother_yearly_income: _admV('adm-f-mother-income') || null,
