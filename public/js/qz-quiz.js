@@ -424,8 +424,14 @@
     const out = [];
     const marks = new Set(live().map(q => Number(q.marks)));
     if (Z.draw_count && Z.draw_count < live().length && marks.size > 1) out.push('Questions carry different marks, so students drawing different sets get different totals.');
-    if (Z.max_attempts !== 1 && Z.show_answers === 'after_submit') out.push('Answers show right after submitting, so a retake can simply copy them.');
-    if (Z.max_attempts !== 1 && Z.feedback_mode === 'instant') out.push('Instant feedback reveals each answer, which makes retakes easy to score.');
+    if (Z.max_attempts === null && Z.show_answers === 'after_submit' && !Z.closes_at) out.push('With no limit on tries and no closing time, students see the answers only after you close the quiz.');
+    if (Z.max_attempts !== 1) {
+      const pool = live().length;
+      const each = Z.draw_count && Z.draw_count < pool ? Z.draw_count : pool;
+      const repeats = Math.max(0, 2 * each - pool);
+      if (pool && repeats === each) out.push('A second try gets the same questions. For different ones, add more questions than each student gets.');
+      else if (repeats) out.push(`A second try repeats ${repeats} of ${each} questions. Add ${repeats} more to the pool for a completely new set.`);
+    }
     if (Z.timer_mode === 'quiz' && Z.closes_at && Number(Z.time_limit_min) > 0) {
       const room = (Date.parse(Z.closes_at) - Math.max(Date.now(), Z.opens_at ? Date.parse(Z.opens_at) : 0)) / 60000;
       if (room > 0 && room < Number(Z.time_limit_min)) out.push('The quiz closes before the full time limit can be used.');
@@ -569,7 +575,7 @@
         <div class="flex flex-col gap-2">${QZ.switchHtml('data-flag="shuffle_questions"', Z.shuffle_questions, 'Shuffle questions')}${QZ.switchHtml('data-flag="shuffle_options"', Z.shuffle_options, 'Shuffle options')}</div>
         <div></div>
         ${field('Students see their score', select('result_visibility', Z.result_visibility, [['immediate', 'Right after submitting'], ['after_close', 'After the quiz closes'], ['manual', 'When I release it']]))}
-        ${field('Students see the answers', select('show_answers', Z.show_answers, [['after_close', 'After the quiz closes'], ['after_submit', 'Right after submitting'], ['never', 'Never']]))}
+        ${field('Students see the answers', select('show_answers', Z.show_answers, [['after_close', 'After the quiz closes'], ['after_submit', 'After their last try'], ['never', 'Never']]), 'Correct answers stay hidden while a student still has a try left.')}
         ${field('Leaderboard', select('leaderboard', Z.leaderboard, [['top10', 'Top 10'], ['full', 'Everyone'], ['off', 'Off']]))}
         ${Z.leaderboard === 'off' ? '<div></div>' : field('Ranked by', select('rank_by', Z.rank_by, [['points', 'Game points (rewards speed and streaks)'], ['marks', 'Marks only']]))}
       </div>`;
@@ -717,10 +723,10 @@
       </fieldset>
       <div data-warnings></div>
       <div class="sticky bottom-0 z-30 pt-3">
-        <div class="qz-solid border border-slate-200 rounded-3xl shadow-lg p-3 flex flex-wrap items-center justify-end gap-2">
+        <div class="qz-foot qz-solid border border-slate-200 rounded-3xl shadow-lg p-3 flex flex-wrap items-center justify-end gap-2">
           <div class="grow min-w-0 max-md:basis-full">
             <div class="qz-font text-sm font-extrabold" data-foot-text></div>
-            <div class="h-2.5 rounded-full bg-slate-100 overflow-hidden mt-1"><div class="h-full rounded-full transition-all" style="width:0;background:linear-gradient(90deg,#FACC15,#16A34A)" data-foot-bar></div></div>
+            <div class="qz-foot-track h-2.5 rounded-full bg-slate-100 overflow-hidden mt-1"><div class="h-full rounded-full transition-all" style="width:0;background:linear-gradient(90deg,#FACC15,#16A34A)" data-foot-bar></div></div>
           </div>
           ${actions.join('')}
         </div>

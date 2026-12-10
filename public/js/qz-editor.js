@@ -196,7 +196,7 @@
       const labels = QZ.LABELS[bn ? 'কখগঘ' : 'ABCD'];
       const kind = q.tf ? 'tf' : q.type;
       const locked = cfg.lockStructure;
-      const chip = (value, text) => `<button type="button" data-act="type" data-v="${value}" ${locked ? 'disabled' : ''} class="qz-chip ${kind === value ? 'text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}" style="${kind === value ? `background:${color}` : ''};min-height:30px">${text}</button>`;
+      const chip = (value, text) => `<button type="button" data-act="type" data-v="${value}" ${locked ? 'disabled' : ''} class="qz-chip ${kind === value ? 'text-white' : 'bg-slate-100 text-slate-500 hover:bg-slate-200'}" style="${kind === value ? `background:${color}` : ''}">${text}</button>`;
       const tool = (act, icon, title, off) => `<button type="button" data-act="${act}" title="${title}" aria-label="${title}" ${off ? 'disabled' : ''} class="w-9 h-9 rounded-xl inline-flex items-center justify-center text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-25">${QZ.icon(icon)}</button>`;
       const rows = q.options.map((o, n) => {
         const right = q.correct.includes(o.id);
@@ -713,10 +713,10 @@
         </aside>
       </div>
       <div class="sticky bottom-0 z-30 pt-3">
-        <div class="qz-solid border border-slate-200 rounded-3xl shadow-lg p-3 flex flex-wrap items-center justify-end gap-2 md:gap-3">
+        <div class="qz-foot qz-solid border border-slate-200 rounded-3xl shadow-lg p-3 flex flex-wrap items-center justify-end gap-2 md:gap-3">
           <div class="grow min-w-0 max-md:basis-full">
             <div class="qz-font text-sm font-extrabold text-slate-700" data-meter-text></div>
-            <div class="h-2.5 rounded-full bg-slate-100 overflow-hidden mt-1"><div class="h-full rounded-full transition-all" style="width:0;background:linear-gradient(90deg,#FACC15,#16A34A)" data-meter-bar></div></div>
+            <div class="qz-foot-track h-2.5 rounded-full bg-slate-100 overflow-hidden mt-1"><div class="h-full rounded-full transition-all" style="width:0;background:linear-gradient(90deg,#FACC15,#16A34A)" data-meter-bar></div></div>
           </div>
           ${withSets ? `<button type="button" data-act="later" class="qz-btn qz-btn-plain max-md:flex-1">${QZ.icon('bookmark')} Save for later</button>` : ''}
           <button type="button" data-act="save" class="qz-btn qz-btn-go max-md:flex-1">${QZ.icon('check')} ${esc(cfg.saveLabel || 'Save')}</button>

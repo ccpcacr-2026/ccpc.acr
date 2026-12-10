@@ -223,6 +223,11 @@ input.qz-check,.qz-thumb button{min-width:0;min-height:0;flex:none}
 .qz-media.anim{aspect-ratio:auto;background:#f1f5f9}
 .qz-media.anim>img{position:static;display:block;height:auto;max-height:260px}
 @media (prefers-reduced-motion:reduce){.qz-pop,.qz-wiggle{animation:none}.qz-confetti{display:none}.qz-btn,.qz-correct-btn{transition:none}}
+/* Phones and tablets: a field under 16px makes iPhones zoom the page when tapped. */
+button.qz-chip{min-height:30px}
+@media (max-width:767px),(pointer:coarse){input.qz-input.qz-input,select.qz-input.qz-input,textarea.qz-input.qz-input{font-size:16px!important}button.qz-chip{min-height:40px;padding:4px 12px;font-size:12px}}
+/* Phone held sideways: the save bar becomes one row. */
+@media (max-height:500px){.qz-foot{padding:6px 10px!important;flex-wrap:nowrap!important;border-radius:18px!important}.qz-foot>.grow{flex-basis:0!important}.qz-foot .qz-foot-track{display:none}}
 `;
     document.head.appendChild(style);
   };
