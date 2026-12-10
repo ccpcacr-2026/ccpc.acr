@@ -6647,6 +6647,28 @@ export async function POST(req) {
     if (!r.ok) return NextResponse.json({ result: 'error', message: r.message });
     return NextResponse.json({ result: 'success' });
   }
+
+  // ── SMS Export — named Message Templates, same portal_settings JSON-row
+  // pattern as house_colors/editable_profile_fields right above. Shared
+  // across every admin using SMS Export (not per-browser like the earlier
+  // localStorage-only draft it replaces).
+  if (action === 'get_sms_export_templates') {
+    const rows = await sb('portal_settings?key=eq.sms_export_templates');
+    let templates = [];
+    try { templates = JSON.parse((rows && !rows.error && rows[0]?.value) || '[]'); } catch (_) {}
+    return NextResponse.json({ result: 'success', templates: Array.isArray(templates) ? templates : [] });
+  }
+  if (action === 'save_sms_export_templates') {
+    const templates = Array.isArray(payload.templates) ? payload.templates : null;
+    if (!templates) return NextResponse.json({ result: 'error', message: 'templates must be an array.' });
+    const clean = templates
+      .map(t => ({ id: String(t?.id || '').trim(), name: String(t?.name || '').trim(), body: String(t?.body || '') }))
+      .filter(t => t.id && t.name);
+    const r = await psSave('sms_export_templates', JSON.stringify(clean));
+    if (!r.ok) return NextResponse.json({ result: 'error', message: r.message });
+    return NextResponse.json({ result: 'success', templates: clean });
+  }
+
   if (action === 'get_profile_sections') {
     const rows = await sb('portal_settings?key=eq.profile_sections');
     let sections = [];

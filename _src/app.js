@@ -20802,8 +20802,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _smsExpClassSections = {};
   let _smsExpRecipients = []; // { student_id, student_name, class, section, roll, phone_number, father_phone, mother_phone, fathers_name, mothers_name, _selected, _phoneSource }
   const SMS_EXPORT_DEFAULT_TPL = 'Dear Guardian,\nThis is regarding {name} (Class {class}-{section}, Roll {roll}).\n- CCPC';
-  const SMS_EXPORT_TPL_STORAGE_KEY = 'ccpcSmsExportTemplate';
-  let _smsExpTemplate = (() => { try { return localStorage.getItem(SMS_EXPORT_TPL_STORAGE_KEY) || SMS_EXPORT_DEFAULT_TPL; } catch (_) { return SMS_EXPORT_DEFAULT_TPL; } })();
+  let _smsExpTemplate = SMS_EXPORT_DEFAULT_TPL; // current textarea content (may or may not match a saved template below)
+  let _smsExpTemplates = []; // [{id, name, body}] — saved via student.portal_settings (key sms_export_templates), shared across every admin, not per-browser
+  let _smsExpActiveTplId = '';
 
   // Same {tag} substitution convention as _admSpRenderSmsText (Seat Plan
   // SMS) — kept consistent across the app rather than inventing a second
@@ -20853,7 +20854,6 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   function _smsExpTemplateInput(val) {
     _smsExpTemplate = val;
-    try { localStorage.setItem(SMS_EXPORT_TPL_STORAGE_KEY, val); } catch (_) {}
     _smsExpUpdateTemplatePreview();
   }
 
@@ -20864,6 +20864,77 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const sample = _smsExpRecipients.find(r => r._selected) || _smsExpRecipients[0];
     const box = document.getElementById('smsExpPreviewBox');
     if (box) box.textContent = sample ? _smsExpRenderTemplate(_smsExpTemplate, sample) : 'Add a recipient to preview.';
+  }
+
+  // ── Saved Templates (student.portal_settings, key sms_export_templates) ──
+  function _smsExpLoadTemplates() {
+    _adminFetch('get_sms_export_templates', {}).then(res => {
+      _smsExpTemplates = (res && res.result === 'success' && res.templates) || [];
+      _smsExpRenderTplSelect();
+    }).catch(() => { _smsExpTemplates = []; _smsExpRenderTplSelect(); });
+  }
+
+  function _smsExpRenderTplSelect() {
+    const sel = document.getElementById('smsExpTplSelect');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">— Untitled —</option>' + _smsExpTemplates.map(t => `<option value="${_escHtml(t.id)}" ${t.id === _smsExpActiveTplId ? 'selected' : ''}>${_escHtml(t.name)}</option>`).join('');
+  }
+
+  function _smsExpSelectTemplate(id) {
+    _smsExpActiveTplId = id;
+    const t = _smsExpTemplates.find(x => x.id === id);
+    _smsExpTemplate = t ? t.body : SMS_EXPORT_DEFAULT_TPL;
+    const nameInput = document.getElementById('smsExpTplNameInput');
+    if (nameInput) nameInput.value = t ? t.name : '';
+    const ta = document.getElementById('smsExpTplInput');
+    if (ta) ta.value = _smsExpTemplate;
+    _smsExpUpdateTemplatePreview();
+  }
+
+  function _smsExpSaveTemplate() {
+    const nameInput = document.getElementById('smsExpTplNameInput');
+    const name = (nameInput?.value || '').trim();
+    if (!name) { showToast('Enter a template name first', 'error'); return; }
+    const body = document.getElementById('smsExpTplInput')?.value || '';
+    const list = _smsExpTemplates.slice();
+    let existing = list.find(t => t.id === _smsExpActiveTplId) || list.find(t => t.name.toLowerCase() === name.toLowerCase());
+    if (existing) {
+      existing.name = name;
+      existing.body = body;
+      _smsExpActiveTplId = existing.id;
+    } else {
+      const id = 'tpl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      list.push({ id, name, body });
+      _smsExpActiveTplId = id;
+    }
+    _adminFetch('save_sms_export_templates', { templates: list }).then(res => {
+      if (!res || res.result !== 'success') { showToast((res && res.message) || 'Failed to save template', 'error'); return; }
+      _smsExpTemplates = res.templates || list;
+      _smsExpRenderTplSelect();
+      showToast(`Saved template "${name}"`, 'success');
+    }).catch(e => showToast(e.message || 'Failed to save template', 'error'));
+  }
+
+  function _smsExpDeleteTemplate() {
+    if (!_smsExpActiveTplId) { showToast('No saved template selected', 'error'); return; }
+    const t = _smsExpTemplates.find(x => x.id === _smsExpActiveTplId);
+    if (!t) return;
+    showConfirm(`Delete template "${t.name}"?`, () => {
+      const list = _smsExpTemplates.filter(x => x.id !== _smsExpActiveTplId);
+      _adminFetch('save_sms_export_templates', { templates: list }).then(res => {
+        if (!res || res.result !== 'success') { showToast((res && res.message) || 'Failed to delete template', 'error'); return; }
+        _smsExpTemplates = res.templates || list;
+        _smsExpActiveTplId = '';
+        _smsExpTemplate = SMS_EXPORT_DEFAULT_TPL;
+        const nameInput = document.getElementById('smsExpTplNameInput');
+        if (nameInput) nameInput.value = '';
+        const ta = document.getElementById('smsExpTplInput');
+        if (ta) ta.value = _smsExpTemplate;
+        _smsExpRenderTplSelect();
+        _smsExpUpdateTemplatePreview();
+        showToast('Template deleted', 'success');
+      }).catch(e => showToast(e.message || 'Failed to delete template', 'error'));
+    });
   }
 
   // Same digit-extraction idea as _ccpcNormalizePhoneDigits, but outputs
@@ -20935,6 +21006,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <p class="font-black text-slate-800 text-sm">Message Template</p>
           <span id="smsExpCharInfo" class="text-[10px] font-black text-slate-500"></span>
         </div>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-2">
+          <select id="smsExpTplSelect" onchange="_smsExpSelectTemplate(this.value)" class="px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"><option value="">— Untitled —</option></select>
+          <input type="text" id="smsExpTplNameInput" placeholder="Template name" class="px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
+          <button onclick="_smsExpSaveTemplate()" class="px-3 py-2 bg-emerald-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black flex items-center justify-center gap-1.5"><i data-lucide="save" class="h-3 w-3"></i>Save Template</button>
+          <button onclick="_smsExpDeleteTemplate()" class="px-3 py-2 bg-white border border-slate-200 rounded-xl text-slate-500 font-black text-[10px] uppercase tracking-widest hover:bg-slate-50 flex items-center justify-center gap-1.5"><i data-lucide="trash-2" class="h-3 w-3"></i>Delete</button>
+        </div>
         <div class="flex flex-wrap gap-1 mb-2">
           ${['{name}', '{class}', '{section}', '{roll}', '{student_id}', '{father_name}', '{mother_name}'].map(t => `<button type="button" onclick="_smsExpInsertToken('${t}')" class="px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-700 text-[10px] font-mono font-bold transition-colors">${t}</button>`).join('')}
         </div>
@@ -20982,8 +21059,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     `;
     lucide.createIcons();
     _smsExpRecipients = [];
+    _smsExpActiveTplId = '';
+    _smsExpTemplate = SMS_EXPORT_DEFAULT_TPL;
     _smsExpRenderTable();
     _smsExpUpdateTemplatePreview();
+    _smsExpLoadTemplates();
     _announceFetch('get_student_picker_options', {}).then(res => {
       if (!res || res.result !== 'success') return;
       _smsExpClassSections = res.sections_by_class || {};
