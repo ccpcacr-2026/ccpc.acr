@@ -53,6 +53,7 @@ const RESERVED = [
   // SMS Export — Dynamic SMS CSV builder for the sms.cloudcampus24.com gateway
   'loadSmsExportView','_smsExpOnClassChange','_smsExpAddFromRoster','_smsExpAddByStudentId',
   '_smsExpToggleRow','_smsExpSetPhoneSource','_smsExpRemoveRow','_smsExpSelectAll','_smsExpClearAll','_smsExpDownloadCsv',
+  '_smsExpInsertToken','_smsExpTemplateInput',
   'loadUserPermsPanel','saveUserModulePermission','removeUserModulePermission',
   '_prItSaveSettings','_prItOpenProfileForm','_prItCloseProfileForm','_prItSaveProfile','_prItDeleteProfile','_prItRefreshPreview',
   '_prOpenFieldForm','_prCloseFieldForm','_prToggleCalcModeFields','_prSaveField','_prDeleteField',

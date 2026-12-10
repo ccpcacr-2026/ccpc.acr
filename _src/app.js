@@ -20801,6 +20801,70 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // so no new backend route was needed for this feature.
   let _smsExpClassSections = {};
   let _smsExpRecipients = []; // { student_id, student_name, class, section, roll, phone_number, father_phone, mother_phone, fathers_name, mothers_name, _selected, _phoneSource }
+  const SMS_EXPORT_DEFAULT_TPL = 'Dear Guardian,\nThis is regarding {name} (Class {class}-{section}, Roll {roll}).\n- CCPC';
+  const SMS_EXPORT_TPL_STORAGE_KEY = 'ccpcSmsExportTemplate';
+  let _smsExpTemplate = (() => { try { return localStorage.getItem(SMS_EXPORT_TPL_STORAGE_KEY) || SMS_EXPORT_DEFAULT_TPL; } catch (_) { return SMS_EXPORT_DEFAULT_TPL; } })();
+
+  // Same {tag} substitution convention as _admSpRenderSmsText (Seat Plan
+  // SMS) — kept consistent across the app rather than inventing a second
+  // template syntax. This rendered text becomes the CSV's own "Message"
+  // column, so the portal's Dynamic Campaign compose box only ever needs
+  // the single #Message# merge tag — letting this template support things
+  // the portal's basic per-column merge tags can't (line breaks, Bangla
+  // text, conditional-feeling phrasing written by hand per campaign).
+  function _smsExpRenderTemplate(tpl, row) {
+    const map = {
+      '{name}': row.student_name || '',
+      '{class}': row.class || '',
+      '{section}': row.section || '',
+      '{roll}': row.roll || '',
+      '{student_id}': row.student_id || '',
+      '{father_name}': row.fathers_name || '',
+      '{mother_name}': row.mothers_name || '',
+    };
+    let out = String(tpl || '');
+    Object.entries(map).forEach(([k, v]) => { out = out.split(k).join(v); });
+    return out;
+  }
+
+  // Same char/part-count logic as _admSpSmsPartsInfo (Seat Plan SMS) —
+  // GSM-7 single/multi-part SMS lengths differ from Unicode (Bangla etc.)
+  // ones, and segment count is what the gateway actually bills per message.
+  function _smsExpPartsInfo(txt) {
+    const s = String(txt || '');
+    const isUnicode = /[^\x00-\x7F]/.test(s);
+    const single = isUnicode ? 70 : 160;
+    const multi = isUnicode ? 67 : 153;
+    const parts = s.length <= single ? (s.length ? 1 : 0) : Math.ceil(s.length / multi);
+    return { chars: s.length, parts, isUnicode };
+  }
+
+  function _smsExpInsertToken(tok) {
+    const ta = document.getElementById('smsExpTplInput');
+    if (!ta) return;
+    const start = ta.selectionStart || 0;
+    const end = ta.selectionEnd || 0;
+    const v = ta.value;
+    ta.value = v.slice(0, start) + tok + v.slice(end);
+    ta.focus();
+    ta.selectionStart = ta.selectionEnd = start + tok.length;
+    _smsExpTemplateInput(ta.value);
+  }
+
+  function _smsExpTemplateInput(val) {
+    _smsExpTemplate = val;
+    try { localStorage.setItem(SMS_EXPORT_TPL_STORAGE_KEY, val); } catch (_) {}
+    _smsExpUpdateTemplatePreview();
+  }
+
+  function _smsExpUpdateTemplatePreview() {
+    const info = _smsExpPartsInfo(_smsExpTemplate);
+    const infoEl = document.getElementById('smsExpCharInfo');
+    if (infoEl) infoEl.textContent = `${info.chars} chars · ${info.parts} SMS part${info.parts === 1 ? '' : 's'}${info.isUnicode ? ' (Unicode)' : ''}`;
+    const sample = _smsExpRecipients.find(r => r._selected) || _smsExpRecipients[0];
+    const box = document.getElementById('smsExpPreviewBox');
+    if (box) box.textContent = sample ? _smsExpRenderTemplate(_smsExpTemplate, sample) : 'Add a recipient to preview.';
+  }
 
   // Same digit-extraction idea as _ccpcNormalizePhoneDigits, but outputs
   // international format (880 + 10 digits) instead of local (0 + 10 digits)
@@ -20860,6 +20924,22 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       </div>
 
       <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mb-5">
+        <div class="flex items-center justify-between mb-2">
+          <p class="font-black text-slate-800 text-sm">Message Template</p>
+          <span id="smsExpCharInfo" class="text-[10px] font-black text-slate-500"></span>
+        </div>
+        <div class="flex flex-wrap gap-1 mb-2">
+          ${['{name}', '{class}', '{section}', '{roll}', '{student_id}', '{father_name}', '{mother_name}'].map(t => `<button type="button" onclick="_smsExpInsertToken('${t}')" class="px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-700 text-[10px] font-mono font-bold transition-colors">${t}</button>`).join('')}
+        </div>
+        <textarea id="smsExpTplInput" rows="4" oninput="_smsExpTemplateInput(this.value)" class="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-mono focus:bg-white focus:border-blue-500 outline-none">${_escHtml(_smsExpTemplate)}</textarea>
+        <div class="mt-2 p-2.5 bg-emerald-50/70 border border-emerald-200 rounded-xl">
+          <span class="text-[9px] font-black uppercase text-emerald-700">Live Preview (first selected recipient)</span>
+          <pre id="smsExpPreviewBox" class="text-[11px] font-sans text-slate-700 whitespace-pre-wrap m-0 mt-1">Add a recipient to preview.</pre>
+        </div>
+        <p class="text-[10px] text-slate-400 font-bold mt-2">This gets rendered per-recipient into the CSV's own "Message" column — in the gateway's Dynamic Campaign, just type the single tag <span class="font-mono text-slate-600">#Message#</span> as your SMS content instead of composing it there.</p>
+      </div>
+
+      <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mb-5">
         <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
           <p class="font-black text-slate-800 text-sm">Recipients</p>
           <div class="flex items-center gap-2">
@@ -20888,7 +20968,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <ol class="list-decimal list-inside space-y-1">
           <li>Open the SMS gateway portal → Campaign → Dynamic Campaign.</li>
           <li>Choose this downloaded file for "Number Input", set Contact Column to Phone.</li>
-          <li>Compose your message using the merge tags shown (#Name#, #Class#, #Section#, #Roll#, #Father_Name#, #Mother_Name#).</li>
+          <li>Type the single tag <span class="font-mono text-slate-700">#Message#</span> as your SMS content — each row's Message column already has your template rendered with that student's own details. (Or use the individual tags #Name#/#Class#/#Section#/#Roll#/#Father_Name#/#Mother_Name# instead, if you'd rather compose the text directly in the portal.)</li>
           <li>Submit — only rows with a resolvable phone number are included in the download, so nothing blank gets uploaded.</li>
         </ol>
       </div>
@@ -20896,6 +20976,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     lucide.createIcons();
     _smsExpRecipients = [];
     _smsExpRenderTable();
+    _smsExpUpdateTemplatePreview();
     _announceFetch('get_student_picker_options', {}).then(res => {
       if (!res || res.result !== 'success') return;
       _smsExpClassSections = res.sections_by_class || {};
@@ -21013,17 +21094,18 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     lucide.createIcons();
     if (summary) summary.textContent = `${selectedCount} selected · ${missingCount} missing phone · ${_smsExpRecipients.length} total`;
     if (selectAllCb) selectAllCb.checked = _smsExpRecipients.length > 0 && selectedCount === _smsExpRecipients.length;
+    _smsExpUpdateTemplatePreview();
   }
 
   function _smsExpDownloadCsv() {
     const rows = _smsExpRecipients.filter(r => r._selected && _smsExpResolvePhone(r));
     if (!rows.length) { showToast('No selected recipients with a resolvable phone number', 'error'); return; }
-    const header = ['Name', 'Phone', 'Class', 'Section', 'Roll', 'Student_ID', 'Father_Name', 'Mother_Name'];
+    const header = ['Name', 'Phone', 'Message', 'Class', 'Section', 'Roll', 'Student_ID', 'Father_Name', 'Mother_Name'];
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [header.map(esc).join(',')];
     rows.forEach(r => {
       lines.push([
-        r.student_name || '', _smsExpResolvePhone(r), r.class || '', r.section || '', r.roll || '',
+        r.student_name || '', _smsExpResolvePhone(r), _smsExpRenderTemplate(_smsExpTemplate, r), r.class || '', r.section || '', r.roll || '',
         r.student_id || '', r.fathers_name || '', r.mothers_name || '',
       ].map(esc).join(','));
     });
