@@ -177,6 +177,8 @@
 .qz-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:800;line-height:1.7;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qz-tab{padding:8px 14px;border-radius:12px;font-size:12px;font-weight:800;color:#64748b;white-space:nowrap}
 .qz-tab.on{background:#312e81;color:#fff}
+.qz-tabs{display:flex;flex-wrap:wrap;gap:4px}.qz-tabs>.qz-tab{flex:none}
+.qz-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}@media (min-width:768px){.qz-stats{grid-template-columns:repeat(6,minmax(0,1fr))}}
 .qz-switch{position:relative;display:inline-block;width:42px;height:24px;flex:none}
 .qz-switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:1}
 .qz-switch span{position:absolute;inset:0;border-radius:99px;background:#cbd5e1;transition:background-color .15s}

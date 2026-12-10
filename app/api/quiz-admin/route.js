@@ -402,7 +402,7 @@ async function finalizeStale(quiz, attempts, now = Date.now()) {
 const answeredCount = a => Object.values(a.answers || {}).filter(v => Array.isArray(v) && v.length).length;
 
 // Roster + attempts + views folded into one row per student.
-function studentRows(quiz, roster, attempts, views, now) {
+function studentRows(quiz, roster, attempts, views, now, detail = false) {
   const byStudent = new Map();
   attempts.forEach(a => { if (!byStudent.has(a.student_id)) byStudent.set(a.student_id, []); byStudent.get(a.student_id).push(a); });
   const viewBy = new Map(views.map(v => [v.student_id, v]));
@@ -436,7 +436,7 @@ function studentRows(quiz, roster, attempts, views, now) {
       last_activity_at: [view?.last_opened_at, ...mine.flatMap(a => [a.last_saved_at, a.submitted_at, a.started_at])].filter(Boolean).sort().pop() || null,
       counted,
       live: live ? { answered: answeredCount(live), total: (live.question_ids || []).length, started_at: live.started_at, deadline_at: live.deadline_at } : null,
-      attempts: mine.map(a => pick(a, ['id', 'attempt_no', 'status', 'score', 'total', 'percent', 'points', 'best_streak', 'time_taken_sec', 'started_at', 'submitted_at', 'focus_lost_count', 'correct_count', 'wrong_count', 'skipped_count'])),
+      attempts: mine.map(a => pick(a, ['id', 'attempt_no', 'status', 'score', 'total', 'percent', 'points', 'best_streak', 'time_taken_sec', 'started_at', 'submitted_at', 'focus_lost_count', 'correct_count', 'wrong_count', 'skipped_count', ...(detail ? ['question_ids', 'answers', 'question_times'] : [])])),
     };
   });
 
@@ -478,7 +478,7 @@ function questionAnalysis(quiz, attempts) {
   });
 }
 
-async function resultsFor(quiz, { phones = false } = {}) {
+async function resultsFor(quiz, { phones = false, detail = false } = {}) {
   const now = Date.now();
   let attempts = await sbAll('student', `quiz_attempts?quiz_id=eq.${quiz.id}&select=*&order=id.asc`);
   attempts = await finalizeStale(quiz, attempts, now);
@@ -487,7 +487,7 @@ async function resultsFor(quiz, { phones = false } = {}) {
     audienceStudents(quiz.audience, columns),
     sbAll('student', `quiz_views?quiz_id=eq.${quiz.id}&select=*&order=student_id.asc`),
   ]);
-  return { now, attempts, students: studentRows(quiz, roster, attempts, views, now) };
+  return { now, attempts, students: studentRows(quiz, roster, attempts, views, now, detail) };
 }
 
 // ── Question bank actions ───────────────────────────────────────────────────
@@ -1051,9 +1051,10 @@ const actions = {
   // ── Results ───────────────────────────────────────────────────────────────
 
   // lite = the live monitor's poll: no questions, analysis or phone numbers.
+  // detail = every attempt's answers and times, for the Excel export.
   async get_quiz_results(payload, user) {
     const quiz = await loadQuiz(payload.id, user);
-    const { now, attempts, students } = await resultsFor(quiz, { phones: !payload.lite });
+    const { now, attempts, students } = await resultsFor(quiz, { phones: !payload.lite, detail: !!payload.detail && !payload.lite });
     const meta = { ...quiz };
     delete meta.questions;
     return {

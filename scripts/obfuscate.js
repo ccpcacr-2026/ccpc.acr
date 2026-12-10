@@ -51,7 +51,7 @@ const RESERVED = [
   '_annSetType','_annSetStudentMode','_annLookupStudentId','_annOnPickClassChange','_annOnPickFilterChange',
   '_annSetListFilter','_annPickRosterStudent','_annClearPickedStudent',
   // SMS Export — Dynamic SMS CSV builder for the sms.cloudcampus24.com gateway
-  'loadSmsExportView','_smsExpOnClassChange','_smsExpAddFromRoster','_smsExpAddByStudentId',
+  'loadSmsExportView','_smsExpCanUse','_smsExpRemind','_smsExpOnClassChange','_smsExpAddFromRoster','_smsExpAddByStudentId',
   '_smsExpToggleRow','_smsExpSetPhoneSource','_smsExpRemoveRow','_smsExpSelectAll','_smsExpClearAll','_smsExpDownloadCsv',
   '_smsExpInsertToken','_smsExpTemplateInput','_smsExpSelectTemplate','_smsExpSaveTemplate','_smsExpDeleteTemplate',
   'loadUserPermsPanel','saveUserModulePermission','removeUserModulePermission',

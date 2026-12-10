@@ -5566,7 +5566,7 @@ let allStaffCache = [];
       sc.onerror = () => { sc.remove(); reject(new Error('Could not load the quiz tools — check your connection and retry.')); };
       document.head.appendChild(sc);
     });
-    _qzAssetsPromise = Promise.all(['qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'qz-quiz'].map(load))
+    _qzAssetsPromise = Promise.all(['qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'qz-quiz', 'qz-results'].map(load))
       .catch(err => { _qzAssetsPromise = null; throw err; });
     return _qzAssetsPromise;
   }
@@ -21118,6 +21118,20 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const sel = document.getElementById('smsExpPickClass');
       if (sel) sel.innerHTML = '<option value="">Class…</option>' + (res.classes || []).map(c => `<option value="${_escHtml(c)}">${_escHtml(c)}</option>`).join('');
     }).catch(() => {});
+  }
+
+  // Used by Quizzes → Participation → "Remind by SMS".
+  function _smsExpCanUse() {
+    const roles = window.USER_ROLES || [window.ACTIVE_ROLE];
+    return roles.some(r => ['Admin', 'VP', 'Cord', 'Class Teacher'].includes(r)) || _hasModuleAccess('sms_export');
+  }
+
+  function _smsExpRemind(students) {
+    if (!_smsExpCanUse()) { showToast('Not available in current role', 'error'); return; }
+    loadSmsExportView(); // starts with an empty list
+    _smsExpMergeRows(students);
+    _smsExpRenderTable();
+    showToast(`${students.length} student(s) added. Write the reminder and download.`, 'success');
   }
 
   function _smsExpOnClassChange() {
