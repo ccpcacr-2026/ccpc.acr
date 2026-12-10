@@ -637,6 +637,7 @@ let allStaffCache = [];
     myclass:       () => loadMyClassView(),
     lesson_plan:   () => loadLessonPlanView(),
     question_bank: () => loadQuestionBankView(),
+    quizzes:       () => loadQuizzesView(),
     forum:         () => loadForumView(),
     student_message_history: () => loadStudentMessageHistoryView(),
     textbooks:     () => loadTextbooksView(),
@@ -5565,7 +5566,7 @@ let allStaffCache = [];
       sc.onerror = () => { sc.remove(); reject(new Error('Could not load the quiz tools — check your connection and retry.')); };
       document.head.appendChild(sc);
     });
-    _qzAssetsPromise = Promise.all(['qz-common', 'qz-export', 'qz-editor', 'qz-bank'].map(load))
+    _qzAssetsPromise = Promise.all(['qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'qz-quiz'].map(load))
       .catch(err => { _qzAssetsPromise = null; throw err; });
     return _qzAssetsPromise;
   }
@@ -5586,6 +5587,10 @@ let allStaffCache = [];
 
   function loadQuestionBankView() {
     _openQuizPage('question_bank', 'nav-question-bank', 'Question Bank', 'library', c => window.QZ.bank.mount(c));
+  }
+
+  function loadQuizzesView() {
+    _openQuizPage('quizzes', 'nav-quizzes', 'Quizzes', 'gamepad-2', c => window.QZ.quiz.mount(c));
   }
 
   function loadLessonPlanView() {
@@ -67273,6 +67278,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'committees',       label: 'My Assignments',     navId: 'nav-my-committees' },
     { key: 'lesson_plan',      label: 'My Lesson Plan',     navId: 'nav-lesson-plan' },
     { key: 'question_bank',    label: 'Question Bank',      navId: 'nav-question-bank' },
+    { key: 'quizzes',          label: 'Quizzes',            navId: 'nav-quizzes' },
     { key: 'forum',            label: 'Forum',              navId: 'nav-forum' },
     { key: 'student_message_history', label: 'Message History', navId: 'nav-student-message-history' },
     { key: 'textbooks',        label: 'NCTB Books',         navId: 'nav-textbooks' },
@@ -67330,6 +67336,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     committees:    ['Teacher','Staff'],
     lesson_plan:   ['Teacher'],
     question_bank: ['Teacher','Class Teacher','VP','Cord','Principal'],
+    quizzes:       ['Teacher','Class Teacher','VP','Cord','Principal'],
     forum:         ALL_ROLES,
     student_message_history: ['Admin','VP','Cord','Principal','Teacher'],
     textbooks:     ALL_ROLES,

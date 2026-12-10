@@ -199,17 +199,31 @@ function cleanSettings(input) {
 // question makes the editor's own copy. Incomplete ones are left alone.
 // Sets bank_id (and canonical tag spelling) on the objects passed in.
 // `shareOwn` also applies each question's sharing switch to the owner's rows.
+// A "new" question the owner already has, word for word, is linked, not copied.
+const sameQuestionKey = q => JSON.stringify([
+  ...TAG_LEVELS.map(k => q[k]), q.type, q.text || '', q.image || null, q.media?.url || null,
+  (q.options || []).map(o => [o.id, o.text || '', o.image || null]), [...(q.correct || [])].sort(),
+]);
+
 async function syncToBank(list, user, bankById, { shareOwn = false } = {}) {
   const known = await knownTags();
   const inserts = [], targets = [];
   const base = { created_by: user.id, created_by_name: user.name };
+  const mine = list.some(q => !bankById.get(q.bank_id))
+    ? new Map((await sbAll('teacher_staff', `qbank_questions?created_by=eq.${enc(user.id)}&archived=eq.false&select=id,is_shared,${BANK_FIELDS.join(',')}&order=id.asc`))
+      .map(r => [sameQuestionKey(r), r]))
+    : new Map();
   for (const q of list) {
     if (!missingTags(q)) Object.assign(q, canonicalTags(q, known));
     const complete = !missingTags(q) && !Q.validateQuestion(q);
     const row = bankById.get(q.bank_id);
     if (!row) {
       q.bank_id = null;
-      if (complete) { inserts.push({ ...pick(q, BANK_FIELDS), ...base, is_shared: q.is_shared, forked_from_id: null }); targets.push(q); }
+      const twin = complete ? mine.get(sameQuestionKey(q)) : null;
+      if (twin) {
+        q.bank_id = twin.id;
+        if (shareOwn && q.is_shared && !twin.is_shared) await sb('teacher_staff', `qbank_questions?id=eq.${twin.id}`, { method: 'PATCH', body: { is_shared: true, updated_at: nowIso() } });
+      } else if (complete) { inserts.push({ ...pick(q, BANK_FIELDS), ...base, is_shared: q.is_shared, forked_from_id: null }); targets.push(q); }
       continue;
     }
     if (!complete) continue;
@@ -946,7 +960,8 @@ const actions = {
       : await sb('student', 'quizzes', { method: 'POST', body: { ...row, created_by: user.id, created_by_name: user.name } });
 
     if (saved.status === 'published') {
-      await bumpUsage(existing?.status === 'published' ? saved.bank_ids.filter(id => !previousBank.has(id)) : saved.bank_ids);
+      // A quiz that was unscheduled and published again counts only new questions.
+      await bumpUsage(existing?.published_at ? saved.bank_ids.filter(id => !previousBank.has(id)) : saved.bank_ids);
     }
 
     let rescored = 0;
@@ -969,6 +984,10 @@ const actions = {
       patch = { status: 'published', published_at: quiz.published_at || nowIso(), closed_at: null };
     } else if (payload.op === 'close') {
       patch = { status: 'closed', closed_at: nowIso() };
+    } else if (payload.op === 'start_now' || payload.op === 'unschedule') {
+      // Only while it is still waiting for its start time.
+      if (Q.windowState(quiz) !== 'scheduled') throw new HttpError('This quiz is not waiting to start.');
+      patch = payload.op === 'start_now' ? { opens_at: nowIso() } : { status: 'draft' };
     } else if (payload.op === 'reopen') {
       const closes = Q.toMs(payload.closes_at);
       if (closes !== null && closes <= Date.now()) throw new HttpError('Choose a closing time in the future.');
@@ -977,7 +996,7 @@ const actions = {
       throw new HttpError('Unknown status change.');
     }
     const [saved] = await sb('student', `quizzes?id=eq.${quiz.id}`, { method: 'PATCH', body: { ...patch, updated_at: nowIso() } });
-    if (payload.op === 'publish' && quiz.status === 'draft') await bumpUsage(saved.bank_ids || []);
+    if (payload.op === 'publish' && quiz.status === 'draft' && !quiz.published_at) await bumpUsage(saved.bank_ids || []);
     if (payload.op === 'close') {
       await finalizeStale(saved, await sb('student', `quiz_attempts?quiz_id=eq.${quiz.id}&status=eq.in_progress&select=*`));
     }

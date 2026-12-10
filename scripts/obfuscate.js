@@ -589,7 +589,7 @@ const RESERVED = [
   '_idCardCancelManualEntry','_idCardManualSubmit','_idCardStaffSearchInput',
   '_idCardAddIndividual','_idCardPullCommittees','_idCardRemoveAdmin',
   // Question Bank & Quizzes: the sidebar link, and what public/js/qz-*.js calls by name
-  'loadQuestionBankView','showToast','showConfirm','ensureXLSX','_invPushNavLevel','_invNavStack'
+  'loadQuestionBankView','loadQuizzesView','showToast','showConfirm','ensureXLSX','_invPushNavLevel','_invNavStack'
 ];
 
 // Strip HTML comments and collapse whitespace
