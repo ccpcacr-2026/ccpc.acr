@@ -633,6 +633,7 @@ let allStaffCache = [];
     inventory_admin: () => loadInventoryAdminView(),
     my_payslips: () => loadMyPayslipsView(),
     announcements_admin: () => loadAnnouncementsView(),
+    sms_export:    () => loadSmsExportView(),
     myclass:       () => loadMyClassView(),
     lesson_plan:   () => loadLessonPlanView(),
     forum:         () => loadForumView(),
@@ -20784,6 +20785,257 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         ${detailsHtml ? `<div class="mt-1">${detailsHtml}</div>` : ''}
       </div>`;
     }).join('');
+  }
+
+  // ── SMS EXPORT ───────────────────────────────────────────────────────────
+  // Builds a recipient list (by Class/Section roster, or one-by-one by
+  // Student ID) and downloads it as a Name/Phone CSV shaped for the
+  // third-party SMS gateway's (sms.cloudcampus24.com) "Dynamic Campaign"
+  // bulk-upload feature — that portal has no documented send API (Technical
+  // Details page only lists field names, no base URL or hash formula), so
+  // the practical bridge is: generate the correctly-formatted file here,
+  // download it, then upload it there by hand. Reuses the announcements-admin
+  // route's existing roster/lookup actions (get_student_picker_options,
+  // search_roster_students, lookup_student) unchanged — those already do
+  // the Class-Teacher-scoped-to-own-section permission check server-side,
+  // so no new backend route was needed for this feature.
+  let _smsExpClassSections = {};
+  let _smsExpRecipients = []; // { student_id, student_name, class, section, roll, phone_number, father_phone, mother_phone, fathers_name, mothers_name, _selected, _phoneSource }
+
+  // Same digit-extraction idea as _ccpcNormalizePhoneDigits, but outputs
+  // international format (880 + 10 digits) instead of local (0 + 10 digits)
+  // — proven against this account's real production SMS History data to be
+  // the format successfully-delivered Dynamic Campaign rows store, unlike
+  // local-format numbers which the gateway's rate engine can't resolve.
+  function _ccpcNormalizePhoneIntl(raw) {
+    let digits = String(raw || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('880')) digits = digits.slice(3);
+    else if (digits.startsWith('0')) digits = digits.slice(1);
+    if (digits.length !== 10) return '';
+    return '880' + digits;
+  }
+
+  function _smsExpResolvePhone(row) {
+    const src = row._phoneSource || 'auto';
+    const order = src === 'student' ? ['phone_number']
+      : src === 'father' ? ['father_phone']
+      : src === 'mother' ? ['mother_phone']
+      : ['phone_number', 'father_phone', 'mother_phone'];
+    for (const key of order) {
+      const n = _ccpcNormalizePhoneIntl(row[key]);
+      if (n) return n;
+    }
+    return '';
+  }
+
+  function loadSmsExportView() {
+    const roles = window.USER_ROLES || [window.ACTIVE_ROLE];
+    const trustedRole = roles.some(r => ['Admin', 'VP', 'Cord', 'Class Teacher'].includes(r));
+    if (!trustedRole && !_hasModuleAccess('sms_export')) { showToast('Not available in current role', 'error'); return; }
+    _setViewHash('sms_export');
+    setActiveNavLink('nav-sms-export');
+    setContentHeader('SMS Export', 'send');
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    container.innerHTML = `
+      <div class="mb-4">
+        <h2 class="text-2xl font-black text-slate-800 tracking-tight">SMS Export</h2>
+        <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Build a recipient list, download it, upload it into the SMS gateway's Dynamic Campaign</p>
+      </div>
+
+      <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mb-5">
+        <p class="font-black text-slate-800 text-sm mb-3">Add Recipients</p>
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-2 mb-3">
+          <select id="smsExpPickClass" onchange="_smsExpOnClassChange()" class="px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"><option value="">Class…</option></select>
+          <select id="smsExpPickSection" class="px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"><option value="">Section…</option></select>
+          <input type="text" id="smsExpPickGroup" placeholder="Group (optional)" class="px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
+          <input type="text" id="smsExpPickSession" placeholder="Session (optional)" class="px-2 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
+          <button onclick="_smsExpAddFromRoster()" class="px-3 py-2 bg-slate-800 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black">+ Add Class/Section</button>
+        </div>
+        <div class="flex gap-2">
+          <input type="text" id="smsExpStudentIdInput" placeholder="Student ID" class="flex-1 max-w-xs px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
+          <button onclick="_smsExpAddByStudentId()" class="px-4 py-2.5 bg-slate-800 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black">+ Add by ID</button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mb-5">
+        <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+          <p class="font-black text-slate-800 text-sm">Recipients</p>
+          <div class="flex items-center gap-2">
+            <span id="smsExpSummary" class="text-[10px] text-slate-400 font-bold uppercase tracking-widest"></span>
+            <button onclick="_smsExpClearAll()" class="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-500 text-[10px] font-black uppercase tracking-widest hover:bg-slate-50">Clear All</button>
+            <button onclick="_smsExpDownloadCsv()" class="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-black uppercase tracking-widest hover:bg-black flex items-center gap-1.5"><i data-lucide="download" class="h-3 w-3"></i>Download CSV</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead><tr class="text-left text-[9px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-100">
+              <th class="py-2 pr-2"><input type="checkbox" id="smsExpSelectAll" onchange="_smsExpSelectAll(this.checked)" class="w-3.5 h-3.5 rounded accent-blue-600"></th>
+              <th class="py-2 pr-2">Name</th>
+              <th class="py-2 pr-2">Class / Roll</th>
+              <th class="py-2 pr-2">Phone Source</th>
+              <th class="py-2 pr-2">Phone (as sent)</th>
+              <th class="py-2 pr-2"></th>
+            </tr></thead>
+            <tbody id="smsExpTableBody"><tr><td colspan="6" class="py-4 text-center text-slate-400 font-bold">No recipients yet — add a Class/Section or a Student ID above.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 text-xs text-slate-500 font-bold leading-relaxed">
+        <p class="font-black text-slate-800 text-sm mb-2">Using the downloaded file</p>
+        <ol class="list-decimal list-inside space-y-1">
+          <li>Open the SMS gateway portal → Campaign → Dynamic Campaign.</li>
+          <li>Choose this downloaded file for "Number Input", set Contact Column to Phone.</li>
+          <li>Compose your message using the merge tags shown (#Name#, #Class#, #Section#, #Roll#, #Father_Name#, #Mother_Name#).</li>
+          <li>Submit — only rows with a resolvable phone number are included in the download, so nothing blank gets uploaded.</li>
+        </ol>
+      </div>
+    `;
+    lucide.createIcons();
+    _smsExpRecipients = [];
+    _smsExpRenderTable();
+    _announceFetch('get_student_picker_options', {}).then(res => {
+      if (!res || res.result !== 'success') return;
+      _smsExpClassSections = res.sections_by_class || {};
+      const sel = document.getElementById('smsExpPickClass');
+      if (sel) sel.innerHTML = '<option value="">Class…</option>' + (res.classes || []).map(c => `<option value="${_escHtml(c)}">${_escHtml(c)}</option>`).join('');
+    }).catch(() => {});
+  }
+
+  function _smsExpOnClassChange() {
+    const cls = document.getElementById('smsExpPickClass')?.value || '';
+    const sel = document.getElementById('smsExpPickSection');
+    if (!sel) return;
+    const sections = _smsExpClassSections[cls] || [];
+    sel.innerHTML = '<option value="">Section…</option>' + sections.map(s => `<option value="${_escHtml(s)}">${_escHtml(s)}</option>`).join('');
+  }
+
+  function _smsExpMergeRows(students) {
+    const byId = new Map(_smsExpRecipients.map(r => [r.student_id, r]));
+    (students || []).forEach(s => {
+      if (byId.has(s.student_id)) return;
+      byId.set(s.student_id, {
+        student_id: s.student_id, student_name: s.student_name, class: s.class, section: s.section, roll: s.roll,
+        phone_number: s.phone_number, father_phone: s.father_phone, mother_phone: s.mother_phone,
+        fathers_name: s.fathers_name, mothers_name: s.mothers_name,
+        _selected: true, _phoneSource: 'auto',
+      });
+    });
+    _smsExpRecipients = [...byId.values()];
+  }
+
+  function _smsExpAddFromRoster() {
+    const cls = document.getElementById('smsExpPickClass')?.value || '';
+    const section = document.getElementById('smsExpPickSection')?.value || '';
+    const group = document.getElementById('smsExpPickGroup')?.value.trim();
+    const session = document.getElementById('smsExpPickSession')?.value.trim();
+    if (!cls || !section) { showToast('Pick a Class and Section first', 'error'); return; }
+    _announceFetch('search_roster_students', { class: cls, section, group, session }).then(res => {
+      if (!res || res.result !== 'success') { showToast((res && res.message) || 'Failed to load roster', 'error'); return; }
+      _smsExpMergeRows(res.students);
+      _smsExpRenderTable();
+      showToast(`Added ${(res.students || []).length} student(s) from ${cls}-${section}`, 'success');
+    }).catch(e => showToast(e.message || 'Failed to load roster', 'error'));
+  }
+
+  function _smsExpAddByStudentId() {
+    const input = document.getElementById('smsExpStudentIdInput');
+    const id = input?.value.trim();
+    if (!id) return;
+    _announceFetch('lookup_student', { student_id: id }).then(res => {
+      if (!res || res.result !== 'success') { showToast((res && res.message) || 'Student not found', 'error'); return; }
+      _smsExpMergeRows([res.student]);
+      _smsExpRenderTable();
+      if (input) input.value = '';
+      showToast(`Added ${res.student.student_name}`, 'success');
+    }).catch(e => showToast(e.message || 'Lookup failed', 'error'));
+  }
+
+  function _smsExpToggleRow(id, checked) {
+    const row = _smsExpRecipients.find(r => r.student_id === id);
+    if (row) row._selected = checked;
+    _smsExpRenderTable();
+  }
+
+  function _smsExpSetPhoneSource(id, source) {
+    const row = _smsExpRecipients.find(r => r.student_id === id);
+    if (row) row._phoneSource = source;
+    _smsExpRenderTable();
+  }
+
+  function _smsExpRemoveRow(id) {
+    _smsExpRecipients = _smsExpRecipients.filter(r => r.student_id !== id);
+    _smsExpRenderTable();
+  }
+
+  function _smsExpSelectAll(checked) {
+    _smsExpRecipients.forEach(r => { r._selected = checked; });
+    _smsExpRenderTable();
+  }
+
+  function _smsExpClearAll() {
+    _smsExpRecipients = [];
+    _smsExpRenderTable();
+  }
+
+  function _smsExpRenderTable() {
+    const body = document.getElementById('smsExpTableBody');
+    const summary = document.getElementById('smsExpSummary');
+    const selectAllCb = document.getElementById('smsExpSelectAll');
+    if (!body) return;
+    if (!_smsExpRecipients.length) {
+      body.innerHTML = '<tr><td colspan="6" class="py-4 text-center text-slate-400 font-bold">No recipients yet — add a Class/Section or a Student ID above.</td></tr>';
+      if (summary) summary.textContent = '';
+      if (selectAllCb) selectAllCb.checked = false;
+      return;
+    }
+    const sourceLabel = { auto: 'Auto', student: 'Student', father: 'Father', mother: 'Mother' };
+    let selectedCount = 0, missingCount = 0;
+    body.innerHTML = _smsExpRecipients.map(r => {
+      const phone = _smsExpResolvePhone(r);
+      if (r._selected) selectedCount++;
+      if (!phone) missingCount++;
+      return `<tr class="border-b border-slate-50 last:border-b-0">
+        <td class="py-2 pr-2"><input type="checkbox" ${r._selected ? 'checked' : ''} onchange="_smsExpToggleRow('${_escHtml(r.student_id)}', this.checked)" class="w-3.5 h-3.5 rounded accent-blue-600"></td>
+        <td class="py-2 pr-2 font-bold text-slate-700">${_escHtml(r.student_name || '')}</td>
+        <td class="py-2 pr-2 text-slate-500">${_escHtml(r.class || '')}-${_escHtml(r.section || '')} · Roll ${_escHtml(r.roll || '')}</td>
+        <td class="py-2 pr-2">
+          <select onchange="_smsExpSetPhoneSource('${_escHtml(r.student_id)}', this.value)" class="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[10px]">
+            ${Object.keys(sourceLabel).map(k => `<option value="${k}" ${k === (r._phoneSource || 'auto') ? 'selected' : ''}>${sourceLabel[k]}</option>`).join('')}
+          </select>
+        </td>
+        <td class="py-2 pr-2 font-bold ${phone ? 'text-slate-700' : 'text-red-500'}">${phone || 'Missing'}</td>
+        <td class="py-2 pr-2"><button onclick="_smsExpRemoveRow('${_escHtml(r.student_id)}')" class="text-slate-300 hover:text-red-500"><i data-lucide="x" class="h-3.5 w-3.5"></i></button></td>
+      </tr>`;
+    }).join('');
+    lucide.createIcons();
+    if (summary) summary.textContent = `${selectedCount} selected · ${missingCount} missing phone · ${_smsExpRecipients.length} total`;
+    if (selectAllCb) selectAllCb.checked = _smsExpRecipients.length > 0 && selectedCount === _smsExpRecipients.length;
+  }
+
+  function _smsExpDownloadCsv() {
+    const rows = _smsExpRecipients.filter(r => r._selected && _smsExpResolvePhone(r));
+    if (!rows.length) { showToast('No selected recipients with a resolvable phone number', 'error'); return; }
+    const header = ['Name', 'Phone', 'Class', 'Section', 'Roll', 'Student_ID', 'Father_Name', 'Mother_Name'];
+    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [header.map(esc).join(',')];
+    rows.forEach(r => {
+      lines.push([
+        r.student_name || '', _smsExpResolvePhone(r), r.class || '', r.section || '', r.roll || '',
+        r.student_id || '', r.fathers_name || '', r.mothers_name || '',
+      ].map(esc).join(','));
+    });
+    const skipped = _smsExpRecipients.filter(r => r._selected).length - rows.length;
+    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `SMS_Export_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    showToast(`Downloaded ${rows.length} recipient(s)${skipped ? `, skipped ${skipped} with no phone` : ''}`, 'success');
   }
 
   function loadMyPayslipsView() {
@@ -66802,6 +67054,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'payroll_admin',    label: 'Payroll Admin',      navId: 'nav-payroll' },
     { key: 'accounts_admin',   label: 'Accounts Admin',     navId: 'nav-accounts-admin' },
     { key: 'announcements_admin', label: 'Announcements',   navId: 'nav-announcements' },
+    { key: 'sms_export',       label: 'SMS Export',         navId: 'nav-sms-export' },
     { key: 'my_payslips',      label: 'My Payslips',        navId: 'nav-my-payslips' },
     { key: 'inventory',        label: 'Inventory',          navId: 'nav-inventory' },
     { key: 'ssc_result_analysis', label: 'Analyse SSC Result', navId: 'nav-ssc-result-analysis' },
@@ -66846,6 +67099,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // adjust from System > Module Access if other roles need it too.
     admission_admin: ['Admission Admin'],
     announcements_admin: ['Admin'],
+    // Mirrors announcements_admin's own pattern exactly: this default list is
+    // just what's admin-configurable from System > Module Access — VP/Cord/
+    // Class Teacher already get in via the trustedRole bypass in
+    // loadSmsExportView, same as loadAnnouncementsView's own trustedRole
+    // check. A Class Teacher using this only ever sees/exports their own
+    // class's roster regardless (search_roster_students/lookup_student in
+    // announcements-admin/route.js re-check that server-side).
+    sms_export: ['Admin'],
     my_payslips: ALL_ROLES,
     // Mirrors the previous hardcoded behavior (this nav link had no
     // gating at all before it was added to MODULE_REGISTRY) — an Admin
