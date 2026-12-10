@@ -587,7 +587,9 @@ const RESERVED = [
   'loadIdCardProcessView','_idCardShowTab','_idCardQrScanStart','_idCardCancelScan',
   '_idCardSkipCard','_idCardNfcScanStart','_idCardNfcCancel','_idCardManualPrompt',
   '_idCardCancelManualEntry','_idCardManualSubmit','_idCardStaffSearchInput',
-  '_idCardAddIndividual','_idCardPullCommittees','_idCardRemoveAdmin'
+  '_idCardAddIndividual','_idCardPullCommittees','_idCardRemoveAdmin',
+  // Question Bank & Quizzes: the sidebar link, and what public/js/qz-*.js calls by name
+  'loadQuestionBankView','showToast','showConfirm','ensureXLSX','_invPushNavLevel','_invNavStack'
 ];
 
 // Strip HTML comments and collapse whitespace

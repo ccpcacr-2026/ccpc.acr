@@ -636,6 +636,7 @@ let allStaffCache = [];
     sms_export:    () => loadSmsExportView(),
     myclass:       () => loadMyClassView(),
     lesson_plan:   () => loadLessonPlanView(),
+    question_bank: () => loadQuestionBankView(),
     forum:         () => loadForumView(),
     student_message_history: () => loadStudentMessageHistoryView(),
     textbooks:     () => loadTextbooksView(),
@@ -5543,6 +5544,48 @@ let allStaffCache = [];
       showToast(`Scanned ${res.scanned} plans — cleaned ${res.fixed}`, 'success');
       if (_lpScope) _lpLoadList();
     }).withFailureHandler(() => showToast('Network error', 'error')).cleanupLessonPlanReferenceNumbers(myId);
+  }
+
+  // ══════════════════════════════════════════════════════════════════════
+  // Question Bank & Quizzes. The pages live in public/js/qz-*.js — plain
+  // scripts (not obfuscated) loaded only when one of them is opened. They
+  // use showToast, showConfirm, ensureXLSX, _invPushNavLevel and
+  // _invNavStack from this file; the API is app/api/quiz-admin/route.js.
+  // ══════════════════════════════════════════════════════════════════════
+  let _qzAssetsPromise = null;
+  function _ensureQuizAssets() {
+    if (_qzAssetsPromise) return _qzAssetsPromise;
+    const appScript = document.querySelector('script[src^="/app.js"]');
+    const version = (appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now();
+    const load = name => new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.async = false; // run in this order: each file uses the ones before it
+      sc.src = '/js/' + name + '.js?v=' + version;
+      sc.onload = resolve;
+      sc.onerror = () => { sc.remove(); reject(new Error('Could not load the quiz tools — check your connection and retry.')); };
+      document.head.appendChild(sc);
+    });
+    _qzAssetsPromise = Promise.all(['qz-common', 'qz-export', 'qz-editor', 'qz-bank'].map(load))
+      .catch(err => { _qzAssetsPromise = null; throw err; });
+    return _qzAssetsPromise;
+  }
+
+  function _openQuizPage(key, navId, title, icon, mount) {
+    if (!_hasModuleAccess(key)) { showToast('Not available in current role', 'error'); return; }
+    _setViewHash(key);
+    setActiveNavLink(navId);
+    setContentHeader(title, icon);
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    container.innerHTML = '<div class="py-16 text-center text-xs font-black uppercase tracking-widest text-slate-400">Loading…</div>';
+    const placeholder = container.firstElementChild;
+    _ensureQuizAssets()
+      .then(() => { if (placeholder.isConnected) mount(container); }) // not if the user already moved on
+      .catch(err => { if (placeholder.isConnected) container.innerHTML = '<div class="py-16 text-center text-sm font-bold text-red-600">' + _escHtml(err.message) + '</div>'; });
+  }
+
+  function loadQuestionBankView() {
+    _openQuizPage('question_bank', 'nav-question-bank', 'Question Bank', 'library', c => window.QZ.bank.mount(c));
   }
 
   function loadLessonPlanView() {
@@ -67229,6 +67272,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'ssc_result_analysis', label: 'Analyse SSC Result', navId: 'nav-ssc-result-analysis' },
     { key: 'committees',       label: 'My Assignments',     navId: 'nav-my-committees' },
     { key: 'lesson_plan',      label: 'My Lesson Plan',     navId: 'nav-lesson-plan' },
+    { key: 'question_bank',    label: 'Question Bank',      navId: 'nav-question-bank' },
     { key: 'forum',            label: 'Forum',              navId: 'nav-forum' },
     { key: 'student_message_history', label: 'Message History', navId: 'nav-student-message-history' },
     { key: 'textbooks',        label: 'NCTB Books',         navId: 'nav-textbooks' },
@@ -67285,6 +67329,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     ssc_result_analysis: ['Admin','HR','Principal','VP'],
     committees:    ['Teacher','Staff'],
     lesson_plan:   ['Teacher'],
+    question_bank: ['Teacher','Class Teacher','VP','Cord','Principal'],
     forum:         ALL_ROLES,
     student_message_history: ['Admin','VP','Cord','Principal','Teacher'],
     textbooks:     ALL_ROLES,

@@ -1,0 +1,474 @@
+// Question Bank & Quizzes: Excel template / import / export, and the editable
+// Word (.docx) export. Needs qz-common.js and app.js's ensureXLSX().
+(function () {
+  'use strict';
+  const QZ = window.QZ;
+  const esc = QZ.esc;
+  const LETTERS = 'ABCDEF';
+
+  const COLUMNS = ['No', 'Class', 'Subject', 'Chapter', 'Topic', 'Type', 'Question',
+    'Option A', 'Option B', 'Option C', 'Option D', 'Option E', 'Option F',
+    'Correct', 'Marks', 'Explanation', 'Keep Option Order', 'Time (sec)', 'Video Link', 'Video Seconds'];
+  const WIDTHS = [6, 10, 14, 18, 18, 11, 50, 16, 16, 16, 16, 12, 12, 9, 7, 30, 10, 9, 44, 10].map(wch => ({ wch }));
+
+  // A link that keeps a YouTube clip's start and stop times.
+  const mediaLink = m => (m ? `${m.url}${m.type === 'youtube' && m.start ? `&start=${m.start}` : ''}${m.type === 'youtube' && m.end ? `&end=${m.end}` : ''}` : '');
+
+  // ── Excel ─────────────────────────────────────────────────────────────────
+
+  QZ.downloadTemplate = async function () {
+    await ensureXLSX();
+    const X = window.XLSX;
+    const examples = [
+      ['example', 'Nine', 'Physics', 'Motion', 'Speed and velocity', 'single', 'Which quantity has both magnitude and direction?', 'Speed', 'Velocity', 'Distance', 'Time', '', '', 'B', 1, 'Velocity is a vector.', '', '', '', ''],
+      ['example', '', '', '', '', 'multiple', 'Which of these are prime numbers?', '2', '4', '7', '9', '', '', 'A,C', 2, '', '', 45, '', ''],
+      ['example', '', '', '', '', 'true/false', 'The Sun rises in the east.', '', '', '', '', '', '', 'A', 1, '', '', '', '', ''],
+      ['example', '', '', '', '', '', 'বাংলাদেশের রাজধানী কোনটি?', 'ঢাকা', 'চট্টগ্রাম', 'খুলনা', 'সিলেট', '', '', 'ক', 1, '', '', '', '', ''],
+    ];
+    const help = [
+      ['Column', 'What to write'],
+      ['No', 'Any number. Rows marked "example" here are skipped, so you can leave the examples in.'],
+      ['Class / Subject / Chapter / Topic', 'Leave blank to use the values you choose on the import screen.'],
+      ['Type', 'single, multiple or true/false. Blank = worked out from "Correct".'],
+      ['Question', 'The question text. Pictures are added afterwards in the question editor.'],
+      ['Option A … Option F', 'Two to six options. For true/false you can leave them blank.'],
+      ['Correct', 'The letter(s) of the right option(s): B, or A,C. Numbers 1–6 and ক–চ also work. For true/false: A = True, B = False.'],
+      ['Marks', 'Blank = 1'],
+      ['Explanation', 'Optional. Shown to students together with the answers.'],
+      ['Keep Option Order', 'yes = never shuffle this question\'s options (for "All of the above" and similar).'],
+      ['Time (sec)', 'Optional time for this question in a per-question-timer quiz (5–600).'],
+      ['Video Link', 'Optional video or animation shown with the question: a YouTube, Vimeo or Google Drive link, or a direct https link to an MP4, WebM or GIF.'],
+      ['Video Seconds', 'Optional time to watch it (added to the question time). Blank = 60, or the clip length when the link has start and end.'],
+    ];
+    const wb = X.utils.book_new();
+    const sheet = X.utils.aoa_to_sheet([COLUMNS, ...examples]);
+    sheet['!cols'] = WIDTHS;
+    X.utils.book_append_sheet(wb, sheet, 'Questions');
+    const how = X.utils.aoa_to_sheet(help);
+    how['!cols'] = [{ wch: 34 }, { wch: 110 }];
+    X.utils.book_append_sheet(wb, how, 'How to fill');
+    X.writeFile(wb, 'Question_import_template.xlsx');
+  };
+
+  QZ.exportQuestionsExcel = async function (questions, name) {
+    await ensureXLSX();
+    const X = window.XLSX;
+    const rows = questions.map((q, i) => {
+      const options = q.options || [];
+      const cell = o => (o ? o.text || (o.image ? '[picture]' : '') : '');
+      const correct = (q.correct || []).map(id => options.findIndex(o => o.id === id)).filter(n => n >= 0).sort().map(n => LETTERS[n]).join(',');
+      return [i + 1, q.class_name, q.subject, q.chapter, q.topic,
+        QZ.isTrueFalse(q) ? 'true/false' : q.type === 'multi' ? 'multiple' : 'single',
+        q.text || (q.image ? '[picture]' : ''),
+        ...[0, 1, 2, 3, 4, 5].map(n => cell(options[n])),
+        correct, Number(q.marks), q.explanation || '', q.fixed_order ? 'yes' : '', q.time_sec || '',
+        mediaLink(q.media), (q.media && q.media.watch_sec) || ''];
+    });
+    const wb = X.utils.book_new();
+    const sheet = X.utils.aoa_to_sheet([COLUMNS, ...rows]);
+    sheet['!cols'] = WIDTHS;
+    X.utils.book_append_sheet(wb, sheet, 'Questions');
+    X.writeFile(wb, `${QZ.safeName(name || 'Questions')}.xlsx`);
+  };
+
+  const HEADERS = {
+    no: 'no', class: 'class_name', classname: 'class_name', subject: 'subject', chapter: 'chapter', topic: 'topic',
+    type: 'type', question: 'text', questiontext: 'text',
+    optiona: 'o0', optionb: 'o1', optionc: 'o2', optiond: 'o3', optione: 'o4', optionf: 'o5',
+    correct: 'correct', correctanswer: 'correct', correctoption: 'correct', answer: 'correct',
+    marks: 'marks', mark: 'marks', explanation: 'explanation', keepoptionorder: 'keep', keeporder: 'keep',
+    timesec: 'time', time: 'time', timeinsec: 'time', timeseconds: 'time',
+    videolink: 'video', video: 'video', videourl: 'video', videoseconds: 'watch', watchseconds: 'watch',
+  };
+  const BN_LETTERS = { 'ক': 0, 'খ': 1, 'গ': 2, 'ঘ': 3, 'ঙ': 4, 'চ': 5 };
+  const asciiDigits = v => String(v).replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
+
+  const typeWord = value => {
+    const v = QZ.norm(value).replace(/[\s_-]/g, '');
+    if (!v) return '';
+    if (['single', 'mcq', 'one', 'singleanswer', 's'].includes(v)) return 'single';
+    if (['multiple', 'multi', 'many', 'multipleanswer', 'multiplecorrect', 'm'].includes(v)) return 'multi';
+    if (['true/false', 'truefalse', 'tf', 'সত্য/মিথ্যা', 'সত্যমিথ্যা'].includes(v)) return 'tf';
+    return null;
+  };
+
+  // "B", "A,C", "2", "ক", or the option's own text → option positions.
+  function correctPositions(value, options, type) {
+    const word = QZ.norm(value);
+    if (type === 'tf') {
+      if (['true', 't', 'yes', 'সত্য'].includes(word)) return [0];
+      if (['false', 'f', 'no', 'মিথ্যা'].includes(word)) return [1];
+    }
+    const position = token => {
+      const t = asciiDigits(token.replace(/[().]/g, '').trim());
+      if (/^[a-f]$/i.test(t)) return t.toLowerCase().charCodeAt(0) - 97;
+      if (/^[1-6]$/.test(t)) return Number(t) - 1;
+      return t in BN_LETTERS ? BN_LETTERS[t] : null;
+    };
+    let tokens = value.split(/[,;&+\/\s]+|\band\b/i).filter(Boolean);
+    if (tokens.length === 1 && /^[a-f]{2,6}$/i.test(tokens[0])) tokens = tokens[0].split('');
+    const found = tokens.map(position);
+    if (found.length && found.every(p => p !== null)) return [...new Set(found)];
+    const byText = options.findIndex(o => o && QZ.norm(o) === word);
+    return byText >= 0 ? [byText] : null;
+  }
+
+  function parseRow(get, defaults) {
+    const text = get('text');
+    let options = [0, 1, 2, 3, 4, 5].map(i => get('o' + i));
+    const rawCorrect = get('correct');
+    const errors = [];
+    const tags = {};
+    QZ.TAG_LEVELS.forEach(level => {
+      tags[level] = get(level) || defaults[level] || '';
+      if (!tags[level]) errors.push(`${QZ.TAG_NAMES[level]} is missing`);
+    });
+    let type = typeWord(get('type'));
+    if (type === null) { errors.push(`Unknown type "${get('type')}"`); type = ''; }
+    if (type === 'tf' && options.every(o => !o)) options = [...(QZ.hasBangla(text) ? ['সত্য', 'মিথ্যা'] : ['True', 'False']), '', '', '', ''];
+
+    const filled = options.map((t, at) => ({ t, at })).filter(x => x.t);
+    const built = filled.map((x, n) => ({ id: QZ.OPTION_IDS[n], text: x.t, image: null }));
+    let correct = [];
+    if (!rawCorrect) {
+      errors.push('"Correct" is empty');
+    } else {
+      const positions = correctPositions(rawCorrect, options, type);
+      if (!positions) errors.push(`"Correct" value "${rawCorrect}" is not an option letter`);
+      else positions.forEach(p => {
+        const n = filled.findIndex(x => x.at === p);
+        if (n < 0) errors.push(`"Correct" says ${LETTERS[p]} but Option ${LETTERS[p]} is empty`);
+        else correct.push(built[n].id);
+      });
+    }
+    const isTf = type === 'tf';
+    if (!type) type = correct.length > 1 ? 'multi' : 'single';
+    else if (type === 'tf') type = 'single';
+
+    const marks = get('marks') ? Number(asciiDigits(get('marks'))) : 1;
+    const time = get('time') ? Math.round(Number(asciiDigits(get('time')))) : null;
+    if (time !== null && !(time >= 5 && time <= 600)) errors.push('Time must be 5–600 seconds');
+
+    let media = null;
+    if (get('video')) {
+      const found = QZ.parseMedia(get('video'));
+      if (!found) errors.push('"Video Link" is not a link that can be played');
+      else {
+        media = QZ.newMedia(found);
+        if (get('watch')) media.watch_sec = Math.min(600, Math.max(0, Math.round(Number(asciiDigits(get('watch'))) || 0)));
+      }
+    }
+
+    const question = {
+      ...tags, type, text, image: null, media, options: built, correct, marks, explanation: get('explanation'),
+      fixed_order: isTf || /^(y|yes|true|1|হ্যাঁ)$/i.test(get('keep')), time_sec: time,
+    };
+    if (!errors.length) {
+      const problem = QZ.problem(question);
+      if (problem) errors.push(problem);
+    }
+    return { question, errors };
+  }
+
+  QZ.parseQuestionFile = async function (file, defaults) {
+    await ensureXLSX();
+    const X = window.XLSX;
+    // Read CSV as UTF-8 text so Bangla survives, and keep every cell as typed.
+    const book = /\.(csv|txt)$/i.test(file.name)
+      ? X.read(await file.text(), { type: 'string', raw: true })
+      : X.read(await file.arrayBuffer(), { type: 'array' });
+    const name = book.SheetNames.find(n => n.trim().toLowerCase() === 'questions') || book.SheetNames[0];
+    const grid = X.utils.sheet_to_json(book.Sheets[name], { header: 1, defval: '', raw: false, blankrows: true });
+    const keyOf = h => HEADERS[String(h).toLowerCase().replace(/[^a-z0-9]/g, '')];
+    const headerAt = grid.slice(0, 8).findIndex(row => row.some(h => keyOf(h) === 'text'));
+    if (headerAt < 0) throw new Error('No "Question" column found. Start from the template.');
+    const column = {};
+    grid[headerAt].forEach((h, i) => { const k = keyOf(h); if (k && column[k] === undefined) column[k] = i; });
+
+    const rows = [];
+    grid.slice(headerAt + 1).forEach((cells, i) => {
+      const get = key => (column[key] === undefined ? '' : String(cells[column[key]] ?? '').trim());
+      if (/^example$/i.test(get('no'))) return;
+      if (!get('text') && [0, 1, 2, 3, 4, 5].every(n => !get('o' + n)) && !get('correct')) return;
+      rows.push({ line: headerAt + i + 2, ...parseRow(get, defaults || {}) });
+    });
+    return rows;
+  };
+
+  // ── Word ──────────────────────────────────────────────────────────────────
+
+  const DOCX_SRC = 'https://cdn.jsdelivr.net/npm/docx@9.5.1/dist/index.iife.js';
+  const TEXT_WIDTH = 9638; // A4 minus 2 cm margins, in twentieths of a point
+
+  async function pictureBlob(url) {
+    try {
+      const res = await fetch(url, { mode: 'cors' });
+      if (res.ok) return await res.blob();
+    } catch (_) { /* fall through to the server copy */ }
+    const data = await QZ.api('image_data', { url });
+    const bytes = Uint8Array.from(atob(data.base64), c => c.charCodeAt(0));
+    return new Blob([bytes], { type: data.mime });
+  }
+
+  // An uploaded GIF goes into the paper as a picture; videos can only be linked.
+  const ownAnimation = m => !!m && m.type === 'animation' && m.url.includes('/storage/v1/object/public/quiz-media/');
+
+  async function loadPictures(questions) {
+    const urls = new Set();
+    questions.forEach(q => {
+      if (q.image) urls.add(q.image);
+      if (ownAnimation(q.media)) urls.add(q.media.url);
+      (q.options || []).forEach(o => { if (o.image) urls.add(o.image); });
+    });
+    const out = new Map();
+    let missing = 0;
+    for (const url of urls) {
+      try {
+        const blob = await pictureBlob(url);
+        const bitmap = await createImageBitmap(blob);
+        let type = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/bmp': 'bmp' }[blob.type];
+        let data = blob;
+        if (!type) { // Word cannot show WebP: redraw as JPEG
+          const canvas = document.createElement('canvas');
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          canvas.getContext('2d').drawImage(bitmap, 0, 0);
+          data = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+          type = 'jpg';
+        }
+        out.set(url, { type, data: new Uint8Array(await data.arrayBuffer()), width: bitmap.width, height: bitmap.height });
+      } catch (e) {
+        console.error('picture', url, e);
+        missing++;
+      }
+    }
+    return { pictures: out, missing };
+  }
+
+  function buildWord(d, questions, pictures, o) {
+    const labels = QZ.LABELS[o.labels] || QZ.LABELS.ABCD;
+    const FONT = { ascii: 'Calibri', hAnsi: 'Calibri', eastAsia: 'Calibri', cs: 'Nirmala UI' };
+    const run = (text, extra) => new d.TextRun({ text, font: FONT, ...(extra || {}) });
+    // Keeps the teacher's line breaks.
+    const runs = (text, extra) => String(text || '').split('\n').map((line, i) => new d.TextRun({ text: line, font: FONT, break: i ? 1 : 0, ...(extra || {}) }));
+    const para = (children, extra) => new d.Paragraph({ children, ...(extra || {}) });
+    const picture = (url, maxW, maxH) => {
+      const p = url && pictures.get(url);
+      if (!p) return null;
+      const scale = Math.min(1, maxW / p.width, maxH / p.height);
+      return new d.ImageRun({ type: p.type, data: p.data, transformation: { width: Math.round(p.width * scale), height: Math.round(p.height * scale) } });
+    };
+    const none = { style: d.BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+    const noBorders = { top: none, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none };
+    const thin = { style: d.BorderStyle.SINGLE, size: 4, color: 'CBD5E1' };
+    const boxed = { top: thin, bottom: thin, left: thin, right: thin };
+
+    const children = [];
+    const centre = (text, size, extra) => para([run(text, { bold: true, size, ...(extra || {}) })], { alignment: d.AlignmentType.CENTER, spacing: { after: 60 } });
+    if (o.header) {
+      if (o.institution) children.push(centre(o.institution, 28));
+      children.push(centre(o.title, 26));
+      if (o.subtitle) children.push(para([run(o.subtitle, { size: 21, color: '475569' })], { alignment: d.AlignmentType.CENTER }));
+      const total = Math.round(questions.reduce((s, q) => s + (Number(q.marks) || 0), 0) * 100) / 100;
+      children.push(para(
+        [run(o.time ? `Time: ${o.time}` : '', { bold: true }), run(`\tTotal marks: ${total}`, { bold: true })],
+        { tabStops: [{ type: d.TabStopType.RIGHT, position: TEXT_WIDTH }], spacing: { before: 120, after: 200 }, border: { bottom: { style: d.BorderStyle.SINGLE, size: 8, color: '0F172A', space: 6 } } }));
+    } else {
+      children.push(centre(o.title, 26));
+    }
+
+    // Group by chapter/topic keeps the teacher's order inside each group.
+    let list = questions;
+    if (o.group) {
+      const order = [];
+      const groups = new Map();
+      questions.forEach(q => {
+        const key = `${q.chapter} — ${q.topic}`;
+        if (!groups.has(key)) { groups.set(key, []); order.push(key); }
+        groups.get(key).push(q);
+      });
+      list = order.flatMap(key => groups.get(key));
+    }
+
+    let heading = null;
+    list.forEach(q => {
+      const name = `${q.chapter} — ${q.topic}`;
+      if (o.group && name !== heading) {
+        heading = name;
+        children.push(para([run(name, { bold: true, size: 24, color: '1E3A8A' })], { spacing: { before: 200, after: 100 }, keepNext: true, heading: d.HeadingLevel.HEADING_2 }));
+      }
+      const first = runs(q.text);
+      if (o.marks) first.push(run(`\t[${Number(q.marks)}]`, { color: '475569' }));
+      children.push(para(first, { numbering: { reference: 'questions', level: 0 }, tabStops: [{ type: d.TabStopType.RIGHT, position: TEXT_WIDTH }], spacing: { before: 140, after: 60 }, keepNext: true }));
+      const main = picture(q.image, 430, 280);
+      if (main) children.push(para([main], { indent: { left: 567 }, spacing: { after: 80 }, keepNext: true }));
+      if (q.media) {
+        const moving = ownAnimation(q.media) && picture(q.media.url, 430, 280);
+        if (moving) children.push(para([moving], { indent: { left: 567 }, spacing: { after: 80 }, keepNext: true }));
+        else {
+          const link = mediaLink(q.media);
+          children.push(para(
+            [run(`${QZ.mediaName(q.media)}: `, { bold: true, color: '475569' }), new d.ExternalHyperlink({ link, children: [run(link, { color: '1D4ED8', underline: {} })] })],
+            { indent: { left: 567 }, spacing: { after: 80 }, keepNext: true }));
+        }
+      }
+
+      const options = q.options || [];
+      const short = options.every(x => !x.image && String(x.text || '').length <= 38 && !String(x.text || '').includes('\n'));
+      const correct = x => o.key === 'inline' && (q.correct || []).includes(x.id);
+      const optionRuns = (x, i) => [run(`${labels[i]})  `, { bold: true }), ...runs(x.text, correct(x) ? { bold: true, color: '15803D', underline: {} } : {})];
+      if (short) {
+        const half = (TEXT_WIDTH - 567) / 2;
+        const rows = [];
+        for (let i = 0; i < options.length; i += 2) {
+          rows.push(new d.TableRow({
+            cantSplit: true,
+            children: [i, i + 1].map(n => new d.TableCell({
+              width: { size: Math.floor(half), type: d.WidthType.DXA },
+              borders: noBorders,
+              margins: { top: 30, bottom: 30, left: 0, right: 100 },
+              children: [para(options[n] ? optionRuns(options[n], n) : [])],
+            })),
+          }));
+        }
+        children.push(new d.Table({ rows, borders: noBorders, indent: { size: 567, type: d.WidthType.DXA }, width: { size: TEXT_WIDTH - 567, type: d.WidthType.DXA }, columnWidths: [Math.floor(half), Math.floor(half)] }));
+      } else {
+        options.forEach((x, i) => {
+          const img = picture(x.image, 260, 180);
+          const parts = optionRuns(x, i);
+          if (img) { if (x.text) parts.push(new d.TextRun({ break: 1 })); parts.push(img); }
+          children.push(para(parts, { indent: { left: 964, hanging: 397 }, spacing: { after: 50 }, keepNext: i < options.length - 1 }));
+        });
+      }
+      if (o.key === 'inline') {
+        const letters = options.map((x, i) => ((q.correct || []).includes(x.id) ? labels[i] : null)).filter(Boolean).join(', ');
+        children.push(para([run(`Answer: ${letters}`, { bold: true, color: '15803D' })], { indent: { left: 567 }, spacing: { before: 50 } }));
+        if (q.explanation) children.push(para(runs(q.explanation, { italics: true, color: '475569' }), { indent: { left: 567 } }));
+      }
+    });
+
+    if (o.key === 'separate') {
+      children.push(para([run('Answer key', { bold: true, size: 28 })], { pageBreakBefore: true, alignment: d.AlignmentType.CENTER, spacing: { after: 160 } }));
+      const widths = [900, 1500, 900, TEXT_WIDTH - 3300];
+      const row = (cells, head) => new d.TableRow({
+        tableHeader: !!head,
+        cantSplit: true,
+        children: cells.map((text, i) => new d.TableCell({
+          width: { size: widths[i], type: d.WidthType.DXA },
+          borders: boxed,
+          shading: head ? { fill: 'E2E8F0', type: d.ShadingType.CLEAR, color: 'auto' } : undefined,
+          margins: { top: 40, bottom: 40, left: 100, right: 100 },
+          children: [para(runs(text, head ? { bold: true } : {}))],
+        })),
+      });
+      children.push(new d.Table({
+        width: { size: TEXT_WIDTH, type: d.WidthType.DXA },
+        columnWidths: widths,
+        rows: [row(['No.', 'Answer', 'Marks', 'Explanation'], true), ...list.map((q, n) => row([
+          String(n + 1),
+          (q.options || []).map((x, i) => ((q.correct || []).includes(x.id) ? labels[i] : null)).filter(Boolean).join(', '),
+          String(Number(q.marks)),
+          q.explanation || '',
+        ]))],
+      }));
+    }
+
+    return new d.Document({
+      creator: 'CCPC Faculty Portal',
+      title: o.title,
+      styles: { default: { document: { run: { font: FONT, size: 22 } } } },
+      numbering: {
+        config: [{
+          reference: 'questions',
+          levels: [{ level: 0, format: d.LevelFormat.DECIMAL, text: '%1.', alignment: d.AlignmentType.START, style: { paragraph: { indent: { left: 567, hanging: 567 } } } }],
+        }],
+      },
+      sections: [{
+        properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 } } },
+        footers: {
+          default: new d.Footer({
+            children: [para([new d.TextRun({ children: ['Page ', d.PageNumber.CURRENT, ' of ', d.PageNumber.TOTAL_PAGES], size: 18, color: '64748B' })], { alignment: d.AlignmentType.CENTER })],
+          }),
+        },
+        children,
+      }],
+    });
+  }
+
+  QZ.makeWordBlob = async function (questions, options) {
+    await QZ.loadScript(DOCX_SRC, () => window.docx);
+    const { pictures, missing } = await loadPictures(questions);
+    const blob = await window.docx.Packer.toBlob(buildWord(window.docx, questions, pictures, options));
+    return { blob, missing };
+  };
+
+  const common = (questions, key) => {
+    const values = [...new Set(questions.map(q => String(q[key] || '').trim()).filter(Boolean))];
+    return values.length === 1 ? values[0] : '';
+  };
+
+  QZ.openWordExport = function (questions, defaults) {
+    if (!questions.length) { QZ.toast('Select some questions first.', 'info'); return; }
+    const d = defaults || {};
+    const parts = ['class_name', 'subject', 'chapter'].map(k => common(questions, k)).filter(Boolean);
+    const title = d.title || parts.join(' · ') || 'Questions';
+    const banglaCount = questions.filter(q => QZ.hasBangla(q.text)).length;
+    const groups = new Set(questions.map(q => `${q.chapter}|${q.topic}`)).size;
+    const subtitle = [
+      common(questions, 'class_name') && `Class: ${common(questions, 'class_name')}`,
+      common(questions, 'subject') && `Subject: ${common(questions, 'subject')}`,
+      common(questions, 'chapter') && `Chapter: ${common(questions, 'chapter')}`,
+      common(questions, 'topic') && `Topic: ${common(questions, 'topic')}`,
+    ].filter(Boolean).join('   ');
+    const radio = (value, label, checked) => `<label class="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer"><input type="radio" name="qzWordKey" value="${value}" ${checked ? 'checked' : ''} class="accent-indigo-600">${label}</label>`;
+
+    const modal = QZ.modal({
+      id: 'qzWordModal',
+      title: `Export ${questions.length} question${questions.length > 1 ? 's' : ''} to Word`,
+      html: `
+        <div class="space-y-3">
+          <div><label class="qz-label" for="qzWordTitle">Title</label><input id="qzWordTitle" class="qz-input" value="${esc(title)}"></div>
+          <div><label class="qz-label" for="qzWordInst">Institution line</label><input id="qzWordInst" class="qz-input" value="${esc(QZ.INSTITUTION)}"></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="qz-label" for="qzWordTime">Time (optional)</label><input id="qzWordTime" class="qz-input" placeholder="30 minutes" value="${esc(d.time || '')}"></div>
+            <div><label class="qz-label" for="qzWordLabels">Option letters</label><select id="qzWordLabels" class="qz-input"><option>ABCD</option><option ${d.labels === 'কখগঘ' || (!d.labels && banglaCount > questions.length / 2) ? 'selected' : ''}>কখগঘ</option></select></div>
+          </div>
+          <div class="flex flex-col gap-2 py-1">
+            ${QZ.switchHtml('id="qzWordHeader"', true, 'Header with institution, class, chapter and total marks')}
+            ${QZ.switchHtml('id="qzWordMarks"', true, 'Show marks beside each question')}
+            ${QZ.switchHtml('id="qzWordGroup"', groups > 1, 'Group under chapter and topic headings')}
+          </div>
+          <div><span class="qz-label">Answer key</span><div class="flex flex-col gap-1.5">
+            ${radio('none', 'No answers (question paper only)')}
+            ${radio('separate', 'Answer key on a separate page', true)}
+            ${radio('inline', 'Answers and explanations under each question')}
+          </div></div>
+          <p class="text-[11px] font-semibold text-slate-400">The file is a normal Word document: you can edit text, move or resize pictures, and print it.</p>
+        </div>`,
+      footer: '<button type="button" class="qz-btn qz-btn-plain" data-x>Cancel</button><button type="button" class="qz-btn qz-btn-primary" id="qzWordGo">Download Word file</button>',
+    });
+    modal.el.querySelector('#qzWordGo').addEventListener('click', e => QZ.busy(e.currentTarget, async () => {
+      const value = id => modal.el.querySelector(id).value.trim();
+      const on = id => modal.el.querySelector(id).checked;
+      const options = {
+        title: value('#qzWordTitle') || title,
+        institution: value('#qzWordInst'),
+        subtitle,
+        time: value('#qzWordTime'),
+        labels: value('#qzWordLabels'),
+        header: on('#qzWordHeader'),
+        marks: on('#qzWordMarks'),
+        group: on('#qzWordGroup'),
+        key: modal.el.querySelector('input[name="qzWordKey"]:checked').value,
+      };
+      try {
+        const { blob, missing } = await QZ.makeWordBlob(questions, options);
+        QZ.download(blob, `Questions_${QZ.safeName(options.title)}_${QZ.today()}.docx`);
+        modal.close();
+        QZ.toast(missing ? `Word file ready, but ${missing} picture(s) could not be read.` : 'Word file downloaded.', missing ? 'info' : 'success');
+      } catch (err) {
+        QZ.fail(err);
+      }
+    }));
+  };
+})();

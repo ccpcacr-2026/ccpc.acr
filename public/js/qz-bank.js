@@ -1,0 +1,836 @@
+// Question Bank page. Needs qz-common.js, qz-export.js and qz-editor.js.
+(function () {
+  'use strict';
+  const QZ = window.QZ;
+  const esc = QZ.esc;
+  const PAGE_SIZE = 30;
+  const emptyFilters = () => ({ class_name: '', subject: '', chapter: '', topic: '' });
+  const PLURAL = { class_name: 'classes', subject: 'subjects', chapter: 'chapters', topic: 'topics' };
+
+  const S = {
+    host: null, root: null,
+    scope: 'mine', filters: emptyFilters(), type: '', picture: false, search: '', archived: false,
+    tags: [], canSeeAll: false, page: 0, total: 0, allIds: [], rows: [],
+    selected: new Set(), cache: new Map(), token: 0, tagToken: 0,
+    sets: null, // my saved sets
+  };
+  const alive = () => !!(S.root && S.root.isConnected);
+  const isAdmin = () => QZ.roles().includes('Admin');
+
+  // ── Pieces shared with the quiz editor ────────────────────────────────────
+
+  QZ.tagChips = q => `
+    <span class="qz-chip bg-indigo-50 text-indigo-700">${esc(q.class_name)} · ${esc(q.subject)}</span>
+    <span class="qz-chip bg-sky-50 text-sky-700">${esc(q.chapter)}</span>
+    <span class="qz-chip bg-teal-50 text-teal-700">${esc(q.topic)}</span>
+    ${q.type === 'multi' ? '<span class="qz-chip bg-fuchsia-50 text-fuchsia-700">Multiple answers</span>' : ''}
+    <span class="qz-chip bg-amber-50 text-amber-800">${Number(q.marks)} mark${Number(q.marks) > 1 ? 's' : ''}</span>`;
+
+  QZ.questionBody = function (q, opts) {
+    const o = opts || {};
+    const labels = QZ.LABELS[o.labels || (QZ.hasBangla(q.text) ? 'কখগঘ' : 'ABCD')] || QZ.LABELS.ABCD;
+    return `
+      ${q.text ? `<p class="qz-font text-[15px] font-bold text-slate-800 whitespace-pre-wrap break-words">${esc(q.text)}</p>` : ''}
+      ${q.media ? `<div class="mt-2 max-w-sm">${QZ.mediaHtml(q.media)}</div>` : ''}
+      ${q.image ? `<img src="${esc(q.image)}" loading="lazy" alt="Question picture" class="mt-2 max-h-40 max-w-full rounded-xl border border-slate-200">` : ''}
+      <ul class="grid sm:grid-cols-2 gap-1.5 mt-2">
+        ${(q.options || []).map((x, i) => {
+          const right = (q.correct || []).includes(x.id);
+          return `<li class="flex items-center gap-2 rounded-xl px-2 py-1.5 ${right ? 'bg-emerald-50 ring-1 ring-emerald-300' : 'bg-slate-50'}">
+            <span class="qz-opt-letter qz-font" style="background:${QZ.COLORS[i]}">${labels[i]}</span>
+            <span class="qz-font text-[13px] font-semibold text-slate-700 min-w-0 break-words">${esc(x.text)}${x.image ? `<img src="${esc(x.image)}" loading="lazy" alt="Option picture" class="max-h-16 rounded-lg mt-1">` : ''}</span>
+            ${right ? '<span class="ml-auto text-emerald-600 font-black" title="Correct answer" aria-label="Correct answer">✓</span>' : ''}
+          </li>`;
+        }).join('')}
+      </ul>
+      ${q.explanation && !o.noExplain ? `<p class="mt-2 text-xs text-slate-500 whitespace-pre-wrap"><b>Why:</b> ${esc(q.explanation)}</p>` : ''}`;
+  };
+
+  const sameTags = (row, want) => QZ.TAG_LEVELS.every(k => !want[k] || QZ.norm(row[k]) === QZ.norm(want[k]));
+  const above = (filters, level) => Object.fromEntries(QZ.TAG_LEVELS.slice(0, QZ.TAG_LEVELS.indexOf(level)).map(k => [k, filters[k]]));
+
+  // The four dependent dropdowns.
+  QZ.filterSelects = function (tags, filters) {
+    return QZ.TAG_LEVELS.map(level => {
+      const parents = above(filters, level);
+      const count = value => tags.filter(row => sameTags(row, { ...parents, [level]: value })).reduce((s, r) => s + r.count, 0);
+      return `<select class="qz-input" data-filter="${level}" aria-label="${QZ.TAG_NAMES[level]}">
+        <option value="">All ${PLURAL[level]}</option>
+        ${QZ.tagValues(tags, level, parents).map(v => `<option value="${esc(v)}" ${filters[level] === v ? 'selected' : ''}>${esc(v)} (${count(v)})</option>`).join('')}
+      </select>`;
+    }).join('');
+  };
+
+  // Changing a higher level drops lower choices that no longer exist under it.
+  QZ.applyFilter = function (filters, level, value, tags) {
+    filters[level] = value;
+    QZ.TAG_LEVELS.slice(QZ.TAG_LEVELS.indexOf(level) + 1).forEach(lower => {
+      if (filters[lower] && !QZ.tagValues(tags, lower, above(filters, lower)).includes(filters[lower])) filters[lower] = '';
+    });
+  };
+
+  // ── Page ──────────────────────────────────────────────────────────────────
+
+  function showList() {
+    S.root = document.createElement('div');
+    S.root.className = 'max-w-6xl mx-auto pt-3 pb-6';
+    S.host.innerHTML = '';
+    S.host.appendChild(S.root);
+    S.root.innerHTML = `
+      <div class="qz-hero qz-font p-5 md:p-7 mb-4" style="--t1:#24124A;--t2:#6A3FD8">
+        <span class="qz-shape" style="right:5%;top:-20px" aria-hidden="true">▲</span>
+        <span class="qz-shape" style="right:20%;bottom:-34px" aria-hidden="true">●</span>
+        <span class="qz-shape" style="right:37%;top:-30px" aria-hidden="true">◆</span>
+        <span class="qz-shape" style="right:-10px;bottom:-28px" aria-hidden="true">■</span>
+        <div class="relative flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 class="text-2xl md:text-3xl font-extrabold leading-tight">Question Bank</h2>
+            <p class="text-sm font-semibold text-white/80">Write a question once, reuse it in any quiz.</p>
+            <div class="flex flex-wrap gap-2 mt-2" data-stats></div>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" data-act="new" class="qz-btn qz-btn-fun">${QZ.icon('plus')} New questions</button>
+            <button type="button" data-act="import" class="qz-btn qz-btn-glass">${QZ.icon('upload')} Import Excel</button>
+          </div>
+        </div>
+      </div>
+      <div class="flex gap-1 overflow-x-auto mb-3" data-tabs role="tablist"></div>
+      <div data-banner></div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-3 mb-3 ${S.scope === 'sets' ? 'hidden' : ''}" data-searchbox>
+        <div class="flex gap-2">
+          <input type="search" class="qz-input" data-search placeholder="Search questions, chapters or topics…" aria-label="Search" value="${esc(S.search)}">
+          <button type="button" data-act="filters" class="qz-btn qz-btn-plain md:!hidden">${QZ.icon('sliders-horizontal')} Filter <span data-filter-count></span></button>
+        </div>
+        <div class="mt-2 max-md:hidden" data-filters></div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2" data-listhead></div>
+      <div class="space-y-3" data-list></div>
+      <div class="flex items-center justify-center gap-2 mt-4" data-pager></div>
+      <div data-bulk></div>`;
+    bind();
+    renderTabs();
+    renderFilters();
+    QZ.icons();
+    loadSets();
+    if (S.scope !== 'sets') { loadTags(); loadList(); }
+  }
+
+  function renderTabs() {
+    const tabs = [['mine', 'My questions'], ['sets', `My sets${S.sets && S.sets.length ? ` (${S.sets.length})` : ''}`], ['shared', 'Shared by others']];
+    if (S.canSeeAll) tabs.push(['all', 'All teachers']);
+    S.root.querySelector('[data-tabs]').innerHTML = tabs.map(([key, label]) =>
+      `<button type="button" role="tab" aria-selected="${S.scope === key}" data-act="scope" data-v="${key}" class="qz-tab ${S.scope === key ? 'on' : 'bg-white border border-slate-200'}">${label}</button>`).join('');
+  }
+
+  const filterControls = () => `
+    <div class="grid grid-cols-1 md:grid-cols-4 gap-2">${QZ.filterSelects(S.tags, S.filters)}</div>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-2">
+      <select class="qz-input !w-auto" data-type aria-label="Question type">
+        <option value="">Any type</option><option value="single" ${S.type === 'single' ? 'selected' : ''}>Single answer</option><option value="multi" ${S.type === 'multi' ? 'selected' : ''}>Multiple answers</option>
+      </select>
+      ${QZ.switchHtml('data-picture', S.picture, 'With pictures')}
+      ${S.scope === 'mine' ? QZ.switchHtml('data-archived', S.archived, 'Show archived') : ''}
+      ${activeFilters() ? '<button type="button" data-act="reset" class="text-xs font-black text-indigo-600">Clear filters</button>' : ''}
+    </div>`;
+  const activeFilters = () => Object.values(S.filters).filter(Boolean).length + (S.type ? 1 : 0) + (S.picture ? 1 : 0) + (S.archived ? 1 : 0);
+
+  function renderFilters() {
+    if (!alive()) return;
+    S.root.querySelector('[data-searchbox]').classList.toggle('hidden', S.scope === 'sets');
+    S.root.querySelector('[data-filters]').innerHTML = filterControls();
+    S.root.querySelector('[data-filter-count]').textContent = activeFilters() ? `(${activeFilters()})` : '';
+    const sheet = document.querySelector('#qzFilterModal [data-body]');
+    if (sheet) sheet.innerHTML = filterControls();
+  }
+
+  function renderStats() {
+    const total = S.tags.reduce((s, r) => s + r.count, 0);
+    const chapters = new Set(S.tags.map(r => `${r.class_name}|${r.subject}|${r.chapter}`)).size;
+    const classes = new Set(S.tags.map(r => r.class_name)).size;
+    S.root.querySelector('[data-stats]').innerHTML = total ? [
+      `${total} question${total > 1 ? 's' : ''}`, `${chapters} chapter${chapters > 1 ? 's' : ''}`, `${classes} class${classes > 1 ? 'es' : ''}`,
+    ].map(t => `<span class="qz-pill qz-num">${t}</span>`).join('') : '';
+  }
+
+  async function loadTags() {
+    const token = ++S.tagToken;
+    try {
+      const res = await QZ.api('get_bank_options', { scope: S.scope });
+      if (token !== S.tagToken || !alive()) return;
+      S.tags = res.tags;
+      S.canSeeAll = res.can_see_all;
+      renderTabs();
+      renderFilters();
+      renderStats();
+    } catch (err) {
+      QZ.fail(err);
+    }
+  }
+
+  async function loadList() {
+    if (!alive() || S.scope === 'sets') return;
+    const token = ++S.token;
+    const list = S.root.querySelector('[data-list]');
+    if (!S.rows.length) list.innerHTML = '<div class="py-10 text-center text-indigo-500"><span class="qz-spin"></span></div>';
+    else list.classList.add('opacity-50');
+    try {
+      const res = await QZ.api('list_bank_questions', {
+        scope: S.scope, filters: S.filters, search: S.search, type: S.type, has_picture: S.picture,
+        include_archived: S.archived, page: S.page, page_size: PAGE_SIZE,
+      });
+      if (token !== S.token || !alive()) return;
+      if (!res.questions.length && S.page > 0) { S.page = 0; loadList(); return; }
+      S.total = res.total;
+      S.allIds = res.all_ids;
+      S.rows = res.questions;
+      res.questions.forEach(q => S.cache.set(q.id, q));
+      list.classList.remove('opacity-50');
+      renderList();
+    } catch (err) {
+      if (token !== S.token || !alive()) return;
+      list.classList.remove('opacity-50');
+      list.innerHTML = `<div class="rounded-2xl bg-red-50 border border-red-200 p-4 text-sm font-bold text-red-700">${esc(err.message)} <button type="button" data-act="retry" class="underline ml-1">Try again</button></div>`;
+    }
+  }
+
+  function cardHtml(q) {
+    const selected = S.selected.has(q.id);
+    const own = q.mine
+      ? (q.is_shared ? '<span class="qz-chip bg-emerald-50 text-emerald-700">Shared</span>' : '<span class="qz-chip bg-slate-100 text-slate-500">Private</span>')
+      : `<span class="qz-chip bg-violet-50 text-violet-700">by ${esc(q.created_by_name)}</span>`;
+    const button = (act, icon, label, cls) => `<button type="button" data-act="${act}" data-id="${q.id}" class="qz-btn ${cls || 'qz-btn-plain'} !min-h-[36px]">${QZ.icon(icon, 'h-3.5 w-3.5')} ${label}</button>`;
+    return `
+      <article class="bg-white rounded-3xl border-2 ${selected ? 'border-indigo-500 shadow-md' : 'border-slate-200'} p-3 md:p-4" data-row="${q.id}">
+        <div class="flex gap-3">
+          <label class="pt-0.5 cursor-pointer"><input type="checkbox" data-select="${q.id}" ${selected ? 'checked' : ''} class="qz-check w-5 h-5 rounded accent-indigo-600" aria-label="Select this question"></label>
+          <div class="min-w-0 grow">
+            <div class="flex flex-wrap gap-1 mb-2">
+              ${QZ.tagChips(q)}${own}
+              ${q.used_count ? `<span class="qz-chip bg-slate-100 text-slate-500">Used in ${q.used_count} quiz${q.used_count > 1 ? 'zes' : ''}</span>` : ''}
+              ${q.mine && q.locked && q.is_shared ? `<span class="qz-chip bg-orange-50 text-orange-700" title="Shared questions are hidden from other teachers while they are in a running exam">🔒 Hidden from others ${q.locked_until ? `until ${esc(QZ.fmtDateTime(q.locked_until))}` : 'while its quiz is open'}</span>` : ''}
+              ${q.archived ? '<span class="qz-chip bg-red-50 text-red-600">Archived</span>' : ''}
+            </div>
+            ${QZ.questionBody(q)}
+          </div>
+        </div>
+        <div class="flex flex-wrap justify-end gap-1.5 mt-3">
+          ${button('preview', 'smartphone', 'Preview')}
+          ${q.mine ? `
+            ${button('share', q.is_shared ? 'lock' : 'globe', q.is_shared ? 'Stop sharing' : 'Share')}
+            ${button('duplicate', 'copy', 'Duplicate')}
+            ${button('edit', 'pencil', 'Edit', 'qz-btn-primary')}` : button('copy', 'copy-plus', 'Copy to my bank', 'qz-btn-primary')}
+          ${q.mine || isAdmin() ? button('archive', q.archived ? 'archive-restore' : 'archive', q.archived ? 'Restore' : 'Archive') : ''}
+        </div>
+      </article>`;
+  }
+
+  function renderList() {
+    const list = S.root.querySelector('[data-list]');
+    if (!S.rows.length) {
+      const filtered = activeFilters() || S.search;
+      list.innerHTML = `
+        <div class="text-center bg-white rounded-3xl border border-dashed border-slate-300 py-12 px-5">
+          <div class="qz-font text-5xl mb-2" aria-hidden="true">🧠</div>
+          <p class="qz-font text-lg font-extrabold text-slate-700">${filtered ? 'Nothing matches these filters' : S.scope === 'mine' ? 'Your bank is empty — let\'s fill it!' : 'No shared questions yet'}</p>
+          <p class="text-xs font-semibold text-slate-400 mt-1">${S.scope === 'shared' ? 'Questions other teachers share appear here once their exams are over.' : 'Type questions one by one, or import many from Excel.'}</p>
+          ${S.scope === 'mine' && !filtered ? `<div class="flex justify-center gap-2 mt-4"><button type="button" data-act="new" class="qz-btn qz-btn-fun">+ New questions</button><button type="button" data-act="template" class="qz-btn qz-btn-plain">Excel template</button></div>` : ''}
+        </div>`;
+    } else {
+      list.innerHTML = S.rows.map(cardHtml).join('');
+    }
+    renderListHead();
+    renderPager();
+    renderBulk();
+    QZ.icons();
+  }
+
+  function renderListHead() {
+    const head = S.root.querySelector('[data-listhead]');
+    if (!S.total) { head.innerHTML = ''; return; }
+    const onPage = S.rows.length && S.rows.every(q => S.selected.has(q.id));
+    head.innerHTML = `
+      <label class="flex items-center gap-2 text-xs font-black text-slate-600 cursor-pointer"><input type="checkbox" data-select-page ${onPage ? 'checked' : ''} class="qz-check w-4 h-4 rounded accent-indigo-600"> Select page</label>
+      <div class="flex items-center gap-3 text-xs font-bold text-slate-500">
+        <span class="qz-num">${S.total} question${S.total > 1 ? 's' : ''}</span>
+        ${S.total > S.rows.length ? `<button type="button" data-act="select-all" class="font-black text-indigo-600">Select all ${Math.min(S.total, 1000)}</button>` : ''}
+        <button type="button" data-act="template" class="font-black text-slate-500 hover:text-slate-800">Excel template</button>
+      </div>`;
+  }
+
+  function renderPager() {
+    const pages = Math.ceil(S.total / PAGE_SIZE);
+    S.root.querySelector('[data-pager]').innerHTML = pages > 1 ? `
+      <button type="button" data-act="page" data-v="-1" ${S.page === 0 ? 'disabled' : ''} class="qz-btn qz-btn-plain disabled:opacity-40">‹ Newer</button>
+      <span class="text-xs font-black text-slate-500 qz-num">Page ${S.page + 1} of ${pages}</span>
+      <button type="button" data-act="page" data-v="1" ${S.page >= pages - 1 ? 'disabled' : ''} class="qz-btn qz-btn-plain disabled:opacity-40">Older ›</button>` : '';
+  }
+
+  function bulkButtons() {
+    const rows = [...S.selected].map(id => S.cache.get(id));
+    const mine = rows.some(r => (r ? r.mine : S.scope === 'mine'));
+    const others = S.scope !== 'mine' && rows.some(r => !r || !r.mine);
+    const archivedOnly = rows.every(r => r && r.archived);
+    const items = [];
+    if (QZ.quiz) items.push(['quiz-new', 'play', 'Create quiz', 'qz-btn-fun'], ['quiz-add', 'list-plus', 'Add to a draft quiz']);
+    items.push(['to-set', 'bookmark', 'Save to a set'], ['word', 'file-text', 'Export Word'], ['excel', 'sheet', 'Export Excel']);
+    if (mine) items.push(['share-on', 'globe', 'Share'], ['share-off', 'lock', 'Stop sharing'], ['retag', 'tags', 'Change tags']);
+    if (others) items.push(['copy-selected', 'copy-plus', 'Copy to my bank']);
+    if (mine || isAdmin()) items.push([archivedOnly ? 'restore-selected' : 'archive-selected', archivedOnly ? 'archive-restore' : 'archive', archivedOnly ? 'Restore' : 'Archive']);
+    return items.map(([act, icon, label, cls]) => `<button type="button" data-act="${act}" class="qz-btn ${cls || 'qz-btn-plain'}">${QZ.icon(icon, 'h-3.5 w-3.5')} ${label}</button>`).join('');
+  }
+
+  function renderBulk() {
+    const host = S.root.querySelector('[data-bulk]');
+    const n = S.selected.size;
+    if (!n) { host.innerHTML = ''; return; }
+    const had = !!host.firstElementChild;
+    host.innerHTML = `
+      <div class="sticky bottom-0 z-30 pt-3">
+        <div class="${had ? '' : 'qz-pop'} rounded-3xl shadow-xl p-2.5 text-white flex items-center gap-2" style="background:linear-gradient(135deg,#24124A,#4c1d95)">
+          <span class="qz-font font-extrabold px-2 whitespace-nowrap qz-num">${n} selected</span>
+          <div class="flex max-md:hidden flex-wrap gap-1.5 grow justify-end">${bulkButtons()}</div>
+          <button type="button" data-act="bulk-menu" class="md:!hidden ml-auto qz-btn qz-btn-fun">Actions</button>
+          <button type="button" data-act="clear" class="qz-btn qz-btn-glass" aria-label="Clear selection">✕</button>
+        </div>
+      </div>`;
+    QZ.icons();
+  }
+
+  function syncSelection() {
+    S.root.querySelectorAll('[data-row]').forEach(card => {
+      const on = S.selected.has(Number(card.dataset.row));
+      card.classList.toggle('border-indigo-500', on);
+      card.classList.toggle('shadow-md', on);
+      card.classList.toggle('border-slate-200', !on);
+      card.querySelector('[data-select]').checked = on;
+    });
+    renderListHead();
+    renderBulk();
+  }
+
+  // ── Saved sets ────────────────────────────────────────────────────────────
+
+  const unfinished = set => !set.question_count || set.ready_count < set.question_count;
+
+  async function loadSets() {
+    try {
+      const res = await QZ.api('list_sets');
+      S.sets = res.sets;
+    } catch (err) {
+      if (S.scope === 'sets') QZ.fail(err);
+      return;
+    }
+    if (!alive()) return;
+    renderTabs();
+    if (S.scope === 'sets') renderSets();
+    renderBanner();
+  }
+
+  function renderBanner() {
+    const open = (S.sets || []).filter(unfinished);
+    S.root.querySelector('[data-banner]').innerHTML = S.scope === 'mine' && open.length ? `
+      <div class="rounded-2xl bg-amber-50 border border-amber-200 p-3 mb-3 flex flex-wrap items-center gap-2">
+        <span class="text-xs font-bold text-amber-900 grow">✏️ ${open.length === 1 ? `“${esc(open[0].name)}” is waiting to be finished.` : `${open.length} sets are waiting to be finished.`}</span>
+        <button type="button" data-act="${open.length === 1 ? 'set-open' : 'scope'}" data-id="${open.length === 1 ? open[0].id : ''}" data-v="sets" class="qz-btn qz-btn-fun">Continue</button>
+      </div>` : '';
+  }
+
+  function setCardHtml(set) {
+    const h = set.header || {};
+    const open = unfinished(set);
+    const button = (act, icon, label, cls) => `<button type="button" data-act="${act}" data-id="${set.id}" class="qz-btn ${cls || 'qz-btn-plain'} !min-h-[36px]">${QZ.icon(icon, 'h-3.5 w-3.5')} ${label}</button>`;
+    const share = set.question_count ? Math.round((set.ready_count / set.question_count) * 100) : 0;
+    return `
+      <article class="bg-white rounded-3xl border-2 border-slate-200 p-4 flex flex-col gap-2" data-set="${set.id}">
+        <div class="flex items-start justify-between gap-2">
+          <h3 class="qz-font text-lg font-extrabold text-slate-800 leading-snug break-words min-w-0">${esc(set.name)}</h3>
+          <span class="qz-chip shrink-0 ${open ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">${open ? 'Unfinished' : 'Ready'}</span>
+        </div>
+        <div class="flex flex-wrap gap-1">
+          ${h.class_name || h.subject ? `<span class="qz-chip bg-indigo-50 text-indigo-700">${esc([h.class_name, h.subject].filter(Boolean).join(' · '))}</span>` : ''}
+          ${h.chapter ? `<span class="qz-chip bg-sky-50 text-sky-700">${esc(h.chapter)}</span>` : ''}
+        </div>
+        <div>
+          <p class="text-xs font-bold text-slate-500 qz-num">${set.question_count} question${set.question_count === 1 ? '' : 's'} · ${set.ready_count} ready · saved ${esc(QZ.fmtDateTime(set.updated_at))}</p>
+          <div class="h-2 rounded-full bg-slate-100 overflow-hidden mt-1"><div class="h-full" style="width:${share}%;background:linear-gradient(90deg,#FACC15,#16A34A)"></div></div>
+        </div>
+        <div class="flex flex-wrap justify-end gap-1.5 mt-auto pt-2">
+          ${button('set-delete', 'trash-2', 'Delete', 'qz-btn-danger')}
+          ${button('set-duplicate', 'copy', 'Duplicate')}
+          ${button('set-word', 'file-text', 'Word')}
+          ${button('set-excel', 'sheet', 'Excel')}
+          ${QZ.quiz && set.ready_count ? button('set-quiz', 'play', 'Create quiz', 'qz-btn-fun') : ''}
+          ${button('set-open', 'pencil', open ? 'Continue' : 'Open', 'qz-btn-primary')}
+        </div>
+      </article>`;
+  }
+
+  function renderSets() {
+    if (!alive() || S.scope !== 'sets') return;
+    ['[data-listhead]', '[data-pager]', '[data-bulk]', '[data-stats]'].forEach(sel => { S.root.querySelector(sel).innerHTML = ''; });
+    const list = S.root.querySelector('[data-list]');
+    list.classList.remove('opacity-50');
+    list.innerHTML = !S.sets ? '<div class="py-10 text-center text-indigo-500"><span class="qz-spin"></span></div>' : S.sets.length
+      ? `<div class="grid md:grid-cols-2 gap-3">${S.sets.map(setCardHtml).join('')}</div>`
+      : `<div class="text-center bg-white rounded-3xl border border-dashed border-slate-300 py-12 px-5">
+          <div class="qz-font text-5xl mb-2" aria-hidden="true">🗂️</div>
+          <p class="qz-font text-lg font-extrabold text-slate-700">No saved sets yet</p>
+          <p class="text-xs font-semibold text-slate-400 mt-1">Start some questions and tap “Save for later”, or select questions in your bank and choose “Save to a set”.</p>
+          <div class="flex justify-center mt-4"><button type="button" data-act="new" class="qz-btn qz-btn-fun">+ New questions</button></div>
+        </div>`;
+    QZ.icons();
+  }
+
+  // Remembers the set's id so saving twice from one editor doesn't make two.
+  const saveSet = ref => async (set, toBank) => {
+    const res = await QZ.api('save_set', { set: { ...set, id: ref.id }, to_bank: toBank });
+    ref.id = res.set.id;
+    if (toBank) QZ.confetti();
+    QZ.toast(toBank ? `Saved to your bank and to the set “${res.set.name}”.` : `Saved for later as “${res.set.name}”. It's under My sets.`);
+    S.scope = toBank ? 'mine' : 'sets';
+    S.page = 0;
+  };
+
+  async function openSetEditor(id) {
+    const res = await QZ.api('get_set', { id });
+    if (res.unavailable) QZ.toast(`${plural(res.unavailable)} from other teachers cannot be shown right now. ${res.unavailable === 1 ? 'It stays' : 'They stay'} in the set.`, 'info');
+    const ref = { id: res.set.id };
+    openEditor({
+      title: res.set.name,
+      header: res.set.header,
+      questions: res.questions,
+      set: { id: res.set.id, name: res.set.name },
+      saveLabel: 'Save to bank',
+      onSaveSet: saveSet(ref),
+    });
+  }
+
+  // The questions of a set that are complete enough to export or use.
+  async function readySetQuestions(id) {
+    const res = await QZ.api('get_set', { id });
+    const ready = res.questions.filter(q => !QZ.problem(q));
+    const left = res.questions.length - ready.length;
+    if (left) QZ.toast(`${plural(left)} still unfinished and left out.`, 'info');
+    if (!ready.length) QZ.toast('This set has no finished questions yet.', 'info');
+    return { set: res.set, questions: ready };
+  }
+
+  async function setAction(name, id, button) {
+    const set = (S.sets || []).find(x => x.id === id);
+    if (!set) return;
+    await QZ.busy(button, async () => {
+      try {
+        if (name === 'set-open') await openSetEditor(id);
+        else if (name === 'set-delete') {
+          if (!(await QZ.confirm(`Delete the set “${set.name}”? Unfinished questions in it are lost. Questions already in your bank stay there.`))) return;
+          await QZ.api('delete_set', { id });
+          QZ.toast('Set deleted.');
+          await loadSets();
+        } else if (name === 'set-duplicate') {
+          const res = await QZ.api('get_set', { id });
+          await QZ.api('save_set', { set: { name: `${set.name} (copy)`, header: res.set.header, items: res.questions } });
+          QZ.toast('Set duplicated.');
+          await loadSets();
+        } else if (name === 'set-word' || name === 'set-excel') {
+          const { questions } = await readySetQuestions(id);
+          if (!questions.length) return;
+          if (name === 'set-word') QZ.openWordExport(questions, { title: set.name });
+          else await QZ.exportQuestionsExcel(questions, `${QZ.safeName(set.name)}_${QZ.today()}`);
+        } else if (name === 'set-quiz') {
+          const { questions } = await readySetQuestions(id);
+          if (questions.length) QZ.quiz.createFromQuestions(questions, set.name);
+        }
+      } catch (err) {
+        QZ.fail(err);
+      }
+    });
+  }
+
+  // Put selected bank questions into a new set, or add them to an existing one.
+  async function openSaveToSet(ids) {
+    if (!S.sets) await loadSets();
+    let name = '';
+    const names = () => (S.sets || []).map(x => x.name);
+    const modal = QZ.modal({
+      id: 'qzToSetModal',
+      title: `Save ${plural(ids.length)} to a set`,
+      size: 'sm',
+      html: `<span class="qz-label">Set name — pick one to add to it, or type a new one</span><div data-set-combo></div>
+        <div style="min-height:200px"></div>`,
+      footer: '<button type="button" class="qz-btn qz-btn-plain" data-x>Cancel</button><button type="button" class="qz-btn qz-btn-primary" data-go>Save to set</button>',
+    });
+    QZ.combo(modal.body.querySelector('[data-set-combo]'), { value: '', placeholder: 'e.g. Half-yearly revision', label: 'Set name', options: names, onChange: v => { name = v; } });
+    modal.foot.querySelector('[data-go]').addEventListener('click', e => QZ.busy(e.currentTarget, async () => {
+      if (!name) { QZ.toast('Give the set a name.', 'info'); return; }
+      try {
+        const rows = (await fetchFull(ids)).map(q => ({ ...q, bank_id: q.id, edited: false }));
+        const target = (S.sets || []).find(x => QZ.norm(x.name) === QZ.norm(name));
+        const current = target ? await QZ.api('get_set', { id: target.id }) : null;
+        const have = new Set((current ? current.questions : []).map(q => q.bank_id).filter(Boolean));
+        const add = rows.filter(q => !have.has(q.bank_id));
+        const items = [...(current ? current.questions : []), ...add];
+        const one = key => (new Set(items.map(q => QZ.norm(q[key]))).size === 1 ? items[0][key] : '');
+        const header = current ? { ...current.set.header } : {
+          class_name: one('class_name'), subject: one('subject'), chapter: one('chapter'), topic: one('topic'),
+          sameChapter: !!one('chapter'), sameTopic: !!one('topic'),
+        };
+        // Added questions may differ from what the set shared so far.
+        ['chapter', 'topic'].forEach(level => {
+          const flag = level === 'chapter' ? 'sameChapter' : 'sameTopic';
+          if (header[flag] && items.some(q => QZ.norm(q[level]) !== QZ.norm(header[level]))) header[flag] = false;
+        });
+        await QZ.api('save_set', { set: { id: target && target.id, name: target ? target.name : name, header, items } });
+        modal.close();
+        S.selected.clear();
+        syncSelection();
+        QZ.toast(target ? `${plural(add.length)} added to “${target.name}”.` : `Set “${name}” created.`);
+        loadSets();
+      } catch (err) {
+        QZ.fail(err);
+      }
+    }));
+  }
+
+  // ── Editing ───────────────────────────────────────────────────────────────
+
+  async function openEditor(config) {
+    let suggest;
+    try { suggest = await QZ.loadSuggest(); } catch (err) { QZ.fail(err); suggest = { tags: [], classes: [] }; }
+    if (!alive()) return;
+    QZ.openGroupEditor({
+      host: S.host,
+      suggest,
+      preview: () => ({ theme: 'galaxy' }),
+      ...config,
+      onClose: saved => { if (saved) QZ.forgetSuggest(); S.rows = []; showList(); },
+    });
+  }
+
+  const saveToBank = async list => {
+    const res = await QZ.api('save_bank_questions', { questions: list });
+    QZ.confetti();
+    QZ.toast(`${res.questions.length} question${res.questions.length > 1 ? 's' : ''} saved to your bank.`);
+    S.scope = 'mine';
+    S.page = 0;
+  };
+
+  const newQuestions = () => openEditor({
+    title: 'New questions',
+    header: { ...S.filters },
+    saveLabel: 'Save to bank',
+    draftKey: `qzBankDraft:${QZ.userId()}`,
+    onSave: saveToBank,
+    onSaveSet: saveSet({}),
+  });
+
+  const editQuestion = row => openEditor({
+    title: 'Edit question',
+    questions: [row],
+    single: true,
+    saveLabel: 'Save changes',
+    onSave: async list => { await QZ.api('save_bank_questions', { questions: list }); QZ.toast('Question saved.'); },
+  });
+
+  const duplicateQuestion = row => {
+    const copy = { ...QZ.clone(row), is_shared: false };
+    delete copy.id;
+    openEditor({ title: 'Copy of a question', questions: [copy], saveLabel: 'Save to bank', onSave: saveToBank });
+  };
+
+  // ── Bulk actions ──────────────────────────────────────────────────────────
+
+  async function change(action, payload, message) {
+    try {
+      const res = await QZ.api(action, payload);
+      const done = res.updated !== undefined ? res.updated : res.copied;
+      QZ.toast(`${message(done)}${res.skipped ? ` ${res.skipped} skipped (not yours or not available).` : ''}`, done ? 'success' : 'info');
+      S.selected.clear();
+      loadTags();
+      loadList();
+      return true;
+    } catch (err) {
+      QZ.fail(err);
+      return false;
+    }
+  }
+  const plural = n => `${n} question${n === 1 ? '' : 's'}`;
+  const setShared = (ids, shared) => change('set_bank_sharing', { ids, shared }, n => (shared ? `${plural(n)} shared.` : `${plural(n)} now private.`));
+  const copyToMine = ids => change('copy_to_my_bank', { ids }, n => `${plural(n)} copied to your bank.`);
+  async function archive(ids, archived) {
+    if (archived && !(await QZ.confirm(`Archive ${plural(ids.length)}? They stay in quizzes that already use them.`))) return;
+    change('archive_bank_questions', { ids, archived }, n => `${plural(n)} ${archived ? 'archived' : 'restored'}.`);
+  }
+
+  async function fetchFull(ids) {
+    const out = [];
+    let unavailable = 0;
+    for (let i = 0; i < ids.length; i += 200) {
+      const res = await QZ.api('get_bank_questions', { ids: ids.slice(i, i + 200) });
+      out.push(...res.questions);
+      unavailable += res.unavailable || 0;
+    }
+    if (unavailable) QZ.toast(`${plural(unavailable)} no longer available to you and left out.`, 'info');
+    return out;
+  }
+  QZ.fetchBankQuestions = fetchFull;
+
+  async function openRetag(ids) {
+    const suggest = await QZ.loadSuggest().catch(() => ({ tags: [], classes: [] }));
+    const values = emptyFilters();
+    const modal = QZ.modal({
+      id: 'qzRetagModal',
+      title: `Change tags of ${plural(ids.length)}`,
+      html: `<p class="text-xs font-semibold text-slate-500 mb-3">Fill only what should change. Blank fields keep their current value. Only your own questions are changed.</p>
+        <div class="grid grid-cols-2 gap-3" style="min-height:260px;align-content:start">${QZ.TAG_LEVELS.map(k => `<div><span class="qz-label">${QZ.TAG_NAMES[k]}</span><div data-tag="${k}"></div></div>`).join('')}</div>`,
+      footer: '<button type="button" class="qz-btn qz-btn-plain" data-x>Cancel</button><button type="button" class="qz-btn qz-btn-primary" data-go>Apply</button>',
+    });
+    modal.body.querySelectorAll('[data-tag]').forEach(el => {
+      const level = el.dataset.tag;
+      QZ.combo(el, {
+        value: '', placeholder: 'Keep as is', label: QZ.TAG_NAMES[level],
+        options: () => (level === 'class_name' ? QZ.classOptions(suggest) : QZ.tagValues(suggest.tags, level, values)),
+        onChange: v => { values[level] = v; },
+      });
+    });
+    modal.foot.querySelector('[data-go]').addEventListener('click', e => QZ.busy(e.currentTarget, async () => {
+      if (!Object.values(values).some(Boolean)) { QZ.toast('Choose at least one new value.', 'info'); return; }
+      if (!(await change('retag_bank_questions', { ids, tags: values }, n => `${plural(n)} updated.`))) return;
+      QZ.forgetSuggest();
+      modal.close();
+    }));
+  }
+
+  // ── Excel import ──────────────────────────────────────────────────────────
+
+  async function openImport() {
+    const suggest = await QZ.loadSuggest().catch(() => ({ tags: [], classes: [] }));
+    const defaults = { ...S.filters };
+    let file = null, rows = [], shared = false;
+    const modal = QZ.modal({
+      id: 'qzImportModal',
+      title: 'Import questions from Excel',
+      size: 'lg',
+      html: `
+        <div class="rounded-2xl bg-indigo-50 border border-indigo-100 p-3 mb-3 flex flex-wrap items-center gap-2">
+          <span class="text-xs font-bold text-indigo-900 grow">1. Fill the template, one question per row. 2. Choose the file. 3. Check and import.</span>
+          <button type="button" class="qz-btn qz-btn-primary" data-template>${QZ.icon('download', 'h-3.5 w-3.5')} Template</button>
+        </div>
+        <p class="qz-label">Used for rows where these cells are blank</p>
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">${QZ.TAG_LEVELS.map(k => `<div data-default="${k}"></div>`).join('')}</div>
+        <div class="mb-3">${QZ.switchHtml('data-shared', false, 'Make the imported questions available to other teachers')}</div>
+        <label class="block rounded-2xl border-2 border-dashed border-slate-300 p-5 text-center cursor-pointer hover:border-indigo-400" data-zone>
+          <input type="file" accept=".xlsx,.xls,.csv" class="hidden" data-file>
+          <span class="qz-font text-base font-extrabold text-slate-700" data-filename>Choose or drop an .xlsx / .csv file</span>
+        </label>
+        <div class="mt-3" data-preview></div>`,
+      footer: '<button type="button" class="qz-btn qz-btn-plain" data-x>Cancel</button><button type="button" class="qz-btn qz-btn-go hidden" data-go></button>',
+    });
+    const $ = sel => modal.el.querySelector(sel);
+
+    const preview = () => {
+      const good = rows.filter(r => !r.errors.length);
+      const bad = rows.filter(r => r.errors.length);
+      const correct = q => q.options.map((o, i) => (q.correct.includes(o.id) ? 'ABCDEF'[i] : null)).filter(Boolean).join(', ');
+      const status = r => (r.errors.length ? `<span class="text-red-600">${esc(r.errors.join('; '))}</span>` : '<span class="text-emerald-600">Ready</span>');
+      const ordered = [...bad, ...good].slice(0, 200);
+      const label = q => `${q.media ? '▶ ' : ''}${q.text.slice(0, 90)}`;
+      $('[data-preview]').innerHTML = rows.length ? `
+        <p class="qz-font font-extrabold text-slate-700 mb-2">${good.length} ready${bad.length ? `, <span class="text-red-600">${bad.length} with problems (these are not imported)</span>` : ' 🎉'}</p>
+        <table class="w-full text-xs max-md:hidden">
+          <thead><tr class="text-left text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100"><th class="py-1 pr-2">Row</th><th class="py-1 pr-2">Question</th><th class="py-1 pr-2">Chapter / Topic</th><th class="py-1 pr-2">Correct</th><th class="py-1">Check</th></tr></thead>
+          <tbody>${ordered.map(r => `<tr class="border-b border-slate-50 align-top"><td class="py-1.5 pr-2 qz-num">${r.line}</td><td class="py-1.5 pr-2 font-semibold">${esc(label(r.question))}</td><td class="py-1.5 pr-2">${esc(r.question.chapter)} / ${esc(r.question.topic)}</td><td class="py-1.5 pr-2">${esc(correct(r.question))}</td><td class="py-1.5 font-bold">${status(r)}</td></tr>`).join('')}</tbody>
+        </table>
+        <ul class="md:hidden space-y-2">${ordered.map(r => `<li class="rounded-xl border ${r.errors.length ? 'border-red-200 bg-red-50' : 'border-slate-200'} p-2 text-xs"><p class="font-bold">Row ${r.line}: ${esc(label(r.question))}</p><p class="mt-1 font-bold">${status(r)}${r.errors.length ? '' : ` · Correct: ${esc(correct(r.question))}`}</p></li>`).join('')}</ul>
+        ${rows.length > 200 ? `<p class="text-[11px] font-bold text-slate-400 mt-1">Showing 200 of ${rows.length} rows.</p>` : ''}` : (file ? '<p class="text-xs font-bold text-red-600">No questions found in that file.</p>' : '');
+      const go = $('[data-go]');
+      go.classList.toggle('hidden', !good.length);
+      go.textContent = `Import ${good.length} question${good.length === 1 ? '' : 's'}`;
+    };
+
+    const parse = async () => {
+      if (!file) return;
+      try {
+        rows = await QZ.parseQuestionFile(file, defaults);
+      } catch (err) {
+        rows = [];
+        QZ.fail(err);
+      }
+      if (modal.el.isConnected) preview();
+    };
+    const choose = f => {
+      if (!f) return;
+      file = f;
+      $('[data-filename]').textContent = f.name;
+      parse();
+    };
+
+    modal.body.querySelectorAll('[data-default]').forEach(el => {
+      const level = el.dataset.default;
+      QZ.combo(el, {
+        value: defaults[level], placeholder: QZ.TAG_NAMES[level], label: QZ.TAG_NAMES[level],
+        options: () => (level === 'class_name' ? QZ.classOptions(suggest) : QZ.tagValues(suggest.tags, level, defaults)),
+        onChange: v => { defaults[level] = v; parse(); },
+      });
+    });
+    $('[data-template]').addEventListener('click', () => QZ.downloadTemplate().catch(QZ.fail));
+    $('[data-shared]').addEventListener('change', e => { shared = e.target.checked; });
+    $('[data-file]').addEventListener('change', e => choose(e.target.files[0]));
+    const zone = $('[data-zone]');
+    zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('qz-drop'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('qz-drop'));
+    zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('qz-drop'); choose(e.dataTransfer.files[0]); });
+    $('[data-go]').addEventListener('click', e => QZ.busy(e.currentTarget, async () => {
+      const good = rows.filter(r => !r.errors.length).map(r => ({ ...r.question, is_shared: shared }));
+      let saved = 0;
+      try {
+        for (let i = 0; i < good.length; i += 200) saved += (await QZ.api('save_bank_questions', { questions: good.slice(i, i + 200) })).questions.length;
+        modal.close();
+        QZ.confetti();
+        QZ.toast(`${plural(saved)} imported.`);
+      } catch (err) {
+        QZ.toast(saved ? `${plural(saved)} imported, then: ${err.message}` : err.message, 'error');
+      }
+      if (saved) {
+        QZ.forgetSuggest();
+        Object.assign(S, { scope: 'mine', page: 0, filters: emptyFilters(), search: '', type: '', picture: false, archived: false });
+        if (alive()) showList();
+      }
+    }));
+  }
+
+  // ── Events ────────────────────────────────────────────────────────────────
+
+  async function act(button) {
+    const name = button.dataset.act;
+    const id = Number(button.dataset.id) || null;
+    const row = id ? S.cache.get(id) : null;
+    const ids = [...S.selected];
+    switch (name) {
+      case 'new': return newQuestions();
+      case 'import': return openImport();
+      case 'template': return QZ.downloadTemplate().catch(QZ.fail);
+      case 'retry': return loadList();
+      case 'scope':
+        if (S.scope === button.dataset.v) return undefined;
+        S.scope = button.dataset.v;
+        Object.assign(S, { page: 0, filters: emptyFilters(), archived: false, rows: [], tags: [] });
+        S.selected.clear();
+        S.token++;
+        renderTabs(); renderFilters(); renderBanner();
+        if (S.scope === 'sets') { renderSets(); return loadSets(); }
+        S.root.querySelector('[data-list]').innerHTML = '';
+        loadTags();
+        return loadList();
+      case 'set-open':
+      case 'set-delete':
+      case 'set-duplicate':
+      case 'set-word':
+      case 'set-excel':
+      case 'set-quiz': return setAction(name, id, button);
+      case 'to-set': return openSaveToSet(ids);
+      case 'filters': {
+        const sheet = QZ.modal({
+          id: 'qzFilterModal', title: 'Filter questions', size: 'sm', html: filterControls(),
+          footer: '<button type="button" class="qz-btn qz-btn-primary w-full" data-x>Show results</button>',
+        });
+        sheet.el.addEventListener('change', onFilterChange);
+        sheet.el.addEventListener('click', e => { if (e.target.closest('[data-act="reset"]')) resetFilters(); });
+        return undefined;
+      }
+      case 'reset': return resetFilters();
+      case 'page': S.page += Number(button.dataset.v); S.root.scrollIntoView(); return loadList();
+      case 'preview': return QZ.showPhone(row, { theme: 'galaxy', total: 1, showKey: true, labels: QZ.hasBangla(row.text) ? 'কখগঘ' : 'ABCD' });
+      case 'edit': return editQuestion(row);
+      case 'duplicate': return duplicateQuestion(row);
+      case 'share': return setShared([id], !row.is_shared);
+      case 'copy': return copyToMine([id]);
+      case 'archive': return archive([id], !row.archived);
+      case 'select-all': S.allIds.slice(0, 1000).forEach(x => S.selected.add(x)); return syncSelection();
+      case 'clear': S.selected.clear(); return syncSelection();
+      case 'bulk-menu': {
+        const sheet = QZ.modal({ id: 'qzBulkModal', title: `${S.selected.size} selected`, size: 'sm', html: `<div class="flex flex-col gap-2">${bulkButtons()}</div>` });
+        sheet.body.addEventListener('click', e => {
+          const b = e.target.closest('[data-act]');
+          if (b) { sheet.close(); act(b); }
+        });
+        return undefined;
+      }
+      case 'word':
+      case 'excel':
+        return QZ.busy(button, async () => {
+          try {
+            const questions = await fetchFull(ids);
+            if (!questions.length) return;
+            if (name === 'word') QZ.openWordExport(questions);
+            else await QZ.exportQuestionsExcel(questions, `Questions_${QZ.today()}`);
+          } catch (err) {
+            QZ.fail(err);
+          }
+        });
+      case 'share-on': return setShared(ids, true);
+      case 'share-off': return setShared(ids, false);
+      case 'retag': return openRetag(ids);
+      case 'copy-selected': return copyToMine(ids);
+      case 'archive-selected': return archive(ids, true);
+      case 'restore-selected': return archive(ids, false);
+      case 'quiz-new': return QZ.quiz.createFrom(ids);
+      case 'quiz-add': return QZ.quiz.addToDraft(ids);
+      default: return undefined;
+    }
+  }
+
+  function resetFilters() {
+    Object.assign(S, { filters: emptyFilters(), type: '', picture: false, archived: false, page: 0 });
+    renderFilters();
+    loadList();
+  }
+
+  function onFilterChange(e) {
+    const t = e.target;
+    if (t.dataset.filter) QZ.applyFilter(S.filters, t.dataset.filter, t.value, S.tags);
+    else if (t.hasAttribute('data-type')) S.type = t.value;
+    else if (t.hasAttribute('data-picture')) S.picture = t.checked;
+    else if (t.hasAttribute('data-archived')) S.archived = t.checked;
+    else return;
+    S.page = 0;
+    renderFilters();
+    loadList();
+  }
+
+  function bind() {
+    const search = QZ.debounce(value => {
+      if (value === S.search) return;
+      S.search = value;
+      S.page = 0;
+      loadList();
+    }, 350);
+    S.root.addEventListener('click', e => {
+      const button = e.target.closest('[data-act]');
+      if (button && S.root.contains(button)) { e.preventDefault(); act(button); }
+    });
+    S.root.addEventListener('input', e => { if (e.target.hasAttribute('data-search')) search(e.target.value.trim()); });
+    S.root.addEventListener('change', e => {
+      const t = e.target;
+      if (t.dataset.select) {
+        if (t.checked) S.selected.add(Number(t.dataset.select)); else S.selected.delete(Number(t.dataset.select));
+        syncSelection();
+      } else if (t.hasAttribute('data-select-page')) {
+        S.rows.forEach(q => { if (t.checked) S.selected.add(q.id); else S.selected.delete(q.id); });
+        syncSelection();
+      } else {
+        onFilterChange(e);
+      }
+    });
+  }
+
+  QZ.bank = {
+    mount(host) {
+      QZ.injectStyle();
+      S.host = host;
+      S.selected.clear();
+      S.rows = [];
+      S.page = 0;
+      showList();
+    },
+  };
+})();
