@@ -20871,13 +20871,20 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // — proven against this account's real production SMS History data to be
   // the format successfully-delivered Dynamic Campaign rows store, unlike
   // local-format numbers which the gateway's rate engine can't resolve.
+  // Branches purely on digit COUNT after stripping non-digits (not on which
+  // digit comes first) so it isn't fooled by a stored value that's missing
+  // its leading 0: a bare 10-digit subscriber number (e.g. 1620694000) gets
+  // "880" prepended; an 11-digit one (e.g. 01620694000, with its leading 0
+  // still attached) gets "88" prepended instead — both land on the same
+  // 13-digit 880XXXXXXXXXX shape. A value already stored in that full
+  // 13-digit international form passes through unchanged.
   function _ccpcNormalizePhoneIntl(raw) {
-    let digits = String(raw || '').replace(/\D/g, '');
+    const digits = String(raw || '').replace(/\D/g, '');
     if (!digits) return '';
-    if (digits.startsWith('880')) digits = digits.slice(3);
-    else if (digits.startsWith('0')) digits = digits.slice(1);
-    if (digits.length !== 10) return '';
-    return '880' + digits;
+    if (digits.length === 13 && digits.startsWith('880')) return digits;
+    if (digits.length === 11) return '88' + digits;
+    if (digits.length === 10) return '880' + digits;
+    return '';
   }
 
   function _smsExpResolvePhone(row) {
