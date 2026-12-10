@@ -63361,7 +63361,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { id: 'c_sig', label: 'Candidate Signature', field: '__blank__', width: 110 },
     { id: 'c_rem', label: 'Remarks', field: '__blank__', width: 65 },
   ];
-  const ADM_SP_DEFAULT_SIG_INFO_PARTS = { name: true, father: true, mother: true, criteria: true, phone: true, room_seat: false };
+  const ADM_SP_DEFAULT_SIG_INFO_PARTS = { name: true, father: true, mother: true, criteria: true, phone: true, room_seat: false, index_roll: true, dob: true, gender: true, blood_group: true, religion: true };
   let _admSpSigColsDraft = [];
   let _admSpSigInfoDraft = {};
 
@@ -63424,6 +63424,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       ['criteria', 'Class · Version · Category'],
       ['phone', 'Mobile / Phone'],
       ['room_seat', 'Room / Seat'],
+      ['index_roll', 'Index / Roll'],
+      ['dob', 'Date of Birth'],
+      ['gender', 'Gender'],
+      ['blood_group', 'Blood Group'],
+      ['religion', 'Religion'],
     ].map(([k, lbl]) => `<label class="flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer"><input type="checkbox" ${_admSpSigInfoDraft[k] ? 'checked' : ''} onchange="_admSpSigInfoPartToggle('${k}', this.checked)" class="rounded border-slate-300"> ${lbl}</label>`).join('');
 
     _diaryShowSimpleModal('Configure Signature Sheet Columns', `
@@ -63508,10 +63513,22 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const phone = _admSpGetPhone(c);
       const fName = c.father_name || ef.father_name || ef.FatherName || '';
       const mName = c.mother_name || ef.mother_name || ef.MotherName || '';
+      const dob = c.date_of_birth || ef.date_of_birth || ef.DateOfBirth || '';
+      const gender = c.gender || ef.gender || ef.Gender || '';
+      const blood = c.blood_group || ef.blood_group || ef.BloodGroup || '';
+      const religion = c.religion || ef.religion || ef.Religion || '';
       const lines = [];
       if (infoParts.name !== false) lines.push(`<div style="font-weight:900;font-size:9.5pt">${_escHtml(c.name_english || c.name_bangla || '')}</div>`);
       const parents = [infoParts.father && fName ? `F: ${fName}` : '', infoParts.mother && mName ? `M: ${mName}` : ''].filter(Boolean).join(' · ');
       if (parents) lines.push(`<div>${_escHtml(parents)}</div>`);
+      const personal = [
+        infoParts.index_roll && a.display_id ? `ID: ${a.display_id}` : '',
+        infoParts.dob && dob ? `DOB: ${dob}` : '',
+        infoParts.gender && gender ? `Sex: ${gender}` : '',
+        infoParts.blood_group && blood ? `Blood: ${blood}` : '',
+        infoParts.religion && religion ? `Rel: ${religion}` : '',
+      ].filter(Boolean).join(' · ');
+      if (personal) lines.push(`<div>${_escHtml(personal)}</div>`);
       const meta = [
         infoParts.criteria ? [a.cls, a.version, a.category].filter(Boolean).join(' - ') : '',
         infoParts.phone && phone ? `Ph: ${phone}` : '',
