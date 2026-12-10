@@ -1995,10 +1995,53 @@ let allStaffCache = [];
       .getMyProfile();
   }
 
+  // ── XP ───────────────────────────────────────────────────────────────────
+  let _xpScriptPromise = null;
+  function _xpShowOnProfile(teacherId) {
+    const root = document.getElementById('profileRoot');
+    const me = window.APP_USER && window.APP_USER.user_id;
+    if (!root || !teacherId || !me) return;
+    const roles = window.USER_ROLES || [window.ACTIVE_ROLE];
+    if (String(teacherId) !== String(me) && !roles.some(r => r === 'Admin' || r === 'VP')) return;
+    let box = document.getElementById('xpCard');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'xpCard';
+      box.className = 'mb-5';
+      root.insertBefore(box, root.firstChild);
+    }
+    if (!_xpScriptPromise) {
+      const appScript = document.querySelector('script[src^="/app.js"]');
+      const version = (appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now();
+      _xpScriptPromise = new Promise((resolve, reject) => {
+        const sc = document.createElement('script');
+        sc.src = '/js/qz-xp.js?v=' + version;
+        sc.onload = resolve;
+        sc.onerror = () => { sc.remove(); _xpScriptPromise = null; reject(new Error('XP script failed to load')); };
+        document.head.appendChild(sc);
+      });
+    }
+    _xpScriptPromise.then(() => window.CCPCTeacherXp.mount(box, teacherId)).catch(e => { console.error(e); box.remove(); });
+  }
+
+  // Active time: one ping a minute, only while the tab is in front, focused and
+  // used within the last two minutes. The server counts at most one a minute.
+  (function () {
+    let lastUse = Date.now();
+    const used = () => { lastUse = Date.now(); };
+    ['pointerdown', 'pointermove', 'keydown', 'scroll', 'touchstart'].forEach(type => window.addEventListener(type, used, { passive: true, capture: true }));
+    setInterval(() => {
+      const me = window.APP_USER && window.APP_USER.user_id;
+      if (!me || document.visibilityState !== 'visible' || !document.hasFocus() || Date.now() - lastUse > 120000) return;
+      fetch('/api/xp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'ping', user_id: me }) }).catch(() => {});
+    }, 60000);
+  })();
+
   function renderTeacherProfile(data) {
     if (!data) return;
     const form = document.getElementById('teacherForm');
     if (!form) return;
+    _xpShowOnProfile(data.teacher_id);
 
     // Helper: set field value safely
     function sf(name, val) {
