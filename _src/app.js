@@ -35823,7 +35823,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  //  LOTTERY TOKEN DESIGNER & GRID PRINT (Applicant List)
+  //  LOTTERY / SEAT TOKEN DESIGNER & GRID PRINT (Applicant List)
   // ══════════════════════════════════════════════════════════════════════════
   let _admTokenTemplates = [];
   let _admTokenCols = [];
@@ -35834,6 +35834,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _admTokenMergePickOrder = [];
   let _admTokenDragState = null;
   let _admTokenZoom = 1.5;
+  // 'lottery' (general applicant list, independent pagination) or 'seat'
+  // (Seat Plan room-wise seat tokens: own saved templates, and pages are
+  // packed per-room so a room never shares a page with the next one).
+  let _admTokenMode = 'lottery';
+  let _admTokenSourceLabel = '';
+  function _admTokenSettingsKey() { return _admTokenMode === 'seat' ? 'seat_token_templates' : 'lottery_token_templates'; }
+  function _admTokenTitleWord() { return _admTokenMode === 'seat' ? 'Seat' : 'Lottery'; }
 
   function ensureQRCodeGen() {
     if (window.qrcode) return Promise.resolve();
@@ -35965,8 +35972,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="display:block;background:${bg};"><rect width="${w}" height="${h}" fill="${bg}"/>${rects}${textEl}</svg>`;
   }
   let _admTokenSampleRow = null;
-  async function _admOpenTokenDesignerModal() {
-    const apps = _admLastFiltered.length ? _admLastFiltered : (_admAllApps || []);
+  async function _admOpenTokenDesignerModal(overrideItems, opts) {
+    _admTokenMode = (opts && opts.mode) || 'lottery';
+    _admTokenSourceLabel = (opts && opts.sourceLabel) || '';
+    const apps = Array.isArray(overrideItems) ? overrideItems : (_admLastFiltered.length ? _admLastFiltered : (_admAllApps || []));
     try {
       const [sampleRes, res] = await Promise.all([
         apps.length
@@ -35977,18 +35986,21 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const settings = (res && res.settings) || {};
       if (Array.isArray(settings.custom_merged_columns)) _admCustomMergedCols = settings.custom_merged_columns;
       if (settings.field_value_combines && typeof settings.field_value_combines === 'object') _admFieldValueCombinesAll = settings.field_value_combines;
-      const sampleFull = (sampleRes && Array.isArray(sampleRes.applications) && sampleRes.applications[0]) || apps[0] || null;
+      const fetchedSample = (sampleRes && Array.isArray(sampleRes.applications) && sampleRes.applications[0]) || null;
+      const sampleFull = fetchedSample
+        ? { ...fetchedSample, room_id: apps[0].room_id ?? fetchedSample.room_id, room_name: apps[0].room_name || fetchedSample.room_name || '', room_no: apps[0].room_no || fetchedSample.room_no || '', building: apps[0].building || '', seat_no: apps[0].seat_no ?? fetchedSample.seat_no }
+        : (apps[0] || null);
       const colRows = sampleFull ? [sampleFull, ...apps.slice(1, 50)] : [];
       const built = _admBuildExportColsFromRows(colRows);
       _admTokenCols = built.cols || [];
       _admTokenItems = apps;
       _admTokenSampleRow = sampleFull;
-      const raw = settings.lottery_token_templates;
+      const raw = settings[_admTokenSettingsKey()];
       _admTokenTemplates = Array.isArray(raw) ? raw : [];
       ensureQRCodeGen().catch(() => {});
       _admTokenRenderSelectModal();
     } catch (e) {
-      showToast(e.message || 'Could not open Lottery Token Designer', 'error');
+      showToast(e.message || `Could not open ${_admTokenTitleWord()} Token Designer`, 'error');
     }
   }
   function _admTokenRenderSelectModal() {
@@ -36000,8 +36012,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }
     const isAdmin = _ccpcTplIsAdmin();
     const opts = _admTokenTemplates.map(t => `<option value="${_escHtml(t.id)}">${_escHtml(t.name)}</option>`).join('');
-    _diaryShowSimpleModal('Lottery Token Designer & Print', `
-      <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Token Template (${_admTokenItems.length} applicants)</p>
+    const isSeat = _admTokenMode === 'seat';
+    const itemWord = isSeat ? 'seated students' : 'applicants';
+    const defCols = isSeat ? 2 : 3;
+    const defRows = isSeat ? 4 : 6;
+    _diaryShowSimpleModal(`${_admTokenTitleWord()} Token Designer & Print`, `
+      <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Token Template${_admTokenSourceLabel ? ` · ${_escHtml(_admTokenSourceLabel)}` : ''} (${_admTokenItems.length} ${itemWord})</p>
       <div class="flex gap-2 items-center mb-3 flex-wrap">
         <select id="admTokSelect" class="flex-1 min-w-[180px] px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs">
           ${_admTokenTemplates.length ? opts : '<option value="">— No token templates yet —</option>'}
@@ -36015,6 +36031,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       </div>` : ''}
 
       <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Page &amp; Grid Auto-Resize</p>
+      ${isSeat ? '<p class="text-[10px] text-slate-400 mb-2">Pages are packed room-by-room — a room\'s seats always fill its own page(s) first, so it never shares a page with the next room.</p>' : ''}
       <div class="grid grid-cols-2 gap-2 mb-2">
         <div>
           <label class="text-[9px] text-slate-400 font-bold block">Paper Size</label>
@@ -36029,8 +36046,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </select>
         </div>
         <div class="grid grid-cols-2 gap-1.5">
-          <div><label class="text-[9px] text-slate-400 font-bold block">Cols / Page</label><input id="admTokCols" type="number" min="1" max="12" value="3" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"></div>
-          <div><label class="text-[9px] text-slate-400 font-bold block">Rows / Page</label><input id="admTokRows" type="number" min="1" max="24" value="6" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"></div>
+          <div><label class="text-[9px] text-slate-400 font-bold block">Cols / Page</label><input id="admTokCols" type="number" min="1" max="12" value="${defCols}" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"></div>
+          <div><label class="text-[9px] text-slate-400 font-bold block">Rows / Page</label><input id="admTokRows" type="number" min="1" max="24" value="${defRows}" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs"></div>
         </div>
       </div>
       <div id="admTokCustomPaperRow" class="hidden grid grid-cols-2 gap-2 mb-2">
@@ -36045,7 +36062,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <input type="checkbox" id="admTokKeepRatio" checked>
         <span>Keep exact aspect ratio (no deformation)</span>
       </label>
-      <button onclick="_admTokenPrintAll()" class="w-full px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-indigo-600 text-white hover:bg-black transition-all">Print Lottery Tokens</button>
+      <button onclick="_admTokenPrintAll()" class="w-full px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-indigo-600 text-white hover:bg-black transition-all">Print ${_admTokenTitleWord()} Tokens</button>
     `);
   }
   function _admTokenPaperChanged() {
@@ -36065,7 +36082,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     copy.id = 'tok_' + Date.now();
     copy.name = (tpl.name || 'Token Template') + ' (Copy)';
     _admTokenTemplates.push(copy);
-    const res = await _admAdminFetch('saveSettings', { key: 'lottery_token_templates', value: _admTokenTemplates });
+    const res = await _admAdminFetch('saveSettings', { key: _admTokenSettingsKey(), value: _admTokenTemplates });
     if (res && res.error) { _admTokenTemplates.pop(); showToast(res.error, 'error'); return; }
     showToast('Token template duplicated', 'success');
     _admTokenRenderSelectModal();
@@ -36077,7 +36094,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!id) { showToast('Pick a token template first', 'error'); return; }
     if (!confirm('Delete this token template?')) return;
     _admTokenTemplates = _admTokenTemplates.filter(t => String(t.id) !== String(id));
-    await _admAdminFetch('saveSettings', { key: 'lottery_token_templates', value: _admTokenTemplates });
+    await _admAdminFetch('saveSettings', { key: _admTokenSettingsKey(), value: _admTokenTemplates });
     showToast('Deleted', 'success');
     _admTokenRenderSelectModal();
   }
@@ -36195,7 +36212,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       `<button type="button" onclick="_admTokenInsertBcToken('${_escHtml(c.header).replace(/'/g, "\\'")}')" class="px-1.5 py-0.5 bg-slate-100 hover:bg-cyan-100 text-slate-700 rounded text-[9px] font-bold">{${_escHtml(c.header)}}</button>`
     ).join('');
 
-    _diaryShowSimpleModal(_admTokenEditId ? 'Edit Lottery Token Template' : 'New Lottery Token Template', `
+    _diaryShowSimpleModal(_admTokenEditId ? `Edit ${_admTokenTitleWord()} Token Template` : `New ${_admTokenTitleWord()} Token Template`, `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
         <!-- Left controls -->
         <div class="lg:col-span-4 space-y-2.5 max-h-[75vh] overflow-y-auto pr-1">
@@ -36838,7 +36855,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const idx = _admTokenTemplates.findIndex(t => String(t.id) === String(_admTokenDraft.id));
     if (idx >= 0) _admTokenTemplates[idx] = _admTokenDraft;
     else _admTokenTemplates.push(_admTokenDraft);
-    const res = await _admAdminFetch('saveSettings', { key: 'lottery_token_templates', value: _admTokenTemplates });
+    const res = await _admAdminFetch('saveSettings', { key: _admTokenSettingsKey(), value: _admTokenTemplates });
     if (res && res.error) { showToast(res.error, 'error'); return; }
     showToast('Token template saved', 'success');
     _admTokenRenderSelectModal();
@@ -36944,12 +36961,32 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     };
 
     const perPage = cols * rows;
-    let pagesHtml = '';
-    for (let i = 0; i < printItems.length; i += perPage) {
-      const slice = printItems.slice(i, i + perPage);
-      const isLast = i + perPage >= printItems.length;
-      pagesHtml += `<div class="tok-page" style="width:${pageInnerW.toFixed(2)}mm;height:${pageInnerH.toFixed(2)}mm;display:grid;grid-template-columns:repeat(${cols},${cellW_mm.toFixed(2)}mm);grid-template-rows:repeat(${rows},${cellH_mm.toFixed(2)}mm);gap:${gap}mm;overflow:hidden;${isLast ? '' : 'break-after:page;page-break-after:always;'}">${slice.map(renderToken).join('')}</div>`;
+    // Seat tokens are packed room-by-room: each room's own seats fill its
+    // page(s) first (last page may have empty cells), then the next room
+    // always starts a fresh page — rooms never share a page. Lottery tokens
+    // keep the original flat, fully-packed pagination.
+    const chunks = [];
+    if (_admTokenMode === 'seat') {
+      // Group consecutive rows sharing a room (printItems arrives pre-sorted
+      // room-wise), then chunk each room's own rows into pages independently.
+      const groups = [];
+      let curKey;
+      printItems.forEach(row => {
+        const key = (row.room_id !== undefined && row.room_id !== null && row.room_id !== '') ? String(row.room_id) : (row.room_name || '');
+        if (key !== curKey || !groups.length) { groups.push([]); curKey = key; }
+        groups[groups.length - 1].push(row);
+      });
+      groups.forEach(g => {
+        for (let i = 0; i < g.length; i += perPage) chunks.push(g.slice(i, i + perPage));
+      });
+    } else {
+      for (let i = 0; i < printItems.length; i += perPage) chunks.push(printItems.slice(i, i + perPage));
     }
+    let pagesHtml = '';
+    chunks.forEach((slice, idx) => {
+      const isLast = idx === chunks.length - 1;
+      pagesHtml += `<div class="tok-page" style="width:${pageInnerW.toFixed(2)}mm;height:${pageInnerH.toFixed(2)}mm;display:grid;grid-template-columns:repeat(${cols},${cellW_mm.toFixed(2)}mm);grid-template-rows:repeat(${rows},${cellH_mm.toFixed(2)}mm);gap:${gap}mm;overflow:hidden;${isLast ? '' : 'break-after:page;page-break-after:always;'}">${slice.map(renderToken).join('')}</div>`;
+    });
     const css = `
       @page { size: ${paperW}mm ${paperH}mm; margin: ${margin}mm; }
       html, body { margin: 0; padding: 0; width: 100%; font-family: Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -36957,7 +36994,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       @media print { html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; } .tok-page { margin: 0 !important; box-shadow: none !important; } }
       * { box-sizing: border-box; }
       .tok-qr svg, .tok-bc svg { width: 100%; height: 100%; display: block; }`;
-    _gfOpenPrintWindow('Lottery Tokens', pagesHtml, css);
+    _gfOpenPrintWindow(`${_admTokenTitleWord()} Tokens`, pagesHtml, css);
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -60003,6 +60040,21 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
               <button type="button" onclick="_admSpOpenTopPageModal()" class="px-5 py-2.5 bg-indigo-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-black transition-all shrink-0">Open Top Page Coder</button>
             </div>
           </div>
+
+          <!-- 9. Seat Token Designer & Print (Room-wise, packed per-room small cards) -->
+          <div class="bg-white rounded-2xl shadow-sm border border-cyan-200 p-5 flex flex-col justify-between gap-3 md:col-span-2 lg:col-span-3">
+            <div class="flex items-center justify-between flex-wrap gap-3">
+              <div>
+                <div class="flex items-center gap-2 mb-1">
+                  <span class="px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-700 text-[9px] font-black uppercase">Seat Token</span>
+                  <span class="text-[10px] font-bold text-slate-400">Room-wise, A4/Legal, Selectable Seats / Page</span>
+                </div>
+                <h4 class="font-black text-slate-800 text-sm">Seat Token Designer &amp; Print (Room-wise)</h4>
+                <p class="text-xs text-slate-400 mt-0.5">Design one small card per seated student (Room, Seat No., Name, QR, photo…), pick A4/Legal/Letter paper and how many seats per page (e.g. 2×2 or 2×4 for a larger view) — pages are packed room-by-room so a room's seats always fill its own page(s) before the next room starts.</p>
+              </div>
+              <button type="button" onclick="_admSpOpenSeatTokenModal()" class="px-5 py-2.5 bg-cyan-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-black transition-all shrink-0">Open Seat Token Designer</button>
+            </div>
+          </div>
         </div>
       `;
     } else if (_admSpActiveSubView === 'layout') {
@@ -62768,6 +62820,25 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       }))
       : _admSpCandidates;
     _admOpenTopPageModal(items, { sourceLabel: sched.name || 'Seat Plan' });
+  }
+  function _admSpOpenSeatTokenModal() {
+    const sched = _admSpActiveSchedule();
+    if (!sched) return;
+    const comp = _admSpCompute(sched);
+    if (!comp.assignments.length) { showToast('No seated students in this schedule yet', 'error'); return; }
+    const items = comp.assignments.map(a => ({
+      ...a.cand,
+      room_id: a.room_id,
+      room_name: a.room_name,
+      room_no: a.room_name,
+      building: a.building,
+      seat_no: String(a.seat_no),
+    })).sort((x, y) => {
+      const rc = String(x.room_name || '').localeCompare(String(y.room_name || ''), undefined, { numeric: true });
+      if (rc !== 0) return rc;
+      return (parseInt(x.seat_no, 10) || 0) - (parseInt(y.seat_no, 10) || 0);
+    });
+    _admOpenTokenDesignerModal(items, { sourceLabel: sched.name || 'Seat Plan', mode: 'seat' });
   }
   function _admSpPrintHeaderHtml(title, sched, extraSub) {
     const titleLine = [_admSpSessionName, _admSpCircularName].filter(Boolean).join(' — ');
