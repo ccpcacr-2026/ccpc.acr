@@ -586,6 +586,19 @@ const actions = {
     return { questions, unavailable: ids.length - questions.length };
   },
 
+  // Everything the duplicate finder compares. The matching runs in the browser
+  // (public/js/qz-dupes.js).
+  async scan_bank_duplicates(payload, user) {
+    const scope = bankScope(payload, user);
+    let path = 'qbank_questions?archived=eq.false&select=id,class_name,subject,chapter,topic,type,text,image,media,options,correct,marks,is_shared,created_by,created_by_name,used_count,created_at';
+    // "shared" here means my own and everyone's shared ones together
+    if (scope === 'mine') path += `&created_by=eq.${enc(user.id)}`;
+    if (scope === 'shared') path += `&or=(created_by.eq.${enc(user.id)},is_shared.eq.true)`;
+    const [rows, locks] = await Promise.all([sbAll('teacher_staff', `${path}&order=id.asc`), currentLocks()]);
+    const visible = scope === 'shared' ? rows.filter(r => ['own', 'shared'].includes(Q.bankVisibility(r, user.id, locks))) : rows;
+    return { questions: visible.map(({ created_by, ...r }) => ({ ...r, mine: created_by === user.id })) };
+  },
+
   async save_bank_questions(payload, user) {
     const list = Array.isArray(payload.questions) ? payload.questions : [];
     if (!list.length) throw new HttpError('Nothing to save.');

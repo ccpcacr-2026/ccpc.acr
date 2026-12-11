@@ -91,6 +91,7 @@
           <div class="flex flex-wrap gap-2">
             <button type="button" data-act="new" class="qz-btn qz-btn-fun">${QZ.icon('plus')} New questions</button>
             <button type="button" data-act="import" class="qz-btn qz-btn-glass">${QZ.icon('upload')} Import Excel</button>
+            <button type="button" data-act="dupes" class="qz-btn qz-btn-glass">${QZ.icon('copy-check')} Find duplicates</button>
           </div>
         </div>
       </div>
@@ -709,6 +710,11 @@
     switch (name) {
       case 'new': return newQuestions();
       case 'import': return openImport();
+      case 'dupes': return QZ.dupes.open({
+        isAdmin: isAdmin(),
+        canSeeAll: QZ.roles().some(r => r === 'Admin' || r === 'Cord'),
+        onChange: () => { if (alive() && S.scope !== 'sets') { S.selected.clear(); loadTags(); loadList(); } },
+      });
       case 'template': return QZ.downloadTemplate().catch(QZ.fail);
       case 'retry': return loadList();
       case 'scope':
