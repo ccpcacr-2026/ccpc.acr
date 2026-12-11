@@ -21,7 +21,6 @@ const nextConfig = {
   // The XP guides: plain pages in public/xp-guide, at short addresses.
   async rewrites() {
     return [
-      { source: '/xp-guide', destination: '/xp-guide/index.html' },
       { source: '/xp-guide/teachers', destination: '/xp-guide/teachers.html' },
       { source: '/xp-guide/students', destination: '/xp-guide/students.html' },
     ];
