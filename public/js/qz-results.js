@@ -216,6 +216,10 @@
       ${rows.length ? '' : emptyBox('No student matches.')}`;
   }
 
+  // The profile picture over the first letter, which stays if there is none.
+  const face = (s, size) => `<span class="${size} relative inline-flex items-center justify-center overflow-hidden rounded-full bg-indigo-100 text-indigo-700 font-black shrink-0" aria-hidden="true">${esc(String(s.student_name || '?').charAt(0))}${/^(https?:|data:image\/)/i.test(s.photo || '')
+    ? `<img src="${esc(s.photo)}" alt="" loading="lazy" onerror="this.remove()" class="absolute inset-0 w-full h-full object-cover">` : ''}</span>`;
+
   function boardTab(r) {
     const rows = r.data.students.filter(finished).sort(byRank);
     if (!rows.length) return emptyBox('The podium fills as students finish.');
@@ -224,6 +228,7 @@
     const step = (s, place) => (s ? `
       <div class="flex-1 min-w-0 flex flex-col items-center text-center" style="max-width:180px">
         <span class="text-3xl" aria-hidden="true">${['🥇', '🥈', '🥉'][place - 1]}</span>
+        ${face(s, 'w-12 h-12 text-base my-1')}
         <b class="qz-font text-sm font-extrabold text-slate-800 break-words leading-tight">${esc(s.student_name)}</b>
         <span class="text-[11px] font-bold text-slate-500">${esc(seatText(s))}</span>
         <div class="w-full mt-2 rounded-t-2xl flex items-start justify-center pt-2 qz-font font-extrabold ${place === 1 ? 'bg-amber-300 text-amber-950' : 'bg-indigo-100 text-indigo-900'}" style="height:${[96, 70, 52][place - 1]}px">${value(s)}</div>
@@ -235,6 +240,7 @@
       <ol class="mt-3 space-y-1.5">${rows.slice(3).map(s => `
         <li class="bg-white rounded-2xl border border-slate-200 px-3 py-2 flex items-center gap-3">
           <b class="qz-font w-8 text-slate-500 qz-num">${s.rank}</b>
+          ${face(s, 'w-9 h-9 text-xs')}
           <span class="grow min-w-0"><b class="text-sm text-slate-800 break-words">${esc(s.student_name)}</b><span class="block text-[11px] font-bold text-slate-400">${esc(seatText(s))}</span></span>
           <b class="qz-num text-sm">${value(s)}</b>
         </li>`).join('')}</ol>`;

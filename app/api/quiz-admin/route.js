@@ -482,7 +482,7 @@ async function resultsFor(quiz, { phones = false, detail = false } = {}) {
   const now = Date.now();
   let attempts = await sbAll('student', `quiz_attempts?quiz_id=eq.${quiz.id}&select=*&order=id.asc`);
   attempts = await finalizeStale(quiz, attempts, now);
-  const columns = phones ? `${STUDENT_COLUMNS},phone_number,father_phone,mother_phone,fathers_name,mothers_name` : STUDENT_COLUMNS;
+  const columns = phones ? `${STUDENT_COLUMNS},photo,phone_number,father_phone,mother_phone,fathers_name,mothers_name` : `${STUDENT_COLUMNS},photo`;
   const [roster, views] = await Promise.all([
     audienceStudents(quiz.audience, columns),
     sbAll('student', `quiz_views?quiz_id=eq.${quiz.id}&select=*&order=student_id.asc`),

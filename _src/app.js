@@ -639,6 +639,7 @@ let allStaffCache = [];
     question_bank: () => loadQuestionBankView(),
     quizzes:       () => loadQuizzesView(),
     study_reviews: () => loadStudentReviewsView(),
+    flashcards: () => loadFlashcardsView(),
     xp_board:      () => loadXpBoardView(),
     xp_settings:   () => loadXpSettingsView(),
     forum:         () => loadForumView(),
@@ -1125,6 +1126,7 @@ let allStaffCache = [];
     const i = document.getElementById('content-header-icon');
     const r = document.getElementById('content-header-role');
     if (t) t.textContent = title;
+    _mySubjects(); // so the Subject drop-downs are ready; fetched once
     if (i) { i.setAttribute('data-lucide', icon || 'layout-grid'); lucide.createIcons(); }
     if (r) r.textContent = window.ACTIVE_ROLE || window.USER_ROLE || '';
     const scroller = document.querySelector('main .overflow-y-auto');
@@ -5672,6 +5674,10 @@ let allStaffCache = [];
     _openQuizPage('study_reviews', 'nav-study-reviews', 'Study Material & Reviews', 'check-check', c => window.QZ.study.mount(c));
   }
 
+  function loadFlashcardsView() {
+    _openQuizPage('flashcards', 'nav-flashcards', 'Flashcards', 'layers', c => window.QZ.study.mount(c, 'cards'));
+  }
+
   // How many flashcards are waiting for this teacher, shown beside the menu item.
   window._studyBadge = function () {
     const link = document.getElementById('nav-study-reviews');
@@ -6707,7 +6713,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _forumPosts = [];
   let _forumCursor = null;      // 'recent' sort pagination key
   let _forumOffset = 0;         // 'popular' sort pagination key
-  let _forumFilterType = '';
+  let _forumFilterType = 'post';
   let _forumSection = 'teacher';
   let _forumSort = 'recent';    // 'recent' | 'popular'
   let _forumSearchQuery = '';
@@ -6733,6 +6739,110 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _forumUserName(userId) {
     const u = (allStaffCache || []).find(s => s.teacher_id === userId);
     return (u && u.full_name) || userId || 'Someone';
+  }
+
+  // The server sends the writer's name with each post and reply.
+  function _forumAuthorName(row) {
+    return row.author_name || _forumUserName(row.author_id);
+  }
+
+  // What makes a name or picture open the writer's card. (Not a <button>: on
+  // phones every button is forced to 44px, which would stretch the picture.)
+  function _forumAuthorAttrs(row) {
+    return `role="button" tabindex="0" onclick="_forumShowAuthor(this)" onkeydown="if(event.key==='Enter')this.click()" data-id="${_escHtml(row.author_id || '')}" data-name="${_escHtml(_forumAuthorName(row))}" data-photo="${_escHtml(row.author_photo || '')}" data-sub="${_escHtml(row.author_sub || '')}" data-about="${_escHtml(row.author_about || '')}"`;
+  }
+
+  function _forumShowAuthor(el) {
+    _showPersonCard(Object.assign({}, el.dataset));
+  }
+
+  // Who someone is, with the picture large, numbers to call and, for a student,
+  // the diary and attendance. person: { id, name, photo, sub, about }
+  function _showPersonCard(person) {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    const src = _photoUrl(person.photo);
+    const old = document.getElementById('forumAuthorCard');
+    if (old) old.remove();
+    const box = document.createElement('div');
+    box.id = 'forumAuthorCard';
+    box.className = 'fixed inset-0 z-[70] flex items-center justify-center bg-black/70 p-3';
+    const name = _escHtml(person.name || '');
+    const letter = `<div class="py-10 bg-gradient-to-br from-indigo-500 to-purple-600 text-white text-6xl font-black">${_escHtml((person.name || '?').charAt(0))}</div>`;
+    box.innerHTML = `<div class="w-full max-w-sm bg-white rounded-3xl shadow-2xl text-center" style="max-height:100%;overflow-y:auto;background:#fff" role="dialog" aria-modal="true" aria-label="About ${name}">
+      ${src ? `<img src="${_escHtml(src)}" alt="Photo of ${name}" class="w-full bg-slate-100" style="max-height:34vh;object-fit:contain">` : letter}
+      <div class="p-4">
+        <p class="text-base font-black text-slate-800 break-words">${name}</p>
+        ${person.sub ? `<p class="text-sm font-black text-indigo-600 break-words">${_escHtml(person.sub)}</p>` : ''}
+        ${person.about ? `<p class="text-xs font-bold text-slate-500 break-words">${_escHtml(person.about)}</p>` : ''}
+        ${src ? `<a href="${_escHtml(src)}" target="_blank" rel="noopener" class="block mt-1 text-xs font-black text-indigo-600 underline">Open full photo</a>` : ''}
+        <div data-contact class="mt-3 text-xs font-bold text-slate-400">${person.id ? 'Loading numbers…' : ''}</div>
+        <div data-history class="mt-3 text-left"></div>
+        <button type="button" data-close class="mt-3 w-full py-3 rounded-xl bg-slate-100 text-xs font-black uppercase tracking-widest text-slate-600">Close</button>
+      </div>
+    </div>`;
+    // Above the floating scan button, and solid (the theme makes white see-through).
+    box.style.zIndex = '100000';
+    box.firstElementChild.style.setProperty('background', '#fff', 'important');
+    const img = box.querySelector('img');
+    if (img) img.onerror = () => { img.outerHTML = letter; };
+    const close = () => { box.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    box.addEventListener('click', e => {
+      if (e.target === box || e.target.closest('[data-close]')) { close(); return; }
+      if (e.target.closest('[data-more]')) _personHistory(box, person);
+      if (e.target.closest('[data-full]')) { close(); openStudentProfile(String(person.id).slice('student:'.length)); }
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(box);
+    if (!person.id) return;
+    google.script.run.withSuccessHandler(res => {
+      const at = box.querySelector('[data-contact]');
+      if (!res || res.result !== 'success') { at.textContent = (res && res.message) || 'Could not load.'; return; }
+      const calls = res.phones.map(p => `<a href="tel:${_escHtml(p.number.replace(/[^0-9+]/g, ''))}" class="flex items-center justify-between gap-2 rounded-xl px-3 py-3 text-white" style="background:linear-gradient(135deg,#059669,#16a34a)">
+        <span class="text-[10px] font-black uppercase tracking-widest">📞 Call ${_escHtml(p.label)}</span><span class="text-sm font-black">${_escHtml(p.number)}</span></a>`).join('');
+      at.innerHTML = `<div class="flex flex-col gap-2">${calls || '<p class="text-xs font-bold text-slate-400">No phone number on record.</p>'}
+        ${res.student ? '<button type="button" data-more class="w-full py-3 rounded-xl bg-indigo-600 text-white text-xs font-black uppercase tracking-widest">Diary and history</button>' : ''}</div>`;
+    }).withFailureHandler(() => { box.querySelector('[data-contact]').textContent = 'No connection.'; }).getPersonCard(myId, person.id, false);
+  }
+
+  function _personHistory(box, person) {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    const at = box.querySelector('[data-history]');
+    const note = text => `<p class="text-center text-xs font-bold text-slate-400 py-3">${_escHtml(text)}</p>`;
+    const date = v => new Date(v).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    at.innerHTML = note('Loading…');
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') { at.innerHTML = note((res && res.message) || 'Could not load.'); return; }
+      const diary = res.diary.map(e => {
+        const t = DIARY_ENTRY_TYPES.find(x => x.key === e.type) || DIARY_ENTRY_TYPES[0];
+        return `<li class="rounded-xl border border-slate-200 p-2.5">
+          <p class="text-[10px] font-black uppercase tracking-wider text-slate-500">${t.emoji} ${_escHtml(t.label)}${e.subject ? ' · ' + _escHtml(e.subject) : ''} · ${date(e.at)}</p>
+          <p class="text-xs font-semibold text-slate-700 whitespace-pre-wrap break-words mt-1">${_escHtml(e.message || '')}</p>
+          ${e.by ? `<p class="text-[10px] font-bold text-slate-400 mt-1">By ${_escHtml(e.by)}</p>` : ''}</li>`;
+      }).join('');
+      const attendance = res.attendance.map(a => `<li class="flex justify-between gap-2 text-xs font-bold text-slate-600 py-1 border-b border-slate-100"><span>${_escHtml(a.date)}</span><span>In ${_escHtml(a.entry_time || '—')} · Out ${_escHtml(a.exit_time || '—')}</span></li>`).join('');
+      at.innerHTML = `
+        <p class="text-[10px] font-black uppercase tracking-widest text-indigo-600 mb-1">Diary (${res.diary.length})</p>
+        ${diary ? `<ul class="space-y-2">${diary}</ul>` : note('No diary entries.')}
+        <p class="text-[10px] font-black uppercase tracking-widest text-indigo-600 mt-3 mb-1">Attendance, last ${res.attendance.length} days recorded</p>
+        ${attendance ? `<ul>${attendance}</ul>` : note('No attendance records.')}
+        <div data-profile></div>`;
+      const more = box.querySelector('[data-more]');
+      if (more) more.remove();
+      at.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      // Only the class teacher gets the full profile; asked for separately.
+      google.script.run.withSuccessHandler(p => {
+        if (p && p.full_profile) at.querySelector('[data-profile]').innerHTML = '<button type="button" data-full class="mt-3 w-full py-3 rounded-xl border-2 border-indigo-200 text-indigo-700 text-xs font-black uppercase tracking-widest">Open full profile</button>';
+      }).withFailureHandler(() => {}).getPersonCard(myId, person.id, 'profile');
+    }).withFailureHandler(() => { at.innerHTML = note('No connection.'); }).getPersonCard(myId, person.id, true);
+  }
+
+  // The picture beside a name: the profile photo over the first letter, which
+  // stays when there is no photo or it does not load.
+  function _forumAvatar(row, size, grad, textCls) {
+    const src = _photoUrl(row.author_photo);
+    const img = src ? `<img src="${_escHtml(src)}" alt="" loading="lazy" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">` : '';
+    return `<div ${_forumAuthorAttrs(row)} aria-label="About ${_escHtml(_forumAuthorName(row))}" class="${size} relative overflow-hidden rounded-full bg-gradient-to-br ${grad} flex items-center justify-center text-white font-black ${textCls} shrink-0 cursor-pointer">${_escHtml(_forumAuthorName(row).charAt(0))}${img}</div>`;
   }
 
   function _forumTimeAgo(iso) {
@@ -6766,9 +6876,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     setContentHeader('Forum', 'messages-square');
     const container = document.getElementById('view-container');
     if (!container) return;
+    if (!document.getElementById('forumFeed')) _forumFilterType = _forumSection === 'system' ? '' : 'post';
     _forumPosts = []; _forumCursor = null; _forumOffset = 0; _forumHasMore = true; _forumRepliesCache = {}; _forumOpenReplyThreads = new Set();
     container.innerHTML = `
       <div class="pt-4 max-w-2xl mx-auto pb-16">
+        <style>.forum-unread{display:inline-block;min-width:16px;margin-left:5px;padding:0 4px;border-radius:99px;background:#ef4444;color:#fff;font-size:9px;font-weight:900;line-height:16px;text-align:center;letter-spacing:0}</style>
         <div class="flex gap-2 mb-4 bg-slate-100 rounded-2xl p-1">
           ${FORUM_SECTIONS.map(s => `<button onclick="_forumSetSection('${s.key}')" id="forumSectionBtn-${s.key}" class="flex-1 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${_forumSection === s.key ? 'bg-white shadow text-slate-800' : 'text-slate-400 hover:text-slate-600'}">${s.emoji} ${_escHtml(s.label)}</button>`).join('')}
         </div>
@@ -6784,12 +6896,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <input id="forumSearchInput" type="text" placeholder="Search the forum…" oninput="_forumOnSearchInput(this.value)" class="w-full pl-9 pr-3 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-sm focus:ring-2 focus:ring-indigo-500 outline-none">
         </div>
 
-        <div class="flex items-center justify-between gap-2 mb-3">
-          <div id="forumFilterRow" class="flex gap-2 overflow-x-auto pb-1 flex-1">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2 mb-3">
+          <div id="forumFilterRow" class="flex gap-2 flex-wrap md:flex-nowrap md:overflow-x-auto pb-1 md:flex-1">
             <button onclick="_forumSetFilter('')" class="forum-filter-chip ${_forumFilterType === '' ? 'active' : ''}" data-type="">✨ All</button>
             ${FORUM_POST_TYPES.map(t => `<button onclick="_forumSetFilter('${t.key}')" class="forum-filter-chip ${_forumFilterType === t.key ? 'active' : ''}" data-type="${t.key}">${t.emoji} ${_escHtml(t.label)}</button>`).join('')}
           </div>
-          <div class="flex gap-1 bg-slate-100 rounded-full p-1 shrink-0">
+          <div class="flex gap-1 bg-slate-100 rounded-full p-1 shrink-0 self-end md:self-auto">
             <button onclick="_forumSetSort('recent')" id="forumSortBtn-recent" class="px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${_forumSort === 'recent' ? 'bg-white shadow text-slate-800' : 'text-slate-400'}">Recent</button>
             <button onclick="_forumSetSort('popular')" id="forumSortBtn-popular" class="px-3 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest transition-all ${_forumSort === 'popular' ? 'bg-white shadow text-slate-800' : 'text-slate-400'}">Popular</button>
           </div>
@@ -6856,7 +6968,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _ensureStaffCache(() => {});
     _forumMaybeCleanup();
     _forumSetupInfiniteScroll();
+    if (_forumSection === 'system') document.querySelectorAll('.forum-filter-chip').forEach(el => { if (el.dataset.type) el.style.display = 'none'; });
     _forumLoadMore();
+    _forumRefreshUnread();
   }
 
   // IntersectionObserver on a 1px sentinel below the feed — fires
@@ -6882,15 +6996,40 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (footer) footer.innerHTML = '';
   }
 
+  // How many unread posts each segment holds. Looking at a segment reads it.
+  function _forumRefreshUnread() {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    if (!myId) return;
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') return;
+      const badge = (button, n) => {
+        if (!button) return;
+        const old = button.querySelector('.forum-unread');
+        if (old) old.remove();
+        if (n) button.insertAdjacentHTML('beforeend', `<span class="forum-unread" aria-label="${n} unread">${n > 99 ? '99+' : n}</span>`);
+      };
+      FORUM_SECTIONS.forEach(s => badge(document.getElementById(`forumSectionBtn-${s.key}`), (res.counts[s.key] || {}).total));
+      const here = res.counts[_forumSection] || {};
+      document.querySelectorAll('.forum-filter-chip').forEach(el => badge(el, el.dataset.type ? here[el.dataset.type] : here.total));
+    }).withFailureHandler(() => {}).getForumUnread(myId, _forumSection, _forumFilterType);
+  }
+
   function _forumSetFilter(type) {
     _forumFilterType = type;
     document.querySelectorAll('.forum-filter-chip').forEach(el => el.classList.toggle('active', el.dataset.type === type));
     _forumResetFeed();
     _forumLoadMore();
+    _forumRefreshUnread();
   }
 
   function _forumSetSection(section) {
     _forumSection = section;
+    // System entries have no post types, so that part shows everything.
+    _forumFilterType = section === 'system' ? '' : 'post';
+    document.querySelectorAll('.forum-filter-chip').forEach(el => {
+      el.classList.toggle('active', el.dataset.type === _forumFilterType);
+      el.style.display = section === 'system' && el.dataset.type ? 'none' : '';
+    });
     FORUM_SECTIONS.forEach(s => {
       const btn = document.getElementById(`forumSectionBtn-${s.key}`);
       if (btn) btn.className = `flex-1 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${_forumSection === s.key ? 'bg-white shadow text-slate-800' : 'text-slate-400 hover:text-slate-600'}`;
@@ -6899,6 +7038,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (trigger) trigger.textContent = section === 'student' ? 'Post something for a class/student group…' : 'Share something with everyone…';
     _forumResetFeed();
     _forumLoadMore();
+    _forumRefreshUnread();
   }
 
   function _forumSetSort(sort) {
@@ -6991,13 +7131,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         ${post.section === 'student' && post.audience && post.audience.class ? `<div class="px-4 py-1.5 bg-indigo-50 text-indigo-600 text-[10px] font-black uppercase tracking-widest flex items-center gap-1"><i data-lucide="graduation-cap" class="h-3 w-3"></i>${_escHtml(post.audience.class)}${post.audience.section ? '/' + _escHtml(post.audience.section) : ''}${post.audience.mode === 'students' && Array.isArray(post.audience.student_ids) ? ` · ${post.audience.student_ids.length} student(s)` : ' · whole class'}</div>` : ''}
         <div class="p-4">
           <div class="flex items-start gap-3">
-            <div class="h-10 w-10 rounded-full bg-gradient-to-br ${meta.grad} flex items-center justify-center text-white font-black text-sm shrink-0">${isSystem ? '🔔' : _escHtml(_forumUserName(post.author_id).charAt(0))}</div>
+            ${isSystem ? `<div class="h-10 w-10 rounded-full bg-gradient-to-br ${meta.grad} flex items-center justify-center text-white font-black text-sm shrink-0">🔔</div>` : _forumAvatar(post, 'h-10 w-10', meta.grad, 'text-sm')}
             <div class="flex-1 min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="font-black text-slate-800 text-sm">${_escHtml(_forumUserName(post.author_id))}</span>
+                <span ${_forumAuthorAttrs(post)} class="font-black text-slate-800 text-sm cursor-pointer hover:underline">${_escHtml(_forumAuthorName(post))}</span>
                 ${isSystem ? `<span class="text-[9px] font-black uppercase tracking-widest text-slate-400 bg-slate-200 px-1.5 py-0.5 rounded-full">System</span>` : `<span class="text-xs">${meta.emoji}</span>`}
                 <span class="text-[10px] text-slate-400 font-bold">· ${_forumTimeAgo(post.created_at)}${post.edited_at ? ' · edited' : ''}</span>
               </div>
+              ${!isSystem && post.author_sub ? `<p class="text-[11px] font-bold text-slate-500 break-words">${_escHtml(post.author_sub)}</p>` : ''}
               ${tagged.length ? `<div class="flex flex-wrap gap-1 mt-1">${tagged.map(uid => `<span class="text-[10px] font-black text-indigo-500 bg-indigo-50 px-1.5 py-0.5 rounded-full">@${_escHtml(_forumUserName(uid))}</span>`).join('')}</div>` : ''}
               ${post.body ? `<p class="text-sm text-slate-700 font-semibold mt-1.5 whitespace-pre-wrap">${_escHtml(post.body)}</p>` : ''}
             </div>
@@ -7080,7 +7221,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _forumCopyPost(postId) {
     const post = _forumPosts.find(p => p.id === postId);
     if (!post) return;
-    const text = `${_forumUserName(post.author_id)} (${_forumTimeAgo(post.created_at)}):\n${post.body || ''}`;
+    const text = `${_forumAuthorName(post)} (${_forumTimeAgo(post.created_at)}):\n${post.body || ''}`;
     navigator.clipboard.writeText(text).then(() => showToast('Post copied', 'success')).catch(() => showToast('Could not copy', 'error'));
   }
 
@@ -7136,11 +7277,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const childrenOf = pid => replies.filter(r => r.parent_reply_id === pid);
     const renderReply = (r, nested) => `
       <div class="flex gap-2 ${nested ? 'ml-8 mt-2' : 'mt-2'}">
-        <div class="h-7 w-7 rounded-full bg-gradient-to-br from-slate-400 to-slate-500 flex items-center justify-center text-white font-black text-[10px] shrink-0">${_escHtml(_forumUserName(r.author_id).charAt(0))}</div>
+        ${_forumAvatar(r, 'h-7 w-7', 'from-slate-400 to-slate-500', 'text-[10px]')}
         <div class="flex-1 min-w-0">
           <div class="bg-slate-50 rounded-2xl px-3 py-2">
-            <span class="font-black text-slate-800 text-xs">${_escHtml(_forumUserName(r.author_id))}</span>
+            <span ${_forumAuthorAttrs(r)} class="font-black text-slate-800 text-xs cursor-pointer hover:underline">${_escHtml(_forumAuthorName(r))}</span>
             <span class="text-[10px] text-slate-400 font-bold ml-1">· ${_forumTimeAgo(r.created_at)}</span>
+            ${r.author_sub ? `<span class="block text-[10px] font-bold text-slate-500">${_escHtml(r.author_sub)}</span>` : ''}
             <p class="text-xs text-slate-700 font-semibold mt-0.5 whitespace-pre-wrap">${_escHtml(r.body || '')}</p>
           </div>
           <div class="flex items-center gap-3 mt-1 ml-2">
@@ -7659,7 +7801,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </div>
           <div id="diaryHomeworkFields" class="hidden mb-3">
             <div class="grid grid-cols-2 gap-2 mb-2">
-              <input id="diarySubject" placeholder="Subject (e.g. Mathematics)" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
+              <input id="diarySubject" data-subject placeholder="Subject (e.g. Mathematics)" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
               <select id="diaryDueMode" onchange="_diaryOnDueModeChange()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
                 <option value="date">Due: Specific Date</option>
                 <option value="weekday">Due: Next Weekday</option>
@@ -7904,7 +8046,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not submit', 'error'); return; }
       showToast('Diary entry submitted', 'success');
       document.getElementById('diaryMessage').value = '';
-      const subjEl = document.getElementById('diarySubject'); if (subjEl) subjEl.value = '';
+      const subjEl = document.getElementById('diarySubject'); if (subjEl) { subjEl.value = ''; const pick = subjEl.previousElementSibling; if (pick && pick.tagName === 'SELECT') pick.value = ''; }
       const dueEl = document.getElementById('diaryDueDate'); if (dueEl) dueEl.value = '';
       const dueModeEl = document.getElementById('diaryDueMode'); if (dueModeEl) dueModeEl.value = 'date';
       const dueWdEl = document.getElementById('diaryDueWeekday'); if (dueWdEl) { dueWdEl.value = ''; dueWdEl.classList.add('hidden'); }
@@ -8402,7 +8544,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!e) return;
     const showDue = e.entry_type === 'homework';
     _diaryShowSimpleModal('Edit Diary Entry', `
-      ${showDue ? `<input id="diaryEditSubject" placeholder="Subject" value="${_escHtml(e.subject || '')}" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold mb-2">` : ''}
+      ${showDue ? `<input id="diaryEditSubject" data-subject placeholder="Subject" value="${_escHtml(e.subject || '')}" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold mb-2">` : ''}
       <textarea id="diaryEditMessage" rows="4" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-sm resize-none mb-2">${_escHtml(e.message || '')}</textarea>
       ${showDue ? `<input id="diaryEditDueDate" type="date" value="${_escHtml(e.due_date || '')}" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold mb-2">` : ''}
       <button onclick="_diaryEntryEditSave(${id})" class="w-full px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-blue-600 text-white hover:bg-black transition-all">Save Changes</button>
@@ -9041,7 +9183,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       </div>
       <div id="diaryHomeworkFields" class="hidden mb-3">
         <div class="grid grid-cols-2 gap-2 mb-2">
-          <input id="diarySubject" placeholder="Subject (e.g. Mathematics)" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
+          <input id="diarySubject" data-subject placeholder="Subject (e.g. Mathematics)" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
           <select id="diaryDueMode" onchange="_diaryOnDueModeChange()" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
             <option value="date">Due: Specific Date</option>
             <option value="weekday">Due: Next Weekday</option>
@@ -9434,16 +9576,20 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       : p.forked_from_id
         ? '<span class="px-1.5 py-0.5 rounded text-[8px] font-black uppercase shrink-0" style="background:#fef3c7;color:#b45309">Adapted</span>'
         : '';
+    // Whose plan it is: beside the badge on a computer, on its own line on a phone.
+    const mine = p.created_by === (window.APP_USER && window.APP_USER.user_id);
+    const owner = (p.is_shared || !mine) ? (p.uploaded_by_name || (mine ? 'You' : p.created_by)) : '';
     return `
       <div class="flex items-center gap-2 bg-white rounded-xl border ${selected ? 'border-blue-400 ring-2 ring-blue-100' : 'border-slate-200'} px-2 py-2 hover:border-blue-300 transition-all">
         ${canManage ? `<button type="button" onclick="_lpListToggleSelect(${p.id})" class="ccb ${selected ? 'ccb-on' : ''}">${selected ? '<i data-lucide="check"></i>' : ''}</button>` : ''}
         <button onclick="_openLessonPlanForm(${p.id})" class="flex-1 min-w-0 text-left">
           <p class="font-black text-slate-800 text-xs truncate">${_escHtml(p.class_name)} · ${_escHtml(p.subject)}${p.chapter ? ` · ${_escHtml(p.chapter)}` : ''}${lessonLabel}${extraChapters}</p>
           <p class="text-[10px] text-slate-500 font-bold truncate">${_escHtml(p.topic || 'Untitled topic')}${p.version ? ` · ${_escHtml(p.version)}` : ''} · ${_escHtml((p.updated_at || '').slice(0, 10))}</p>
+          ${statusChip || owner ? `<span data-owner-phone class="md:hidden flex items-center gap-1.5 mt-1 min-w-0">${statusChip}<span class="text-[10px] font-black text-slate-600 truncate">${owner ? `👤 ${_escHtml(owner)}` : ''}</span></span>` : ''}
         </button>
         <div class="flex items-center gap-1 shrink-0">
           ${p.youtube_url ? '<i data-lucide="play-circle" title="Has a related video" class="h-3.5 w-3.5 text-indigo-400"></i>' : ''}
-          ${statusChip}
+          ${statusChip || owner ? `<span data-owner-desk class="max-md:hidden flex items-center gap-1.5">${statusChip}${owner ? `<span class="text-[10px] font-black text-slate-600 truncate max-w-[200px]" title="${_escHtml(owner)}">👤 ${_escHtml(owner)}</span>` : ''}</span>` : ''}
           <button type="button" onclick="_lpToggleFavorite('lesson_plan',${p.id})" title="${isFav ? 'Remove from Favorites' : 'Add to Favorites'}" class="w-7 h-7 rounded-lg hover:bg-slate-50 flex items-center justify-center"><i data-lucide="star" class="h-3.5 w-3.5 ${isFav ? 'text-amber-400 fill-amber-400' : 'text-slate-300'}"></i></button>
           <button type="button" onclick="_lpDuplicatePlan(${p.id})" title="Duplicate as a new plan" class="w-7 h-7 rounded-lg hover:bg-slate-50 flex items-center justify-center"><i data-lucide="copy" class="h-3.5 w-3.5 text-slate-300"></i></button>
         </div>
@@ -10720,8 +10866,73 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
   function _lpSubjectOptionsList(className) {
     const nctb = (NCTB_BOOKS[className] || []).map(([name]) => name);
-    return [...new Set([...nctb, ..._lpFieldOptions.subject])];
+    return [...new Set([..._mySubjectList, ...nctb, ..._lpFieldOptions.subject])];
   }
+
+  // ── Subject drop-down ─────────────────────────────────────────────────────
+  // Every <input data-subject> becomes a drop-down of the teacher's own
+  // subjects with "Add another subject". The text box stays in the page (just
+  // hidden), so whatever reads it keeps working.
+  let _mySubjectList = [];
+  let _mySubjectsFor = '', _mySubjectsPromise = null;
+  function _mySubjectNames() {
+    _mySubjects();
+    return _mySubjectList;
+  }
+  function _mySubjects() {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    if (!myId) return Promise.resolve([]);
+    if (_mySubjectsFor !== myId) {
+      _mySubjectsFor = myId;
+      _mySubjectList = [];
+      _mySubjectsPromise = new Promise(resolve => {
+        google.script.run.withSuccessHandler(res => {
+          _mySubjectList = (res && res.subjects) || [];
+          resolve(_mySubjectList);
+        }).withFailureHandler(() => { _mySubjectsFor = ''; resolve([]); }).getMySubjects(myId);
+      });
+    }
+    return _mySubjectsPromise;
+  }
+
+  function _subjectPicker(input) {
+    input.dataset.picker = '1';
+    _mySubjects().then(mine => {
+      if (!input.isConnected || !mine.length) return;
+      const current = input.value.trim();
+      const match = list => list.find(s => s.toLowerCase() === current.toLowerCase());
+      const list = current && !match(mine) ? [current, ...mine] : mine;
+      const select = document.createElement('select');
+      select.className = input.className;
+      select.setAttribute('aria-label', 'Subject');
+      select.innerHTML = `<option value="">Choose a subject</option>${list.map(s => `<option value="${_escHtml(s)}">${_escHtml(s)}</option>`).join('')}<option value="__add__">+ Add another subject…</option>`;
+      select.value = match(list) || '';
+      input.parentNode.insertBefore(select, input);
+      input.style.display = 'none';
+      select.addEventListener('change', () => {
+        if (select.value === '__add__') {
+          select.remove();
+          input.style.display = '';
+          input.value = '';
+          input.placeholder = 'Type the new subject';
+          input.focus();
+        } else {
+          input.value = select.value;
+        }
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    });
+  }
+
+  let _subjectScanQueued = false;
+  new MutationObserver(() => {
+    if (_subjectScanQueued) return;
+    _subjectScanQueued = true;
+    requestAnimationFrame(() => {
+      _subjectScanQueued = false;
+      document.querySelectorAll('input[data-subject]:not([data-picker])').forEach(_subjectPicker);
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true });
   function _lpVersionOptionsList() {
     return [...new Set(['Bangla Version', 'English Version', ..._lpFieldOptions.version])];
   }
@@ -10980,7 +11191,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="grid grid-cols-2 gap-3">
           <div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Class</label><input id="curClass" type="text" value="${_escHtml((existing && existing.class_name) || _lpSelectVal('lpClass'))}" class="w-full mt-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"></div>
           <div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Version</label><input id="curVersion" type="text" value="${_escHtml((existing && existing.version) || _lpSelectVal('lpVersion'))}" class="w-full mt-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"></div>
-          <div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Subject</label><input id="curSubject" type="text" value="${_escHtml((existing && existing.subject) || _lpSelectVal('lpSubject'))}" class="w-full mt-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"></div>
+          <div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Subject</label><input id="curSubject" data-subject type="text" value="${_escHtml((existing && existing.subject) || _lpSelectVal('lpSubject'))}" class="w-full mt-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"></div>
           <div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Chapter</label><input id="curChapter" type="text" value="${_escHtml((existing && existing.chapter) || prefillChapter || '')}" class="w-full mt-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"></div>
         </div>
         <div>
@@ -66599,6 +66810,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   function _clubsShowTab(key) {
     _clubsActiveTab = key;
+    if (key === 'notices') _clubsBasicList = null; // branches may have changed
     const isAdmin = _forumIsAdmin();
     _renderClubsTabs(isAdmin);
     _renderClubsBody(isAdmin);
@@ -66615,7 +66827,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   // ── Club Notices (any Class Teacher, that club's Club Teacher, or
   //    Admin/VP/Cord can post/read — server re-checks every call) ──────────
-  let _clubsBasicList = null; // {id,name,badge_url}[] cache for the picker
+  let _clubsBasicList = null; // {id,name,badge_url,branches,my_branch_ids}[] for the picker
+  let _clubsNoticesBranch = ''; // segment shown: '' all, 'club' whole-club only, or a branch id
   let _clubsNoticesClubId = null;
   let _clubsNoticesData = [];
 
@@ -66640,7 +66853,50 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   function _clubsNoticesSelectClub(clubId) {
     _clubsNoticesClubId = clubId;
+    _clubsNoticesBranch = '';
     _clubsRenderNoticesBody();
+  }
+
+  function _clubsNoticesBranches() {
+    const club = (_clubsBasicList || []).find(c => String(c.id) === String(_clubsNoticesClubId));
+    return (club && club.branches) || [];
+  }
+
+  function _clubsNoticesSelectBranch(segment) {
+    _clubsNoticesBranch = String(segment);
+    _clubsRenderNoticesSegments();
+    _clubsNoticesSetTarget();
+    _clubsRenderNoticesList();
+  }
+
+  // Where a new notice goes: the branch being looked at, else the poster's
+  // own branch when they teach exactly one in this club, else the whole club.
+  function _clubsNoticesSetTarget() {
+    const target = document.getElementById('clubsNoticeBranch');
+    if (!target) return;
+    const club = (_clubsBasicList || []).find(c => String(c.id) === String(_clubsNoticesClubId));
+    const mine = (club && club.my_branch_ids) || [];
+    if (_clubsNoticesBranch === 'club') target.value = '';
+    else if (_clubsNoticesBranch) target.value = _clubsNoticesBranch;
+    else target.value = mine.length === 1 ? String(mine[0]) : '';
+  }
+
+  // One segment per branch, with its number of notices: buttons on a wide
+  // screen, a single drop-down on a phone (branch names are long).
+  function _clubsRenderNoticesSegments() {
+    const el = document.getElementById('clubsNoticeSegments');
+    if (!el) return;
+    const branches = _clubsNoticesBranches();
+    if (!branches.length) { el.innerHTML = ''; return; }
+    const count = key => _clubsNoticesData.filter(n => !key || (key === 'club' ? !n.branch_id : String(n.branch_id) === key)).length;
+    const segments = [['', 'All notices'], ['club', 'Whole club']].concat(branches.map(b => [String(b.id), b.name]));
+    el.innerHTML = `
+      <select onchange="_clubsNoticesSelectBranch(this.value)" aria-label="Branch" class="md:hidden w-full mb-3 px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+        ${segments.map(([key, label]) => `<option value="${key}" ${key === _clubsNoticesBranch ? 'selected' : ''}>${_escHtml(label)} (${count(key)})</option>`).join('')}
+      </select>
+      <div class="max-md:hidden flex flex-wrap gap-2 mb-3">
+        ${segments.map(([key, label]) => `<button onclick="_clubsNoticesSelectBranch('${key}')" aria-pressed="${key === _clubsNoticesBranch}" class="px-3 py-1.5 rounded-lg text-[10px] font-black border ${key === _clubsNoticesBranch ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'}">${_escHtml(label)} · ${count(key)}</button>`).join('')}
+      </div>`;
   }
 
   function _clubsRenderNoticesBody() {
@@ -66650,16 +66906,30 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       <select onchange="_clubsNoticesSelectClub(this.value)" class="mb-3 px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold">
         ${_clubsBasicList.map(c => `<option value="${c.id}" ${String(c.id) === String(_clubsNoticesClubId) ? 'selected' : ''}>${_escHtml(c.name)}</option>`).join('')}
       </select>
+      <div id="clubsNoticeSegments"></div>
+      ${_clubsNoticesBranches().length ? `
+      <label class="block mb-2 text-[10px] font-black text-slate-400 uppercase tracking-widest">Post to
+        <select id="clubsNoticeBranch" class="mt-1 block w-full md:w-auto max-w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 normal-case tracking-normal">
+          <option value="">Whole club</option>
+          ${_clubsNoticesBranches().map(b => `<option value="${b.id}">${_escHtml(b.name)}</option>`).join('')}
+        </select>
+      </label>` : ''}
       <div class="flex gap-2 mb-4">
-        <textarea id="clubsNoticeInput" placeholder="Post a notice for this club… (e.g. &quot;Practice today, 4pm — School field&quot;)" class="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs" rows="2"></textarea>
+        <textarea id="clubsNoticeInput" placeholder="Write a notice… (e.g. &quot;Practice today, 4pm — School field&quot;)" class="flex-1 min-w-0 px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs" rows="2"></textarea>
         <button onclick="_clubsPostNotice()" class="px-4 py-2 bg-blue-600 text-white rounded-lg text-[10px] font-black uppercase self-start">Post</button>
       </div>
       <div id="clubsNoticesList"><div class="text-center py-8 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div></div>`;
+    _clubsNoticesData = [];
+    _clubsRenderNoticesSegments();
+    _clubsNoticesSetTarget();
     const myId = window.APP_USER && window.APP_USER.user_id;
+    const forClub = _clubsNoticesClubId;
     google.script.run
       .withSuccessHandler(res => {
+        if (forClub !== _clubsNoticesClubId) return;
         _clubsNoticesData = (res && res.result === 'success' && res.notices) || [];
         if (res && res.result !== 'success') showToast(res.message || 'Could not load notices.', 'error');
+        _clubsRenderNoticesSegments();
         _clubsRenderNoticesList();
       })
       .withFailureHandler(() => showToast('Could not load notices.', 'error'))
@@ -66670,10 +66940,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const el = document.getElementById('clubsNoticesList');
     if (!el) return;
     const myId = window.APP_USER && window.APP_USER.user_id;
-    if (!_clubsNoticesData.length) { el.innerHTML = `<p class="text-xs text-slate-400 text-center py-8">No notices yet.</p>`; return; }
-    el.innerHTML = _clubsNoticesData.map(n => `
+    const names = {};
+    _clubsNoticesBranches().forEach(b => { names[b.id] = b.name; });
+    const shown = _clubsNoticesData.filter(n => !_clubsNoticesBranch || (_clubsNoticesBranch === 'club' ? !n.branch_id : String(n.branch_id) === _clubsNoticesBranch));
+    if (!shown.length) { el.innerHTML = `<p class="text-xs text-slate-400 text-center py-8">No notices yet.</p>`; return; }
+    el.innerHTML = shown.map(n => `
       <div class="flex items-start justify-between gap-2 bg-white border border-slate-100 rounded-xl px-3 py-2.5 mb-2">
         <div class="flex-1 min-w-0">
+          ${_clubsNoticesBranches().length ? `<p class="mb-1"><span class="inline-block px-2 py-0.5 rounded-full text-[9px] font-black ${n.branch_id ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-500'}">${_escHtml(n.branch_id ? (names[n.branch_id] || 'Branch') : 'Whole club')}</span></p>` : ''}
           <p class="text-xs text-slate-700">${_escHtml(n.message)}</p>
           <p class="text-[9px] text-slate-400 font-bold uppercase tracking-widest mt-1">${_escHtml(n.posted_by_name || n.posted_by || '')} · ${_escHtml(new Date(n.created_at).toLocaleString())}</p>
         </div>
@@ -66686,14 +66960,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const message = String((input && input.value) || '').trim();
     if (!message) return;
     const myId = window.APP_USER && window.APP_USER.user_id;
+    const target = document.getElementById('clubsNoticeBranch');
+    const branchId = (target && target.value) || '';
     google.script.run
       .withSuccessHandler(res => {
         if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not post notice.', 'error'); return; }
         if (input) input.value = '';
+        if (_clubsNoticesBranch) _clubsNoticesBranch = branchId || 'club'; // show where it went
         _clubsRenderNoticesBody();
       })
       .withFailureHandler(() => showToast('Could not post notice.', 'error'))
-      .postClubNotice(myId, { club_id: _clubsNoticesClubId, message });
+      .postClubNotice(myId, { club_id: _clubsNoticesClubId, branch_id: branchId || null, message });
   }
 
   function _clubsDeleteNotice(id) {
@@ -67406,6 +67683,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'question_bank',    label: 'Question Bank',      navId: 'nav-question-bank' },
     { key: 'quizzes',          label: 'Quizzes',            navId: 'nav-quizzes' },
     { key: 'study_reviews',    label: 'Study Material',     navId: 'nav-study-reviews' },
+    { key: 'flashcards',       label: 'Flashcards',         navId: 'nav-flashcards' },
     { key: 'xp_board',         label: 'XP & Leaderboard',   navId: 'nav-xp-board' },
     { key: 'xp_settings',      label: 'XP Settings',        navId: 'nav-xp-settings' },
     { key: 'forum',            label: 'Forum',              navId: 'nav-forum' },
@@ -67467,6 +67745,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     question_bank: ['Teacher','Class Teacher','VP','Cord','Principal'],
     quizzes:       ['Teacher','Class Teacher','VP','Cord','Principal'],
     study_reviews: ['Teacher','Class Teacher','VP','Cord','Principal'],
+    flashcards:    ['Teacher','Class Teacher','VP','Cord','Principal'],
     xp_board:      ALL_ROLES,
     xp_settings:   ['Admin'],
     forum:         ALL_ROLES,

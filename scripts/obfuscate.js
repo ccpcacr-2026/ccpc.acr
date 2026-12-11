@@ -207,7 +207,7 @@ const RESERVED = [
   '_forumOnComposerInput','_forumInsertMention','_forumRemoveTag','_forumHandlePhotoSelect',
   '_forumRemoveComposerPhoto','_forumHandleFileSelect','_forumRemoveComposerFile','_forumSubmitPost',
   '_forumLoadMore','_forumToggleMenu','_forumEditPost','_forumDeletePost','_forumPinPost',
-  '_forumOpenLightbox','_forumCloseLightbox','_forumTogglePicker','_forumReact','_forumToggleReplies',
+  '_forumShowAuthor','_showPersonCard','_mySubjectNames','_forumOpenLightbox','_forumCloseLightbox','_forumTogglePicker','_forumReact','_forumToggleReplies',
   '_forumCopyPost','_forumShowReplyBox','_forumSubmitReply',
   '_forumSetSection','_forumSetSort','_forumOnSearchInput',
   '_forumAudienceSetMode','_forumAudienceSearchStudents','_forumAudienceToggleStudent',
@@ -575,7 +575,7 @@ const RESERVED = [
   'loadClubsView','_myClassAssignClub','_clubsShowTab','_clubsSelectClub','_clubsApplyFilter',
   '_clubsManageAddClub','_clubsManageRenameClub','_clubsManageDeleteClub','_clubsManageRemoveTeacher','_clubsTeacherSearch',
   '_clubsManageAddBranch','_clubsManageDeleteBranch','_clubsToggleSelfAssignLock','_clubsManageUpdateField',
-  '_clubsNoticesSelectClub','_clubsPostNotice','_clubsDeleteNotice','_diaryCommitteeOpenActivityLog',
+  '_clubsNoticesSelectClub','_clubsNoticesSelectBranch','_clubsPostNotice','_clubsDeleteNotice','_diaryCommitteeOpenActivityLog',
   '_diaryCaseOpenStudentPanel',
   // Calendar + Dashboard -- Part 20
   'loadMainDashboard','loadCalendarView','_calShowTab','_calMonthPrev','_calMonthNext',
@@ -589,7 +589,7 @@ const RESERVED = [
   '_idCardCancelManualEntry','_idCardManualSubmit','_idCardStaffSearchInput',
   '_idCardAddIndividual','_idCardPullCommittees','_idCardRemoveAdmin',
   // Question Bank & Quizzes: the sidebar link, and what public/js/qz-*.js calls by name
-  'loadQuestionBankView','loadQuizzesView','loadStudentReviewsView','loadXpBoardView','loadXpSettingsView','_studyBadge','showToast','showConfirm','ensureXLSX','_invPushNavLevel','_invNavStack'
+  'loadQuestionBankView','loadQuizzesView','loadStudentReviewsView','loadFlashcardsView','loadXpBoardView','loadXpSettingsView','_studyBadge','showToast','showConfirm','ensureXLSX','_invPushNavLevel','_invNavStack'
 ];
 
 // Strip HTML comments and collapse whitespace

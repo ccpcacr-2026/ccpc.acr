@@ -329,6 +329,37 @@ async function _countRows(path) {
 // key, Accept-Profile header) — same pattern as student-admin/route.js's own
 // sb() helper. Free-standing so it's shared by every class-teacher handler
 // below without duplicating the fetch/header boilerplate each time.
+// "Nine-B-12": class, section and roll under a student's name.
+const _studentSeat = s => [s.class, s.section, s.roll].filter(v => v && v !== '--').join('-');
+
+// Adds who wrote each forum post or reply: name, profile picture, the line under
+// the name and more about them, for staff and for students ("student:<id>").
+async function _forumWithAuthors(rows) {
+  const ids = [...new Set(rows.map(r => r.author_id).filter(Boolean))];
+  const pupilIds = ids.filter(i => i.startsWith('student:')).map(i => i.slice('student:'.length));
+  const staffIds = ids.filter(i => !i.startsWith('student:'));
+  const list = a => a.map(encodeURIComponent).join(',');
+  const [staff, pupils] = await Promise.all([
+    staffIds.length ? supabaseRequest(`users_profile?teacher_id=in.(${list(staffIds)})&select=teacher_id,full_name,photo_url,designation,category`) : [],
+    pupilIds.length ? _sbStudent(`students_data?student_id=in.(${list(pupilIds)})&select=student_id,student_name,photo,class,section,roll`) : [],
+  ]);
+  const who = new Map();
+  if (Array.isArray(staff)) staff.forEach(p => who.set(p.teacher_id, { name: p.full_name, photo: p.photo_url, sub: p.designation, about: p.category }));
+  if (Array.isArray(pupils)) pupils.forEach(s => who.set('student:' + s.student_id, {
+    name: s.student_name, photo: s.photo, sub: _studentSeat(s), about: `Student · ID ${s.student_id}`,
+  }));
+  rows.forEach(r => {
+    const author = who.get(r.author_id);
+    if (author) {
+      r.author_name = author.name || null;
+      r.author_photo = author.photo || null;
+      r.author_sub = author.sub || null;
+      r.author_about = author.about || null;
+    }
+  });
+  return rows;
+}
+
 async function _sbStudent(path) {
   const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
     headers: { apikey: process.env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_KEY}`, 'Accept-Profile': 'student' },
@@ -763,6 +794,16 @@ async function _forumFilterStudentVisible(callerId, posts) {
     const aud = p.audience || {};
     return !!aud.class && ownsClass(aud.class, aud.section);
   });
+}
+
+// The owner's name on each lesson plan in a list.
+async function _addPlanOwnerNames(list) {
+  const ids = [...new Set(list.map(r => r.created_by).filter(Boolean))];
+  if (!ids.length) return;
+  const profiles = await supabaseRequest(`users_profile?teacher_id=in.(${ids.map(encodeURIComponent).join(',')})&select=teacher_id,full_name`);
+  const nameById = {};
+  if (Array.isArray(profiles)) profiles.forEach(p => { nameById[p.teacher_id] = p.full_name; });
+  list.forEach(r => { r.uploaded_by_name = nameById[r.created_by] || (r.created_by === 'notebooklm_import' ? 'NotebookLM import' : r.created_by); });
 }
 
 function _forumLessonPlanSummary(row) {
@@ -4324,8 +4365,17 @@ const handlers = {
   // if they're not that club's own Club Teacher — the Club Notices tab's picker.
   async listAllClubsBasic([callerId]) {
     if (!callerId) return { result: 'error', message: 'Not signed in.' };
-    const clubs = await supabaseRequest('clubs?select=id,name,badge_url&order=name.asc');
-    return { result: 'success', clubs: Array.isArray(clubs) ? clubs : [] };
+    const [clubs, branches, mine] = await Promise.all([
+      supabaseRequest('clubs?select=id,name,badge_url&order=name.asc'),
+      supabaseRequest('club_branches?select=id,club_id,name&order=name.asc'),
+      supabaseRequest(`club_teachers?user_id=eq.${encodeURIComponent(callerId)}&select=club_id,branch_id`),
+    ]);
+    const list = Array.isArray(clubs) ? clubs : [];
+    list.forEach(c => {
+      c.branches = (Array.isArray(branches) ? branches : []).filter(b => b.club_id === c.id).map(b => ({ id: b.id, name: b.name }));
+      c.my_branch_ids = (Array.isArray(mine) ? mine : []).filter(r => r.club_id === c.id && r.branch_id).map(r => r.branch_id);
+    });
+    return { result: 'success', clubs: list };
   },
 
   async listClubNotices([callerId, clubId]) {
@@ -4355,7 +4405,15 @@ const handlers = {
     }
     const message = String(p.message || '').trim();
     if (!message) return { result: 'error', message: 'Write a message first.' };
-    const created = await supabaseRequest('club_notices', 'post', { club_id: p.club_id, posted_by: callerId, message });
+    // No branch = for the whole club.
+    let branchId = null;
+    if (p.branch_id) {
+      const branches = await supabaseRequest(`club_branches?id=eq.${encodeURIComponent(p.branch_id)}&select=id,club_id`);
+      const branch = Array.isArray(branches) && branches[0];
+      if (!branch || String(branch.club_id) !== String(p.club_id)) return { result: 'error', message: 'That branch does not belong to this club.' };
+      branchId = branch.id;
+    }
+    const created = await supabaseRequest('club_notices', 'post', { club_id: p.club_id, branch_id: branchId, posted_by: callerId, message });
     if (created?.error) return { result: 'error', message: created.details || created.error };
     return { result: 'success', notice: created[0] };
   },
@@ -5136,16 +5194,7 @@ const handlers = {
     if (rows?.error) return { error: rows.details || rows.error };
     const list = Array.isArray(rows) ? rows : [];
 
-    // Uploader display names — only needed for the Shared Library and Admin's
-    // All Plans view (My Plans is always the caller themselves), same
-    // profile-join pattern as getAllUsersWithPresence.
-    if ((scope === 'shared' || wantsAll) && list.length) {
-      const ids = [...new Set(list.map(r => r.created_by))];
-      const profiles = await supabaseRequest(`users_profile?teacher_id=in.(${ids.map(encodeURIComponent).join(',')})&select=teacher_id,full_name`);
-      const nameById = {};
-      if (Array.isArray(profiles)) profiles.forEach(p => { nameById[p.teacher_id] = p.full_name; });
-      list.forEach(r => { r.uploaded_by_name = nameById[r.created_by] || r.created_by; });
-    }
+    await _addPlanOwnerNames(list);
     return { result: 'success', plans: list, total: totalCount != null ? totalCount : list.length };
   },
 
@@ -5394,7 +5443,10 @@ const handlers = {
     // data-entry mistake flagged in the Duplicates view) edits in place,
     // same as the author would — an Admin correction isn't a new plan.
     if (existing.created_by === callerId || await _isCordOrAdmin(callerId)) {
-      const updated = await supabaseRequest(`lesson_plans?id=eq.${encodeURIComponent(planId)}`, 'patch', row);
+      // an edit does not change where the plan came from (imported stays imported)
+      const patch = { ...row };
+      if (!p.source) delete patch.source;
+      const updated = await supabaseRequest(`lesson_plans?id=eq.${encodeURIComponent(planId)}`, 'patch', patch);
       if (updated?.error) return { result: 'error', message: updated.details || updated.error };
       return { result: 'success', plan: updated[0], forked: false };
     }
@@ -5745,7 +5797,7 @@ const handlers = {
       list = await _forumFilterStudentVisible(callerId, list);
       list = list.slice(0, f.limit || 20);
     }
-    return { result: 'success', posts: list };
+    return { result: 'success', posts: await _forumWithAuthors(list) };
   },
 
   // Fetches a single post by id — used when a notification click needs to
@@ -5757,6 +5809,7 @@ const handlers = {
     if (rows?.error) return { result: 'error', message: rows.details || rows.error };
     const post = Array.isArray(rows) && rows[0];
     if (!post) return { result: 'error', message: 'This post no longer exists.' };
+    await _forumWithAuthors([post]);
     return { result: 'success', post };
   },
 
@@ -5764,7 +5817,115 @@ const handlers = {
     if (!postId) return { result: 'error', message: 'Missing post id.' };
     const replies = await supabaseRequest(`forum_replies?post_id=eq.${encodeURIComponent(postId)}&select=*&order=created_at.asc`);
     if (replies?.error) return { result: 'error', message: replies.details || replies.error };
-    return { result: 'success', replies: Array.isArray(replies) ? replies : [] };
+    return { result: 'success', replies: await _forumWithAuthors(Array.isArray(replies) ? replies : []) };
+  },
+
+  // The card that opens from a name: numbers to call and, for a student, their
+  // diary and attendance. Any member of staff may open it; counselling notes
+  // keep their own limit (getStudentDiaryHistory).
+  async getPersonCard([callerId, personId, withHistory]) {
+    if (!callerId || !personId) return { result: 'error', message: 'Not signed in.' };
+    const me = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(callerId)}&select=user_id`);
+    if (!Array.isArray(me) || !me.length) return { result: 'error', message: 'Only staff can see this.' };
+    const numbers = pairs => {
+      const seen = new Set();
+      return pairs.map(([label, value]) => ({ label, number: String(value || '').trim() }))
+        .filter(p => {
+          const digits = p.number.replace(/\D/g, '');
+          if (digits.length < 6 || seen.has(digits)) return false;
+          seen.add(digits);
+          return true;
+        });
+    };
+    if (!String(personId).startsWith('student:')) {
+      const rows = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(personId)}&select=phone,mobile,whatsapp,tt_phone`);
+      const p = (Array.isArray(rows) && rows[0]) || {};
+      return { result: 'success', student: false, phones: numbers([['Mobile', p.mobile], ['Phone', p.phone], ['WhatsApp', p.whatsapp], ['College phone', p.tt_phone]]) };
+    }
+    const sid = String(personId).slice('student:'.length);
+    const rows = await _sbStudent(`students_data?student_id=eq.${encodeURIComponent(sid)}&select=student_id,phone_number,father_phone,mother_phone`);
+    const s = Array.isArray(rows) && rows[0];
+    if (!s) return { result: 'error', message: 'Student not found.' };
+    const card = { result: 'success', student: true, phones: numbers([['Father', s.father_phone], ['Mother', s.mother_phone], ['Registered', s.phone_number]]) };
+    // Asked for on its own: working out who the class teacher is reads the
+    // class-teacher sheet, too slow to hold the diary back for.
+    if (withHistory === 'profile') {
+      const profile = await handlers.getStudentDetail([callerId, sid]);
+      return { result: 'success', full_profile: !profile.error };
+    }
+    if (withHistory) {
+      const [diary, attendance] = await Promise.all([
+        handlers.getStudentDiaryHistory([callerId, sid]),
+        _sbStudent(`attendance_records?student_id=eq.${encodeURIComponent(sid)}&select=date,entry_time,exit_time&order=date.desc&limit=30`),
+      ]);
+      card.diary = (diary.entries || []).map(e => ({ type: e.entry_type, subject: e.subject, message: e.message, by: e.teacher_name, at: e.created_at }));
+      card.attendance = Array.isArray(attendance) ? attendance : [];
+    }
+    return card;
+  },
+
+  // What a teacher's Subject drop-downs offer: what the routine has them
+  // teaching, their department, and every subject they have used before (so one
+  // added by hand stays in their list).
+  async getMySubjects([callerId]) {
+    if (!callerId) return { result: 'error', message: 'Not signed in.' };
+    const id = encodeURIComponent(callerId);
+    const [slots, profile, ...used] = await Promise.all([
+      supabaseRequest(`routine_slots?teacher_ids=cs.{${id}}&select=subject,teacher_ids`),
+      supabaseRequest(`users_profile?teacher_id=eq.${id}&select=department`),
+      supabaseRequest(`lesson_plans?created_by=eq.${id}&select=subject&limit=500`),
+      supabaseRequest(`lesson_curricula?created_by=eq.${id}&select=subject&limit=200`),
+      supabaseRequest(`qbank_questions?created_by=eq.${id}&contributed_by=is.null&select=subject&limit=500`),
+      supabaseRequest(`student_diary_entries?teacher_id=eq.${id}&entry_type=eq.homework&select=subject&limit=200`),
+      _sbStudent(`materials?owner_type=eq.teacher&owner_id=eq.${id}&select=subject&limit=200`),
+      _sbStudent(`submissions?author_type=eq.teacher&student_id=eq.${id}&select=subject&limit=200`),
+    ]);
+    const seen = new Map();
+    const add = value => {
+      const name = String(value || '').trim().replace(/\s+/g, ' ');
+      if (name.length > 1 && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name);
+    };
+    // A shared period ("Bangla/English" with two teachers) gives each their own part.
+    (Array.isArray(slots) ? slots : []).forEach(r => {
+      const ids = r.teacher_ids || [];
+      const parts = String(r.subject || '').split('/').map(v => v.trim());
+      add(parts.length === ids.length && ids.length > 1 ? parts[ids.indexOf(callerId)] : r.subject);
+    });
+    const department = String((Array.isArray(profile) && profile[0] && profile[0].department) || '').replace(/^(Demonstrator|Instructor)-/i, '');
+    if (department !== 'ED') add(department);
+    used.forEach(rows => (Array.isArray(rows) ? rows : []).forEach(r => String(r.subject || '').split(', ').forEach(add)));
+    return { result: 'success', subjects: [...seen.values()] };
+  },
+
+  // Unread posts in each part of the forum. Naming a section (and a post type,
+  // '' for all of it) first marks that part as read.
+  async getForumUnread([callerId, section, type]) {
+    if (!callerId) return { result: 'error', message: 'Not signed in.' };
+    if (section) {
+      await supabaseRequest('forum_seen?on_conflict=user_id,segment', 'post', {
+        user_id: callerId, segment: `${section}/${type || '*'}`, seen_at: new Date().toISOString(),
+      });
+    }
+    const day = 24 * 60 * 60 * 1000;
+    const since = new Date(Date.now() - 30 * day).toISOString();
+    const [marks, posts] = await Promise.all([
+      supabaseRequest(`forum_seen?user_id=eq.${encodeURIComponent(callerId)}&select=segment,seen_at`),
+      supabaseRequest(`forum_posts?created_at=gte.${since}&author_id=neq.${encodeURIComponent(callerId)}&select=section,post_type,author_id,audience,created_at&order=created_at.desc&limit=500`),
+    ]);
+    const seen = new Map((Array.isArray(marks) ? marks : []).map(m => [m.segment, Date.parse(m.seen_at)]));
+    const visible = await _forumFilterStudentVisible(callerId, Array.isArray(posts) ? posts : []);
+    const counts = {};
+    for (const p of visible) {
+      const where = p.section || 'teacher';
+      const marked = [seen.get(`${where}/*`), seen.get(`${where}/${p.post_type}`)].filter(Boolean);
+      // never looked: only the last week counts as new
+      const from = marked.length ? Math.max(...marked) : Date.now() - 7 * day;
+      if (Date.parse(p.created_at) <= from) continue;
+      counts[where] = counts[where] || { total: 0 };
+      counts[where].total += 1;
+      counts[where][p.post_type] = (counts[where][p.post_type] || 0) + 1;
+    }
+    return { result: 'success', counts };
   },
 
   async createForumReply([callerId, postId, parentReplyId, body, photoUrls, taggedUserIds]) {
@@ -6030,6 +6191,7 @@ const handlers = {
     ]);
     if (plans?.error) return { error: plans.details || plans.error };
     if (curricula?.error) return { error: curricula.details || curricula.error };
+    await _addPlanOwnerNames(Array.isArray(plans) ? plans : []);
     return { result: 'success', plans: Array.isArray(plans) ? plans : [], curricula: Array.isArray(curricula) ? curricula : [] };
   },
 

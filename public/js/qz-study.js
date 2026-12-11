@@ -1,5 +1,5 @@
-// Study Material & Reviews: add PDFs and videos for a class, and check the
-// flashcards, questions and material students send in.
+// Study Material & Reviews: add PDFs, videos and flashcards for a class, and
+// check the flashcards, questions and material students send in.
 // Loaded with the other quiz tools; uses the QZ helpers from qz-common.js.
 // API: app/api/study-admin/route.js.
 (function () {
@@ -24,7 +24,8 @@
   let lists = { classes: [], tags: [] };
   let canSeeAll = false;
   let me = '';
-  let pick = {};          // All material: chosen class, subject, chapter, topic and search words
+  let pick = {};          // All material / Flashcards: chosen class, subject, chapter, topic and search words
+  let allCards = false;   // Flashcards: everyone's, not only mine
   let seq = 0;
 
   async function api(action, payload) {
@@ -72,7 +73,8 @@
   const isFile = m => m.kind !== 'youtube';
   const kindName = { pdf: 'PDF', video: 'Video', youtube: 'YouTube' };
   const safeLink = u => (/^https?:\/\//i.test(String(u || '')) ? String(u) : '');
-  const openLink = m => `<a class="qz-btn qz-btn-plain" href="${esc(safeLink(m.url))}" target="_blank" rel="noopener">${QZ.icon('external-link', 'h-3.5 w-3.5')} Open</a>`;
+  // data-opened: opening a colleague's material earns them XP
+  const openLink = m => `<a class="qz-btn qz-btn-plain" data-opened="${m.id}" href="${esc(safeLink(m.url))}" target="_blank" rel="noopener">${QZ.icon('external-link', 'h-3.5 w-3.5')} Open</a>`;
 
   function materialHtml(m) {
     const mine = view === 'material';
@@ -103,12 +105,34 @@
       && (!words || [m.title, m.owner_name, ...LEVELS.map(k => m[k])].join(' ').toLowerCase().includes(words)));
   }
 
+  const side = (word, text, image) => `
+    <p class="text-sm break-words"><b class="text-[10px] font-black uppercase tracking-wider text-slate-400">${word}</b><br>
+      <span class="font-bold text-slate-800" style="white-space:pre-line">${esc(text || '')}</span></p>
+    ${image ? `<img src="${esc(safeLink(image))}" alt="${word} picture" class="max-h-28 rounded-xl border border-slate-200 mt-1" loading="lazy">` : ''}`;
+
+  const cardHtml = c => `
+    <article class="bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-2" data-card="${c.id}">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+        <div>${side('Front', c.front, c.front_image)}</div>
+        <div class="rounded-xl bg-indigo-50 p-2">${side('Back', c.back, c.back_image)}</div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <p class="text-xs font-bold text-slate-500 break-words">${esc(c.mine ? 'Your card' : [c.by, c.by_class].filter(Boolean).join(' · '))}</p>
+        <div class="flex gap-2">
+          ${c.mine ? `<button type="button" class="qz-btn qz-btn-plain" data-editcard="${c.id}">${QZ.icon('pencil', 'h-3.5 w-3.5')} Edit</button>` : ''}
+          ${c.mine || canSeeAll ? `<button type="button" class="qz-btn qz-btn-plain" data-dropcard="${c.id}">${QZ.icon('eye-off', 'h-3.5 w-3.5')} Remove</button>` : ''}
+        </div>
+      </div>
+    </article>`;
+
   function sharedRows() {
     const found = sharedMatches();
-    if (!found.length) return `<div class="py-10 text-center text-sm font-bold text-slate-500">${materials.length ? 'Nothing matches.' : 'No material yet. Add the first under My material.'}</div>`;
+    const none = view === 'cards' ? (allCards ? 'No flashcards yet.' : 'You have not written a flashcard yet. Press New flashcard.') : 'No material yet. Add the first under My material.';
+    if (!found.length) return `<div class="py-10 text-center text-sm font-bold text-slate-500">${materials.length ? 'Nothing matches.' : none}</div>`;
     let group = '';
     return found.map(m => {
       const heading = tags(m) === group ? '' : `<h4 class="pt-2 text-xs font-black text-slate-600 break-words">${esc(group = tags(m))}</h4>`;
+      if (view === 'cards') return heading + cardHtml(m);
       const mayRemove = canSeeAll || String(m.teacher_id) === String(me);
       return `${heading}
         <article class="bg-white rounded-2xl border-2 border-slate-200 p-3 flex flex-col md:flex-row md:items-center gap-2">
@@ -131,7 +155,7 @@
     }).join('');
     return `
       <div class="grid grid-cols-2 md:grid-cols-4 gap-2">${selects}</div>
-      <input type="search" data-search value="${esc(pick.q || '')}" placeholder="Search title, topic or teacher" aria-label="Search material" class="${field}">
+      <input type="search" data-search value="${esc(pick.q || '')}" placeholder="Search ${view === 'cards' ? 'words, topic or writer' : 'title, topic or teacher'}" aria-label="Search" class="${field}">
       <div class="space-y-2" data-shared>${sharedRows()}</div>`;
   }
 
@@ -139,14 +163,18 @@
     const tab = (key, label) => `<button type="button" role="tab" aria-selected="${view === key}" data-view="${key}" class="qz-btn ${view === key ? 'qz-btn-primary' : 'qz-btn-plain'}">${label}</button>`;
     const empty = view === 'waiting' ? 'Nothing is waiting for you. Students send flashcards and material from their Study Zone.'
       : view === 'done' ? 'Nothing checked yet.' : 'You have not added any material yet. Upload a PDF, a short video or a YouTube link for a class.';
-    const rows = view === 'all' ? sharedHtml() : items.map(rowHtml).concat(materials.map(materialHtml)).join('');
+    const filed = view === 'all' || view === 'cards';
+    const rows = filed ? sharedHtml() : items.map(rowHtml).concat(materials.map(materialHtml)).join('');
     host.innerHTML = `
       <div class="qz-root max-w-4xl mx-auto space-y-3 pb-24" data-study>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap gap-2" role="tablist">${tab('waiting', 'Waiting')}${tab('done', 'Checked')}${tab('material', 'My material')}${tab('all', 'All material')}</div>
-          ${canSeeAll && view !== 'all' ? QZ.switchHtml('data-everyone', everyone, 'All teachers') : ''}
+          <div class="flex flex-wrap gap-2" role="tablist">${tab('waiting', 'Waiting')}${tab('done', 'Checked')}${tab('cards', 'Flashcards')}${tab('material', 'My material')}${tab('all', 'All material')}</div>
+          ${view === 'cards' ? QZ.switchHtml('data-allcards', allCards, 'All flashcards') : canSeeAll && view !== 'all' ? QZ.switchHtml('data-everyone', everyone, 'All teachers') : ''}
         </div>
-        <button type="button" class="qz-btn qz-btn-go w-full" data-add>${QZ.icon('upload', 'h-3.5 w-3.5')} Upload study material</button>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <button type="button" class="qz-btn qz-btn-go w-full" data-newcard>${QZ.icon('plus', 'h-3.5 w-3.5')} New flashcard</button>
+          <button type="button" class="qz-btn qz-btn-primary w-full" data-add>${QZ.icon('upload', 'h-3.5 w-3.5')} Upload study material</button>
+        </div>
         ${message ? `<div class="py-12 text-center text-sm font-bold text-slate-500">${message}</div>`
     : rows || `<div class="py-12 text-center text-sm font-bold text-slate-500">${empty}</div>`}
       </div>`;
@@ -160,8 +188,9 @@
     materials = [];
     render('<span class="qz-spin"></span>');
     try {
-      const filed = view === 'material' || view === 'all';
-      const data = filed ? await api('materials', view === 'all' ? { shared: true } : { everyone }) : await api('list', { view, everyone });
+      const filed = view === 'material' || view === 'all' || view === 'cards';
+      const data = view === 'cards' ? await api('cards', { shared: allCards })
+        : filed ? await api('materials', view === 'all' ? { shared: true } : { everyone }) : await api('list', { view, everyone });
       if (mine !== seq || !target.isConnected) return;
       if (filed) {
         materials = data.items;
@@ -280,11 +309,11 @@
 
   const FIELD_NAMES = { class_name: 'Class', subject: 'Subject', chapter: 'Chapter', topic: 'Topic' };
 
-  const tagFields = m => `
-    <label class="block"><span class="${label}">Title</span><input name="title" class="${field}" maxlength="160" value="${esc(m.title || '')}"></label>
+  const tagFields = (m, noTitle) => `
+    ${noTitle ? '' : `<label class="block"><span class="${label}">Title</span><input name="title" class="${field}" maxlength="160" value="${esc(m.title || '')}"></label>`}
     <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
       ${Object.entries(FIELD_NAMES).map(([key, name]) => `<label class="block"><span class="${label}">${name}</span>
-        <input name="${key}" class="${field}" maxlength="200" value="${esc(m[key] || '')}" list="study-${key}" autocomplete="off"></label>`).join('')}
+        <input name="${key}" class="${field}" maxlength="200" value="${esc(m[key] || '')}" ${key === 'subject' ? 'data-subject ' : ''}list="study-${key}" autocomplete="off"></label>`).join('')}
     </div>
     ${Object.keys(FIELD_NAMES).map((key, i) => `<datalist id="study-${key}">${[...new Set((key === 'class_name' ? lists.classes : lists.tags.map(t => t[i])))].map(v => `<option value="${esc(v)}"></option>`).join('')}</datalist>`).join('')}`;
 
@@ -351,6 +380,84 @@
     });
   }
 
+  // ── Writing a flashcard ───────────────────────────────────────────────────
+
+  function cardDialog(card, keepTags) {
+    const old = card || keepTags || {};
+    const pictures = { front_image: card?.front_image || null, back_image: card?.back_image || null };
+    const sideFields = (key, word, hint) => `
+      <div class="rounded-2xl border border-slate-200 p-2.5 space-y-2">
+        <label class="block"><span class="${label}">${word}</span>
+          <textarea name="${key}" rows="3" maxlength="${key === 'front' ? 600 : 1500}" class="${field}" placeholder="${hint}">${esc(card?.[key] || '')}</textarea></label>
+        <div data-slot="${key}_image"></div>
+      </div>`;
+    const box = QZ.modal({
+      id: 'studyCardModal',
+      title: card ? 'Edit flashcard' : 'New flashcard',
+      size: 'lg',
+      html: `
+        <form class="space-y-3" data-form>
+          ${tagFields(old, true)}
+          ${sideFields('front', 'Front', 'The question or the word')}
+          ${sideFields('back', 'Back', 'The answer or the meaning')}
+          <p class="text-xs font-bold text-slate-500">Students of this class see the card at once under Study Zone → Cards.</p>
+          <p class="text-sm font-bold text-rose-600" role="alert" data-error></p>
+        </form>`,
+      footer: `${card ? '' : '<button type="button" class="qz-btn qz-btn-plain grow md:grow-0" data-send="more">Save and add another</button>'}
+        <button type="button" class="qz-btn qz-btn-go grow md:grow-0" data-send="one">Save card</button>`,
+    });
+    const form = box.body.querySelector('[data-form]');
+    const error = form.querySelector('[data-error]');
+    let uploading = 0;
+    form.addEventListener('submit', e => e.preventDefault());
+
+    const drawPicture = key => {
+      const slot = form.querySelector(`[data-slot="${key}"]`);
+      slot.innerHTML = pictures[key]
+        ? `<div class="flex items-center gap-2"><img src="${esc(pictures[key])}" alt="" class="max-h-28 rounded-xl border border-slate-200">
+             <button type="button" class="qz-btn qz-btn-plain" data-unpicture="${key}">Remove picture</button></div>`
+        : `<label class="qz-btn qz-btn-plain cursor-pointer">${QZ.icon('image-plus', 'h-3.5 w-3.5')} Add a picture
+             <input type="file" accept="image/*" class="sr-only" data-picture="${key}"></label>`;
+      QZ.icons();
+    };
+    Object.keys(pictures).forEach(drawPicture);
+    form.addEventListener('click', e => {
+      const drop = e.target.closest('[data-unpicture]');
+      if (drop) { pictures[drop.dataset.unpicture] = null; drawPicture(drop.dataset.unpicture); }
+    });
+    form.addEventListener('change', async e => {
+      const input = e.target.closest('[data-picture]');
+      if (!input || !input.files[0]) return;
+      const key = input.dataset.picture;
+      form.querySelector(`[data-slot="${key}"]`).innerHTML = '<span class="qz-spin"></span>';
+      error.textContent = '';
+      uploading++;
+      try { pictures[key] = await QZ.uploadImage(input.files[0]); } catch (err) { error.textContent = err.message; }
+      uploading--;
+      drawPicture(key);
+    });
+
+    box.foot.addEventListener('click', e => {
+      const send = e.target.closest('[data-send]');
+      if (!send) return;
+      QZ.busy(send, async () => {
+        error.textContent = '';
+        const value = name => form.elements[name].value;
+        const tagValues = Object.fromEntries(Object.keys(FIELD_NAMES).map(k => [k, value(k)]));
+        if (uploading) { error.textContent = 'The picture is still uploading.'; return; }
+        if (Object.values(tagValues).some(v => !v.trim())) { error.textContent = 'Fill in the class, subject, chapter and topic.'; return; }
+        try {
+          await api('save_card', { id: card?.id, ...tagValues, front: value('front'), back: value('back'), ...pictures });
+        } catch (err) { error.textContent = err.message; return; }
+        box.close();
+        QZ.toast(card ? 'Card saved' : 'Card published');
+        view = 'cards';
+        await load();
+        if (send.dataset.send === 'more') cardDialog(null, tagValues);
+      });
+    });
+  }
+
   function checkMaterial(m) {
     const box = QZ.modal({
       id: 'studyMaterialModal',
@@ -387,9 +494,25 @@
     : api('materials', {}).then(d => { lists = { classes: d.classes, tags: d.tags }; }).catch(() => {}));
 
   async function onClick(e) {
-    const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry], [data-add], [data-check], [data-drop-material]');
+    const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry], [data-add], [data-check], [data-drop-material], [data-newcard], [data-editcard], [data-dropcard], [data-opened]');
     if (!t) return;
-    if (t.dataset.view) { view = t.dataset.view; load(); return; }
+    if (t.dataset.opened) { api('opened_material', { id: Number(t.dataset.opened) }).catch(() => {}); return; }   // the link still opens
+    if (t.dataset.view) { view = t.dataset.view; pick = {}; load(); return; }
+    if (t.hasAttribute('data-newcard')) { await needLists(); cardDialog(null); return; }
+    if (t.dataset.editcard) {
+      const card = materials.find(c => c.id === Number(t.dataset.editcard));
+      if (card) cardDialog(card);
+      return;
+    }
+    if (t.dataset.dropcard) {
+      if (!await QZ.confirm('Remove this flashcard from the students?')) return;
+      try {
+        await api('remove_card', { id: Number(t.dataset.dropcard) });
+        QZ.toast('Card removed');
+      } catch (err) { QZ.fail(err); }
+      load();
+      return;
+    }
     if (t.hasAttribute('data-retry')) { load(); return; }
     if (t.hasAttribute('data-add')) { await needLists(); addMaterial(); return; }
     if (t.dataset.check || t.dataset.dropMaterial) {
@@ -421,6 +544,7 @@
 
   function onChange(e) {
     if (e.target.matches('[data-everyone]')) { everyone = e.target.checked; load(); }
+    if (e.target.matches('[data-allcards]')) { allCards = e.target.checked; load(); }
     if (e.target.matches('[data-pick]')) {
       const level = LEVELS.indexOf(e.target.dataset.pick);
       pick[e.target.dataset.pick] = e.target.value;
@@ -431,7 +555,7 @@
   }
 
   QZ.study = {
-    mount(container) {
+    mount(container, start) {
       QZ.injectStyle();
       if (host !== container) {
         host = container;
@@ -444,7 +568,8 @@
           QZ.icons();
         });
       }
-      view = 'waiting';
+      view = start || 'waiting';
+      pick = {};
       load();
     },
     // The number beside the menu item (kept by app.js).

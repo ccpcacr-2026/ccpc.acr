@@ -360,6 +360,9 @@ button.qz-chip{min-height:30px}
     };
   };
 
+  // Subject lists start with the teacher's own subjects (app.js _mySubjectNames).
+  QZ.subjectOptions = values => [...new Set([...(window._mySubjectNames ? window._mySubjectNames() : []), ...values])];
+
   // Distinct values for one level, narrowed by the levels above it. Lesson
   // plans write "Class Four" where student records say "Four".
   const classKey = v => norm(v).replace(/^class\s+/, '');

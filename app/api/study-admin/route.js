@@ -185,7 +185,7 @@ async function reward(studentId, kind, ref) {
 const actions = {
   async pending_count(payload, user) {
     const [cards, materials] = await Promise.all([
-      sb('student', `submissions?teacher_id=eq.${enc(user.id)}&${WAITING}&select=id`),
+      sb('student', `submissions?teacher_id=eq.${enc(user.id)}&author_type=eq.student&${WAITING}&select=id`),
       sb('student', `materials?teacher_id=eq.${enc(user.id)}&status=eq.pending&select=id`),
     ]);
     return { count: cards.length + materials.length };
@@ -195,6 +195,7 @@ const actions = {
     const done = payload.view === 'done';
     const everyone = user.seesAll && !!payload.everyone;
     const filters = [
+      'author_type=eq.student',
       done ? 'card_status=neq.pending&question_status=neq.pending' : WAITING,
       done ? 'order=reviewed_at.desc,id.desc' : 'order=submitted_at.asc,id.asc',   // oldest waiting first
     ];
@@ -263,6 +264,69 @@ const actions = {
     }
     if (decided.card === 'approved') await reward(row.student_id, 'card_approved', row.id);
     return { item: saved };
+  },
+
+  // ── Flashcards the teachers write ─────────────────────────────────────────
+
+  // `shared`: every published card, teachers' and students'. Otherwise your own.
+  async cards(payload, user) {
+    const filters = ['card_status=eq.approved'];
+    if (payload.shared) filters.push('order=class_name.asc,subject.asc,chapter.asc,topic.asc,created_at.desc,id.desc', 'limit=1000');
+    else filters.push('author_type=eq.teacher', `student_id=eq.${enc(user.id)}`, 'order=created_at.desc,id.desc', 'limit=500');
+    const [rows, lists] = await Promise.all([
+      sb('student', `submissions?${filters.join('&')}&select=id,author_type,student_id,student_name,student_class,class_name,subject,chapter,topic,card`),
+      sb('student', 'rpc/card_form_lists', { method: 'POST', body: {} }),
+    ]);
+    const items = rows.map(r => ({
+      id: r.id, class_name: r.class_name, subject: r.subject, chapter: r.chapter, topic: r.topic, ...r.card,
+      by: r.student_name, by_class: r.author_type === 'teacher' ? '' : r.student_class,
+      mine: r.author_type === 'teacher' && r.student_id === user.id,
+      title: r.card.front, owner_name: r.student_name,
+    }));
+    return { items, classes: lists.classes, tags: lists.tags, can_see_all: user.seesAll, me: user.id };
+  },
+
+  // A new card, or a change to your own. It is published straight away.
+  async save_card(payload, user) {
+    const tags = await filedSpelling(materialTags({ ...payload, title: 'card' }));
+    delete tags.title;
+    const pictures = `${SB_URL}/storage/v1/object/public/`;
+    const picture = v => (typeof v === 'string' && v.startsWith(pictures) && v.length < 500 ? v : null);
+    const card = {
+      front: block(payload.front, 600), back: block(payload.back, 1500),
+      front_image: picture(payload.front_image), back_image: picture(payload.back_image),
+    };
+    if (!card.front && !card.front_image) throw new HttpError('Write the front of the card.');
+    if (!card.back && !card.back_image) throw new HttpError('Write the back of the card.');
+
+    if (payload.id) {
+      const row = await loadItem(payload.id, user);
+      if (row.author_type !== 'teacher' || row.student_id !== user.id || row.card_status !== 'approved') {
+        throw new HttpError('Only your own published cards can be changed.', 403);
+      }
+      return { item: await saveItem(row, { ...tags, card }) };
+    }
+    const [item] = await sb('student', 'submissions', {
+      method: 'POST',
+      body: {
+        ...tags, card, question: {}, card_status: 'approved', question_status: 'none',
+        author_type: 'teacher', student_id: user.id, student_name: user.name, teacher_id: user.id, teacher_name: user.name,
+      },
+    });
+    return { item };
+  },
+
+  // A colleague opened someone's material: the owner earns XP for it (once).
+  async opened_material(payload, user) {
+    const [m] = await sb('student', `materials?id=eq.${Number(payload.id) || 0}&status=eq.approved&select=id,owner_type,owner_id`);
+    if (m && m.owner_type === 'teacher' && m.owner_id !== user.id) {
+      await sb('student', 'material_opens?on_conflict=material_id,user_id', {
+        method: 'POST',
+        body: { material_id: m.id, user_id: user.id },
+        headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+      });
+    }
+    return {};
   },
 
   // ── Study material ────────────────────────────────────────────────────────

@@ -4,7 +4,8 @@ import { levelFor } from '../../../lib/xp-core.mjs';
 // Teacher XP. The database works the points out from the teacher's own records
 // (teacher_staff.xp_entries, last defined in migration_study_xp_admin.sql);
 // nothing here adds points except the active-time ping, which the database
-// limits to one minute a minute. Admins can change every rule's value.
+// limits to one minute a minute. Admins can change every rule's value, and the
+// goals and names of the badges (migration_study_badges.sql).
 
 export const dynamic = 'force-dynamic';
 
@@ -32,8 +33,28 @@ async function sb(path, { method = 'GET', body, schema = 'teacher_staff' } = {})
 
 const fail = (message, status = 400) => NextResponse.json({ result: 'error', message }, { status });
 const ok = data => NextResponse.json({ result: 'success', ...data });
-const ACTIONS = new Set(['ping', 'total', 'get_xp', 'leaderboard', 'winners', 'get_rules', 'save_rules']);
+const ACTIONS = new Set(['ping', 'total', 'status', 'get_xp', 'leaderboard', 'winners', 'get_rules', 'save_rules', 'get_goals', 'save_goals', 'history', 'student_groups', 'student_board']);
 const allRules = () => sb('xp_rules?select=key,audience,label,xp,daily_cap,active&order=audience.desc,sort.asc,key.asc', { schema: 'student' });
+
+const goalRows = audience => sb(`badge_goals?${audience ? `audience=eq.${audience}&` : ''}select=audience,track,title,unit,goal1,goal2,goal3,name1,name2,name3&order=audience.desc,sort.asc`, { schema: 'student' });
+
+// One measure as the badge screens use it.
+const track = (g, stats) => ({
+  key: g.track, title: g.title, unit: g.unit, value: Math.floor(Number(stats[g.track]) || 0),
+  goals: [g.goal1, g.goal2, g.goal3].map(Number), names: [g.name1, g.name2, g.name3],
+});
+
+// What an admin may save for one badge measure: three rising goals and three names.
+function goalChange(input, current) {
+  const goals = (input.goals || []).map(Number);
+  const names = (input.names || []).map(n => String(n ?? '').trim().replace(/\s+/g, ' ').slice(0, 40));
+  if (goals.length !== 3 || !goals.every(g => Number.isInteger(g) && g >= 1 && g <= 10000000) || !(goals[0] < goals[1] && goals[1] < goals[2])) {
+    return { error: `"${current.title}": give three whole numbers, each bigger than the one before.` };
+  }
+  if (names.length !== 3 || names.some(n => !n)) return { error: `"${current.title}": every star needs a name.` };
+  const next = { goal1: goals[0], goal2: goals[1], goal3: goals[2], name1: names[0], name2: names[1], name3: names[2] };
+  return { next: Object.keys(next).every(k => String(next[k]) === String(current[k])) ? null : next };
+}
 
 // What an admin may save for one rule: a value, a daily limit (blank = none) and on/off.
 function ruleChange(input, current) {
@@ -69,14 +90,38 @@ export async function POST(req) {
       await sb('rpc/xp_ping', { method: 'POST', body: { p_user: me } });
       return ok({});
     }
+    const call = (name, body) => sb(`rpc/${name}`, { method: 'POST', body, schema: 'student' });
+    const mineXp = { p_audience: 'teacher', p_user: me };
     if (action === 'total') {
-      return ok({ total: Number(await sb('rpc/xp_total', { method: 'POST', body: { p_user: me } })) || 0 });
+      // `visit`: the portal was just opened or returned to. One counts each hour.
+      if (payload?.visit && (await roles())) await call('xp_visit', mineXp);
+      // Also writes anything new into the XP history.
+      return ok({ total: Number(await call('xp_sync', mineXp)) || 0 });
+    }
+    if (action === 'history') {
+      await call('xp_sync', mineXp);
+      return ok({ rows: await call('xp_history', mineXp) });
     }
     if (action === 'get_xp') {
       const target = String((payload && payload.teacher_id) || me);
       if (target !== me && !(await roles())?.some(r => r === 'Admin' || r === 'VP')) return fail('You can only see your own XP.', 403);
       const xp = await sb('rpc/xp_summary', { method: 'POST', body: { p_user: target } });
       return ok({ ...xp, level: levelFor(xp.total, 'teacher') });
+    }
+
+    if (action === 'status') {
+      // The crown, stars and rank shown in the top corner.
+      const [goals, stats, board] = await Promise.all([
+        goalRows('teacher'),
+        sb('rpc/badge_stats', { method: 'POST', body: { p_user: me } }),
+        sb('rpc/xp_leaderboard', { method: 'POST', body: { p_user: me, p_month: false } }),
+      ]);
+      return ok({
+        total: Number(stats.xp) || 0,
+        tracks: goals.map(g => track(g, stats)),
+        rank: board.me ? { place: board.me.place, of: board.count, among: 'teachers' } : null,
+        top: board.top,
+      });
     }
 
     const mine = await roles();
@@ -87,8 +132,38 @@ export async function POST(req) {
     }
     if (action === 'winners') return ok({ months: await sb('rpc/xp_winners', { method: 'POST', body: {} }) });
 
+    // Every member of staff may see how the students rank.
+    if (action === 'student_groups') return ok({ groups: await call('xp_groups', {}) });
+    if (action === 'student_board') {
+      const scope = ['section', 'class', 'wing', 'all'].includes(payload?.scope) ? payload.scope : 'all';
+      const text = v => (v === null || v === undefined ? null : String(v).slice(0, 40));
+      const month = payload?.period === 'month';
+      const board = await call('xp_board', {
+        p_scope: scope, p_wing: text(payload?.wing), p_class: text(payload?.class_name), p_session: text(payload?.session),
+        p_section: text(payload?.section), p_month: month,
+      });
+      return ok({ scope, period: month ? 'month' : 'all', ...board });
+    }
+
     if (!mine.includes('Admin')) return fail('Only an Admin can change the XP rules.', 403);
     if (action === 'get_rules') return ok({ rules: await allRules() });
+    if (action === 'get_goals') return ok({ goals: await goalRows() });
+    if (action === 'save_goals') {
+      const current = new Map((await goalRows()).map(g => [`${g.audience}/${g.track}`, g]));
+      const changes = [];
+      for (const input of Array.isArray(payload?.goals) ? payload.goals.slice(0, 20) : []) {
+        const row = current.get(`${input?.audience}/${input?.track}`);
+        if (!row) return fail('That badge no longer exists. Reload the page.');
+        const { next, error } = goalChange(input, row);
+        if (error) return fail(error);
+        if (next) changes.push([row, next]);
+      }
+      const stamp = { edited_at: new Date().toISOString(), edited_by: me };
+      for (const [row, next] of changes) {
+        await sb(`badge_goals?audience=eq.${row.audience}&track=eq.${row.track}`, { method: 'PATCH', body: { ...next, ...stamp }, schema: 'student' });
+      }
+      return ok({ changed: changes.length, goals: await goalRows() });
+    }
 
     // save_rules: check every row first, then write only the ones that changed.
     const wanted = Array.isArray(payload?.rules) ? payload.rules.slice(0, 100) : [];
