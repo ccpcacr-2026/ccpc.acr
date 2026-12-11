@@ -24,6 +24,59 @@ export const maxDuration = 300;
 // admission-admin, duplicated rather than imported per this codebase's
 // convention.
 
+// ── Virtual columns (custom_merged_columns) for blind entry ─────────────
+// The screen calculates these with _ccpcEvalCustomCol. This must give the same
+// text, or a typed code would open another candidate's entry.
+const VIRTUAL_UNREADABLE = /^(room_name|building|room_seat)$|phone|mobile|contact/i;
+const blindCodeIndex = new Map();
+const codeKey = s => String(s ?? '').replace(/\s+/g, '').toUpperCase();
+function virtualSlice(str, mode, n, fromIdx, toIdx) {
+  const s = String(str || '');
+  if (mode === 'first') return s.slice(0, Math.max(1, n || 2));
+  if (mode === 'last') return s.slice(-Math.max(1, n || 2));
+  const start = Math.max(0, (parseInt(fromIdx, 10) || 1) - 1);
+  const end = Math.max(start + 1, parseInt(toIdx, 10) || start + 2);
+  return s.slice(start, end);
+}
+function virtualSource(header, row, { columns, combines, labels }) {
+  const plain = v => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  const combined = v => {
+    if (v === null || v === undefined || v === '') return v;
+    const rule = (combines[header] || []).find(r => Array.isArray(r.values) && r.values.some(x => String(x) === String(v)));
+    return rule ? rule.label : v;
+  };
+  if (header === 'seat_no') return plain(row.seat_no);
+  if (columns.has(header)) return plain(combined(header === 'tracking_id' ? row.tracking_id || row.token || row.external_key || '' : row[header]));
+  const extra = row.extra_fields || {};
+  const key = Object.keys(extra).find(k => {
+    const label = labels[k] || k;
+    return (columns.has(label) ? label + ' (imported field)' : label) === header;
+  });
+  return key !== undefined ? plain(combined(extra[key])) : plain(extra[header]);
+}
+function virtualValue(def, row, context) {
+  const parts = def.parts || [];
+  let out = '';
+  parts.forEach((p, i) => {
+    let val = '';
+    if (p.kind === 'text') val = p.text || '';
+    else {
+      const raw = virtualSource(p.header, row, context);
+      if (p.kind === 'cond') {
+        const part = p.slice_mode && p.slice_mode !== 'full' ? virtualSlice(raw, p.slice_mode, p.slice_n, p.slice_from, p.slice_to) : raw;
+        const norm = String(part || '').trim().toLowerCase();
+        const match = (p.rules || []).find(r => String(r.when ?? '').trim().toLowerCase() === norm);
+        if (match) val = String(match.then ?? '');
+        else if (p.fallback !== undefined && p.fallback !== '') val = String(p.fallback);
+        else if (p.keep_raw) val = part;
+      } else val = p.kind === 'slice' ? virtualSlice(raw, p.slice_mode, p.slice_n, p.slice_from, p.slice_to) : raw;
+    }
+    out += val;
+    if (i < parts.length - 1) out += p.sep !== undefined && p.sep !== null ? String(p.sep) : (def.delimiter ?? '');
+  });
+  return out;
+}
+
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
 const VORTIBD_API = 'https://vortibdliveapi.cloudcampus24.com';
@@ -1528,6 +1581,7 @@ export async function POST(req) {
   // find 'show' = that column is also what is scanned or typed.
   function _blindColumn(key) {
     if (['token', 'tracking_id', 'index_id', 'external_key', 'seat_no'].includes(key)) return key;
+    if (/^custom:[A-Za-z0-9_]+$/.test(String(key || ''))) return key;
     const extra = /^extra:([A-Za-z0-9_]+)$/.exec(String(key || ''));
     return extra ? `extra_fields->>${extra[1]}` : null;
   }
@@ -1549,11 +1603,62 @@ export async function POST(req) {
       return !option || (option.behavior === 'form' && !!option.config?.blind);
     });
   }
+  async function _virtualColumn(circularId, show) {
+    const [defs, combines, fields, sample] = await Promise.all([
+      _getAdmissionSetting('custom_merged_columns'),
+      _getAdmissionSetting('field_value_combines'),
+      _getAdmissionSetting('form_fields_json'),
+      sbAdmission(`admission_applications?circular_id=eq.${circularId}&select=*&limit=1`),
+    ]);
+    const def = (Array.isArray(defs) ? defs : []).find(d => `custom:${d.id}` === show);
+    if (!def) return { error: 'The virtual column chosen for blind entry no longer exists. Choose it again.' };
+    const headers = (def.parts || []).filter(p => p.kind !== 'text').map(p => String(p.header || ''));
+    const bad = headers.find(h => VIRTUAL_UNREADABLE.test(h));
+    if (bad) return { error: `"${def.header}" uses ${bad}, which blind entry cannot calculate.` };
+    const columns = new Set(Object.keys((Array.isArray(sample) && sample[0]) || {}).filter(k => k !== 'extra_fields'));
+    const labels = Object.fromEntries((Array.isArray(fields) ? fields : []).map(f => [f.key, f.label]));
+    const context = { columns, labels, combines: combines?.[circularId] || {} };
+    return { def, headers, columns, read: row => virtualValue(def, row, context), signature: JSON.stringify([def, context.combines, labels]) };
+  }
+  // The codes are calculated, so the database cannot search them. They are
+  // worked out for the whole circular and kept for a minute.
+  async function _virtualMatches(circularId, virtual, code) {
+    const want = codeKey(code);
+    const cacheKey = `${circularId}:${virtual.signature}`;
+    let cached = blindCodeIndex.get(cacheKey);
+    const age = cached ? Date.now() - cached.at : Infinity;
+    if (age > 60000 || (!cached.ids.has(want) && age > 5000)) {
+      const select = new Set(['id', 'tracking_id', 'token', 'external_key', 'seat_no', ...virtual.headers.filter(h => virtual.columns.has(h))]);
+      if (virtual.headers.some(h => !virtual.columns.has(h))) select.add('extra_fields');
+      const rows = await sbAdmissionAllRows(`admission_applications?select=${[...select].join(',')}&circular_id=eq.${circularId}&order=id`);
+      if (!Array.isArray(rows)) return [];
+      const ids = new Map();
+      rows.forEach(r => {
+        const key = codeKey(virtual.read(r));
+        if (!ids.has(key)) ids.set(key, []);
+        ids.get(key).push(r.id);
+      });
+      cached = { at: Date.now(), ids };
+      blindCodeIndex.set(cacheKey, cached);
+    }
+    const found = want ? cached.ids.get(want) : null;
+    if (!found) return [];
+    const rows = await sbAdmission(`admission_applications?circular_id=eq.${circularId}&id=in.(${found.slice(0, 50).join(',')})&select=*`);
+    // checked again on the current row, in case it changed since
+    return (Array.isArray(rows) ? rows : []).filter(r => codeKey(virtual.read(r)) === want);
+  }
   async function _findBlind(circularId, payload, blind) {
     const code = String(payload.code || '').trim();
     if (!code) return { error: 'Scan or type a code.' };
+    let virtual = null;
+    if (blind.show.startsWith('custom:')) {
+      virtual = await _virtualColumn(circularId, blind.show);
+      if (virtual.error) return virtual;
+    }
     let matches;
-    if (blind.find === 'show') {
+    if (blind.find === 'show' && virtual) {
+      matches = await _virtualMatches(circularId, virtual, code);
+    } else if (blind.find === 'show') {
       const rows = await sbAdmission(`admission_applications?circular_id=eq.${circularId}&${_blindColumn(blind.show)}=eq.${encodeURIComponent(code)}&select=*&limit=50`);
       matches = Array.isArray(rows) ? rows : [];
     } else {
@@ -1565,10 +1670,11 @@ export async function POST(req) {
     if (!inScope.length) return { error: 'This code is outside the selected scope.' };
     // never guess whose mark it is
     if (inScope.length > 1) return { error: `More than one candidate has the code "${code}". Lock the class or room under Scope first.` };
-    return { candidate: inScope[0] };
+    const candidate = inScope[0];
+    const shown = virtual ? virtual.read(candidate) : blind.show.startsWith('extra:') ? candidate.extra_fields?.[blind.show.slice(6)] : candidate[blind.show];
+    return { candidate, code: shown };
   }
-  function _blindView(candidate, blind, optionKey) {
-    const code = blind.show.startsWith('extra:') ? candidate.extra_fields?.[blind.show.slice(6)] : candidate[blind.show];
+  function _blindView(candidate, code, optionKey) {
     return { id: candidate.id, blind_code: String(code ?? ''), scan_values: { [optionKey]: (candidate.scan_values || {})[optionKey] } };
   }
   if (action === 'lookupCandidateByToken') {
@@ -1583,7 +1689,7 @@ export async function POST(req) {
       if (!isFullAdmin && !_scanOk(false, perms, optionKey)) return _forbidden();
       const found = await _findBlind(circularId, payload, blind);
       if (found.error) return NextResponse.json({ error: found.error });
-      return NextResponse.json({ candidate: _blindView(found.candidate, blind, optionKey) });
+      return NextResponse.json({ candidate: _blindView(found.candidate, found.code, optionKey) });
     }
     if (!isFullAdmin && await _blindOnly(circularId, perms)) return _forbidden();
     const candidate = await _resolveScanCandidate(circularId, payload);
@@ -1629,6 +1735,10 @@ export async function POST(req) {
       const config = (payload.config && typeof payload.config === 'object') ? payload.config : {};
       // a column the server cannot read would silently show names again
       if (config.blind && !_blindColumn(config.blind.show)) return NextResponse.json({ error: 'That column cannot be used for blind entry.' });
+      if (String(config.blind?.show || '').startsWith('custom:')) {
+        const virtual = await _virtualColumn(parseInt(payload.circular_id, 10), config.blind.show);
+        if (virtual.error) return NextResponse.json({ error: virtual.error });
+      }
       const res = await sbAdmission(`scan_options?id=eq.${id}`, 'PATCH', { label, config });
       if (res?.error) return NextResponse.json({ error: res.error });
       return NextResponse.json({ success: true, id });

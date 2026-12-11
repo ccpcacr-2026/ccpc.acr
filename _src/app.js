@@ -65524,15 +65524,25 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const b = opt && opt.behavior === 'form' && opt.config && opt.config.blind;
     return b && b.show ? b : null;
   }
-  function _admCandBlindValue(a, key) {
-    const v = key.startsWith('extra:') ? (a.extra_fields || {})[key.slice(6)] : a[key];
-    return String(v === null || v === undefined ? '' : v);
+  // Returns a function giving one candidate's code for the chosen column.
+  function _admCandBlindReader(key) {
+    if (key.startsWith('custom:')) {
+      const def = (_admCustomMergedCols || []).find(c => 'custom:' + c.id === key);
+      const byHeader = {};
+      if (def) _ccpcCsvColumnsFromRows(_admAllApps || [], _admCandFormFieldDefs).filter(c => !c.isCustomMerged).forEach(c => { byHeader[c.header] = c; });
+      return a => (def ? _ccpcEvalCustomCol(def, a, byHeader) : '');
+    }
+    return a => {
+      const v = key.startsWith('extra:') ? (a.extra_fields || {})[key.slice(6)] : a[key];
+      return String(v === null || v === undefined ? '' : v);
+    };
   }
   function _admCandBlindColumns() {
-    const columns = new Map([['index_id', 'Index ID'], ['token', 'Token'], ['tracking_id', 'Tracking ID'], ['external_key', 'External key'], ['seat_no', 'Seat No']]);
+    const columns = new Map((_admCustomMergedCols || []).filter(c => c && c.header).map(c => ['custom:' + c.id, c.header]));
+    [['index_id', 'Index ID'], ['token', 'Token'], ['tracking_id', 'Tracking ID'], ['external_key', 'External key'], ['seat_no', 'Seat No']].forEach(([key, label]) => columns.set(key, label));
     (_admCandFormFieldDefs || []).filter(f => !f.built_in).forEach(f => columns.set('extra:' + f.key, f.label));
     // imported columns that were never registered as form fields
-    Object.keys(((_admAllApps || [])[0] || {}).extra_fields || {}).forEach(k => { if (/^[A-Za-z0-9_]+$/.test(k) && !columns.has('extra:' + k)) columns.set('extra:' + k, k); });
+    new Set((_admAllApps || []).flatMap(a => Object.keys(a.extra_fields || {}))).forEach(k => { if (/^[A-Za-z0-9_]+$/.test(k) && !columns.has('extra:' + k)) columns.set('extra:' + k, k); });
     return [...columns];
   }
   function _admCandBlindSettingHtml(opt) {
@@ -65645,13 +65655,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const st = _admCandScanDataFilterState;
     const activeFormFieldDims = _admActiveFormFieldDims(st);
     const blind = _admCandBlind(opt);
+    const codeOf = blind && _admCandBlindReader(blind.show);
     let rows = (_admAllApps || []).filter(a =>
       // a blind option is searched by its code only, or a name would give it away
-      (!q || (blind ? _admCandBlindValue(a, blind.show) : `${a.name_english || ''} ${a.tracking_id || ''} ${a.token || ''}`).toLowerCase().includes(q)) &&
+      (!q || (blind ? codeOf(a) : `${a.name_english || ''} ${a.tracking_id || ''} ${a.token || ''}`).toLowerCase().includes(q)) &&
       _admMatchesFilterState(a, st, activeFormFieldDims)
     );
     rows = [...rows].sort((a, b) => {
-      if (sortBy === 'code_asc' && blind) return _admCandBlindValue(a, blind.show).localeCompare(_admCandBlindValue(b, blind.show), undefined, { numeric: true });
+      if (sortBy === 'code_asc' && blind) return codeOf(a).localeCompare(codeOf(b), undefined, { numeric: true });
       if (sortBy.startsWith('col:')) {
         const fieldKey = sortBy.slice(4);
         return _admCandScanDataSortValue(fieldKey, a).localeCompare(_admCandScanDataSortValue(fieldKey, b), undefined, { numeric: true });
@@ -65710,9 +65721,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       headRow.innerHTML = th(blind.label) + th('Last Scanned') + th('Value');
       const blindBody = document.getElementById('admCandScanDataBody');
       if (blindBody) {
+        const codeOf = _admCandBlindReader(blind.show);
         blindBody.innerHTML = pageRows.map(a => `
         <tr class="border-t border-slate-50">
-          <td class="px-2 py-2 font-mono font-bold whitespace-nowrap">${_escHtml(_admCandBlindValue(a, blind.show) || '—')}</td>
+          <td class="px-2 py-2 font-mono font-bold whitespace-nowrap">${_escHtml(codeOf(a) || '—')}</td>
           <td class="px-2 py-2 text-slate-400 whitespace-nowrap">${a.last_scanned_at ? _escHtml(new Date(a.last_scanned_at).toLocaleString()) : '—'}</td>
           <td class="px-2 py-2">${_escHtml(_admCandScanValueForOption(opt, (a.scan_values || {})[opt.key], (a.scan_dates || {})[opt.key]))}</td>
         </tr>`).join('') || '<tr><td colspan="3" class="px-2 py-6 text-center text-slate-400">No matches.</td></tr>';
@@ -65770,9 +65782,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const headers = blind ? [blind.label, 'Last Scanned', opt.label || 'Value']
       : ['Tracking ID', 'Name', 'Roll', 'Class', 'Version', 'Category', 'Last Scanned', ..._admCandScanDataExtraCols.map(k => _admAppFieldLabel(k)), opt.label || 'Value'];
     const csvRows = [headers];
+    const codeOf = blind && _admCandBlindReader(blind.show);
     rows.forEach(a => {
       if (blind) {
-        csvRows.push([_admCandBlindValue(a, blind.show), a.last_scanned_at ? new Date(a.last_scanned_at).toLocaleString() : '', _admCandScanValueForOption(opt, (a.scan_values || {})[opt.key], (a.scan_dates || {})[opt.key])]);
+        csvRows.push([codeOf(a), a.last_scanned_at ? new Date(a.last_scanned_at).toLocaleString() : '', _admCandScanValueForOption(opt, (a.scan_values || {})[opt.key], (a.scan_dates || {})[opt.key])]);
         return;
       }
       csvRows.push([
@@ -65817,7 +65830,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const head = blind
       ? `<th class="sl">SL</th><th>${_escHtml(blind.label)}</th><th>Last Scanned</th><th>${_escHtml(opt.label || 'Value')}</th>`
       : `<th class="sl">SL</th><th>Tracking ID</th><th>Name</th><th>Roll</th><th>Class</th><th>Version</th><th>Category</th><th>Last Scanned</th>${extraThs}<th>${_escHtml(opt.label || 'Value')}</th>`;
-    const lines = !blind ? bodyRows : rows.map((a, idx) => `<tr><td class="sl">${idx + 1}</td><td>${_escHtml(_admCandBlindValue(a, blind.show))}</td><td>${a.last_scanned_at ? _escHtml(new Date(a.last_scanned_at).toLocaleString()) : ''}</td><td>${_escHtml(_admCandScanValueForOption(opt, (a.scan_values || {})[opt.key], (a.scan_dates || {})[opt.key]))}</td></tr>`).join('');
+    const codeOf = blind && _admCandBlindReader(blind.show);
+    const lines = !blind ? bodyRows : rows.map((a, idx) => `<tr><td class="sl">${idx + 1}</td><td>${_escHtml(codeOf(a))}</td><td>${a.last_scanned_at ? _escHtml(new Date(a.last_scanned_at).toLocaleString()) : ''}</td><td>${_escHtml(_admCandScanValueForOption(opt, (a.scan_values || {})[opt.key], (a.scan_dates || {})[opt.key]))}</td></tr>`).join('');
     const body = `
       <h1 style="font-size:16px;margin:0 0 2px">${_escHtml(opt.label || 'Scan Data')}</h1>
       <p style="font-size:10px;color:#6b7280;margin:0 0 10px">${rows.length} record${rows.length > 1 ? 's' : ''} — Printed ${new Date().toLocaleString()}</p>
