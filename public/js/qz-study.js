@@ -174,19 +174,21 @@
     host.innerHTML = `
       <div class="qz-root max-w-4xl mx-auto space-y-3 pb-24" data-study>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap gap-2" role="tablist">${tab('waiting', 'Waiting')}${tab('done', 'Checked')}${tab('cards', 'Flashcards')}${tab('material', 'My material')}${tab('all', 'All material')}</div>
-          ${view === 'cards' ? QZ.switchHtml('data-allcards', allCards, 'All flashcards') : canSeeAll && view !== 'all' ? QZ.switchHtml('data-everyone', everyone, 'All teachers') : ''}
+          <div class="flex flex-wrap gap-2" role="tablist">${tab('waiting', 'Waiting')}${tab('done', 'Checked')}${tab('cards', 'Flashcards')}${tab('material', 'My material')}${tab('all', 'All material')}${tab('paths', 'Learning paths')}</div>
+          ${view === 'cards' ? QZ.switchHtml('data-allcards', allCards, 'All flashcards') : canSeeAll && view !== 'all' && view !== 'paths' ? QZ.switchHtml('data-everyone', everyone, 'All teachers') : ''}
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+        ${view === 'paths' ? '<div data-paths></div>' : `<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
           <button type="button" class="qz-btn qz-btn-go w-full" data-newcard>${QZ.icon('plus', 'h-3.5 w-3.5')} New flashcard</button>
           <button type="button" class="qz-btn qz-btn-plain w-full" data-cardimport>${QZ.icon('file-spreadsheet', 'h-3.5 w-3.5')} Flashcards from Excel</button>
           <button type="button" class="qz-btn qz-btn-plain w-full" data-cardnotebook>${QZ.icon('sparkles', 'h-3.5 w-3.5')} Flashcards from NotebookLM</button>
           <button type="button" class="qz-btn qz-btn-primary w-full" data-add>${QZ.icon('upload', 'h-3.5 w-3.5')} Upload study material</button>
         </div>
         ${message ? `<div class="py-12 text-center text-sm font-bold text-slate-500">${message}</div>`
-    : rows || `<div class="py-12 text-center text-sm font-bold text-slate-500">${empty}</div>`}
+    : rows || `<div class="py-12 text-center text-sm font-bold text-slate-500">${empty}</div>`}`}
       </div>`;
     QZ.icons();
+    // the learning paths draw and handle themselves (qz-paths.js)
+    if (view === 'paths') QZ.paths.mount(host.querySelector('[data-paths]'), api);
   }
 
   async function load() {
@@ -194,6 +196,7 @@
     const target = host;
     items = [];
     materials = [];
+    if (view === 'paths') { render(); return; }
     render('<span class="qz-spin"></span>');
     try {
       const filed = view === 'material' || view === 'all' || view === 'cards';

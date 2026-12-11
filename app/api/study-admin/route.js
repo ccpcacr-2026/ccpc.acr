@@ -378,6 +378,90 @@ const actions = {
   },
 
   // A colleague opened someone's material: the owner earns XP for it (once).
+  // ── Learning paths: material taken in a fixed order ───────────────────────
+
+  async paths(payload, user) {
+    const mine = user.seesAll && payload.everyone ? '' : `&created_by=eq.${enc(user.id)}`;
+    const rows = await sb('student', `study_paths?archived=eq.false${mine}&select=*&order=created_at.desc,id.desc&limit=200`);
+    return { items: rows, me: user.id, can_see_all: user.seesAll };
+  },
+
+  async save_path(payload, user) {
+    const title = line(payload.title, 160);
+    const className = line(payload.class_name, 60);
+    const session = line(payload.session, 30) || null;
+    if (!title) throw new HttpError('Give the path a title.');
+    if (!className) throw new HttpError('Choose the class.');
+    const asked = Array.isArray(payload.steps) ? payload.steps : [];
+    if (!asked.length) throw new HttpError('Add at least one step.');
+    if (asked.length > 40) throw new HttpError('A path can have at most 40 steps.');
+    const steps = asked.map(s => ({ material_id: Number(s?.material_id) || 0, seconds: Math.round(Number(s?.seconds) || 0) }));
+    if (steps.some(s => !s.material_id)) throw new HttpError('Choose the material of every step.');
+    if (new Set(steps.map(s => s.material_id)).size !== steps.length) throw new HttpError('The same material is in two steps.');
+    if (steps.some(s => s.seconds < 30 || s.seconds > 7200)) throw new HttpError('Each step needs between half a minute and 120 minutes.');
+    const found = await sb('student', `materials?id=in.(${steps.map(s => s.material_id).join(',')})&status=eq.approved&select=id,title,class_name,session`);
+    for (const [i, s] of steps.entries()) {
+      const m = found.find(x => Number(x.id) === s.material_id);
+      if (!m) throw new HttpError(`Step ${i + 1}: that material is no longer in the library.`);
+      if (m.class_name !== className) throw new HttpError(`Step ${i + 1}: "${m.title}" is for class ${m.class_name}.`);
+      if (m.session && m.session !== session) throw new HttpError(`Step ${i + 1}: "${m.title}" is only for session ${m.session}. Choose that session for the path.`);
+    }
+    const row = { title, class_name: className, session, steps, published: !!payload.published, updated_at: new Date().toISOString() };
+    if (payload.id) {
+      const [saved] = await sb('student', `study_paths?id=eq.${Number(payload.id) || 0}&archived=eq.false${user.seesAll ? '' : `&created_by=eq.${enc(user.id)}`}`, { method: 'PATCH', body: row });
+      if (!saved) throw new HttpError('Only your own paths can be changed.', 403);
+      return { item: saved };
+    }
+    const [saved] = await sb('student', 'study_paths', { method: 'POST', body: { ...row, created_by: user.id, created_by_name: user.name } });
+    return { item: saved };
+  },
+
+  // Taken away from the students; what they finished is kept.
+  async remove_path(payload, user) {
+    const [saved] = await sb('student', `study_paths?id=eq.${Number(payload.id) || 0}${user.seesAll ? '' : `&created_by=eq.${enc(user.id)}`}`, {
+      method: 'PATCH', body: { archived: true, published: false, updated_at: new Date().toISOString() },
+    });
+    if (!saved) throw new HttpError('Only your own paths can be removed.', 403);
+    return { item: saved };
+  },
+
+  // How far each student of the class has got.
+  async path_progress(payload, user) {
+    const [path] = await sb('student', `study_paths?id=eq.${Number(payload.id) || 0}&select=*`);
+    if (!path || (!user.seesAll && path.created_by !== user.id)) throw new HttpError('Only your own paths can be opened.', 403);
+    const every = async query => {
+      const out = [];
+      for (let from = 0; ; from += 1000) {
+        const rows = await sb('student', query, { headers: { 'Range-Unit': 'items', Range: `${from}-${from + 999}` } });
+        out.push(...rows);
+        if (rows.length < 1000) return out;
+      }
+    };
+    const ids = (path.steps || []).map(s => Number(s.material_id));
+    const list = ids.join(',') || '0';
+    const [materials, students, done, progress] = await Promise.all([
+      sb('student', `materials?id=in.(${list})&select=id,title,status`),
+      every(`students_data?class=eq.${enc(path.class_name)}${path.session ? `&session=eq.${enc(path.session)}` : ''}&select=student_id,student_name,section,roll&order=id.asc`),
+      every(`study_step_done?path_id=eq.${path.id}&select=student_id,material_id,done_at&order=student_id.asc,material_id.asc`),
+      every(`study_progress?item=in.(${(ids.length ? ids : [0]).map(i => `"m:${i}"`).join(',')})&select=student_id,item,seconds&order=student_id.asc,item.asc`),
+    ]);
+    const steps = (path.steps || []).map(s => {
+      const m = materials.find(x => Number(x.id) === Number(s.material_id));
+      return { material_id: Number(s.material_id), need: s.seconds, title: m?.title || 'Removed material', gone: m?.status !== 'approved' };
+    }).filter(s => !s.gone);
+    const spent = new Map(progress.map(p => [`${p.student_id}|${p.item}`, p.seconds]));
+    const finished = new Map(done.map(d => [`${d.student_id}|${d.material_id}`, d.done_at]));
+    const rows = students.map(st => {
+      const each = steps.map(s => ({
+        done: finished.get(`${st.student_id}|${s.material_id}`) || null,
+        seconds: spent.get(`${st.student_id}|m:${s.material_id}`) || 0,
+      }));
+      return { student_id: st.student_id, name: st.student_name, section: st.section, roll: st.roll, steps: each };
+    });
+    rows.sort((a, b) => String(a.section).localeCompare(String(b.section)) || Number(a.roll) - Number(b.roll));
+    return { path: { id: path.id, title: path.title, class_name: path.class_name, session: path.session }, steps, students: rows };
+  },
+
   async opened_material(payload, user) {
     const [m] = await sb('student', `materials?id=eq.${Number(payload.id) || 0}&status=eq.approved&select=id,owner_type,owner_id`);
     if (m && m.owner_type === 'teacher' && m.owner_id !== user.id) {
