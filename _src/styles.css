@@ -1691,3 +1691,14 @@ button { user-select: none; }
   outline: none !important;
   box-shadow: none !important;
 }
+
+/* Page title: a bright icon chip and coloured lettering. */
+#content-header-icon {
+  box-sizing: content-box; padding: 5px; border-radius: 9px; color: #fff !important;
+  background: linear-gradient(135deg, #f59e0b, #ec4899 55%, #7c3aed); box-shadow: 0 3px 10px rgba(124, 58, 237, .35);
+}
+#content-header-title {
+  font-size: 12px !important; font-weight: 900; color: transparent !important;
+  background: linear-gradient(90deg, #db2777, #7c3aed 55%, #2563eb); -webkit-background-clip: text; background-clip: text;
+}
+@media (min-width: 768px) { #content-header-title { font-size: 15px !important; } }

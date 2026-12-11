@@ -46,7 +46,7 @@
     S.host.innerHTML = '';
     S.host.appendChild(S.root);
     S.root.innerHTML = `
-      <div class="qz-hero qz-font p-5 md:p-7 mb-4" style="--t1:#0B3D91;--t2:#1E88E5">
+      <div class="qz-hero qz-font p-5 md:p-7 mb-4" style="--t1:#4F46E5;--t2:#C026D3;--t3:#EA580C">
         <span class="qz-shape" style="right:6%;top:-22px" aria-hidden="true">★</span>
         <span class="qz-shape" style="right:22%;bottom:-34px" aria-hidden="true">▲</span>
         <span class="qz-shape" style="right:40%;top:-30px" aria-hidden="true">●</span>

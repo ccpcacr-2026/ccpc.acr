@@ -98,8 +98,10 @@ const PRIVILEGED_ROLES = ['HR', 'VP', 'Admin', 'Principal', 'Cord'];
 // saveColleagueCareer, which also hard-blocks self-edits server-side.
 const CAREER_EDIT_ROLES = ['HR', 'VP', 'Principal', 'Cord', 'Admin'];
 const CAREER_FIELDS = ['institution_law_breaking', 'civil_law_breaking'];
-const DIARY_ENTRY_TYPES = ['discipline', 'compliment', 'wish', 'homework'];
-const DIARY_LABELS = { discipline: 'Discipline Report', compliment: 'Compliment / Good Report', wish: 'Wish / Greeting', homework: 'Homework / To-do' };
+// 'counselling' is a staff-only record: the student and guardian are never
+// notified and never see it (ccpc-students filters it out too).
+const DIARY_ENTRY_TYPES = ['discipline', 'compliment', 'wish', 'homework', 'counselling'];
+const DIARY_LABELS = { discipline: 'Discipline Report', compliment: 'Compliment / Good Report', wish: 'Wish / Greeting', homework: 'Homework / To-do', counselling: 'Counselling' };
 
 // Field Category row_filter check (student.field_access_grants.row_filter,
 // { column: [values] }, AND across columns, IN within each) — local copy
@@ -2684,12 +2686,14 @@ const handlers = {
       student_ids: Array.isArray(a.student_ids) ? a.student_ids.map(String) : [],
     };
     if (audience.mode === 'students' && !audience.student_ids.length) return { result: 'error', message: 'Pick at least one student.' };
+    const isCounselling = entryType === 'counselling';
+    if (isCounselling && audience.mode !== 'students') return { result: 'error', message: 'Counselling is recorded for named students. Pick the student(s).' };
     // Case type: 'notify' (today's existing behavior, default) vs
     // 'committee' (routes into a committee's untriaged queue). A committee
     // case must target exactly one student — every part of this feature
     // (QR scan, triage, referral) is framed around a single student; a
     // whole-class committee referral has no clear handler/triage meaning.
-    const caseType = p.case_type === 'committee' ? 'committee' : 'notify';
+    const caseType = p.case_type === 'committee' && !isCounselling ? 'committee' : 'notify';
     let committeeId = null;
     if (caseType === 'committee') {
       if (audience.mode !== 'students' || audience.student_ids.length !== 1) {
@@ -2731,7 +2735,7 @@ const handlers = {
     }
     const label = DIARY_LABELS[entryType];
     const preview = message.length > 100 ? message.slice(0, 100) + '…' : message;
-    if (targetStudentIds.length) {
+    if (targetStudentIds.length && !isCounselling) {
       _forumNotify(targetStudentIds.map(id => 'student:' + id), {
         type: caseType === 'committee' ? 'diary_case_committee' : 'diary_entry',
         title: `${label} — ${audience.class}${audience.section ? '/' + audience.section : ''}`,
@@ -2944,7 +2948,14 @@ const handlers = {
     const entryIds = (Array.isArray(links) ? links : []).map(l => l.diary_entry_id);
     if (!entryIds.length) return { result: 'success', entries: [] };
     const rows = await supabaseRequest(`student_diary_entries?id=in.(${entryIds.join(',')})&select=*&order=created_at.desc`);
-    const list = Array.isArray(rows) ? rows : [];
+    let list = Array.isArray(rows) ? rows : [];
+    // Counselling records: only the counsellor, the student's class teacher and
+    // Admin / VP / Cord.
+    if (list.some(r => r.entry_type === 'counselling') && !(await _isForumModerator(callerId))) {
+      const allowed = await Promise.all(list.map(async r => r.entry_type !== 'counselling'
+        || r.teacher_id === callerId || _isDiaryEntryClassTeacherOf(callerId, r.id)));
+      list = list.filter((r, i) => allowed[i]);
+    }
     if (!list.length) return { result: 'success', entries: [] };
     const teacherIds = [...new Set(list.map(r => r.teacher_id).filter(Boolean))];
     const committeeIds = [...new Set(list.map(r => r.committee_id).filter(Boolean))];
@@ -3441,7 +3452,7 @@ const handlers = {
     if (!diaryEntryId) return { result: 'error', message: 'Missing entry id.' };
     const message = String(p.message || '').trim();
     if (!message) return { result: 'error', message: 'Write a message first.' };
-    const entryRows = await supabaseRequest(`student_diary_entries?id=eq.${encodeURIComponent(diaryEntryId)}&select=teacher_id,current_handler_id`);
+    const entryRows = await supabaseRequest(`student_diary_entries?id=eq.${encodeURIComponent(diaryEntryId)}&select=teacher_id,current_handler_id,entry_type`);
     const entry = Array.isArray(entryRows) && entryRows[0];
     if (!entry) return { result: 'error', message: 'Entry not found.' };
     const created = await supabaseRequest('diary_entry_replies', 'post', {
@@ -3451,7 +3462,7 @@ const handlers = {
     const links = await supabaseRequest(`diary_entry_students?diary_entry_id=eq.${encodeURIComponent(diaryEntryId)}&select=student_id`);
     const studentIds = (Array.isArray(links) ? links : []).map(l => l.student_id);
     const preview = message.length > 100 ? message.slice(0, 100) + '…' : message;
-    if (studentIds.length) {
+    if (studentIds.length && entry.entry_type !== 'counselling') {
       _forumNotify(studentIds.map(id => 'student:' + id), {
         type: 'diary_reply', title: 'The school replied to a diary entry',
         message: preview, data: { diary_entry_id: diaryEntryId },
@@ -6112,7 +6123,7 @@ export async function GET(req) {
   }
   try {
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const rows = await supabaseRequest(`student_diary_entries?due_date=eq.${tomorrow}&select=*`);
+    const rows = await supabaseRequest(`student_diary_entries?due_date=eq.${tomorrow}&entry_type=neq.counselling&select=*`);
     if (!Array.isArray(rows)) return NextResponse.json({ result: 'error', message: rows?.error || 'Query failed' }, { status: 500 });
 
     const entriesByStudent = new Map();

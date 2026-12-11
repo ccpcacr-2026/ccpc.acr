@@ -2,15 +2,16 @@ import { NextResponse } from 'next/server';
 import { levelFor } from '../../../lib/xp-core.mjs';
 
 // Teacher XP. The database works the points out from the teacher's own records
-// (teacher_staff.xp_entries in migration_study_xp.sql); nothing here adds points
-// except the active-time ping, which the database limits to one minute a minute.
+// (teacher_staff.xp_entries, last defined in migration_study_xp_admin.sql);
+// nothing here adds points except the active-time ping, which the database
+// limits to one minute a minute. Admins can change every rule's value.
 
 export const dynamic = 'force-dynamic';
 
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
 
-async function sb(path, { method = 'GET', body } = {}) {
+async function sb(path, { method = 'GET', body, schema = 'teacher_staff' } = {}) {
   const res = await fetch(`${SB_URL}/rest/v1/${path}`, {
     method,
     cache: 'no-store',
@@ -18,8 +19,9 @@ async function sb(path, { method = 'GET', body } = {}) {
       apikey: SB_KEY,
       Authorization: `Bearer ${SB_KEY}`,
       'Content-Type': 'application/json',
-      'Accept-Profile': 'teacher_staff',
-      'Content-Profile': 'teacher_staff',
+      'Accept-Profile': schema,
+      'Content-Profile': schema,
+      ...(method === 'PATCH' ? { Prefer: 'return=representation' } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
@@ -29,6 +31,25 @@ async function sb(path, { method = 'GET', body } = {}) {
 }
 
 const fail = (message, status = 400) => NextResponse.json({ result: 'error', message }, { status });
+const ok = data => NextResponse.json({ result: 'success', ...data });
+const ACTIONS = new Set(['ping', 'total', 'get_xp', 'leaderboard', 'winners', 'get_rules', 'save_rules']);
+const allRules = () => sb('xp_rules?select=key,audience,label,xp,daily_cap,active&order=audience.desc,sort.asc,key.asc', { schema: 'student' });
+
+// What an admin may save for one rule: a value, a daily limit (blank = none) and on/off.
+function ruleChange(input, current) {
+  const xp = Number(input.xp);
+  const blank = input.daily_cap === null || input.daily_cap === undefined || String(input.daily_cap).trim() === '';
+  const cap = blank ? null : Number(input.daily_cap);
+  if (String(input.xp).trim() === '' || !Number.isFinite(xp) || Math.abs(xp) > 1000 || !Number.isInteger(xp)) {
+    return { error: `"${current.label}": XP must be a whole number from -1000 to 1000.` };
+  }
+  if (cap !== null && (!Number.isInteger(cap) || cap < 0 || cap > 100000)) {
+    return { error: `"${current.label}": the daily limit must be a whole number, or left blank.` };
+  }
+  const next = { xp, daily_cap: cap, active: !!input.active };
+  const same = Number(current.xp) === next.xp && (current.daily_cap === null ? null : Number(current.daily_cap)) === next.daily_cap && current.active === next.active;
+  return { next: same ? null : next };
+}
 
 // Same trust model as the rest of this app's admin routes: the client sends
 // user_id and the roles are read from the database.
@@ -36,21 +57,55 @@ export async function POST(req) {
   let body;
   try { body = await req.json(); } catch { return fail('Bad request.'); }
   const { action, payload = {}, user_id } = body || {};
-  if (action !== 'ping' && action !== 'get_xp') return fail('Unknown action.');
+  if (!ACTIONS.has(action)) return fail('Unknown action.');
   if (!user_id) return fail('Please sign in again.', 401);
+  const me = String(user_id);
+  const roles = async () => {
+    const [row] = await sb(`app_users?user_id=eq.${encodeURIComponent(me)}&select=role`);
+    return row ? String(row.role || '').split(',').map(r => r.trim()) : null;
+  };
   try {
     if (action === 'ping') {
-      await sb('rpc/xp_ping', { method: 'POST', body: { p_user: String(user_id) } });
-      return NextResponse.json({ result: 'success' });
+      await sb('rpc/xp_ping', { method: 'POST', body: { p_user: me } });
+      return ok({});
     }
-    const target = String(payload.teacher_id || user_id);
-    if (target !== String(user_id)) {
-      const [viewer] = await sb(`app_users?user_id=eq.${encodeURIComponent(user_id)}&select=role`);
-      const roles = String(viewer?.role || '').split(',').map(r => r.trim());
-      if (!roles.some(r => r === 'Admin' || r === 'VP')) return fail('You can only see your own XP.', 403);
+    if (action === 'total') {
+      return ok({ total: Number(await sb('rpc/xp_total', { method: 'POST', body: { p_user: me } })) || 0 });
     }
-    const xp = await sb('rpc/xp_summary', { method: 'POST', body: { p_user: target } });
-    return NextResponse.json({ result: 'success', ...xp, level: levelFor(xp.total, 'teacher') });
+    if (action === 'get_xp') {
+      const target = String((payload && payload.teacher_id) || me);
+      if (target !== me && !(await roles())?.some(r => r === 'Admin' || r === 'VP')) return fail('You can only see your own XP.', 403);
+      const xp = await sb('rpc/xp_summary', { method: 'POST', body: { p_user: target } });
+      return ok({ ...xp, level: levelFor(xp.total, 'teacher') });
+    }
+
+    const mine = await roles();
+    if (!mine) return fail('Please sign in again.', 401);
+    if (action === 'leaderboard') {
+      const month = payload?.period === 'month';
+      return ok({ period: month ? 'month' : 'all', ...(await sb('rpc/xp_leaderboard', { method: 'POST', body: { p_user: me, p_month: month } })) });
+    }
+    if (action === 'winners') return ok({ months: await sb('rpc/xp_winners', { method: 'POST', body: {} }) });
+
+    if (!mine.includes('Admin')) return fail('Only an Admin can change the XP rules.', 403);
+    if (action === 'get_rules') return ok({ rules: await allRules() });
+
+    // save_rules: check every row first, then write only the ones that changed.
+    const wanted = Array.isArray(payload?.rules) ? payload.rules.slice(0, 100) : [];
+    const current = new Map((await allRules()).map(r => [r.key, r]));
+    const changes = [];
+    for (const input of wanted) {
+      const rule = current.get(String(input?.key));
+      if (!rule) return fail('That XP rule no longer exists. Reload the page.');
+      const { next, error } = ruleChange(input, rule);
+      if (error) return fail(error);
+      if (next) changes.push([rule.key, next]);
+    }
+    const edited = { edited_at: new Date().toISOString(), edited_by: me };
+    for (const [key, next] of changes) {
+      await sb(`xp_rules?key=eq.${encodeURIComponent(key)}`, { method: 'PATCH', body: { ...next, ...edited }, schema: 'student' });
+    }
+    return ok({ changed: changes.length, rules: await allRules() });
   } catch (e) {
     console.error('xp', action, e);
     return fail('XP is not available right now.', 500);

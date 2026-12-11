@@ -639,6 +639,8 @@ let allStaffCache = [];
     question_bank: () => loadQuestionBankView(),
     quizzes:       () => loadQuizzesView(),
     study_reviews: () => loadStudentReviewsView(),
+    xp_board:      () => loadXpBoardView(),
+    xp_settings:   () => loadXpSettingsView(),
     forum:         () => loadForumView(),
     student_message_history: () => loadStudentMessageHistoryView(),
     textbooks:     () => loadTextbooksView(),
@@ -1998,7 +2000,46 @@ let allStaffCache = [];
   }
 
   // ── XP ───────────────────────────────────────────────────────────────────
+  // The pages are in public/js/qz-xp.js; the badge in the top bar is
+  // public/js/xp-counter.js + xp-teacher.js (loaded by app.html).
   let _xpScriptPromise = null;
+  function _ensureXpAssets() {
+    if (!_xpScriptPromise) {
+      const appScript = document.querySelector('script[src^="/app.js"]');
+      const version = (appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now();
+      _xpScriptPromise = new Promise((resolve, reject) => {
+        const sc = document.createElement('script');
+        sc.src = '/js/qz-xp.js?v=' + version;
+        sc.onload = resolve;
+        sc.onerror = () => { sc.remove(); _xpScriptPromise = null; reject(new Error('Could not load the XP page — check your connection and retry.')); };
+        document.head.appendChild(sc);
+      });
+    }
+    return _xpScriptPromise;
+  }
+
+  function _openXpPage(key, navId, title, icon, mount) {
+    if (!_hasModuleAccess(key)) { showToast('Not available in current role', 'error'); return; }
+    _setViewHash(key);
+    setActiveNavLink(navId);
+    setContentHeader(title, icon);
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    container.innerHTML = '<div class="py-16 text-center text-xs font-black uppercase tracking-widest text-slate-400">Loading…</div>';
+    const placeholder = container.firstElementChild;
+    _ensureXpAssets()
+      .then(() => { if (placeholder.isConnected) mount(container); })
+      .catch(err => { if (placeholder.isConnected) container.innerHTML = '<div class="py-16 text-center text-sm font-bold text-red-600">' + _escHtml(err.message) + '</div>'; });
+  }
+
+  function loadXpBoardView() {
+    _openXpPage('xp_board', 'nav-xp-board', 'XP & Leaderboard', 'trophy', c => window.CCPCTeacherXp.board(c));
+  }
+
+  function loadXpSettingsView() {
+    _openXpPage('xp_settings', 'nav-xp-settings', 'XP Settings', 'sliders-horizontal', c => window.CCPCTeacherXp.settings(c));
+  }
+
   function _xpShowOnProfile(teacherId) {
     const root = document.getElementById('profileRoot');
     const me = window.APP_USER && window.APP_USER.user_id;
@@ -2012,18 +2053,7 @@ let allStaffCache = [];
       box.className = 'mb-5';
       root.insertBefore(box, root.firstChild);
     }
-    if (!_xpScriptPromise) {
-      const appScript = document.querySelector('script[src^="/app.js"]');
-      const version = (appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now();
-      _xpScriptPromise = new Promise((resolve, reject) => {
-        const sc = document.createElement('script');
-        sc.src = '/js/qz-xp.js?v=' + version;
-        sc.onload = resolve;
-        sc.onerror = () => { sc.remove(); _xpScriptPromise = null; reject(new Error('XP script failed to load')); };
-        document.head.appendChild(sc);
-      });
-    }
-    _xpScriptPromise.then(() => window.CCPCTeacherXp.mount(box, teacherId)).catch(e => { console.error(e); box.remove(); });
+    _ensureXpAssets().then(() => window.CCPCTeacherXp.mount(box, teacherId)).catch(e => { console.error(e); box.remove(); });
   }
 
   // Active time: one ping a minute, only while the tab is in front, focused and
@@ -7571,6 +7601,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'compliment', label: 'Compliment', emoji: '🌟', grad: 'from-amber-400 to-orange-500' },
     { key: 'wish', label: 'Wish', emoji: '🎉', grad: 'from-fuchsia-500 to-purple-600' },
     { key: 'homework', label: 'Homework / To-do', emoji: '📚', grad: 'from-blue-500 to-indigo-600' },
+    { key: 'counselling', label: 'Counselling', emoji: '🤝', grad: 'from-teal-500 to-emerald-600' },
   ];
   let _diaryScope = 'mine'; // 'mine' | 'oversight' | 'my_cases' | 'committees'
   let _diaryEntries = [];
@@ -7670,6 +7701,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     });
     const hwFields = document.getElementById('diaryHomeworkFields');
     if (hwFields) hwFields.classList.toggle('hidden', key !== 'homework');
+    // Counselling is private and always about named students.
+    const oldNote = document.getElementById('diaryCounselNote');
+    if (oldNote) oldNote.remove();
+    const typeBtn = document.getElementById('diaryTypeBtn-counselling');
+    if (key === 'counselling' && typeBtn) {
+      typeBtn.parentElement.insertAdjacentHTML('afterend', '<p id="diaryCounselNote" class="mb-3 p-2.5 rounded-xl bg-teal-50 border border-teal-200 text-[11px] font-bold text-teal-800">Staff only: the student and guardian are not notified and cannot see this. Pick the student(s) counselled.</p>');
+      if (!_diaryComposerFromScan && _diaryAudience && _diaryAudience.mode !== 'students') _diaryAudienceSetMode('students');
+    }
+    _diaryUpdateCaseTypeAvailability();
   }
 
   // "Next Weekday" writes its computed date straight into the same
@@ -7765,7 +7805,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const row = document.getElementById('diaryCaseTypeRow');
     if (!row) return;
     const a = _diaryAudience;
-    const eligible = a && a.mode === 'students' && a.student_ids.length === 1;
+    const eligible = a && a.mode === 'students' && a.student_ids.length === 1 && _diaryComposerType !== 'counselling';
     row.classList.toggle('hidden', !eligible);
     if (!eligible) { _diarySelectCaseType('notify'); return; }
     if (!_diaryCommitteesCache) _diaryLoadCommitteesForComposer();
@@ -7842,6 +7882,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!message) { showToast('Write a message first', 'error'); return; }
     if (!_diaryAudience || !_diaryAudience.class) { showToast('Pick a Class this entry is for', 'error'); return; }
     if (_diaryAudience.mode === 'students' && !_diaryAudience.student_ids.length) { showToast('Pick at least one student', 'error'); return; }
+    if (_diaryComposerType === 'counselling' && _diaryAudience.mode !== 'students') { showToast('Pick the student(s) counselled', 'error'); return; }
     let committeeId = null;
     if (_diaryCaseType === 'committee') {
       if (_diaryAudience.mode !== 'students' || _diaryAudience.student_ids.length !== 1) { showToast('A Committee case must target exactly one student', 'error'); return; }
@@ -67364,7 +67405,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'lesson_plan',      label: 'My Lesson Plan',     navId: 'nav-lesson-plan' },
     { key: 'question_bank',    label: 'Question Bank',      navId: 'nav-question-bank' },
     { key: 'quizzes',          label: 'Quizzes',            navId: 'nav-quizzes' },
-    { key: 'study_reviews',    label: 'Study & Reviews',    navId: 'nav-study-reviews' },
+    { key: 'study_reviews',    label: 'Study Material',     navId: 'nav-study-reviews' },
+    { key: 'xp_board',         label: 'XP & Leaderboard',   navId: 'nav-xp-board' },
+    { key: 'xp_settings',      label: 'XP Settings',        navId: 'nav-xp-settings' },
     { key: 'forum',            label: 'Forum',              navId: 'nav-forum' },
     { key: 'student_message_history', label: 'Message History', navId: 'nav-student-message-history' },
     { key: 'textbooks',        label: 'NCTB Books',         navId: 'nav-textbooks' },
@@ -67424,6 +67467,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     question_bank: ['Teacher','Class Teacher','VP','Cord','Principal'],
     quizzes:       ['Teacher','Class Teacher','VP','Cord','Principal'],
     study_reviews: ['Teacher','Class Teacher','VP','Cord','Principal'],
+    xp_board:      ALL_ROLES,
+    xp_settings:   ['Admin'],
     forum:         ALL_ROLES,
     student_message_history: ['Admin','VP','Cord','Principal','Teacher'],
     textbooks:     ALL_ROLES,

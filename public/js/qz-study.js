@@ -23,6 +23,8 @@
   let materials = [];     // sent by students (Waiting, Checked) or my own (Material)
   let lists = { classes: [], tags: [] };
   let canSeeAll = false;
+  let me = '';
+  let pick = {};          // All material: chosen class, subject, chapter, topic and search words
   let seq = 0;
 
   async function api(action, payload) {
@@ -90,18 +92,61 @@
       </article>`;
   }
 
+  // ── All material, filed by class, subject, chapter and topic ─────────────
+
+  const LEVELS = ['class_name', 'subject', 'chapter', 'topic'];
+  const LEVEL_ALL = ['All classes', 'All subjects', 'All chapters', 'All topics'];
+
+  function sharedMatches() {
+    const words = (pick.q || '').trim().toLowerCase();
+    return materials.filter(m => LEVELS.every(k => !pick[k] || m[k] === pick[k])
+      && (!words || [m.title, m.owner_name, ...LEVELS.map(k => m[k])].join(' ').toLowerCase().includes(words)));
+  }
+
+  function sharedRows() {
+    const found = sharedMatches();
+    if (!found.length) return `<div class="py-10 text-center text-sm font-bold text-slate-500">${materials.length ? 'Nothing matches.' : 'No material yet. Add the first under My material.'}</div>`;
+    let group = '';
+    return found.map(m => {
+      const heading = tags(m) === group ? '' : `<h4 class="pt-2 text-xs font-black text-slate-600 break-words">${esc(group = tags(m))}</h4>`;
+      const mayRemove = canSeeAll || String(m.teacher_id) === String(me);
+      return `${heading}
+        <article class="bg-white rounded-2xl border-2 border-slate-200 p-3 flex flex-col md:flex-row md:items-center gap-2">
+          <div class="min-w-0 grow">
+            <p class="font-black text-slate-800 text-sm break-words">${esc(m.title)}</p>
+            <p class="text-xs font-bold text-slate-500 break-words">${kindName[m.kind]} · ${esc(m.owner_name)}${m.owner_type === 'student' ? ` · ${esc(m.owner_class)}` : ''}</p>
+          </div>
+          <div class="flex gap-2 md:shrink-0">${openLink(m)}
+            ${mayRemove ? `<button type="button" class="qz-btn qz-btn-plain" data-drop-material="${m.id}">${QZ.icon('eye-off', 'h-3.5 w-3.5')} Remove</button>` : ''}
+          </div>
+        </article>`;
+    }).join('');
+  }
+
+  function sharedHtml() {
+    const selects = LEVELS.map((key, i) => {
+      const pool = materials.filter(m => LEVELS.slice(0, i).every(k => !pick[k] || m[k] === pick[k]));
+      const values = [...new Set(pool.map(m => m[key]))].sort((a, b) => a.localeCompare(b));
+      return `<select data-pick="${key}" aria-label="${FIELD_NAMES[key]}" class="${field}"><option value="">${LEVEL_ALL[i]}</option>${values.map(v => `<option value="${esc(v)}" ${pick[key] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`;
+    }).join('');
+    return `
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-2">${selects}</div>
+      <input type="search" data-search value="${esc(pick.q || '')}" placeholder="Search title, topic or teacher" aria-label="Search material" class="${field}">
+      <div class="space-y-2" data-shared>${sharedRows()}</div>`;
+  }
+
   function render(message) {
     const tab = (key, label) => `<button type="button" role="tab" aria-selected="${view === key}" data-view="${key}" class="qz-btn ${view === key ? 'qz-btn-primary' : 'qz-btn-plain'}">${label}</button>`;
     const empty = view === 'waiting' ? 'Nothing is waiting for you. Students send flashcards and material from their Study Zone.'
-      : view === 'done' ? 'Nothing checked yet.' : 'You have not added any material yet. Add a PDF, a short video or a YouTube link for a class.';
-    const rows = items.map(rowHtml).concat(materials.map(materialHtml)).join('');
+      : view === 'done' ? 'Nothing checked yet.' : 'You have not added any material yet. Upload a PDF, a short video or a YouTube link for a class.';
+    const rows = view === 'all' ? sharedHtml() : items.map(rowHtml).concat(materials.map(materialHtml)).join('');
     host.innerHTML = `
       <div class="qz-root max-w-4xl mx-auto space-y-3 pb-24" data-study>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap gap-2" role="tablist">${tab('waiting', 'Waiting')}${tab('done', 'Checked')}${tab('material', 'My material')}</div>
-          ${canSeeAll ? QZ.switchHtml('data-everyone', everyone, 'All teachers') : ''}
+          <div class="flex flex-wrap gap-2" role="tablist">${tab('waiting', 'Waiting')}${tab('done', 'Checked')}${tab('material', 'My material')}${tab('all', 'All material')}</div>
+          ${canSeeAll && view !== 'all' ? QZ.switchHtml('data-everyone', everyone, 'All teachers') : ''}
         </div>
-        ${view === 'material' && !message ? `<button type="button" class="qz-btn qz-btn-go w-full" data-add>${QZ.icon('upload', 'h-3.5 w-3.5')} Add material</button>` : ''}
+        <button type="button" class="qz-btn qz-btn-go w-full" data-add>${QZ.icon('upload', 'h-3.5 w-3.5')} Upload study material</button>
         ${message ? `<div class="py-12 text-center text-sm font-bold text-slate-500">${message}</div>`
     : rows || `<div class="py-12 text-center text-sm font-bold text-slate-500">${empty}</div>`}
       </div>`;
@@ -115,10 +160,12 @@
     materials = [];
     render('<span class="qz-spin"></span>');
     try {
-      const data = view === 'material' ? await api('materials', { everyone }) : await api('list', { view, everyone });
+      const filed = view === 'material' || view === 'all';
+      const data = filed ? await api('materials', view === 'all' ? { shared: true } : { everyone }) : await api('list', { view, everyone });
       if (mine !== seq || !target.isConnected) return;
-      if (view === 'material') {
+      if (filed) {
         materials = data.items;
+        me = data.me;
         lists = { classes: data.classes, tags: data.tags };
       } else {
         items = data.items;
@@ -294,6 +341,7 @@
         await api('add_material', payload);
         box.close();
         QZ.toast('Added to the library');
+        view = 'material';
         load();
       } catch (err) {
         error.textContent = err.message;
@@ -334,17 +382,21 @@
     })));
   }
 
+  // The class, subject, chapter and topic suggestions for the dialogs.
+  const needLists = () => (lists.classes.length ? Promise.resolve()
+    : api('materials', {}).then(d => { lists = { classes: d.classes, tags: d.tags }; }).catch(() => {}));
+
   async function onClick(e) {
     const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry], [data-add], [data-check], [data-drop-material]');
     if (!t) return;
     if (t.dataset.view) { view = t.dataset.view; load(); return; }
     if (t.hasAttribute('data-retry')) { load(); return; }
-    if (t.hasAttribute('data-add')) { addMaterial(); return; }
+    if (t.hasAttribute('data-add')) { await needLists(); addMaterial(); return; }
     if (t.dataset.check || t.dataset.dropMaterial) {
       const m = materials.find(x => x.id === Number(t.dataset.check || t.dataset.dropMaterial));
       if (!m) return;
       if (t.dataset.check) {
-        if (!lists.classes.length) await api('materials', {}).then(d => { lists = { classes: d.classes, tags: d.tags }; }).catch(() => {});
+        await needLists();
         checkMaterial(m);
         return;
       }
@@ -369,6 +421,13 @@
 
   function onChange(e) {
     if (e.target.matches('[data-everyone]')) { everyone = e.target.checked; load(); }
+    if (e.target.matches('[data-pick]')) {
+      const level = LEVELS.indexOf(e.target.dataset.pick);
+      pick[e.target.dataset.pick] = e.target.value;
+      LEVELS.slice(level + 1).forEach(k => { pick[k] = ''; });   // narrower choices start again
+      render();
+      host.querySelector(`[data-pick="${LEVELS[level]}"]`)?.focus();
+    }
   }
 
   QZ.study = {
@@ -378,6 +437,12 @@
         host = container;
         container.addEventListener('click', e => { if (e.target.closest('.qz-root[data-study]')) onClick(e); });
         container.addEventListener('change', e => { if (e.target.closest('.qz-root[data-study]')) onChange(e); });
+        container.addEventListener('input', e => {
+          if (!e.target.matches('.qz-root[data-study] [data-search]')) return;
+          pick.q = e.target.value;
+          container.querySelector('[data-shared]').innerHTML = sharedRows();   // the box keeps its focus
+          QZ.icons();
+        });
       }
       view = 'waiting';
       load();

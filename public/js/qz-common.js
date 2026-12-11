@@ -153,8 +153,8 @@
 @keyframes qz-spin{to{transform:rotate(360deg)}}
 .qz-confetti{position:fixed;top:-16px;width:9px;height:14px;border-radius:2px;pointer-events:none;z-index:600;animation:qz-fall linear forwards}
 @keyframes qz-fall{to{transform:translate3d(var(--dx),108vh,0) rotate(760deg)}}
-.qz-hero{position:relative;overflow:hidden;border-radius:24px;color:#fff;background:linear-gradient(135deg,var(--t1,#24124A),var(--t2,#6A3FD8))}
-.qz-hero .qz-shape{position:absolute;opacity:.14;pointer-events:none;font-size:84px;line-height:1}
+.qz-hero{position:relative;overflow:hidden;border-radius:24px;color:#fff;background:linear-gradient(120deg,var(--t1,#6D28D9),var(--t2,#C026D3) 55%,var(--t3,var(--t2,#C026D3)))}
+.qz-hero .qz-shape{position:absolute;opacity:.22;pointer-events:none;font-size:84px;line-height:1}
 .qz-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:8px 14px;border-radius:14px;font-weight:800;font-size:12px;white-space:nowrap;transition:transform .12s ease,box-shadow .12s ease,background-color .15s ease;cursor:pointer}
 .qz-btn:active{transform:translateY(2px)}
 .qz-btn:disabled{cursor:default}

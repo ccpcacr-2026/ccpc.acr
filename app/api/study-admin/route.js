@@ -129,6 +129,23 @@ async function bankTags(row) {
   return out;
 }
 
+// Material is filed for reuse by class, subject, chapter and topic, so a new item
+// takes the spelling already used by other material or the question bank.
+async function filedSpelling(tags) {
+  const [filed, bank] = await Promise.all([
+    sb('student', `materials?status=eq.approved&select=${TAG_LEVELS.join(',')}&order=id.asc&limit=2000`),
+    sb('teacher_staff', `qbank_questions?archived=eq.false&select=${TAG_LEVELS.join(',')}&limit=2000`),
+  ]);
+  let rows = filed.concat(bank);
+  const out = { ...tags };
+  for (const level of TAG_LEVELS) {
+    const want = String(tags[level]).toLowerCase();
+    rows = rows.filter(r => line(r[level], 200).toLowerCase() === want);
+    if (rows.length) out[level] = rows[0][level];
+  }
+  return out;
+}
+
 const folderOf = userId => `t/${String(userId).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
 const publicFile = path => `${SB_URL}/storage/v1/object/public/${STORE}/${path}`;
 
@@ -250,15 +267,22 @@ const actions = {
 
   // ── Study material ────────────────────────────────────────────────────────
 
-  // The teacher's own material; Admin and VP can list everyone's.
+  // `shared`: everything approved, from every teacher (and students), to reuse.
+  // Otherwise the teacher's own; Admin and VP can list everyone's.
   async materials(payload, user) {
-    const filters = ['owner_type=eq.teacher', 'status=eq.approved', 'order=created_at.desc,id.desc'];
-    if (!(user.seesAll && payload.everyone)) filters.push(`owner_id=eq.${enc(user.id)}`);
+    const filters = ['status=eq.approved'];
+    if (payload.shared) {
+      filters.push('order=class_name.asc,subject.asc,chapter.asc,topic.asc,created_at.desc,id.desc', 'limit=1000');
+    } else {
+      filters.push('owner_type=eq.teacher', 'order=created_at.desc,id.desc', 'limit=300');
+      if (!(user.seesAll && payload.everyone)) filters.push(`owner_id=eq.${enc(user.id)}`);
+    }
     const [items, lists] = await Promise.all([
-      sb('student', `materials?${filters.join('&')}&select=*&limit=300`),
+      sb('student', `materials?${filters.join('&')}&select=*`),
       sb('student', 'rpc/card_form_lists', { method: 'POST', body: {} }),
     ]);
-    return { items, classes: lists.classes, tags: lists.tags, can_see_all: user.seesAll };
+    const tags = new Map(lists.tags.concat(items.map(m => TAG_LEVELS.map(k => m[k]))).map(t => [JSON.stringify(t), t]));
+    return { items, classes: lists.classes, tags: [...tags.values()], can_see_all: user.seesAll, me: user.id };
   },
 
   // A one-off address to upload a file straight to storage.
@@ -288,7 +312,7 @@ const actions = {
   },
 
   async add_material(payload, user) {
-    const tags = materialTags(payload);
+    const tags = await filedSpelling(materialTags(payload));
     let source;
     const file = String(payload.file_url || '');
     if (file) {
@@ -317,7 +341,7 @@ const actions = {
     const note = block(payload.note, 500);
     const now = new Date().toISOString();
     const item = await saveMaterial(row, {
-      ...(status === 'approved' ? materialTags({ ...row, ...payload }) : {}),
+      ...(status === 'approved' ? await filedSpelling(materialTags({ ...row, ...payload })) : {}),
       status, note, reviewed_by: user.id, reviewed_by_name: user.name, reviewed_at: now,
       first_reviewed_by: row.first_reviewed_by || user.id, first_reviewed_at: row.first_reviewed_at || now,
     });

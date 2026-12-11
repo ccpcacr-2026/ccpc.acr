@@ -589,7 +589,7 @@ const RESERVED = [
   '_idCardCancelManualEntry','_idCardManualSubmit','_idCardStaffSearchInput',
   '_idCardAddIndividual','_idCardPullCommittees','_idCardRemoveAdmin',
   // Question Bank & Quizzes: the sidebar link, and what public/js/qz-*.js calls by name
-  'loadQuestionBankView','loadQuizzesView','loadStudentReviewsView','_studyBadge','showToast','showConfirm','ensureXLSX','_invPushNavLevel','_invNavStack'
+  'loadQuestionBankView','loadQuizzesView','loadStudentReviewsView','loadXpBoardView','loadXpSettingsView','_studyBadge','showToast','showConfirm','ensureXLSX','_invPushNavLevel','_invNavStack'
 ];
 
 // Strip HTML comments and collapse whitespace
@@ -697,6 +697,7 @@ async function build() {
       // inject version query string for cache-busting
       .replace(/src="\/app\.js(\?v=[^"]*)?"/g,   `src="/app.js?v=${ver}"`)
       .replace(/src="\/shim\.js(\?v=[^"]*)?"/g,  `src="/shim.js?v=${ver}"`)
+      .replace(/src="\/js\/(xp-counter|xp-teacher)\.js(\?v=[^"]*)?"/g, `src="/js/$1.js?v=${ver}"`)
       .replace(/href="\/styles\.css(\?v=[^"]*)?"/g, `href="/styles.css?v=${ver}"`)
       .trim();
     fs.writeFileSync(htmlSrc, min, 'utf8');
