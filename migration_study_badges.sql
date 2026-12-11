@@ -302,7 +302,14 @@ where m.live and m.source like 's:%';
 
 -- ── Teacher XP, now with flashcards and shared items ────────────────────────
 create or replace view teacher_staff.xp_entries as
-with raw as (
+with plan_docs as (
+  -- A plan a teacher has saved more than once is one document: using any of the
+  -- repeats counts once. `doc` is the first of them.
+  select id, created_by,
+         min(id) over (partition by created_by, class_name, subject, version, chapter, lesson_number, topic,
+           case when coalesce(chapter, '') = '' and coalesce(topic, '') = '' and lesson_number is null then id end) as doc
+  from teacher_staff.lesson_plans
+), raw as (
   -- Lesson plans written in the portal (not imported or copied), once per topic.
   select created_by as user_id, 't_lesson'::text as kind, min(created_at) as at,
          concat_ws('|', class_name, subject, coalesce(nullif(topic, ''), concat_ws(' ', chapter, lesson_number))) as ref,
@@ -319,15 +326,15 @@ with raw as (
   group by 1, 4
   union all
   -- Saving a colleague's plan as your own copy. Once for each plan.
-  select c.created_by, 't_plan_copy', min(c.created_at), 'copy' || l.id, 1
+  select c.created_by, 't_plan_copy', min(c.created_at), 'copy' || d.doc, 1
   from teacher_staff.lesson_plans c
-  join teacher_staff.lesson_plans l on l.id = c.forked_from_id
-  where c.created_by <> l.created_by
-  group by c.created_by, l.id
+  join plan_docs d on d.id = c.forked_from_id
+  where c.created_by <> d.created_by
+  group by c.created_by, d.doc
   union all
   -- Printing, exporting or building a quiz from a colleague's plan without
   -- saving a copy of it (a saved copy earns the higher amount instead).
-  select u.user_id, 't_plan_use', min(u.at), 'use' || l.id, 1
+  select u.user_id, 't_plan_use', min(u.at), 'use' || d.doc, 1
   from (
     select f.data ->> 'lesson_plan_id' as plan_id, f.author_id as user_id, f.created_at as at
     from teacher_staff.forum_posts f where f.is_system and f.data ->> 'action' = 'exported'
@@ -336,10 +343,11 @@ with raw as (
     from student.quizzes q cross join lateral jsonb_array_elements_text(q.lesson_plan_ids) as x(plan_id)
     where q.status <> 'draft'
   ) u
-  join teacher_staff.lesson_plans l on l.id::text = u.plan_id
-  where u.user_id <> l.created_by
-    and not exists (select 1 from teacher_staff.lesson_plans c where c.forked_from_id = l.id and c.created_by = u.user_id)
-  group by u.user_id, l.id
+  join plan_docs d on d.id::text = u.plan_id
+  where u.user_id <> d.created_by
+    and not exists (select 1 from teacher_staff.lesson_plans c join plan_docs o on o.id = c.forked_from_id
+                    where o.doc = d.doc and c.created_by = u.user_id)
+  group by u.user_id, d.doc
   union all
   select q.created_by, 't_quiz', min(coalesce(a.submitted_at, a.started_at)), q.id::text, 1
   from student.quizzes q join student.quiz_attempts a on a.quiz_id = q.id and a.status <> 'in_progress'
@@ -395,7 +403,7 @@ with raw as (
   union all
   -- A lesson plan another teacher printed or exported, copied, or built a quiz
   -- from. Once for each teacher and plan.
-  select l.created_by, 't_plan_used', min(u.at), 'plan' || l.id || '|' || u.user_id, 1
+  select d.created_by, 't_plan_used', min(u.at), 'plan' || d.doc || '|' || u.user_id, 1
   from (
     select f.data ->> 'lesson_plan_id' as plan_id, f.author_id as user_id, f.created_at as at
     from teacher_staff.forum_posts f where f.is_system and f.data ->> 'action' = 'exported'
@@ -406,10 +414,10 @@ with raw as (
     from student.quizzes q cross join lateral jsonb_array_elements_text(q.lesson_plan_ids) as x(plan_id)
     where q.status <> 'draft'
   ) u
-  join teacher_staff.lesson_plans l on l.id::text = u.plan_id
+  join plan_docs d on d.id::text = u.plan_id
   join teacher_staff.xp_teachers t on t.user_id = u.user_id
-  where u.user_id <> l.created_by
-  group by l.created_by, l.id, u.user_id
+  where u.user_id <> d.created_by
+  group by d.created_by, d.doc, u.user_id
   union all
   -- Study material a teacher added.
   select owner_id, 't_material', created_at, id::text, 1
