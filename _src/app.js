@@ -56705,12 +56705,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </div>
           <div id="admCandScanChooser" class="flex flex-col sm:flex-row gap-2 mb-3">
             <button id="admCandScanCameraBtn" onclick="_admCandScanChooseInput('camera')" class="flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-3 sm:py-2.5 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest"><i data-lucide="camera" class="h-3.5 w-3.5"></i> Open Camera</button>
+            <button id="admCandScanBarcodeBtn" onclick="_admCandScanChooseInput('barcode')" class="hidden flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-3 sm:py-2.5 bg-indigo-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest"><i data-lucide="scan-line" class="h-3.5 w-3.5"></i> Scan Barcode</button>
             <button onclick="_admCandScanChooseInput('manual')" class="flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-3 sm:py-2.5 border border-slate-200 text-slate-600 rounded-xl text-[10px] font-black uppercase tracking-widest"><i data-lucide="keyboard" class="h-3.5 w-3.5"></i> Manual</button>
           </div>
           <div id="admCandScanCameraOverlay" class="hidden" style="position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;z-index:9000;background:#000;">
             <video id="admCandScanVideo" class="hidden" style="width:100%;height:100%;object-fit:cover;" muted playsinline></video>
             <canvas id="admCandScanCanvas" class="hidden"></canvas>
             <button onclick="_admCandScanStop()" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 16px);left:16px;" class="flex items-center gap-1.5 px-3 py-2 bg-black/55 text-white rounded-lg text-[10px] font-black uppercase backdrop-blur-sm"><i data-lucide="x" class="h-3.5 w-3.5"></i> Close</button>
+          </div>
+          <div id="admCandScanBarcodeBox" class="hidden mb-3">
+            <button type="button" onclick="_admCandScanStop()" class="flex items-center gap-1.5 px-3 py-2 mb-2 border border-slate-200 text-slate-600 rounded-lg text-[10px] font-black uppercase"><i data-lucide="arrow-left" class="h-3.5 w-3.5"></i> Stop camera</button>
+            <video id="admCandScanBarcodeVideo" style="width:100%;max-width:520px;height:240px;object-fit:cover;border-radius:12px;background:#000;" muted playsinline></video>
           </div>
           <div id="admCandScanManualBox" class="hidden">
             <div class="flex items-center gap-2 mb-3">
@@ -56818,6 +56823,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // has no such native plugin AND no handheld camera worth scanning with,
     // so there it's manual entry only -- hide the button entirely rather
     // than offer a mode that can't work.
+    // Scan Barcode runs in this page, so it also works in a phone browser
+    document.getElementById('admCandScanBarcodeBtn')?.classList.toggle('hidden', !_admCandHasBarcodeCamera());
     const cameraBtn = document.getElementById('admCandScanCameraBtn');
     if (cameraBtn) {
       if (_admCandIsInShell()) {
@@ -65533,7 +65540,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       return a => (def ? _ccpcEvalCustomCol(def, a, byHeader) : '');
     }
     return a => {
-      const v = key.startsWith('extra:') ? (a.extra_fields || {})[key.slice(6)] : a[key];
+      const v = key.startsWith('extra:') ? (a.extra_fields || {})[key.slice(6)]
+        : key === 'tracking_id' ? a.tracking_id || a.token || a.external_key : a[key];
       return String(v === null || v === undefined ? '' : v);
     };
   }
@@ -65549,15 +65557,18 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const b = _admCandBlind(opt);
     const columns = _admCandBlindColumns();
     if (b && !columns.some(([key]) => key === b.show)) columns.push([b.show, b.label]);
+    const find = (b && b.find) || 'show';
+    if (!['show', 'codes'].includes(find) && !columns.some(([key]) => key === find)) columns.push([find, find]);
     const box = 'w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs';
     return `<div class="mt-3 pt-3 border-t border-slate-100">
       <p class="text-[10px] uppercase text-slate-400 font-bold mb-1">Blind entry (hide name and photo)</p>
       <label class="block text-[10px] text-slate-500 font-bold mb-0.5">Show only this column</label>
       <select id="admCandBlindShow" class="${box} mb-2"><option value="">Off: show name and photo</option>${columns.map(([key, label]) => `<option value="${_escHtml(key)}" ${b && b.show === key ? 'selected' : ''}>${_escHtml(label)}</option>`).join('')}</select>
-      <label class="block text-[10px] text-slate-500 font-bold mb-0.5">What you scan or type</label>
+      <label class="block text-[10px] text-slate-500 font-bold mb-0.5">What the barcode or typed code contains</label>
       <select id="admCandBlindFind" class="${box} mb-2">
-        <option value="show" ${!b || b.find === 'show' ? 'selected' : ''}>The same column</option>
-        <option value="codes" ${b && b.find === 'codes' ? 'selected' : ''}>Token, index ID or tracking ID (admit card QR)</option>
+        <option value="show" ${find === 'show' ? 'selected' : ''}>The same column</option>
+        <option value="codes" ${find === 'codes' ? 'selected' : ''}>Token, index ID or tracking ID (admit card QR)</option>
+        <optgroup label="Another column">${columns.map(([key, label]) => `<option value="${_escHtml(key)}" ${find === key ? 'selected' : ''}>${_escHtml(label)}</option>`).join('')}</optgroup>
       </select>
       <button type="button" onclick="_admCandBlindSave()" class="px-3 py-1.5 bg-slate-800 text-white rounded-lg text-[10px] font-black uppercase">Save</button>
     </div>`;
@@ -66100,7 +66111,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (mode === 'camera') { overlay.style.width = window.innerWidth + 'px'; overlay.style.height = window.innerHeight + 'px'; }
     }
     document.getElementById('admCandScanManualBox')?.classList.toggle('hidden', mode !== 'manual');
-    if (mode === 'camera') _admCandScanStart();
+    document.getElementById('admCandScanBarcodeBox')?.classList.toggle('hidden', mode !== 'barcode');
+    if (mode === 'barcode') _admCandBarcodeStart();
+    else if (mode === 'camera') _admCandScanStart();
     else if (mode === 'native') _admCandNativeScanStart();
     else document.getElementById('admCandScanManualCode')?.focus();
   }
@@ -66150,13 +66163,79 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     document.getElementById('admCandScanResult')?.classList.add('hidden');
     document.getElementById('admCandScanCameraOverlay')?.classList.add('hidden');
     document.getElementById('admCandScanManualBox')?.classList.add('hidden');
+    _admCandBarcodeRun++;
+    const barcodeVideo = document.getElementById('admCandScanBarcodeVideo');
+    if (barcodeVideo) barcodeVideo.srcObject = null;
+    document.getElementById('admCandScanBarcodeBox')?.classList.add('hidden');
     document.getElementById('admCandScanChooser')?.classList.remove('hidden');
     const note = document.getElementById('admCandScanNote'); if (note) note.textContent = '';
     _admCandScanBusy = false;
     // A plain desktop/laptop browser never gets a camera option at all (see
     // _admCandRenderSections) -- skip the chooser click entirely and drop
     // straight into Manual, which is then the one and only way to scan.
-    if (!_admCandIsInShell()) _admCandScanChooseInput('manual');
+    if (!_admCandIsInShell() && !_admCandHasBarcodeCamera()) _admCandScanChooseInput('manual');
+  }
+  // ── Barcode camera: reads barcodes and QR codes inside this page ──
+  let _admCandBarcodeRun = 0;
+  function _admCandHasBarcodeCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
+    return !!_admCandIsInShell() || window.matchMedia('(pointer: coarse)').matches;
+  }
+  function _admEnsureBarcodeReader() {
+    if (window.ZXingWASM) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.9/dist/iife/reader/index.js';
+      s.onload = resolve; s.onerror = () => reject(new Error('Could not load the barcode reader — check your connection.'));
+      document.head.appendChild(s);
+    });
+  }
+  async function _admCandBarcodeStart() {
+    if (!_admCandRequireCircular()) return;
+    const run = ++_admCandBarcodeRun;
+    const note = document.getElementById('admCandScanNote');
+    const video = document.getElementById('admCandScanBarcodeVideo');
+    if (note) note.textContent = 'Opening camera…';
+    try { await _admEnsureBarcodeReader(); } catch (e) { if (note) note.textContent = e.message; return; }
+    let stream;
+    try { stream = await _admOpenScanCamera(); } catch (e) { _admShowCameraPermissionError(note, e, '_admCandBarcodeStart'); return; }
+    if (run !== _admCandBarcodeRun) { stream.getTracks().forEach(t => t.stop()); return; }
+    _admCandScanStream = stream;
+    video.srcObject = stream;
+    await video.play();
+    if (note) note.textContent = 'Point the camera at the barcode…';
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    // the paper stays in view after a mark is saved, so the same code is not
+    // taken again until it has been away for two seconds
+    let last = '', seenAt = 0;
+    while (run === _admCandBarcodeRun) {
+      await new Promise(resolve => setTimeout(resolve, 200));
+      if (run !== _admCandBarcodeRun) break;
+      if (!video.offsetParent) { _admCandScanStop(); break; } // left the Scan tab
+      if (!video.videoWidth) continue;
+      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      let found;
+      try {
+        found = await window.ZXingWASM.readBarcodes(ctx.getImageData(0, 0, canvas.width, canvas.height), { formats: ['Code128', 'Code39', 'QRCode'], tryHarder: true, tryRotate: true, maxNumberOfSymbols: 4 });
+      } catch (e) { if (note) note.textContent = 'The barcode reader could not start — check your connection.'; break; }
+      // a cover page may carry both: the barcode wins over the QR
+      const hit = found.find(f => f.text && f.format !== 'QRCode') || found.find(f => f.text);
+      if (!hit || run !== _admCandBarcodeRun) continue;
+      const value = hit.text.trim(), now = Date.now();
+      if (_admCandMarksFormOpen || _admCandScanBusy) { if (value === last) seenAt = now; continue; }
+      const same = value === last && now - seenAt < 2000;
+      last = value; seenAt = now;
+      if (same) continue;
+      _admPlayScanBeep();
+      _admCandScanBusy = true;
+      await _admCandResolveScan(value);
+      _admCandScanBusy = false;
+      seenAt = Date.now();
+    }
   }
   // ── Native QR scan (Android shell only) -- relays through the shell's
   // postMessage bridge (android-shell/index.html), same shape as the NFC

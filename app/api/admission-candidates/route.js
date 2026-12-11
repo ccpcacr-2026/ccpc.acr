@@ -1647,32 +1647,51 @@ export async function POST(req) {
     // checked again on the current row, in case it changed since
     return (Array.isArray(rows) ? rows : []).filter(r => codeKey(virtual.read(r)) === want);
   }
+  // How to read one column of a candidate, calculated or stored. 'tracking_id'
+  // falls back to the token, as it does on screen and on the printed pages.
+  async function _blindReader(circularId, column) {
+    if (!_blindColumn(column)) return { error: 'That column cannot be used for blind entry.' };
+    if (column.startsWith('custom:')) return _virtualColumn(circularId, column);
+    return {
+      read: row => String((column.startsWith('extra:') ? row.extra_fields?.[column.slice(6)]
+        : column === 'tracking_id' ? row.tracking_id || row.token || row.external_key : row[column]) ?? ''),
+    };
+  }
+  // Which column is scanned or typed; null = token, index ID or tracking ID.
+  function _blindFindColumn(blind) {
+    if (blind.find === 'codes') return null;
+    return !blind.find || blind.find === 'show' ? blind.show : blind.find;
+  }
+  async function _blindMatches(circularId, code, column) {
+    if (!column) {
+      const one = await findCandidateByCode(circularId, code);
+      return { matches: one ? [one] : [] };
+    }
+    const reader = await _blindReader(circularId, column);
+    if (reader.error) return reader;
+    if (reader.def) return { matches: await _virtualMatches(circularId, reader, code) };
+    const value = encodeURIComponent(`"${code.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`);
+    const filter = column === 'tracking_id'
+      ? `or=(tracking_id.eq.${value},token.eq.${value},external_key.eq.${value})`
+      : `${_blindColumn(column)}=eq.${encodeURIComponent(code)}`;
+    const rows = await sbAdmission(`admission_applications?circular_id=eq.${circularId}&${filter}&select=*&limit=50`);
+    return { matches: (Array.isArray(rows) ? rows : []).filter(r => reader.read(r) === code) };
+  }
   async function _findBlind(circularId, payload, blind) {
     const code = String(payload.code || '').trim();
     if (!code) return { error: 'Scan or type a code.' };
-    let virtual = null;
-    if (blind.show.startsWith('custom:')) {
-      virtual = await _virtualColumn(circularId, blind.show);
-      if (virtual.error) return virtual;
-    }
-    let matches;
-    if (blind.find === 'show' && virtual) {
-      matches = await _virtualMatches(circularId, virtual, code);
-    } else if (blind.find === 'show') {
-      const rows = await sbAdmission(`admission_applications?circular_id=eq.${circularId}&${_blindColumn(blind.show)}=eq.${encodeURIComponent(code)}&select=*&limit=50`);
-      matches = Array.isArray(rows) ? rows : [];
-    } else {
-      const one = await findCandidateByCode(circularId, code);
-      matches = one ? [one] : [];
-    }
+    const shownAs = await _blindReader(circularId, blind.show);
+    if (shownAs.error) return shownAs;
+    const found = await _blindMatches(circularId, code, _blindFindColumn(blind));
+    if (found.error) return found;
+    const matches = found.matches;
     if (!matches.length) return { error: `No candidate matches "${code}".` };
     const inScope = matches.filter(c => scopeMatches(c, payload.scope));
     if (!inScope.length) return { error: 'This code is outside the selected scope.' };
     // never guess whose mark it is
     if (inScope.length > 1) return { error: `More than one candidate has the code "${code}". Lock the class or room under Scope first.` };
     const candidate = inScope[0];
-    const shown = virtual ? virtual.read(candidate) : blind.show.startsWith('extra:') ? candidate.extra_fields?.[blind.show.slice(6)] : candidate[blind.show];
-    return { candidate, code: shown };
+    return { candidate, code: shownAs.read(candidate) };
   }
   function _blindView(candidate, code, optionKey) {
     return { id: candidate.id, blind_code: String(code ?? ''), scan_values: { [optionKey]: (candidate.scan_values || {})[optionKey] } };
@@ -1735,9 +1754,11 @@ export async function POST(req) {
       const config = (payload.config && typeof payload.config === 'object') ? payload.config : {};
       // a column the server cannot read would silently show names again
       if (config.blind && !_blindColumn(config.blind.show)) return NextResponse.json({ error: 'That column cannot be used for blind entry.' });
-      if (String(config.blind?.show || '').startsWith('custom:')) {
-        const virtual = await _virtualColumn(parseInt(payload.circular_id, 10), config.blind.show);
-        if (virtual.error) return NextResponse.json({ error: virtual.error });
+      if (config.blind) {
+        for (const column of [config.blind.show, _blindFindColumn(config.blind)].filter(Boolean)) {
+          const reader = await _blindReader(parseInt(payload.circular_id, 10), String(column));
+          if (reader.error) return NextResponse.json({ error: reader.error });
+        }
       }
       const res = await sbAdmission(`scan_options?id=eq.${id}`, 'PATCH', { label, config });
       if (res?.error) return NextResponse.json({ error: res.error });
