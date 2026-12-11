@@ -186,6 +186,33 @@
 .qz-switch input:checked+span{background:#16a34a}
 .qz-switch input:checked+span::after{transform:translateX(18px)}
 .qz-switch input:focus-visible+span{outline:2px solid #6366f1;outline-offset:2px}
+.fc-shots{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;white-space:normal}
+.fc-shot{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;max-width:100%}
+.fc-shot img{max-width:100%;max-height:10rem;object-fit:contain;border-radius:12px;background:#fff;border:1px solid #e2e8f0}
+.fc-shot em{font-style:normal;font-size:12px;font-weight:600;line-height:1.3;color:#475569;text-align:center;overflow-wrap:anywhere}
+.fc-shots.horizontal{flex-direction:row;align-items:flex-start;justify-content:center}
+.fc-shots.horizontal .fc-shot{flex:1 1 0}
+.fc-shots.horizontal img{width:100%;aspect-ratio:1}
+.fc-shots.random{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.fc-shots.random.n1{grid-template-columns:minmax(0,1fr);justify-items:center}
+.fc-shots.random:not(.n1) img{width:100%;aspect-ratio:1}
+.fc-shots.random.n2.mix0{grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:center}
+.fc-shots.random.n2.mix1{grid-template-columns:minmax(0,2fr) minmax(0,3fr);align-items:center}
+.fc-shots.random.n2.mix2{grid-template-columns:minmax(0,1fr)}
+.fc-shots.random.n2.mix2 .fc-shot{width:72%;justify-self:start}
+.fc-shots.random.n2.mix2 .fc-shot+.fc-shot{justify-self:end}
+.fc-shots.random.n3.mix0 .fc-shot:first-child,.fc-shots.random.n3.mix1 .fc-shot:last-child{grid-column:1/-1}
+.fc-shots.random.n3.mix0 .fc-shot:first-child img,.fc-shots.random.n3.mix1 .fc-shot:last-child img{aspect-ratio:16/10}
+.fc-shots.random.n3.mix2{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.fc-shots.random.n3.mix2 .fc-shot:first-child{grid-row:span 2;align-self:center}
+.fc-thumb{flex:none;width:84px;height:84px;object-fit:contain;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0}
+.fc-seg{display:flex;gap:6px}
+.fc-seg label{position:relative;flex:1;min-width:0}
+.fc-seg input{position:absolute;opacity:0;width:1px!important;height:1px!important;min-width:0!important;min-height:0!important}
+.fc-seg span{display:flex;align-items:center;justify-content:center;min-height:40px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;color:#334155;font-size:12px;font-weight:800;cursor:pointer}
+.fc-seg input:checked+span{background:#312e81;border-color:#312e81;color:#fff}
+.fc-seg input:focus-visible+span{outline:2px solid #6366f1;outline-offset:2px}
+.fc-preview{padding:8px;border-radius:12px;background:#f1f5f9}
 .qz-opt-letter{flex:none;display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;color:#fff;font-weight:800;font-size:13px}
 .qz-phone{width:312px;max-width:100%;margin:0 auto;border:9px solid #0f172a;border-radius:38px;overflow:hidden;background:#0f172a;box-shadow:0 28px 50px -24px rgba(15,23,42,.65)}
 .qz-screen{height:560px;overflow-y:auto;padding:14px 12px 18px;color:#fff;background:linear-gradient(165deg,var(--t1),var(--t2))}
@@ -615,6 +642,44 @@ button.qz-chip{min-height:30px}
   };
 
   QZ.uploadImage = async file => (await QZ.api('upload_image', { base64: await QZ.compressImage(file) })).url;
+
+  // What an Excel picture cell may hold: an https link, or one of our own pictures.
+  QZ.isPictureLink = v => /^https:\/\/\S+$/i.test(v) || /^http:\/\/\S+\/storage\/v1\/object\/public\/\S+$/i.test(v);
+
+  // A picture given as a web link (Excel import): the server reads it, then it is
+  // shrunk and kept with our own pictures, so it cannot disappear later.
+  QZ.pictureFromLink = async link => {
+    const got = await QZ.api('fetch_image', { link });
+    if (got.url) return got.url; // already one of ours
+    const blob = await (await fetch(got.base64)).blob();
+    return QZ.uploadImage(blob);
+  };
+
+  // ── Pictures on a flashcard ──────────────────────────────────────────────
+
+  // Up to three on each side, each with a description. A card saved earlier has
+  // one picture in front_image / back_image.
+  const LAYOUTS = [['horizontal', 'Horizontal'], ['vertical', 'Vertical'], ['random', 'Random']];
+  const layoutOf = v => (LAYOUTS.some(([key]) => key === v) ? v : 'vertical');
+  const picsOf = (card, side) => (Array.isArray(card?.[`${side}_pics`]) ? card[`${side}_pics`]
+    : card?.[`${side}_image`] ? [{ url: card[`${side}_image`] }] : []);
+
+  // A random arrangement mixes the order and the sizes each time it is drawn.
+  function shots(pics, layout) {
+    const list = pics.filter(p => /^https?:\/\//i.test(String(p.url || '')));
+    if (!list.length) return '';
+    let mix = '';
+    if (layout === 'random' && list.length > 1) {
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [list[i], list[j]] = [list[j], list[i]];
+      }
+      mix = ` mix${Math.floor(Math.random() * 3)}`;
+    }
+    return `<span class="fc-shots ${layoutOf(layout)} n${list.length}${mix}">${list.map(p => `<span class="fc-shot"><img src="${QZ.esc(p.url)}" alt="${QZ.esc(p.note || 'Picture on the card')}" loading="lazy">${p.note ? `<em>${QZ.esc(p.note)}</em>` : ''}</span>`).join('')}</span>`;
+  }
+
+  QZ.card = { PICTURES: 3, LAYOUTS, layoutOf, picsOf, shots };
 
   QZ.imageFromEvent = e => {
     const items = (e.clipboardData && e.clipboardData.items) || (e.dataTransfer && e.dataTransfer.items) || [];

@@ -22,6 +22,7 @@
     t_material: 'Study Material → My material → Add material.',
     t_used: 'Each student who takes your quiz, or studies your material or flashcard.',
     t_card: 'Flashcards → New flashcard.',
+    t_card_picture: 'Add pictures to your flashcard. Up to 3 on each side.',
     t_question_used: 'A colleague uses your shared question in a quiz or paper, or copies it. Once per teacher for each question.',
     t_material_used: 'A colleague opens your material under All material. Once per teacher for each item.',
     t_curriculum_used: 'A colleague changes your locked curriculum chapter, which makes their own copy. Once per teacher.',

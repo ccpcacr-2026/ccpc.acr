@@ -56,13 +56,15 @@
   const may = (r, part) => !r.may || r.may[part];
   const toDecide = (r, part) => r[`${part}_status`] === 'pending' && may(r, part);
 
+  const pictureCount = card => QZ.card.picsOf(card, 'front').length + QZ.card.picsOf(card, 'back').length;
+
   function rowHtml(r) {
     const open = toDecide(r, 'card') || toDecide(r, 'question');
     return `
       <article class="bg-white rounded-3xl border-2 border-slate-200 p-3 md:p-4 flex flex-col md:flex-row md:items-center gap-3">
         <div class="min-w-0 grow">
           <p class="text-[11px] font-bold text-slate-400 break-words">${esc(tags(r))}</p>
-          <p class="font-black text-slate-800 text-sm break-words">${esc(r.card.front || 'Picture card')}</p>
+          <p class="font-black text-slate-800 text-sm break-words">${esc(r.card.front || 'Picture card')}${pictureCount(r.card) ? ` <span class="font-bold text-slate-400">· 📷 ${pictureCount(r.card)}</span>` : ''}</p>
           <p class="text-xs font-bold text-slate-500 break-words">${esc(who(r))} · ${esc(QZ.fmtDateTime(r.submitted_at))}${everyone || String(r.teacher_id) !== String(QZ.userId()) ? ` · for ${esc(r.teacher_name)}` : ''}</p>
           <p class="flex flex-wrap gap-1 mt-1">${chip('Card', r.card_status)}${chip('Question', r.question_status)}</p>
         </div>
@@ -109,16 +111,16 @@
       && (!words || [m.title, m.owner_name, ...LEVELS.map(k => m[k])].join(' ').toLowerCase().includes(words)));
   }
 
-  const side = (word, text, image) => `
+  const side = (word, card, key) => `
     <p class="text-sm break-words"><b class="text-[10px] font-black uppercase tracking-wider text-slate-400">${word}</b><br>
-      <span class="font-bold text-slate-800" style="white-space:pre-line">${esc(text || '')}</span></p>
-    ${image ? `<img src="${esc(safeLink(image))}" alt="${word} picture" class="max-h-28 rounded-xl border border-slate-200 mt-1" loading="lazy">` : ''}`;
+      <span class="font-bold text-slate-800" style="white-space:pre-line">${esc(card[key] || '')}</span></p>
+    ${QZ.card.shots(QZ.card.picsOf(card, key), card[`${key}_layout`])}`;
 
   const cardHtml = c => `
     <article class="bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-2" data-card="${c.id}">
       <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
-        <div>${side('Front', c.front, c.front_image)}</div>
-        <div class="rounded-xl bg-indigo-50 p-2">${side('Back', c.back, c.back_image)}</div>
+        <div class="min-w-0">${side('Front', c, 'front')}</div>
+        <div class="min-w-0 rounded-xl bg-indigo-50 p-2">${side('Back', c, 'back')}</div>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-xs font-bold text-slate-500 break-words">${esc(c.mine ? 'Your card' : [c.by, c.by_class].filter(Boolean).join(' · '))}</p>
@@ -175,8 +177,9 @@
           <div class="flex flex-wrap gap-2" role="tablist">${tab('waiting', 'Waiting')}${tab('done', 'Checked')}${tab('cards', 'Flashcards')}${tab('material', 'My material')}${tab('all', 'All material')}</div>
           ${view === 'cards' ? QZ.switchHtml('data-allcards', allCards, 'All flashcards') : canSeeAll && view !== 'all' ? QZ.switchHtml('data-everyone', everyone, 'All teachers') : ''}
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
           <button type="button" class="qz-btn qz-btn-go w-full" data-newcard>${QZ.icon('plus', 'h-3.5 w-3.5')} New flashcard</button>
+          <button type="button" class="qz-btn qz-btn-plain w-full" data-cardimport>${QZ.icon('file-spreadsheet', 'h-3.5 w-3.5')} Flashcards from Excel</button>
           <button type="button" class="qz-btn qz-btn-primary w-full" data-add>${QZ.icon('upload', 'h-3.5 w-3.5')} Upload study material</button>
         </div>
         ${message ? `<div class="py-12 text-center text-sm font-bold text-slate-500">${message}</div>`
@@ -221,11 +224,79 @@
   const area = (name, text, value, rows, locked) =>
     `<label class="block"><span class="${label}">${text}</span><textarea name="${name}" rows="${rows}" class="${field}" ${locked ? 'disabled' : ''}>${esc(value || '')}</textarea></label>`;
 
-  const picture = (name, url, locked) => (url ? `
-    <div data-pic="${name}" class="flex items-center gap-2">
-      <img src="${esc(url)}" alt="" class="max-h-32 rounded-xl border border-slate-200">
-      ${locked ? '' : `<button type="button" class="qz-btn qz-btn-plain" data-drop="${name}">Remove picture</button>`}
-    </div>` : '');
+  // The pictures of one side of a card: descriptions, removing, adding (only where
+  // allowed) and the arrangement. `state` is { pics: [{ url, note }], layout }.
+  const sideState = (card, key) => ({
+    pics: QZ.card.picsOf(card, key).map(p => ({ url: p.url, note: p.note || '' })),
+    layout: QZ.card.layoutOf(card?.[`${key}_layout`]),
+  });
+  const cardPictures = states => ({
+    front_pics: states.front.pics, front_layout: states.front.layout,
+    back_pics: states.back.pics, back_layout: states.back.layout,
+  });
+
+  function pictureEditor(host, key, state, { add, locked, error }) {
+    const max = QZ.card.PICTURES;
+    let uploading = 0;
+    const preview = () => {
+      const box = host.querySelector('[data-preview]');
+      if (box) box.innerHTML = QZ.card.shots(state.pics, state.layout);
+    };
+    const draw = () => {
+      if (locked) { host.innerHTML = QZ.card.shots(state.pics, state.layout); return; }
+      host.innerHTML = `
+        <div class="space-y-2">
+          ${state.pics.map((p, i) => `
+            <div class="rounded-xl border border-slate-200 p-2 flex items-start gap-2" data-row>
+              <img src="${esc(p.url)}" alt="" class="fc-thumb">
+              <div class="min-w-0 grow space-y-1">
+                <input data-note="${i}" maxlength="200" value="${esc(p.note)}" class="${field}" placeholder="Describe this picture" aria-label="Description of picture ${i + 1}">
+                <button type="button" class="qz-btn qz-btn-plain" data-unpicture="${i}">Remove picture</button>
+              </div>
+            </div>`).join('')}
+          ${uploading ? '<span class="qz-spin"></span>' : ''}
+          ${add && state.pics.length < max ? `<label class="qz-btn qz-btn-plain cursor-pointer">${QZ.icon('image-plus', 'h-3.5 w-3.5')} Add a picture (${state.pics.length} of ${max})
+            <input type="file" accept="image/*" multiple class="sr-only" data-picture="${key}"></label>` : ''}
+          ${state.pics.length > 1 ? `
+            <div class="space-y-1">
+              <span class="${label}">Arrangement of the pictures</span>
+              <div class="fc-seg" role="radiogroup" aria-label="Arrangement of the pictures">${QZ.card.LAYOUTS.map(([value, word]) => `
+                <label><input type="radio" name="${key}_layout" value="${value}" ${state.layout === value ? 'checked' : ''}><span>${word}</span></label>`).join('')}
+              </div>
+              <div class="fc-preview" data-preview></div>
+            </div>` : ''}
+        </div>`;
+      preview();
+      QZ.icons();
+    };
+    host.addEventListener('input', e => {
+      if (e.target.dataset.note !== undefined) state.pics[Number(e.target.dataset.note)].note = e.target.value;
+    });
+    host.addEventListener('click', e => {
+      const drop = e.target.closest('[data-unpicture]');
+      if (!drop) return;
+      state.pics.splice(Number(drop.dataset.unpicture), 1);
+      draw();
+    });
+    host.addEventListener('change', async e => {
+      if (e.target.type === 'radio') { state.layout = e.target.value; preview(); return; }
+      if (e.target.dataset.note !== undefined) { preview(); return; }
+      const files = [...(e.target.files || [])];
+      if (!files.length) return;
+      error.textContent = '';
+      const take = files.slice(0, Math.max(0, max - state.pics.length - uploading));
+      if (take.length < files.length) error.textContent = `Only ${max} pictures fit on each side.`;
+      uploading += take.length;
+      draw();
+      for (const file of take) {
+        try { state.pics.push({ url: await QZ.uploadImage(file), note: '' }); } catch (err) { error.textContent = err.message; }
+        uploading--;
+        draw();
+      }
+    });
+    draw();
+    return { busy: () => uploading > 0 };
+  }
 
   function decisionHtml(part, status, allowed) {
     if (status !== 'pending' || !allowed) return `<p>${chip(part === 'card' ? 'Card' : 'Question', status)}</p>`;
@@ -252,8 +323,8 @@
           <p class="text-xs font-bold text-slate-500 break-words">${esc(tags(r))}</p>
           <section class="space-y-2">
             <h4 class="font-black text-slate-800 text-sm">Flashcard</h4>
-            ${area('front', 'Front', r.card.front, 2, cardLocked)}${picture('front_image', r.card.front_image, cardLocked)}
-            ${area('back', 'Back', r.card.back, 3, cardLocked)}${picture('back_image', r.card.back_image, cardLocked)}
+            ${area('front', 'Front', r.card.front, 2, cardLocked)}<div data-slot="front"></div>
+            ${area('back', 'Back', r.card.back, 3, cardLocked)}<div data-slot="back"></div>
             ${decisionHtml('card', r.card_status, may(r, 'card'))}
           </section>
           <section class="space-y-2">
@@ -272,10 +343,9 @@
 
     const form = box.body.querySelector('[data-form]');
     form.addEventListener('submit', e => e.preventDefault());
-    form.addEventListener('click', e => {
-      const drop = e.target.closest('[data-drop]');
-      if (drop) drop.closest('[data-pic]').remove();
-    });
+    const states = { front: sideState(r.card, 'front'), back: sideState(r.card, 'back') };
+    ['front', 'back'].forEach(key => pictureEditor(form.querySelector(`[data-slot="${key}"]`), key, states[key],
+      { add: false, locked: cardLocked, error: form.querySelector('[data-error]') }));
     const send = box.foot.querySelector('[data-send]');
     if (send) send.addEventListener('click', () => QZ.busy(send, async () => {
       const value = name => (form.elements[name] ? form.elements[name].value : '');
@@ -283,11 +353,7 @@
       error.textContent = '';
       const payload = { id: r.id, note: value('note'), card_decision: value('card_decision'), question_decision: value('question_decision') };
       if (!cardLocked) {
-        payload.card = {
-          front: value('front'), back: value('back'),
-          front_image: !!form.querySelector('[data-pic="front_image"]'),
-          back_image: !!form.querySelector('[data-pic="back_image"]'),
-        };
+        payload.card = { front: value('front'), back: value('back'), ...cardPictures(states) };
       }
       if (!qLocked) {
         const correct = form.querySelector('input[name="correct"]:checked');
@@ -388,12 +454,12 @@
 
   function cardDialog(card, keepTags) {
     const old = card || keepTags || {};
-    const pictures = { front_image: card?.front_image || null, back_image: card?.back_image || null };
+    const states = { front: sideState(card, 'front'), back: sideState(card, 'back') };
     const sideFields = (key, word, hint) => `
       <div class="rounded-2xl border border-slate-200 p-2.5 space-y-2">
         <label class="block"><span class="${label}">${word}</span>
           <textarea name="${key}" rows="3" maxlength="${key === 'front' ? 600 : 1500}" class="${field}" placeholder="${hint}">${esc(card?.[key] || '')}</textarea></label>
-        <div data-slot="${key}_image"></div>
+        <div data-slot="${key}"></div>
       </div>`;
     const box = QZ.modal({
       id: 'studyCardModal',
@@ -412,34 +478,8 @@
     });
     const form = box.body.querySelector('[data-form]');
     const error = form.querySelector('[data-error]');
-    let uploading = 0;
     form.addEventListener('submit', e => e.preventDefault());
-
-    const drawPicture = key => {
-      const slot = form.querySelector(`[data-slot="${key}"]`);
-      slot.innerHTML = pictures[key]
-        ? `<div class="flex items-center gap-2"><img src="${esc(pictures[key])}" alt="" class="max-h-28 rounded-xl border border-slate-200">
-             <button type="button" class="qz-btn qz-btn-plain" data-unpicture="${key}">Remove picture</button></div>`
-        : `<label class="qz-btn qz-btn-plain cursor-pointer">${QZ.icon('image-plus', 'h-3.5 w-3.5')} Add a picture
-             <input type="file" accept="image/*" class="sr-only" data-picture="${key}"></label>`;
-      QZ.icons();
-    };
-    Object.keys(pictures).forEach(drawPicture);
-    form.addEventListener('click', e => {
-      const drop = e.target.closest('[data-unpicture]');
-      if (drop) { pictures[drop.dataset.unpicture] = null; drawPicture(drop.dataset.unpicture); }
-    });
-    form.addEventListener('change', async e => {
-      const input = e.target.closest('[data-picture]');
-      if (!input || !input.files[0]) return;
-      const key = input.dataset.picture;
-      form.querySelector(`[data-slot="${key}"]`).innerHTML = '<span class="qz-spin"></span>';
-      error.textContent = '';
-      uploading++;
-      try { pictures[key] = await QZ.uploadImage(input.files[0]); } catch (err) { error.textContent = err.message; }
-      uploading--;
-      drawPicture(key);
-    });
+    const editors = ['front', 'back'].map(key => pictureEditor(form.querySelector(`[data-slot="${key}"]`), key, states[key], { add: true, error }));
 
     box.foot.addEventListener('click', e => {
       const send = e.target.closest('[data-send]');
@@ -448,10 +488,10 @@
         error.textContent = '';
         const value = name => form.elements[name].value;
         const tagValues = Object.fromEntries(Object.keys(FIELD_NAMES).map(k => [k, value(k)]));
-        if (uploading) { error.textContent = 'The picture is still uploading.'; return; }
+        if (editors.some(e => e.busy())) { error.textContent = 'A picture is still uploading.'; return; }
         if (Object.values(tagValues).some(v => !v.trim())) { error.textContent = 'Fill in the class, subject, chapter and topic.'; return; }
         try {
-          await api('save_card', { id: card?.id, ...tagValues, front: value('front'), back: value('back'), ...pictures });
+          await api('save_card', { id: card?.id, ...tagValues, front: value('front'), back: value('back'), ...cardPictures(states) });
         } catch (err) { error.textContent = err.message; return; }
         box.close();
         QZ.toast(card ? 'Card saved' : 'Card published');
@@ -498,11 +538,15 @@
     : api('materials', {}).then(d => { lists = { classes: d.classes, tags: d.tags }; }).catch(() => {}));
 
   async function onClick(e) {
-    const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry], [data-add], [data-check], [data-drop-material], [data-newcard], [data-editcard], [data-dropcard], [data-opened]');
+    const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry], [data-add], [data-check], [data-drop-material], [data-newcard], [data-cardimport], [data-editcard], [data-dropcard], [data-opened]');
     if (!t) return;
     if (t.dataset.opened) { api('opened_material', { id: Number(t.dataset.opened) }).catch(() => {}); return; }   // the link still opens
     if (t.dataset.view) { view = t.dataset.view; pick = {}; load(); return; }
     if (t.hasAttribute('data-newcard')) { await needLists(); cardDialog(null); return; }
+    if (t.hasAttribute('data-cardimport')) {
+      QZ.busy(t, () => QZ.cardImport.open({ api, done: () => { view = 'cards'; load(); } }).catch(QZ.fail));
+      return;
+    }
     if (t.dataset.editcard) {
       const card = materials.find(c => c.id === Number(t.dataset.editcard));
       if (card) cardDialog(card);

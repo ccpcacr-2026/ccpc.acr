@@ -518,6 +518,7 @@
           <button type="button" data-act="from-bank" class="qz-btn qz-btn-primary">${QZ.icon('library', 'h-3.5 w-3.5')} Add from bank</button>
           <button type="button" data-act="from-set" class="qz-btn qz-btn-plain">${QZ.icon('bookmark', 'h-3.5 w-3.5')} Add from a set</button>
           <button type="button" data-act="write" class="qz-btn qz-btn-plain">${QZ.icon('plus', 'h-3.5 w-3.5')} Write new</button>
+          <button type="button" data-act="from-excel" class="qz-btn qz-btn-plain">${QZ.icon('upload', 'h-3.5 w-3.5')} Import Excel</button>
         </div>`}
       ${Z.questions.length ? `
         <p class="text-xs font-black text-slate-500 mb-2 qz-num">${plural(live().length, 'question')} · ${marks} marks</p>
@@ -916,6 +917,22 @@
     load();
   }
 
+  // Rows of an Excel file straight into this quiz. Saving the quiz also files
+  // them in the question bank, like any question written here.
+  function importFromExcel() {
+    const first = Z.questions[0] || {};
+    return QZ.bank.openImport({
+      defaults: { class_name: first.class_name || '', subject: first.subject || '', chapter: first.chapter || '', topic: first.topic || '' },
+      add(list) {
+        const n = addQuestions(list);
+        renderSection('questions');
+        renderSection('settings');
+        changed();
+        QZ.toast(n ? `${plural(n, 'question')} added.` : 'Those questions are already in this quiz.', n ? 'success' : 'info');
+      },
+    });
+  }
+
   async function pickFromSet() {
     const res = await QZ.api('list_sets');
     const modal = QZ.modal({
@@ -1182,6 +1199,7 @@
         case 'from-bank': return pickFromBank();
         case 'from-set': return pickFromSet();
         case 'write': return openQuestionEditor(null);
+        case 'from-excel': return importFromExcel();
         case 'q-edit': return openQuestionEditor(question);
         case 'q-preview': return QZ.showPhone(question, { theme: Z.theme, labels: Z.option_labels, index, total: Z.questions.length, timerMode: Z.timer_mode, seconds: Z.question_time_sec, minutes: Z.time_limit_min, showKey: true });
         case 'q-void': question.voided = !question.voided; return redraw('questions');

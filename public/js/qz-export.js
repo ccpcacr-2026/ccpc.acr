@@ -8,8 +8,11 @@
 
   const COLUMNS = ['No', 'Class', 'Subject', 'Chapter', 'Topic', 'Type', 'Question',
     'Option A', 'Option B', 'Option C', 'Option D', 'Option E', 'Option F',
-    'Correct', 'Marks', 'Explanation', 'Keep Option Order', 'Time (sec)', 'Video Link', 'Video Seconds'];
-  const WIDTHS = [6, 10, 14, 18, 18, 11, 50, 16, 16, 16, 16, 12, 12, 9, 7, 30, 10, 9, 44, 10].map(wch => ({ wch }));
+    'Correct', 'Marks', 'Explanation', 'Keep Option Order', 'Time (sec)', 'Video Link', 'Video Seconds',
+    'Question Image', 'Option A Image', 'Option B Image', 'Option C Image', 'Option D Image', 'Option E Image', 'Option F Image'];
+  const WIDTHS = [6, 10, 14, 18, 18, 11, 50, 16, 16, 16, 16, 12, 12, 9, 7, 30, 10, 9, 44, 10, 44, 30, 30, 30, 30, 16, 16].map(wch => ({ wch }));
+  // Pictures that are really there, so the demo file can be tried as it is.
+  const demoPicture = name => `${location.origin}/import-demo/${name}.png`;
 
   // A link that keeps a YouTube clip's start and stop times.
   const mediaLink = m => (m ? `${m.url}${m.type === 'youtube' && m.start ? `&start=${m.start}` : ''}${m.type === 'youtube' && m.end ? `&end=${m.end}` : ''}` : '');
@@ -24,13 +27,15 @@
       ['example', '', '', '', '', 'multiple', 'Which of these are prime numbers?', '2', '4', '7', '9', '', '', 'A,C', 2, '', '', 45, '', ''],
       ['example', '', '', '', '', 'true/false', 'The Sun rises in the east.', '', '', '', '', '', '', 'A', 1, '', '', '', '', ''],
       ['example', '', '', '', '', '', 'বাংলাদেশের রাজধানী কোনটি?', 'ঢাকা', 'চট্টগ্রাম', 'খুলনা', 'সিলেট', '', '', 'ক', 1, '', '', '', '', ''],
+      ['example', '', '', '', '', '', 'Which shape is in the picture?', 'Triangle', 'Square', 'Circle', '', '', '', 'A', 1, 'A triangle has three sides.', '', '', '', '', demoPicture('triangle')],
+      ['example', '', '', '', '', '', 'Which picture is a circle?', '', '', '', '', '', '', 'B', 1, '', '', '', '', '', '', demoPicture('square'), demoPicture('circle'), demoPicture('triangle')],
     ];
     const help = [
       ['Column', 'What to write'],
-      ['No', 'Any number. Rows marked "example" here are skipped, so you can leave the examples in.'],
+      ['No', 'Any number. Rows marked "example" here are skipped, so you can leave the examples in. To try them, delete the word "example".'],
       ['Class / Subject / Chapter / Topic', 'Leave blank to use the values you choose on the import screen.'],
       ['Type', 'single, multiple or true/false. Blank = worked out from "Correct".'],
-      ['Question', 'The question text. Pictures are added afterwards in the question editor.'],
+      ['Question', 'The question text. It may be left blank if the question has a picture.'],
       ['Option A … Option F', 'Two to six options. For true/false you can leave them blank.'],
       ['Correct', 'The letter(s) of the right option(s): B, or A,C. Numbers 1–6 and ক–চ also work. For true/false: A = True, B = False.'],
       ['Marks', 'Blank = 1'],
@@ -39,6 +44,9 @@
       ['Time (sec)', 'Optional time for this question in a per-question-timer quiz (5–600).'],
       ['Video Link', 'Optional video or animation shown with the question: a YouTube, Vimeo or Google Drive link, or a direct https link to an MP4, WebM or GIF.'],
       ['Video Seconds', 'Optional time to watch it (added to the question time). Blank = 60, or the clip length when the link has start and end.'],
+      ['Question Image', 'Optional picture for the question, as a web link starting with https://'],
+      ['Option A Image … Option F Image', 'Optional picture for each option, as a web link. An option may be a picture only.'],
+      ['Picture links', 'The link must open the picture itself for anyone. From Google Drive: right-click the picture, Share, "Anyone with the link", Copy link. The portal keeps its own copy of every picture.'],
     ];
     const wb = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet([COLUMNS, ...examples]);
@@ -47,7 +55,7 @@
     const how = X.utils.aoa_to_sheet(help);
     how['!cols'] = [{ wch: 34 }, { wch: 110 }];
     X.utils.book_append_sheet(wb, how, 'How to fill');
-    X.writeFile(wb, 'Question_import_template.xlsx');
+    X.writeFile(wb, 'Question_import_demo.xlsx');
   };
 
   QZ.exportQuestionsExcel = async function (questions, name) {
@@ -55,14 +63,15 @@
     const X = window.XLSX;
     const rows = questions.map((q, i) => {
       const options = q.options || [];
-      const cell = o => (o ? o.text || (o.image ? '[picture]' : '') : '');
+      const cell = o => (o ? o.text || '' : '');
       const correct = (q.correct || []).map(id => options.findIndex(o => o.id === id)).filter(n => n >= 0).sort().map(n => LETTERS[n]).join(',');
       return [i + 1, q.class_name, q.subject, q.chapter, q.topic,
         QZ.isTrueFalse(q) ? 'true/false' : q.type === 'multi' ? 'multiple' : 'single',
-        q.text || (q.image ? '[picture]' : ''),
+        q.text || '',
         ...[0, 1, 2, 3, 4, 5].map(n => cell(options[n])),
         correct, Number(q.marks), q.explanation || '', q.fixed_order ? 'yes' : '', q.time_sec || '',
-        mediaLink(q.media), (q.media && q.media.watch_sec) || ''];
+        mediaLink(q.media), (q.media && q.media.watch_sec) || '',
+        q.image || '', ...[0, 1, 2, 3, 4, 5].map(n => (options[n] && options[n].image) || '')];
     });
     const wb = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet([COLUMNS, ...rows]);
@@ -79,7 +88,11 @@
     marks: 'marks', mark: 'marks', explanation: 'explanation', keepoptionorder: 'keep', keeporder: 'keep',
     timesec: 'time', time: 'time', timeinsec: 'time', timeseconds: 'time',
     videolink: 'video', video: 'video', videourl: 'video', videoseconds: 'watch', watchseconds: 'watch',
+    questionimage: 'img', questionimagelink: 'img', image: 'img', imagelink: 'img', picture: 'img', picturelink: 'img',
   };
+  'abcdef'.split('').forEach((l, i) => {
+    ['image', 'imagelink', 'picture'].forEach(word => { HEADERS[`option${l}${word}`] = `oi${i}`; });
+  });
   const BN_LETTERS = { 'ক': 0, 'খ': 1, 'গ': 2, 'ঘ': 3, 'ঙ': 4, 'চ': 5 };
   const asciiDigits = v => String(v).replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
 
@@ -125,10 +138,14 @@
     });
     let type = typeWord(get('type'));
     if (type === null) { errors.push(`Unknown type "${get('type')}"`); type = ''; }
-    if (type === 'tf' && options.every(o => !o)) options = [...(QZ.hasBangla(text) ? ['সত্য', 'মিথ্যা'] : ['True', 'False']), '', '', '', ''];
+    if (type === 'tf' && options.every(o => !o) && [0, 1, 2, 3, 4, 5].every(i => !get('oi' + i))) options = [...(QZ.hasBangla(text) ? ['সত্য', 'মিথ্যা'] : ['True', 'False']), '', '', '', ''];
 
-    const filled = options.map((t, at) => ({ t, at })).filter(x => x.t);
-    const built = filled.map((x, n) => ({ id: QZ.OPTION_IDS[n], text: x.t, image: null }));
+    const links = [0, 1, 2, 3, 4, 5].map(i => get('oi' + i));
+    [['Question Image', get('img')], ...links.map((link, i) => [`Option ${LETTERS[i]} Image`, link])].forEach(([name, link]) => {
+      if (link && !QZ.isPictureLink(link)) errors.push(`"${name}" must be a link starting with https://`);
+    });
+    const filled = options.map((t, at) => ({ t, at })).filter(x => x.t || links[x.at]);
+    const built = filled.map((x, n) => ({ id: QZ.OPTION_IDS[n], text: x.t, image: links[x.at] || null }));
     let correct = [];
     if (!rawCorrect) {
       errors.push('"Correct" is empty');
@@ -160,7 +177,7 @@
     }
 
     const question = {
-      ...tags, type, text, image: null, media, options: built, correct, marks, explanation: get('explanation'),
+      ...tags, type, text, image: get('img') || null, media, options: built, correct, marks, explanation: get('explanation'),
       fixed_order: isTf || /^(y|yes|true|1|হ্যাঁ)$/i.test(get('keep')), time_sec: time,
     };
     if (!errors.length) {
@@ -189,10 +206,25 @@
     grid.slice(headerAt + 1).forEach((cells, i) => {
       const get = key => (column[key] === undefined ? '' : String(cells[column[key]] ?? '').trim());
       if (/^example$/i.test(get('no'))) return;
-      if (!get('text') && [0, 1, 2, 3, 4, 5].every(n => !get('o' + n)) && !get('correct')) return;
+      if (!get('text') && !get('img') && [0, 1, 2, 3, 4, 5].every(n => !get('o' + n) && !get('oi' + n)) && !get('correct')) return;
       rows.push({ line: headerAt + i + 2, ...parseRow(get, defaults || {}) });
     });
     return rows;
+  };
+
+  // Swaps the picture links of a parsed question for our own copies. `made`
+  // remembers the links already read, so a picture used twice is read once.
+  QZ.withPictures = async function (question, made) {
+    const own = async (link, column) => {
+      if (!link) return null;
+      if (!made.has(link)) made.set(link, QZ.pictureFromLink(link).catch(e => { made.delete(link); throw e; }));
+      try { return await made.get(link); } catch (e) { throw new Error(`"${column}": ${e.message}`); }
+    };
+    const options = [];
+    for (let i = 0; i < question.options.length; i++) {
+      options.push({ ...question.options[i], image: await own(question.options[i].image, `Option ${LETTERS[i]} Image`) });
+    }
+    return { ...question, image: await own(question.image, 'Question Image'), options };
   };
 
   // ── Word ──────────────────────────────────────────────────────────────────

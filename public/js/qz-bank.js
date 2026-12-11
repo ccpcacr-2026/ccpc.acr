@@ -609,18 +609,22 @@
 
   // ── Excel import ──────────────────────────────────────────────────────────
 
-  async function openImport() {
+  // `into` is given by the quiz editor: { defaults, add(questions) }. Without it
+  // the questions are saved to the bank.
+  async function openImport(into) {
     const suggest = await QZ.loadSuggest().catch(() => ({ tags: [], classes: [] }));
-    const defaults = { ...S.filters };
+    const defaults = into ? { ...emptyFilters(), ...into.defaults } : { ...S.filters };
     let file = null, rows = [], shared = false;
+    const made = new Map(); // picture links already read
+    const goText = n => (into ? `Add ${n} question${n === 1 ? '' : 's'} to the quiz` : `Import ${n} question${n === 1 ? '' : 's'}`);
     const modal = QZ.modal({
       id: 'qzImportModal',
-      title: 'Import questions from Excel',
+      title: into ? 'Add questions from Excel' : 'Import questions from Excel',
       size: 'lg',
       html: `
         <div class="rounded-2xl bg-indigo-50 border border-indigo-100 p-3 mb-3 flex flex-wrap items-center gap-2">
-          <span class="text-xs font-bold text-indigo-900 grow">1. Fill the template, one question per row. 2. Choose the file. 3. Check and import.</span>
-          <button type="button" class="qz-btn qz-btn-primary" data-template>${QZ.icon('download', 'h-3.5 w-3.5')} Template</button>
+          <span class="text-xs font-bold text-indigo-900 grow">1. Fill the demo Excel, one question per row; pictures go in as web links. 2. Choose the file. 3. Check and import.</span>
+          <button type="button" class="qz-btn qz-btn-primary" data-template>${QZ.icon('download', 'h-3.5 w-3.5')} Demo Excel</button>
         </div>
         <p class="qz-label">Used for rows where these cells are blank</p>
         <div class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">${QZ.TAG_LEVELS.map(k => `<div data-default="${k}"></div>`).join('')}</div>
@@ -640,7 +644,7 @@
       const correct = q => q.options.map((o, i) => (q.correct.includes(o.id) ? 'ABCDEF'[i] : null)).filter(Boolean).join(', ');
       const status = r => (r.errors.length ? `<span class="text-red-600">${esc(r.errors.join('; '))}</span>` : '<span class="text-emerald-600">Ready</span>');
       const ordered = [...bad, ...good].slice(0, 200);
-      const label = q => `${q.media ? '▶ ' : ''}${q.text.slice(0, 90)}`;
+      const label = q => `${q.media ? '▶ ' : ''}${q.image || q.options.some(o => o.image) ? '🖼 ' : ''}${q.text.slice(0, 90) || 'Picture question'}`;
       $('[data-preview]').innerHTML = rows.length ? `
         <p class="qz-font font-extrabold text-slate-700 mb-2">${good.length} ready${bad.length ? `, <span class="text-red-600">${bad.length} with problems (these are not imported)</span>` : ' 🎉'}</p>
         <table class="w-full text-xs max-md:hidden">
@@ -651,7 +655,7 @@
         ${rows.length > 200 ? `<p class="text-[11px] font-bold text-slate-400 mt-1">Showing 200 of ${rows.length} rows.</p>` : ''}` : (file ? '<p class="text-xs font-bold text-red-600">No questions found in that file.</p>' : '');
       const go = $('[data-go]');
       go.classList.toggle('hidden', !good.length);
-      go.textContent = `Import ${good.length} question${good.length === 1 ? '' : 's'}`;
+      go.textContent = goText(good.length);
     };
 
     const parse = async () => {
@@ -687,7 +691,27 @@
     zone.addEventListener('dragleave', () => zone.classList.remove('qz-drop'));
     zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('qz-drop'); choose(e.dataTransfer.files[0]); });
     $('[data-go]').addEventListener('click', e => QZ.busy(e.currentTarget, async () => {
-      const good = rows.filter(r => !r.errors.length).map(r => ({ ...r.question, is_shared: shared }));
+      const button = $('[data-go]');
+      const ready = rows.filter(r => !r.errors.length);
+      const good = [];
+      let failed = 0;
+      for (let i = 0; i < ready.length; i++) {
+        if (!modal.el.isConnected) return; // closed: nothing is saved
+        const q = ready[i].question;
+        if (q.image || q.options.some(o => o.image)) button.innerHTML = `<span class="qz-spin"></span> Reading pictures, question ${i + 1} of ${ready.length}`;
+        try { good.push({ ...(await QZ.withPictures(q, made)), is_shared: shared }); } catch (err) { ready[i].errors.push(err.message); failed++; }
+      }
+      if (failed) {
+        // Show which rows could not be read and let the teacher decide.
+        QZ.toast(`${failed} row${failed === 1 ? ' has' : 's have'} a picture that could not be read. Nothing is saved yet.`, 'error');
+        setTimeout(preview, 0); // after the button is restored
+        return;
+      }
+      if (into) {
+        modal.close();
+        into.add(good);
+        return;
+      }
       let saved = 0;
       try {
         for (let i = 0; i < good.length; i += 200) saved += (await QZ.api('save_bank_questions', { questions: good.slice(i, i + 200) })).questions.length;
@@ -837,6 +861,7 @@
   }
 
   QZ.bank = {
+    openImport,
     mount(host) {
       QZ.injectStyle();
       S.host = host;

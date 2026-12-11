@@ -104,12 +104,34 @@ async function saveItem(row, changes) {
   return rows[0];
 }
 
+// A card side has up to three pictures, each with its own description, placed
+// side by side, one below another, or in a random mix. A card saved before this
+// has one picture in front_image / back_image.
+const PICTURES_PER_SIDE = 3;
+const SIDES = ['front', 'back'];
+const LAYOUTS = ['horizontal', 'vertical', 'random'];
+const layoutOf = v => (LAYOUTS.includes(v) ? v : 'vertical');
+const picsOf = (card, side) => {
+  const list = Array.isArray(card?.[`${side}_pics`]) ? card[`${side}_pics`]
+    : card?.[`${side}_image`] ? [{ url: card[`${side}_image`] }] : [];
+  return list.filter((p, i) => typeof p?.url === 'string' && p.url && list.findIndex(o => o?.url === p.url) === i);
+};
+const pictureCount = card => SIDES.reduce((n, side) => n + Math.min(picsOf(card, side).length, PICTURES_PER_SIDE), 0);
+
+// While checking, a teacher can remove a picture or correct its description, not
+// add one. A screen that sends no picture list leaves the pictures as they are.
 function editedCard(row, input) {
   if (!input) return row.card;
-  const keep = key => (input[key] ? row.card[key] || null : null);   // a teacher can remove a picture, not add one
-  const card = { front: block(input.front, 600), back: block(input.back, 1500), front_image: keep('front_image'), back_image: keep('back_image') };
-  if (!card.front && !card.front_image) throw new HttpError('The front of the card is empty.');
-  if (!card.back && !card.back_image) throw new HttpError('The back of the card is empty.');
+  const card = { front: block(input.front, 600), back: block(input.back, 1500) };
+  for (const side of SIDES) {
+    const have = picsOf(row.card, side);
+    const sent = input[`${side}_pics`];
+    card[`${side}_pics`] = (Array.isArray(sent) ? picsOf(input, side).filter(p => have.some(h => h.url === p.url)) : have)
+      .slice(0, PICTURES_PER_SIDE).map(p => ({ url: p.url, note: line(p.note, 200) }));
+    card[`${side}_layout`] = layoutOf(input[`${side}_layout`] ?? row.card[`${side}_layout`]);
+  }
+  if (!card.front && !card.front_pics.length) throw new HttpError('The front of the card is empty.');
+  if (!card.back && !card.back_pics.length) throw new HttpError('The back of the card is empty.');
   return card;
 }
 
@@ -189,12 +211,13 @@ async function saveMaterial(row, changes) {
   return rows[0];
 }
 
-async function reward(studentId, kind, ref) {
+async function reward(studentId, kind, ref, times = 1) {
+  if (!times) return;
   const [rule] = await sb('student', `xp_rules?key=eq.${kind}&active=eq.true&select=xp`);
   if (!rule) return;
   await sb('student', 'xp_ledger?on_conflict=student_id,kind,ref', {
     method: 'POST',
-    body: { student_id: studentId, kind, ref: String(ref), xp: rule.xp },
+    body: { student_id: studentId, kind, ref: String(ref), xp: Number(rule.xp) * times },
     headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
   });
 }
@@ -287,7 +310,10 @@ const actions = {
       }
       await reward(row.student_id, 'question_approved', row.id);
     }
-    if (decided.card === 'approved') await reward(row.student_id, 'card_approved', row.id);
+    if (decided.card === 'approved') {
+      await reward(row.student_id, 'card_approved', row.id);
+      await reward(row.student_id, 'card_picture', row.id, pictureCount(saved.card));
+    }
     return { item: withMay(user, saved) };
   },
 
@@ -317,17 +343,21 @@ const actions = {
   async save_card(payload, user) {
     const tags = await filedSpelling(materialTags({ ...payload, title: 'card' }));
     delete tags.title;
-    const pictures = `${SB_URL}/storage/v1/object/public/`;
-    const picture = v => (typeof v === 'string' && v.startsWith(pictures) && v.length < 500 ? v : null);
-    const card = {
-      front: block(payload.front, 600), back: block(payload.back, 1500),
-      front_image: picture(payload.front_image), back_image: picture(payload.back_image),
-    };
-    if (!card.front && !card.front_image) throw new HttpError('Write the front of the card.');
-    if (!card.back && !card.back_image) throw new HttpError('Write the back of the card.');
+    const row = payload.id ? await loadItem(payload.id, user) : null;
+    const storage = `${SB_URL}/storage/v1/object/public/`;
+    const card = { front: block(payload.front, 600), back: block(payload.back, 1500) };
+    for (const side of SIDES) {
+      // A screen that sends no picture list (and no single picture) keeps what is there.
+      const sent = Array.isArray(payload[`${side}_pics`]) || payload[`${side}_image`] ? picsOf(payload, side) : picsOf(row?.card, side);
+      const pics = sent.filter(p => p.url.startsWith(storage) && p.url.length < 500);
+      if (pics.length > PICTURES_PER_SIDE) throw new HttpError(`Use at most ${PICTURES_PER_SIDE} pictures on each side.`);
+      card[`${side}_pics`] = pics.map(p => ({ url: p.url, note: line(p.note, 200) }));
+      card[`${side}_layout`] = layoutOf(payload[`${side}_layout`] ?? row?.card?.[`${side}_layout`]);
+    }
+    if (!card.front && !card.front_pics.length) throw new HttpError('Write the front of the card.');
+    if (!card.back && !card.back_pics.length) throw new HttpError('Write the back of the card.');
 
-    if (payload.id) {
-      const row = await loadItem(payload.id, user);
+    if (row) {
       const own = row.author_type === 'teacher' && row.student_id === user.id;
       if ((!own && !reviews(user, row, 'card')) || row.card_status !== 'approved') {
         throw new HttpError('Only your own published cards, or those of a class you review, can be changed.', 403);

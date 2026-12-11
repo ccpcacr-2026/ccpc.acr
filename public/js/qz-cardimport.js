@@ -1,0 +1,260 @@
+// Many flashcards at once from an Excel file, with pictures given as web links.
+// Needs qz-common.js and app.js's ensureXLSX().
+(function () {
+  'use strict';
+  const QZ = window.QZ;
+  const esc = QZ.esc;
+  const MOST = 200; // cards in one file
+  const SIDES = ['front', 'back'];
+  const NAME = { front: 'Front', back: 'Back' };
+
+  const COLUMNS = ['No', 'Class', 'Subject', 'Chapter', 'Topic', 'Front', 'Back', 'Front Arrangement', 'Back Arrangement'];
+  const WIDTHS = [8, 8, 12, 14, 14, 36, 36, 18, 18];
+  SIDES.forEach(side => [1, 2, 3].forEach(n => {
+    COLUMNS.push(`${NAME[side]} Image ${n}`, `${NAME[side]} Description ${n}`);
+    WIDTHS.push(40, 24);
+  }));
+
+  const plain = h => String(h).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const HEADERS = Object.fromEntries(COLUMNS.map(c => [plain(c), plain(c)]));
+  Object.assign(HEADERS, { classname: 'class', question: 'front', answer: 'back' });
+  SIDES.forEach(side => [1, 2, 3].forEach(n => { HEADERS[`${side}imagelink${n}`] = `${side}image${n}`; }));
+
+  const LAYOUT_WORDS = {
+    '': 'vertical', vertical: 'vertical', v: 'vertical', onebelowanother: 'vertical',
+    horizontal: 'horizontal', h: 'horizontal', sidebyside: 'horizontal',
+    random: 'random', r: 'random', mixed: 'random',
+  };
+
+  // ── The demo file ─────────────────────────────────────────────────────────
+
+  async function demo() {
+    await ensureXLSX();
+    const X = window.XLSX;
+    const picture = name => `${location.origin}/import-demo/${name}.png`;
+    const row = cells => COLUMNS.map(c => cells[c] ?? '');
+    const examples = [
+      row({ No: 'example', Class: 'Nine', Subject: 'Physics', Chapter: 'Motion', Topic: 'Speed', Front: 'What is speed?', Back: 'The distance travelled in unit time.' }),
+      row({
+        No: 'example', Class: 'Nine', Subject: 'Math', Chapter: 'Geometry', Topic: 'Shapes', Front: 'Name these shapes.', Back: 'Triangle, square and circle.',
+        'Front Arrangement': 'horizontal',
+        'Front Image 1': picture('triangle'), 'Front Description 1': 'Shape 1',
+        'Front Image 2': picture('square'), 'Front Description 2': 'Shape 2',
+        'Front Image 3': picture('circle'), 'Front Description 3': 'Shape 3',
+      }),
+      row({
+        No: 'example', Class: 'Nine', Subject: 'Math', Chapter: 'Geometry', Topic: 'Circle', Front: 'What is the distance across a circle through its centre?', Back: 'The diameter.',
+        'Back Image 1': picture('circle'), 'Back Description 1': 'A circle',
+      }),
+    ];
+    const help = [
+      ['Column', 'What to write'],
+      ['No', 'Any number. Rows marked "example" are skipped, so you can leave them in. To try them, delete the word "example".'],
+      ['Class / Subject / Chapter / Topic', 'Leave blank to use the values you choose on the import screen.'],
+      ['Front', 'The question or the word. May be blank if the front has a picture.'],
+      ['Back', 'The answer or the meaning. May be blank if the back has a picture.'],
+      ['Front Arrangement / Back Arrangement', 'How two or three pictures are placed: horizontal, vertical or random. Blank = vertical.'],
+      ['Front Image 1 to 3, Back Image 1 to 3', 'Optional pictures, as web links starting with https://'],
+      ['Front Description 1 to 3, Back Description 1 to 3', 'Optional description of the picture beside it.'],
+      ['Picture links', 'The link must open the picture itself for anyone. From Google Drive: right-click the picture, Share, "Anyone with the link", Copy link. The portal keeps its own copy of every picture.'],
+      ['How many', `At most ${MOST} cards in one file. Cards you already have are skipped.`],
+    ];
+    const book = X.utils.book_new();
+    const sheet = X.utils.aoa_to_sheet([COLUMNS, ...examples]);
+    sheet['!cols'] = WIDTHS.map(wch => ({ wch }));
+    X.utils.book_append_sheet(book, sheet, 'Flashcards');
+    const how = X.utils.aoa_to_sheet(help);
+    how['!cols'] = [{ wch: 46 }, { wch: 110 }];
+    X.utils.book_append_sheet(book, how, 'How to fill');
+    X.writeFile(book, 'Flashcard_import_demo.xlsx');
+  }
+
+  // ── Reading the file ──────────────────────────────────────────────────────
+
+  async function read(file, defaults) {
+    await ensureXLSX();
+    const X = window.XLSX;
+    // Read CSV as UTF-8 text so Bangla survives.
+    const book = /\.(csv|txt)$/i.test(file.name)
+      ? X.read(await file.text(), { type: 'string', raw: true })
+      : X.read(await file.arrayBuffer(), { type: 'array' });
+    const name = book.SheetNames.find(n => n.trim().toLowerCase() === 'flashcards') || book.SheetNames[0];
+    const grid = X.utils.sheet_to_json(book.Sheets[name], { header: 1, defval: '', raw: false, blankrows: true });
+    const headerAt = grid.slice(0, 8).findIndex(r => r.some(h => HEADERS[plain(h)] === 'front'));
+    if (headerAt < 0) throw new Error('No "Front" column found. Start from the demo Excel.');
+    const column = {};
+    grid[headerAt].forEach((h, i) => { const k = HEADERS[plain(h)]; if (k && column[k] === undefined) column[k] = i; });
+
+    const rows = [];
+    grid.slice(headerAt + 1).forEach((cells, i) => {
+      const get = key => (column[key] === undefined ? '' : String(cells[column[key]] ?? '').trim());
+      const filled = ['front', 'back', ...SIDES.flatMap(s => [1, 2, 3].map(n => `${s}image${n}`))].some(get);
+      if (!filled || /^example$/i.test(get('no'))) return;
+      const errors = [];
+      const card = { front: get('front'), back: get('back') };
+      QZ.TAG_LEVELS.forEach(level => {
+        card[level] = get(level === 'class_name' ? 'class' : level) || defaults[level] || '';
+        if (!card[level]) errors.push(`${QZ.TAG_NAMES[level]} is missing`);
+      });
+      SIDES.forEach(side => {
+        const pics = [];
+        [1, 2, 3].forEach(n => {
+          const url = get(`${side}image${n}`);
+          const note = get(`${side}description${n}`);
+          if (!url) { if (note) errors.push(`"${NAME[side]} Description ${n}" has no picture`); return; }
+          if (!QZ.isPictureLink(url)) errors.push(`"${NAME[side]} Image ${n}" must be a link starting with https://`);
+          pics.push({ url, note: note.slice(0, 200), column: `${NAME[side]} Image ${n}` });
+        });
+        const layout = LAYOUT_WORDS[plain(get(`${side}arrangement`))];
+        if (!layout) errors.push(`"${NAME[side]} Arrangement" must be horizontal, vertical or random`);
+        card[`${side}_pics`] = pics;
+        card[`${side}_layout`] = layout || 'vertical';
+        if (!card[side] && !pics.length) errors.push(`The ${side} is empty`);
+      });
+      if (card.front.length > 600) errors.push('The front is longer than 600 letters');
+      if (card.back.length > 1500) errors.push('The back is longer than 1500 letters');
+      rows.push({ line: headerAt + i + 2, card, errors });
+    });
+    return rows;
+  }
+
+  // What makes two cards the same. Picture links change when a copy is kept, so
+  // saved cards are compared by their words and picture descriptions.
+  const keyOf = (tags, card) => JSON.stringify([
+    ...QZ.TAG_LEVELS.map(k => tags[k]), card.front || '', card.back || '',
+    ...SIDES.map(s => QZ.card.picsOf(card, s).map(p => p.note || '')),
+  ]).toLowerCase().replace(/\s+/g, ' ');
+
+  // ── The window ────────────────────────────────────────────────────────────
+
+  async function open({ api, done }) {
+    const suggest = await QZ.loadSuggest().catch(() => ({ tags: [], classes: [] }));
+    const mine = await api('cards', { shared: false });
+    const have = new Set(mine.items.map(c => keyOf(c, c)));
+    const defaults = { class_name: '', subject: '', chapter: '', topic: '' };
+    const made = new Map(); // picture links already read
+    let file = null;
+    let rows = [];
+    let running = false;
+    const modal = QZ.modal({
+      id: 'studyImportModal',
+      title: 'Flashcards from Excel',
+      size: 'lg',
+      html: `
+        <div class="rounded-2xl bg-indigo-50 border border-indigo-100 p-3 mb-3 flex flex-wrap items-center gap-2">
+          <span class="text-xs font-bold text-indigo-900 grow">1. Fill the demo Excel, one card per row; pictures go in as web links. 2. Choose the file. 3. Check and import.</span>
+          <button type="button" class="qz-btn qz-btn-primary" data-demo>${QZ.icon('download', 'h-3.5 w-3.5')} Demo Excel</button>
+        </div>
+        <p class="qz-label">Used for rows where these cells are blank</p>
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-2 mb-3">${QZ.TAG_LEVELS.map(k => `<div data-default="${k}"></div>`).join('')}</div>
+        <label class="block rounded-2xl border-2 border-dashed border-slate-300 p-5 text-center cursor-pointer hover:border-indigo-400" data-zone>
+          <input type="file" accept=".xlsx,.xls,.csv" class="hidden" data-file>
+          <span class="qz-font text-base font-extrabold text-slate-700" data-filename>Choose or drop an .xlsx / .csv file</span>
+        </label>
+        <div class="mt-3" data-preview></div>`,
+      footer: '<button type="button" class="qz-btn qz-btn-plain" data-x>Close</button><button type="button" class="qz-btn qz-btn-go hidden" data-go></button>',
+    });
+    const $ = sel => modal.el.querySelector(sel);
+    const ready = () => rows.filter(r => !r.errors.length && !r.saved);
+    const pictures = card => card.front_pics.length + card.back_pics.length;
+    const status = r => (r.saved ? '<span class="text-emerald-600">Published</span>'
+      : r.errors.length ? `<span class="text-red-600">${esc(r.errors.join('; '))}</span>` : '<span class="text-emerald-600">Ready</span>');
+
+    const preview = () => {
+      const bad = rows.filter(r => r.errors.length);
+      const ordered = [...bad, ...rows.filter(r => !r.errors.length)];
+      const label = c => `${pictures(c) ? `🖼 ${pictures(c)} · ` : ''}${(c.front || 'Picture card').slice(0, 90)}`;
+      $('[data-preview]').innerHTML = rows.length ? `
+        <p class="qz-font font-extrabold text-slate-700 mb-2">${ready().length} ready${bad.length ? `, <span class="text-red-600">${bad.length} not imported</span>` : ''}</p>
+        <table class="w-full text-xs max-md:hidden">
+          <thead><tr class="text-left text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100"><th class="py-1 pr-2">Row</th><th class="py-1 pr-2">Front</th><th class="py-1 pr-2">Chapter / Topic</th><th class="py-1">Check</th></tr></thead>
+          <tbody>${ordered.map(r => `<tr class="border-b border-slate-50 align-top"><td class="py-1.5 pr-2 qz-num">${r.line}</td><td class="py-1.5 pr-2 font-semibold break-words">${esc(label(r.card))}</td><td class="py-1.5 pr-2">${esc(r.card.chapter)} / ${esc(r.card.topic)}</td><td class="py-1.5 font-bold">${status(r)}</td></tr>`).join('')}</tbody>
+        </table>
+        <ul class="md:hidden space-y-2">${ordered.map(r => `<li class="rounded-xl border ${r.errors.length ? 'border-red-200 bg-red-50' : 'border-slate-200'} p-2 text-xs"><p class="font-bold break-words">Row ${r.line}: ${esc(label(r.card))}</p><p class="mt-1 font-bold">${status(r)}</p></li>`).join('')}</ul>`
+        : (file ? '<p class="text-xs font-bold text-red-600">No flashcards found in that file.</p>' : '');
+      const n = ready().length;
+      const go = $('[data-go]');
+      go.classList.toggle('hidden', !n);
+      go.textContent = `Publish ${n} card${n === 1 ? '' : 's'}`;
+    };
+
+    const parse = async () => {
+      if (!file || running) return;
+      try {
+        rows = await read(file, defaults);
+        const seen = new Set();
+        rows.forEach((r, i) => {
+          if (r.errors.length) return;
+          const same = JSON.stringify([...QZ.TAG_LEVELS.map(k => r.card[k]), r.card.front, r.card.back, r.card.front_pics.map(p => p.url), r.card.back_pics.map(p => p.url)]).toLowerCase();
+          if (have.has(keyOf(r.card, r.card))) r.errors.push('Already in your flashcards');
+          else if (seen.has(same)) r.errors.push('Repeats a row above');
+          else if (seen.size >= MOST) r.errors.push(`Only ${MOST} cards at a time; import the rest from another file`);
+          seen.add(same);
+        });
+      } catch (err) {
+        rows = [];
+        QZ.fail(err);
+      }
+      if (modal.el.isConnected) preview();
+    };
+    const choose = f => {
+      if (!f || running) return;
+      file = f;
+      $('[data-filename]').textContent = f.name;
+      parse();
+    };
+
+    // Copies the pictures of one card, then publishes it.
+    async function publish(r) {
+      const card = { ...r.card };
+      for (const side of SIDES) {
+        const pics = [];
+        for (const p of r.card[`${side}_pics`]) {
+          if (!made.has(p.url)) made.set(p.url, QZ.pictureFromLink(p.url).catch(e => { made.delete(p.url); throw e; }));
+          try { pics.push({ url: await made.get(p.url), note: p.note }); } catch (e) { throw new Error(`"${p.column}": ${e.message}`); }
+        }
+        card[`${side}_pics`] = pics;
+      }
+      await api('save_card', card);
+    }
+
+    modal.body.querySelectorAll('[data-default]').forEach(el => {
+      const level = el.dataset.default;
+      QZ.combo(el, {
+        value: defaults[level], placeholder: QZ.TAG_NAMES[level], label: QZ.TAG_NAMES[level],
+        options: () => (level === 'class_name' ? QZ.classOptions(suggest) : level === 'subject' ? QZ.subjectOptions(QZ.tagValues(suggest.tags, level, defaults)) : QZ.tagValues(suggest.tags, level, defaults)),
+        onChange: v => { defaults[level] = v; parse(); },
+      });
+    });
+    $('[data-demo]').addEventListener('click', () => demo().catch(QZ.fail));
+    $('[data-file]').addEventListener('change', e => { choose(e.target.files[0]); e.target.value = ''; });
+    const zone = $('[data-zone]');
+    zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('qz-drop'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('qz-drop'));
+    zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('qz-drop'); choose(e.dataTransfer.files[0]); });
+    $('[data-go]').addEventListener('click', async () => {
+      if (running) return;
+      running = true;
+      const go = $('[data-go]');
+      go.disabled = true;
+      const todo = ready();
+      let saved = 0;
+      for (let i = 0; i < todo.length && modal.el.isConnected; i++) {
+        go.innerHTML = `<span class="qz-spin"></span> Card ${i + 1} of ${todo.length}`;
+        try {
+          await publish(todo[i]);
+          todo[i].saved = true;
+          have.add(keyOf(todo[i].card, todo[i].card));
+          saved++;
+        } catch (err) { todo[i].errors.push(err.message); }
+      }
+      running = false;
+      if (modal.el.isConnected) { go.disabled = false; preview(); }
+      const missed = todo.length - saved;
+      QZ.toast(`${saved} card${saved === 1 ? '' : 's'} published.${missed ? ` ${missed} not published; see the list.` : ''}`, missed ? 'info' : 'success');
+      if (saved) done();
+    });
+  }
+
+  QZ.cardImport = { open, demo, read };
+})();

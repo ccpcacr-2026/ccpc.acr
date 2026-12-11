@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import * as Q from '../../../lib/quiz-core.mjs';
 import { reviewScope, covers } from '../../../lib/review-scope.mjs';
+import { fetchPicture, PictureError } from '../../../lib/fetch-picture.mjs';
 
 // Question Bank & Quizzes, teacher side. The student side is in ccpc-students
 // (/api/portal). Rules both sides must agree on live in lib/quiz-core.mjs.
@@ -756,6 +757,20 @@ const actions = {
       throw new HttpError('Could not upload the picture. Please try again.', 500);
     }
     return { url: `${imagePrefix()}${key}` };
+  },
+
+  // A picture link from an Excel import. The browser shrinks what comes back and
+  // uploads it like any other picture.
+  async fetch_image(payload) {
+    const link = String(payload.link || '').trim().slice(0, 1000);
+    if (cleanImage(link)) return { url: link }; // already one of ours (a re-imported export)
+    try {
+      const { buffer, mime } = await fetchPicture(link);
+      return { base64: `data:${mime};base64,${buffer.toString('base64')}` };
+    } catch (e) {
+      if (e instanceof PictureError) throw new HttpError(e.message);
+      throw e;
+    }
   },
 
   // Videos are too big to pass through this route, so the browser sends the file
