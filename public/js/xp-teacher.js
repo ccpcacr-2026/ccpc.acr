@@ -20,6 +20,7 @@
     t_question: 'Question Bank → add a complete question with choices and the correct answer.',
     t_quiz: 'Quizzes → publish a quiz. Counts when a student takes it.',
     t_material: 'Study Material → My material → Add material.',
+    t_path_step: 'Study Material → Learning paths → publish a path. Each material counts once.',
     t_used: 'Each student who takes your quiz, or studies your material or flashcard.',
     t_card: 'Flashcards → New flashcard.',
     t_card_picture: 'Add pictures to your flashcard. Up to 3 on each side.',

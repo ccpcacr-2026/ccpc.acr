@@ -407,12 +407,18 @@ const actions = {
       if (m.session && m.session !== session) throw new HttpError(`Step ${i + 1}: "${m.title}" is only for session ${m.session}. Choose that session for the path.`);
     }
     const row = { title, class_name: className, session, steps, published: !!payload.published, updated_at: new Date().toISOString() };
+    // published_at is set the first time only: the teacher's XP (t_path_step in
+    // teacher_staff.xp_entries) stays while the path is hidden for a change.
     if (payload.id) {
       const [saved] = await sb('student', `study_paths?id=eq.${Number(payload.id) || 0}&archived=eq.false${user.seesAll ? '' : `&created_by=eq.${enc(user.id)}`}`, { method: 'PATCH', body: row });
       if (!saved) throw new HttpError('Only your own paths can be changed.', 403);
+      if (saved.published && !saved.published_at) {
+        const [stamped] = await sb('student', `study_paths?id=eq.${saved.id}`, { method: 'PATCH', body: { published_at: row.updated_at } });
+        return { item: stamped };
+      }
       return { item: saved };
     }
-    const [saved] = await sb('student', 'study_paths', { method: 'POST', body: { ...row, created_by: user.id, created_by_name: user.name } });
+    const [saved] = await sb('student', 'study_paths', { method: 'POST', body: { ...row, published_at: row.published ? row.updated_at : null, created_by: user.id, created_by_name: user.name } });
     return { item: saved };
   },
 

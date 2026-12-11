@@ -1,7 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   outputFileTracingIncludes: {
-    '/': ['./public/app.html']
+    '/': ['./public/app.html'],
+    '/xp-guide/[who]': ['./guides/*.html']
   },
   // app/route.js already serves "/" with Cache-Control: no-store, but
   // /app.html itself is ALSO reachable directly as a static public/ file —
@@ -18,13 +19,6 @@ const nextConfig = {
   // FormDesigner in _src/app.js), so they're exposed to the exact same
   // stale-edge-cache bug: a deploy can land while these two keep being
   // served from a cached copy that predates it. Same fix.
-  // The XP guides: plain pages in public/xp-guide, at short addresses.
-  async rewrites() {
-    return [
-      { source: '/xp-guide/teachers', destination: '/xp-guide/teachers.html' },
-      { source: '/xp-guide/students', destination: '/xp-guide/students.html' },
-    ];
-  },
   async headers() {
     return [
       {
