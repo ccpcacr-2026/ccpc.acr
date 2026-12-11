@@ -1,4 +1,5 @@
-// Student Reviews: check the flashcards and questions students send in.
+// Study Material & Reviews: add PDFs and videos for a class, and check the
+// flashcards, questions and material students send in.
 // Loaded with the other quiz tools; uses the QZ helpers from qz-common.js.
 // API: app/api/study-admin/route.js.
 (function () {
@@ -19,6 +20,8 @@
   let view = 'waiting';
   let everyone = false;
   let items = [];
+  let materials = [];     // sent by students (Waiting, Checked) or my own (Material)
+  let lists = { classes: [], tags: [] };
   let canSeeAll = false;
   let seq = 0;
 
@@ -64,17 +67,43 @@
       </article>`;
   }
 
+  const isFile = m => m.kind !== 'youtube';
+  const kindName = { pdf: 'PDF', video: 'Video', youtube: 'YouTube' };
+  const safeLink = u => (/^https?:\/\//i.test(String(u || '')) ? String(u) : '');
+  const openLink = m => `<a class="qz-btn qz-btn-plain" href="${esc(safeLink(m.url))}" target="_blank" rel="noopener">${QZ.icon('external-link', 'h-3.5 w-3.5')} Open</a>`;
+
+  function materialHtml(m) {
+    const mine = view === 'material';
+    return `
+      <article class="bg-white rounded-3xl border-2 border-slate-200 p-3 md:p-4 flex flex-col md:flex-row md:items-center gap-3">
+        <div class="min-w-0 grow">
+          <p class="text-[11px] font-bold text-slate-400 break-words">${esc(tags(m))}</p>
+          <p class="font-black text-slate-800 text-sm break-words">${esc(m.title)}</p>
+          <p class="text-xs font-bold text-slate-500 break-words">${kindName[m.kind]} · ${mine ? esc(m.owner_name) : `${esc(m.owner_name)} · ${esc(m.owner_class)}`} · ${esc(QZ.fmtDateTime(m.created_at))}</p>
+          ${mine ? '' : `<p class="flex flex-wrap gap-1 mt-1">${chip('Material', m.status)}</p>`}
+        </div>
+        <div class="flex flex-wrap gap-2 md:shrink-0">
+          ${openLink(m)}
+          ${m.status === 'pending' ? `<button type="button" class="qz-btn qz-btn-primary grow md:grow-0" data-check="${m.id}">${QZ.icon('check-check', 'h-3.5 w-3.5')} Check</button>` : ''}
+          ${m.status === 'approved' ? `<button type="button" class="qz-btn qz-btn-plain" data-drop-material="${m.id}">${QZ.icon('eye-off', 'h-3.5 w-3.5')} Remove</button>` : ''}
+        </div>
+      </article>`;
+  }
+
   function render(message) {
     const tab = (key, label) => `<button type="button" role="tab" aria-selected="${view === key}" data-view="${key}" class="qz-btn ${view === key ? 'qz-btn-primary' : 'qz-btn-plain'}">${label}</button>`;
-    const empty = view === 'waiting' ? 'Nothing is waiting for you. Students send flashcards from their Study Zone.' : 'Nothing checked yet.';
+    const empty = view === 'waiting' ? 'Nothing is waiting for you. Students send flashcards and material from their Study Zone.'
+      : view === 'done' ? 'Nothing checked yet.' : 'You have not added any material yet. Add a PDF, a short video or a YouTube link for a class.';
+    const rows = items.map(rowHtml).concat(materials.map(materialHtml)).join('');
     host.innerHTML = `
       <div class="qz-root max-w-4xl mx-auto space-y-3 pb-24" data-study>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex gap-2" role="tablist">${tab('waiting', 'Waiting')}${tab('done', 'Checked')}</div>
+          <div class="flex flex-wrap gap-2" role="tablist">${tab('waiting', 'Waiting')}${tab('done', 'Checked')}${tab('material', 'My material')}</div>
           ${canSeeAll ? QZ.switchHtml('data-everyone', everyone, 'All teachers') : ''}
         </div>
+        ${view === 'material' && !message ? `<button type="button" class="qz-btn qz-btn-go w-full" data-add>${QZ.icon('upload', 'h-3.5 w-3.5')} Add material</button>` : ''}
         ${message ? `<div class="py-12 text-center text-sm font-bold text-slate-500">${message}</div>`
-    : items.length ? items.map(rowHtml).join('') : `<div class="py-12 text-center text-sm font-bold text-slate-500">${empty}</div>`}
+    : rows || `<div class="py-12 text-center text-sm font-bold text-slate-500">${empty}</div>`}
       </div>`;
     QZ.icons();
   }
@@ -83,11 +112,18 @@
     const mine = ++seq;
     const target = host;
     items = [];
+    materials = [];
     render('<span class="qz-spin"></span>');
     try {
-      const data = await api('list', { view, everyone });
+      const data = view === 'material' ? await api('materials', { everyone }) : await api('list', { view, everyone });
       if (mine !== seq || !target.isConnected) return;
-      items = data.items;
+      if (view === 'material') {
+        materials = data.items;
+        lists = { classes: data.classes, tags: data.tags };
+      } else {
+        items = data.items;
+        materials = data.materials || [];
+      }
       canSeeAll = data.can_see_all;
       render();
     } catch (err) {
@@ -193,11 +229,133 @@
     }));
   }
 
+  // ── Adding and checking material ──────────────────────────────────────────
+
+  const FIELD_NAMES = { class_name: 'Class', subject: 'Subject', chapter: 'Chapter', topic: 'Topic' };
+
+  const tagFields = m => `
+    <label class="block"><span class="${label}">Title</span><input name="title" class="${field}" maxlength="160" value="${esc(m.title || '')}"></label>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+      ${Object.entries(FIELD_NAMES).map(([key, name]) => `<label class="block"><span class="${label}">${name}</span>
+        <input name="${key}" class="${field}" maxlength="200" value="${esc(m[key] || '')}" list="study-${key}" autocomplete="off"></label>`).join('')}
+    </div>
+    ${Object.keys(FIELD_NAMES).map((key, i) => `<datalist id="study-${key}">${[...new Set((key === 'class_name' ? lists.classes : lists.tags.map(t => t[i])))].map(v => `<option value="${esc(v)}"></option>`).join('')}</datalist>`).join('')}`;
+
+  const formValues = form => Object.fromEntries(['title', ...Object.keys(FIELD_NAMES)].map(n => [n, form.elements[n].value]));
+
+  function putFile(ticket, file, onProgress) {
+    return new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open('PUT', ticket.upload_url);
+      x.setRequestHeader('Content-Type', file.type || 'application/pdf');
+      x.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+      x.onload = () => (x.status < 300 ? resolve() : reject(new Error(`Upload failed (${x.status}). Please try again.`)));
+      x.onerror = () => reject(new Error('Upload failed. Check your connection and try again.'));
+      x.send(file);
+    });
+  }
+
+  function addMaterial() {
+    const box = QZ.modal({
+      id: 'studyMaterialModal',
+      title: 'Add material for a class',
+      size: 'lg',
+      html: `
+        <form class="space-y-3" data-form>
+          ${tagFields({})}
+          <label class="block"><span class="${label}">File: PDF up to 20 MB, video up to 25 MB (save slides as PDF)</span>
+            <input name="file" type="file" accept="application/pdf,video/mp4,video/webm" class="${field}"></label>
+          <label class="block"><span class="${label}">or a YouTube link</span><input name="link" type="url" class="${field}" placeholder="https://youtu.be/…" autocomplete="off"></label>
+          <p class="text-sm font-bold text-rose-600" role="alert" data-error></p>
+        </form>`,
+      footer: '<button type="button" class="qz-btn qz-btn-go w-full md:w-auto" data-send>Add to the library</button>',
+    });
+    const form = box.body.querySelector('[data-form]');
+    form.addEventListener('submit', e => e.preventDefault());
+    const send = box.foot.querySelector('[data-send]');
+    send.addEventListener('click', async () => {
+      if (send.disabled) return;
+      const error = form.querySelector('[data-error]');
+      error.textContent = '';
+      const payload = { ...formValues(form), link: form.elements.link.value };
+      const file = form.elements.file.files[0];
+      const missing = Object.values(formValues(form)).some(v => !v.trim()) ? 'Fill in the title, class, subject, chapter and topic.'
+        : !file && !payload.link.trim() ? 'Choose a file or paste a YouTube link.' : '';
+      if (missing) { error.textContent = missing; return; }
+      send.disabled = true;
+      send.textContent = 'Saving…';
+      try {
+        if (file) {
+          const ticket = await api('upload_start', { mime: file.type, size: file.size });
+          await putFile(ticket, file, done => { send.textContent = `Uploading ${Math.round(done * 100)}%`; });
+          payload.file_url = ticket.url;
+          payload.link = '';
+        }
+        await api('add_material', payload);
+        box.close();
+        QZ.toast('Added to the library');
+        load();
+      } catch (err) {
+        error.textContent = err.message;
+        send.disabled = false;
+        send.textContent = 'Add to the library';
+      }
+    });
+  }
+
+  function checkMaterial(m) {
+    const box = QZ.modal({
+      id: 'studyMaterialModal',
+      title: `${m.owner_name} · ${m.owner_class}`,
+      size: 'lg',
+      html: `
+        <form class="space-y-3" data-form>
+          <p>${openLink(m)}</p>
+          <p class="text-xs font-bold text-slate-500">Open it and look through ${isFile(m) ? 'the file' : 'the video'} before approving.</p>
+          ${tagFields(m)}
+          <label class="block"><span class="${label}">Note to the student (optional)</span><textarea name="note" rows="2" class="${field}"></textarea></label>
+          <p class="text-sm font-bold text-rose-600" role="alert" data-error></p>
+        </form>`,
+      footer: `<button type="button" class="qz-btn qz-btn-plain grow md:grow-0" data-decide="reject">Reject</button>
+        <button type="button" class="qz-btn qz-btn-go grow md:grow-0" data-decide="approve">Approve</button>`,
+    });
+    const form = box.body.querySelector('[data-form]');
+    form.addEventListener('submit', e => e.preventDefault());
+    box.foot.querySelectorAll('[data-decide]').forEach(button => button.addEventListener('click', () => QZ.busy(button, async () => {
+      try {
+        await api('review_material', { id: m.id, decision: button.dataset.decide, note: form.elements.note.value, ...formValues(form) });
+        box.close();
+        QZ.toast('Decision sent');
+        load();
+      } catch (err) {
+        if (err.status === 409) { box.close(); QZ.fail(err); load(); return; }
+        form.querySelector('[data-error]').textContent = err.message;
+      }
+    })));
+  }
+
   async function onClick(e) {
-    const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry]');
+    const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry], [data-add], [data-check], [data-drop-material]');
     if (!t) return;
     if (t.dataset.view) { view = t.dataset.view; load(); return; }
     if (t.hasAttribute('data-retry')) { load(); return; }
+    if (t.hasAttribute('data-add')) { addMaterial(); return; }
+    if (t.dataset.check || t.dataset.dropMaterial) {
+      const m = materials.find(x => x.id === Number(t.dataset.check || t.dataset.dropMaterial));
+      if (!m) return;
+      if (t.dataset.check) {
+        if (!lists.classes.length) await api('materials', {}).then(d => { lists = { classes: d.classes, tags: d.tags }; }).catch(() => {});
+        checkMaterial(m);
+        return;
+      }
+      if (!await QZ.confirm('Remove this from the students’ library?')) return;
+      try {
+        await api('remove_material', { id: m.id });
+        QZ.toast('Removed');
+      } catch (err) { QZ.fail(err); }
+      load();
+      return;
+    }
     const row = items.find(r => r.id === Number(t.dataset.open || t.dataset.remove));
     if (!row) return;
     if (t.dataset.open) { openItem(row); return; }

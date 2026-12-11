@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import * as Q from '../../../lib/quiz-core.mjs';
 
-// Study Zone, teacher side: checking the flashcards and questions students send.
-// The student side is ccpc-students /api/study. Tables: student.submissions,
-// student.xp_ledger (migration_study_cards.sql).
+// Study Zone, teacher side: adding study material, and checking the flashcards,
+// questions and material students send. The student side is ccpc-students
+// /api/study. Tables: student.submissions, student.materials, student.xp_ledger
+// (migration_study_cards.sql, migration_study_materials.sql).
 //
 // An approved card goes to the students of its class. An approved question goes
 // into the question bank, shared with all teachers and marked with the student's
@@ -17,6 +18,9 @@ const SEE_ALL_ROLES = ['Admin', 'VP'];
 const WAITING = 'or=(card_status.eq.pending,question_status.eq.pending)';
 const DECISIONS = { approve: 'approved', return: 'returned', reject: 'rejected' };
 const TAG_LEVELS = ['class_name', 'subject', 'chapter', 'topic'];
+const STORE = 'study';
+const FILE_TYPES = { 'application/pdf': ['pdf', 20], 'video/mp4': ['mp4', 25], 'video/webm': ['webm', 25] };   // MB
+const STORE_MAX = 3 * 1024 * 1024 * 1024;   // all uploads together; the server disk is small
 
 class HttpError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -125,6 +129,32 @@ async function bankTags(row) {
   return out;
 }
 
+const folderOf = userId => `t/${String(userId).replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+const publicFile = path => `${SB_URL}/storage/v1/object/public/${STORE}/${path}`;
+
+function materialTags(input) {
+  const tags = Object.fromEntries(TAG_LEVELS.map(k => [k, line(input?.[k], k === 'class_name' ? 60 : 200)]));
+  const title = line(input?.title, 160);
+  if (!title) throw new HttpError('Give it a title.');
+  if (Object.values(tags).some(v => !v)) throw new HttpError('Choose the class, subject, chapter and topic.');
+  return { ...tags, title };
+}
+
+async function loadMaterial(id, user) {
+  const [row] = await sb('student', `materials?id=eq.${Number(id) || 0}&select=*`);
+  if (!row) throw new HttpError('That item no longer exists.', 404);
+  if (row.teacher_id !== user.id && !user.seesAll) throw new HttpError('Another teacher looks after this one.', 403);
+  return row;
+}
+
+async function saveMaterial(row, changes) {
+  const rows = await sb('student', `materials?id=eq.${row.id}&updated_at=eq.${enc(row.updated_at)}`, {
+    method: 'PATCH', body: { ...changes, updated_at: new Date().toISOString() },
+  });
+  if (!rows.length) throw new HttpError('Someone else has just changed this item. Reload the list.', 409);
+  return rows[0];
+}
+
 async function reward(studentId, kind, ref) {
   const [rule] = await sb('student', `xp_rules?key=eq.${kind}&active=eq.true&select=xp`);
   if (!rule) return;
@@ -137,8 +167,11 @@ async function reward(studentId, kind, ref) {
 
 const actions = {
   async pending_count(payload, user) {
-    const rows = await sb('student', `submissions?teacher_id=eq.${enc(user.id)}&${WAITING}&select=id`);
-    return { count: rows.length };
+    const [cards, materials] = await Promise.all([
+      sb('student', `submissions?teacher_id=eq.${enc(user.id)}&${WAITING}&select=id`),
+      sb('student', `materials?teacher_id=eq.${enc(user.id)}&status=eq.pending&select=id`),
+    ]);
+    return { count: cards.length + materials.length };
   },
 
   async list(payload, user) {
@@ -149,8 +182,17 @@ const actions = {
       done ? 'order=reviewed_at.desc,id.desc' : 'order=submitted_at.asc,id.asc',   // oldest waiting first
     ];
     if (!everyone) filters.push(`teacher_id=eq.${enc(user.id)}`);
-    const items = await sb('student', `submissions?${filters.join('&')}&select=*&limit=200`);
-    return { items, can_see_all: user.seesAll };
+    const sent = [
+      'owner_type=eq.student',
+      done ? 'status=neq.pending' : 'status=eq.pending',
+      done ? 'order=reviewed_at.desc,id.desc' : 'order=created_at.asc,id.asc',
+      ...(everyone ? [] : [`teacher_id=eq.${enc(user.id)}`]),
+    ];
+    const [items, materials] = await Promise.all([
+      sb('student', `submissions?${filters.join('&')}&select=*&limit=200`),
+      sb('student', `materials?${sent.join('&')}&select=*&limit=200`),
+    ]);
+    return { items, materials, can_see_all: user.seesAll };
   },
 
   async review(payload, user) {
@@ -204,6 +246,89 @@ const actions = {
     }
     if (decided.card === 'approved') await reward(row.student_id, 'card_approved', row.id);
     return { item: saved };
+  },
+
+  // ── Study material ────────────────────────────────────────────────────────
+
+  // The teacher's own material; Admin and VP can list everyone's.
+  async materials(payload, user) {
+    const filters = ['owner_type=eq.teacher', 'status=eq.approved', 'order=created_at.desc,id.desc'];
+    if (!(user.seesAll && payload.everyone)) filters.push(`owner_id=eq.${enc(user.id)}`);
+    const [items, lists] = await Promise.all([
+      sb('student', `materials?${filters.join('&')}&select=*&limit=300`),
+      sb('student', 'rpc/card_form_lists', { method: 'POST', body: {} }),
+    ]);
+    return { items, classes: lists.classes, tags: lists.tags, can_see_all: user.seesAll };
+  },
+
+  // A one-off address to upload a file straight to storage.
+  async upload_start(payload, user) {
+    const type = FILE_TYPES[payload.mime];
+    const size = Number(payload.size) || 0;
+    if (!type) throw new HttpError('Use a PDF, or an MP4 or WebM video. Slides can be saved as PDF.');
+    if (size <= 0 || size > type[1] * 1024 * 1024) {
+      throw new HttpError(`That file is over ${type[1]} MB. A long video can go to YouTube (Unlisted is fine) and be added as a link.`);
+    }
+    const folder = folderOf(user.id);
+    const used = await sb('student', 'rpc/study_storage', { method: 'POST', body: { p_folder: folder } });
+    if (used.today >= 30) throw new HttpError('That is enough uploads for one day.');
+    if (used.bytes + size > STORE_MAX) throw new HttpError('The library storage is full. Add a YouTube link, or remove old material.');
+    const path = `${folder}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${type[0]}`;
+    const res = await fetch(`${SB_URL}/storage/v1/object/upload/sign/${STORE}/${path}`, {
+      method: 'POST',
+      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    const signed = res.ok ? await res.json() : null;
+    if (!signed?.url) {
+      console.error('study-admin upload sign failed', res.status);
+      throw new HttpError('Could not start the upload. Please try again.', 500);
+    }
+    return { upload_url: `${SB_URL}/storage/v1${signed.url}`, url: publicFile(path) };
+  },
+
+  async add_material(payload, user) {
+    const tags = materialTags(payload);
+    let source;
+    const file = String(payload.file_url || '');
+    if (file) {
+      const own = publicFile(`${folderOf(user.id)}/`);
+      const ext = /^[\w-]+\.(pdf|mp4|webm)$/.exec(file.slice(own.length))?.[1];
+      if (!file.startsWith(own) || !ext) throw new HttpError('Upload the file again.');
+      source = { kind: ext === 'pdf' ? 'pdf' : 'video', url: file };
+    } else {
+      const video = Q.parseMediaUrl(String(payload.link || ''));
+      if (video?.type !== 'youtube') throw new HttpError('Paste a YouTube video link, or choose a file.');
+      source = { kind: 'youtube', url: video.url, vid: video.vid };
+    }
+    const [item] = await sb('student', 'materials', {
+      method: 'POST',
+      body: { ...tags, ...source, status: 'approved', owner_type: 'teacher', owner_id: user.id, owner_name: user.name, teacher_id: user.id, teacher_name: user.name },
+    });
+    return { item };
+  },
+
+  async review_material(payload, user) {
+    const row = await loadMaterial(payload.id, user);
+    if (row.status !== 'pending') throw new HttpError('This one has already been decided.', 409);
+    // A student cannot edit an upload, so there is no "send back": they upload again.
+    const status = { approve: 'approved', reject: 'rejected' }[String(payload.decision)];
+    if (!status) throw new HttpError('Choose Approve or Reject.');
+    const note = block(payload.note, 500);
+    const now = new Date().toISOString();
+    const item = await saveMaterial(row, {
+      ...(status === 'approved' ? materialTags({ ...row, ...payload }) : {}),
+      status, note, reviewed_by: user.id, reviewed_by_name: user.name, reviewed_at: now,
+      first_reviewed_by: row.first_reviewed_by || user.id, first_reviewed_at: row.first_reviewed_at || now,
+    });
+    if (status === 'approved') await reward(row.owner_id, 'material_approved', row.id);
+    return { item };
+  },
+
+  async remove_material(payload, user) {
+    const row = await loadMaterial(payload.id, user);
+    if (row.status !== 'approved') throw new HttpError('This material is not in the library.');
+    return { item: await saveMaterial(row, { status: 'removed' }) };
   },
 
   // Takes an approved card away from the students. XP already given stays.

@@ -5639,7 +5639,7 @@ let allStaffCache = [];
   }
 
   function loadStudentReviewsView() {
-    _openQuizPage('study_reviews', 'nav-study-reviews', 'Student Reviews', 'check-check', c => window.QZ.study.mount(c));
+    _openQuizPage('study_reviews', 'nav-study-reviews', 'Study Material & Reviews', 'check-check', c => window.QZ.study.mount(c));
   }
 
   // How many flashcards are waiting for this teacher, shown beside the menu item.
@@ -67364,7 +67364,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'lesson_plan',      label: 'My Lesson Plan',     navId: 'nav-lesson-plan' },
     { key: 'question_bank',    label: 'Question Bank',      navId: 'nav-question-bank' },
     { key: 'quizzes',          label: 'Quizzes',            navId: 'nav-quizzes' },
-    { key: 'study_reviews',    label: 'Student Reviews',    navId: 'nav-study-reviews' },
+    { key: 'study_reviews',    label: 'Study & Reviews',    navId: 'nav-study-reviews' },
     { key: 'forum',            label: 'Forum',              navId: 'nav-forum' },
     { key: 'student_message_history', label: 'Message History', navId: 'nav-student-message-history' },
     { key: 'textbooks',        label: 'NCTB Books',         navId: 'nav-textbooks' },
