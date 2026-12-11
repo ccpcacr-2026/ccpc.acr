@@ -450,7 +450,7 @@ const actions = {
     }
     const [item] = await sb('student', 'materials', {
       method: 'POST',
-      body: { ...tags, ...source, status: 'approved', owner_type: 'teacher', owner_id: user.id, owner_name: user.name, teacher_id: user.id, teacher_name: user.name },
+      body: { ...tags, ...source, session: line(payload.session, 30) || null, status: 'approved', owner_type: 'teacher', owner_id: user.id, owner_name: user.name, teacher_id: user.id, teacher_name: user.name },
     });
     return { item };
   },

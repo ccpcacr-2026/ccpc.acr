@@ -50,7 +50,7 @@
 
   const chip = (label, status) => `<span class="qz-chip ${STATUS[status][1]}">${label}: ${STATUS[status][0]}</span>`;
   const who = r => [r.student_name, [r.student_class, r.student_section].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
-  const tags = r => [`Class ${r.class_name}`, r.subject, r.chapter, r.topic].join(' › ');
+  const tags = r => [`Class ${r.class_name}${r.session ? ` (${r.session})` : ''}`, r.subject, r.chapter, r.topic].join(' › ');
 
   // The parts this teacher may decide on (a class reviewer may have only one).
   const may = (r, part) => !r.may || r.may[part];
@@ -409,6 +409,7 @@
       html: `
         <form class="space-y-3" data-form>
           ${tagFields({})}
+          <div data-session-box hidden></div>
           <label class="block"><span class="${label}">File: PDF up to 20 MB, video up to 25 MB (save slides as PDF)</span>
             <input name="file" type="file" accept="application/pdf,video/mp4,video/webm" class="${field}"></label>
           <label class="block"><span class="${label}">or a YouTube link</span><input name="link" type="url" class="${field}" placeholder="https://youtu.be/…" autocomplete="off"></label>
@@ -418,12 +419,28 @@
     });
     const form = box.body.querySelector('[data-form]');
     form.addEventListener('submit', e => e.preventDefault());
+    // Which session of the class gets it, with the head count of each.
+    let classes = [];
+    const sessionBox = form.querySelector('[data-session-box]');
+    const paintSessions = () => {
+      const typed = QZ.norm(form.elements.class_name.value);
+      const found = classes.find(c => QZ.norm(c.name) === typed);
+      const chosen = form.elements.session?.value || '';
+      sessionBox.hidden = !found || !found.sessions.length;
+      if (sessionBox.hidden) { sessionBox.innerHTML = ''; return; }
+      const students = n => `${n} student${n === 1 ? '' : 's'}`;
+      const choices = [['', `All sessions · ${students(found.sections.reduce((n, s) => n + s.count, 0))}`]]
+        .concat(found.sessions.map(s => [s, `${s} · ${students(found.session_counts[s])}`]));
+      sessionBox.innerHTML = `<label class="block"><span class="${label}">Session</span><select name="session" class="${field}">${choices.map(([value, word]) => `<option value="${esc(value)}" ${value === chosen ? 'selected' : ''}>${esc(word)}</option>`).join('')}</select></label>`;
+    };
+    form.elements.class_name.addEventListener('input', paintSessions);
+    QZ.api('get_audience_options').then(res => { classes = res.classes; paintSessions(); }).catch(() => {});
     const send = box.foot.querySelector('[data-send]');
     send.addEventListener('click', async () => {
       if (send.disabled) return;
       const error = form.querySelector('[data-error]');
       error.textContent = '';
-      const payload = { ...formValues(form), link: form.elements.link.value };
+      const payload = { ...formValues(form), link: form.elements.link.value, session: form.elements.session?.value || '' };
       const file = form.elements.file.files[0];
       const missing = Object.values(formValues(form)).some(v => !v.trim()) ? 'Fill in the title, class, subject, chapter and topic.'
         : !file && !payload.link.trim() ? 'Choose a file or paste a YouTube link.' : '';

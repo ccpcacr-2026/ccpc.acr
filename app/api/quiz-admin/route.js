@@ -155,7 +155,11 @@ function cleanAudience(a) {
   return {
     mode,
     sections: (Array.isArray(a?.sections) ? a.sections : [])
-      .map(s => ({ class: cleanLabel(s?.class), section: String(s?.section ?? '').trim() }))
+      .map(s => ({
+        class: cleanLabel(s?.class),
+        section: String(s?.section ?? '').trim(),
+        ...(cleanLabel(s?.session) ? { session: cleanLabel(s.session) } : {}),
+      }))
       .filter(s => s.class),
     group: cleanLabel(a?.group),
     session: cleanLabel(a?.session),
@@ -887,23 +891,29 @@ const actions = {
     rows.forEach(r => {
       const name = String(r.class ?? '').trim();
       if (!name) return;
-      if (!classes.has(name)) classes.set(name, { name, sections: new Map(), groups: new Set(), sessions: new Set() });
+      if (!classes.has(name)) classes.set(name, { name, sections: new Map(), groups: new Set(), sessions: new Map() });
       const c = classes.get(name);
       const section = String(r.section ?? '').trim();
-      c.sections.set(section, (c.sections.get(section) || 0) + 1);
+      if (!c.sections.has(section)) c.sections.set(section, { count: 0, by_session: {} });
+      const tally = c.sections.get(section);
+      tally.count += 1;
       const group = String(r.group ?? '').trim();
       if (group && !['--', 'None'].includes(group)) c.groups.add(group);
       const session = String(r.session ?? '').trim();
-      if (session) c.sessions.add(session);
+      if (session) {
+        c.sessions.set(session, (c.sessions.get(session) || 0) + 1);
+        tally.by_session[session] = (tally.by_session[session] || 0) + 1;
+      }
     });
     return {
       classes: [...classes.values()]
         .sort((a, b) => classRank(a.name) - classRank(b.name) || a.name.localeCompare(b.name))
         .map(c => ({
           name: c.name,
-          sections: [...c.sections].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name)),
+          sections: [...c.sections].map(([name, tally]) => ({ name, ...tally })).sort((a, b) => a.name.localeCompare(b.name)),
           groups: [...c.groups].sort(),
-          sessions: [...c.sessions].sort(),
+          sessions: [...c.sessions.keys()].sort(),
+          session_counts: Object.fromEntries(c.sessions),
         })),
     };
   },

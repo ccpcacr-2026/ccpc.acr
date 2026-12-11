@@ -28,8 +28,13 @@
     if (!a) return '';
     if (a.mode === 'students') return plural((a.student_ids || []).length, 'picked student');
     const classes = new Map();
-    (a.sections || []).forEach(s => { if (!classes.has(s.class)) classes.set(s.class, []); if (s.section) classes.get(s.class).push(s.section); });
-    const text = [...classes].map(([c, sections]) => `${c}${sections.length ? ` ${sections.join(', ')}` : ''}`).join(' · ');
+    const sessionOf = new Map();
+    (a.sections || []).forEach(s => {
+      if (!classes.has(s.class)) classes.set(s.class, []);
+      if (s.section) classes.get(s.class).push(s.section);
+      if (s.session) sessionOf.set(s.class, s.session);
+    });
+    const text = [...classes].map(([c, sections]) => `${c}${sections.length ? ` ${sections.join(', ')}` : ''}${sessionOf.has(c) ? ` (${sessionOf.get(c)})` : ''}`).join(' · ');
     return [text, a.group, a.session].filter(Boolean).join(' · ');
   }
   function windowText(q) {
@@ -341,17 +346,20 @@
   });
 
   let Z = null; // the quiz being edited
-  let ED = null; // editor extras: { root, dirty, hasAttempts, canEdit, audience, count, preset }
+  let ED = null; // editor extras: { root, dirty, hasAttempts, canEdit, audience, count, preset, sessionFor }
   const draftKey = () => `qzQuizDraft:${QZ.userId()}`;
 
   function adopt(quiz) {
     Z = { ...blankQuiz(), ...quiz, audience: { ...blankQuiz().audience, ...(quiz.audience || {}) } };
+    // The older one-for-all session moves onto each chosen section.
+    const { session, sections } = Z.audience;
+    if (session) Z.audience = { ...Z.audience, session: '', sections: sections.map(x => ({ ...x, session: x.session || session })) };
   }
 
   async function openExisting(id, extra) {
     const res = await QZ.api('get_quiz', { id });
     adopt(res.quiz);
-    ED = { dirty: false, hasAttempts: res.has_attempts, canEdit: res.can_edit, reviewing: !!res.reviewing, preset: null };
+    ED = { dirty: false, hasAttempts: res.has_attempts, canEdit: res.can_edit, reviewing: !!res.reviewing, preset: null, sessionFor: {} };
     const added = extra && extra.length ? addQuestions(extra) : 0;
     render();
     // "Add to a draft quiz" from the bank is saved at once, not left on screen.
@@ -362,7 +370,7 @@
 
   function openEditor(seed) {
     adopt(blankQuiz());
-    ED = { dirty: false, hasAttempts: false, canEdit: true, preset: null };
+    ED = { dirty: false, hasAttempts: false, canEdit: true, preset: null, sessionFor: {} };
     if (seed) {
       if (seed.title) Z.title = seed.title;
       if (seed.questions) addQuestions(seed.questions);
@@ -536,25 +544,60 @@
     const chosen = (cls, sec) => a.sections.some(s => s.class === cls && s.section === sec);
     const used = ED.options.filter(c => a.sections.some(s => s.class === c.name));
     const groups = [...new Set(used.flatMap(c => c.groups))].sort();
-    const sessions = [...new Set(used.flatMap(c => c.sessions))].sort();
     return `
       <div class="space-y-2">
         ${ED.options.map(c => {
-          const all = c.sections.every(s => chosen(c.name, s.name));
+          const session = sessionOfClass(c.name);
+          const shownSections = sectionsIn(c, session).filter(s => s.count || chosen(c.name, s.name));
+          const all = shownSections.length > 0 && shownSections.every(s => chosen(c.name, s.name));
+          // Each class has its own sessions ("2026" here, "2025-2026" there).
+          const sessions = session && !c.sessions.includes(session) ? [...c.sessions, session] : c.sessions;
+          const picker = sessions.length > 1 || session
+            ? `<select class="qz-input !w-auto !py-1 text-xs" data-class-session="${esc(c.name)}" aria-label="Session of class ${esc(c.name)}">${[['', 'All sessions']].concat(sessions.map(s => [s, `${s} · ${c.session_counts[s] || 0}`])).map(([value, word]) => `<option value="${esc(value)}" ${value === session ? 'selected' : ''}>${esc(word)}</option>`).join('')}</select>`
+            : '';
           return `
             <div class="flex flex-wrap items-center gap-1.5">
               <button type="button" data-act="class-all" data-class="${esc(c.name)}" aria-pressed="${all}" class="qz-tab ${all ? 'on' : 'bg-slate-100'} !min-w-[88px] text-left">${esc(c.name)}</button>
-              ${c.sections.map(s => `<button type="button" data-act="section" data-class="${esc(c.name)}" data-section-name="${esc(s.name)}" aria-pressed="${chosen(c.name, s.name)}" class="qz-chip ${chosen(c.name, s.name) ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}" style="min-height:32px">${esc(s.name || 'No section')} <span class="opacity-70 qz-num">${s.count}</span></button>`).join('')}
+              ${picker}
+              ${shownSections.map(s => `<button type="button" data-act="section" data-class="${esc(c.name)}" data-section-name="${esc(s.name)}" aria-pressed="${chosen(c.name, s.name)}" class="qz-chip ${chosen(c.name, s.name) ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'}" style="min-height:32px">${esc(s.name || 'No section')} <span class="opacity-70 qz-num">${s.count}</span></button>`).join('')}
             </div>`;
         }).join('')}
       </div>
       ${a.sections.length ? `
-        <div class="grid md:grid-cols-3 gap-3 mt-3 pt-3 border-t border-slate-100">
+        <div class="grid md:grid-cols-2 gap-3 mt-3 pt-3 border-t border-slate-100">
           ${field('Group', `<select class="qz-input" data-aud="group">${options(groups, a.group, 'All groups')}</select>`)}
-          ${field('Session', `<select class="qz-input" data-aud="session">${options(sessions, a.session, 'All sessions')}</select>`)}
           <div><span class="qz-label">Who exactly</span>${`<div class="flex gap-1.5"><button type="button" data-act="aud-mode" data-v="sections" class="qz-tab ${a.mode === 'sections' ? 'on' : 'bg-slate-100'}">Everyone</button><button type="button" data-act="aud-mode" data-v="students" class="qz-tab ${a.mode === 'students' ? 'on' : 'bg-slate-100'}">Pick students</button></div>`}</div>
         </div>` : ''}
       <p class="qz-font font-extrabold text-indigo-700 mt-3" data-count></p>`;
+  }
+
+  // The session chosen for a class: what its picked sections carry, or the
+  // choice made before any section was picked.
+  const sessionOfClass = name => Z.audience.sections.find(s => s.class === name)?.session ?? (ED.sessionFor[name] || '');
+  // A class's sections with the head count of one session, or of all of them.
+  const sectionsIn = (c, session) => c.sections.map(s => ({ name: s.name, count: session ? (s.by_session[session] || 0) : s.count }));
+  const sectionEntry = (name, section, session) => ({ class: name, section, ...(session ? { session } : {}) });
+
+  async function setClassSession(name, session) {
+    const a = Z.audience;
+    const c = ED.options.find(x => x.name === name);
+    if (!c) return;
+    ED.sessionFor[name] = session;
+    const there = new Set(sectionsIn(c, session).filter(s => s.count).map(s => s.name));
+    a.sections = a.sections.flatMap(s => (s.class !== name ? [s] : there.has(s.section) ? [sectionEntry(name, s.section, session)] : []));
+    renderSection('audience');
+    changed();
+    // Hand-picked students outside the new choice are dropped.
+    if (a.mode !== 'students' || !a.student_ids.length) return;
+    try {
+      const res = await QZ.api('get_audience_students', { audience: { ...a, mode: 'sections' } });
+      const valid = new Set(res.students.map(s => String(s.student_id)));
+      a.student_ids = a.student_ids.filter(id => valid.has(String(id)));
+      renderSection('audience');
+      changed();
+    } catch (err) {
+      QZ.fail(err);
+    }
   }
 
   function settingsHtml() {
@@ -1160,6 +1203,8 @@
         changed();
       } else if (t.hasAttribute('data-add-date')) {
         if (t.value && !Z.class_dates.includes(t.value)) { Z.class_dates = [...Z.class_dates, t.value].sort(); renderSection('basics'); changed(); }
+      } else if (t.dataset.classSession !== undefined) {
+        setClassSession(t.dataset.classSession, t.value);
       } else if (t.dataset.aud) {
         Z.audience[t.dataset.aud] = t.value;
         updateCount();
@@ -1214,15 +1259,20 @@
         }
         case 'class-all': {
           const cls = ED.options.find(c => c.name === button.dataset.class);
-          const all = cls.sections.every(s => a.sections.some(x => x.class === cls.name && x.section === s.name));
+          const session = sessionOfClass(cls.name);
+          const there = sectionsIn(cls, session).filter(s => s.count);
+          const all = there.every(s => a.sections.some(x => x.class === cls.name && x.section === s.name));
+          ED.sessionFor[cls.name] = session;
           a.sections = a.sections.filter(x => x.class !== cls.name);
-          if (!all) a.sections.push(...cls.sections.map(s => ({ class: cls.name, section: s.name })));
+          if (!all) a.sections.push(...there.map(s => sectionEntry(cls.name, s.name, session)));
           return redraw('audience');
         }
         case 'section': {
-          const entry = { class: button.dataset.class, section: button.dataset.sectionName };
-          const had = a.sections.some(x => x.class === entry.class && x.section === entry.section);
-          a.sections = had ? a.sections.filter(x => !(x.class === entry.class && x.section === entry.section)) : [...a.sections, entry];
+          const { class: name, sectionName: section } = button.dataset;
+          const session = sessionOfClass(name);
+          const had = a.sections.some(x => x.class === name && x.section === section);
+          ED.sessionFor[name] = session;
+          a.sections = had ? a.sections.filter(x => !(x.class === name && x.section === section)) : [...a.sections, sectionEntry(name, section, session)];
           return redraw('audience');
         }
         case 'aud-mode':
