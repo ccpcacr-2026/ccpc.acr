@@ -6,11 +6,11 @@
   const esc = QZ.esc;
   const LETTERS = 'ABCDEF';
 
-  const COLUMNS = ['No', 'Class', 'Subject', 'Chapter', 'Topic', 'Type', 'Question',
+  const COLUMNS = ['No', 'Class', 'Subject', 'Version', 'Chapter', 'Topic', 'Type', 'Question',
     'Option A', 'Option B', 'Option C', 'Option D', 'Option E', 'Option F',
     'Correct', 'Marks', 'Explanation', 'Keep Option Order', 'Time (sec)', 'Video Link', 'Video Seconds',
     'Question Image', 'Option A Image', 'Option B Image', 'Option C Image', 'Option D Image', 'Option E Image', 'Option F Image'];
-  const WIDTHS = [6, 10, 14, 18, 18, 11, 50, 16, 16, 16, 16, 12, 12, 9, 7, 30, 10, 9, 44, 10, 44, 30, 30, 30, 30, 16, 16].map(wch => ({ wch }));
+  const WIDTHS = [6, 10, 14, 15, 18, 18, 11, 50, 16, 16, 16, 16, 12, 12, 9, 7, 30, 10, 9, 44, 10, 44, 30, 30, 30, 30, 16, 16].map(wch => ({ wch }));
   // Pictures that are really there, so the demo file can be tried as it is.
   const demoPicture = name => `${location.origin}/import-demo/${name}.png`;
 
@@ -23,17 +23,17 @@
     await ensureXLSX();
     const X = window.XLSX;
     const examples = [
-      ['example', 'Nine', 'Physics', 'Motion', 'Speed and velocity', 'single', 'Which quantity has both magnitude and direction?', 'Speed', 'Velocity', 'Distance', 'Time', '', '', 'B', 1, 'Velocity is a vector.', '', '', '', ''],
-      ['example', '', '', '', '', 'multiple', 'Which of these are prime numbers?', '2', '4', '7', '9', '', '', 'A,C', 2, '', '', 45, '', ''],
-      ['example', '', '', '', '', 'true/false', 'The Sun rises in the east.', '', '', '', '', '', '', 'A', 1, '', '', '', '', ''],
-      ['example', '', '', '', '', '', 'বাংলাদেশের রাজধানী কোনটি?', 'ঢাকা', 'চট্টগ্রাম', 'খুলনা', 'সিলেট', '', '', 'ক', 1, '', '', '', '', ''],
-      ['example', '', '', '', '', '', 'Which shape is in the picture?', 'Triangle', 'Square', 'Circle', '', '', '', 'A', 1, 'A triangle has three sides.', '', '', '', '', demoPicture('triangle')],
-      ['example', '', '', '', '', '', 'Which picture is a circle?', '', '', '', '', '', '', 'B', 1, '', '', '', '', '', '', demoPicture('square'), demoPicture('circle'), demoPicture('triangle')],
+      ['example', 'Nine', 'Physics', 'English Version', 'Motion', 'Speed and velocity', 'single', 'Which quantity has both magnitude and direction?', 'Speed', 'Velocity', 'Distance', 'Time', '', '', 'B', 1, 'Velocity is a vector.', '', '', '', ''],
+      ['example', 'Nine', 'Math', 'English Version', 'Numbers', 'Primes', 'multiple', 'Which of these are prime numbers?', '2', '4', '7', '9', '', '', 'A,C', 2, '', '', 45, '', ''],
+      ['example', 'Nine', 'Physics', 'English Version', 'Light', 'The Sun', 'true/false', 'The Sun rises in the east.', '', '', '', '', '', '', 'A', 1, '', '', '', '', ''],
+      ['example', 'Nine', 'Geography', 'Bangla Version', 'বাংলাদেশ', 'রাজধানী', '', 'বাংলাদেশের রাজধানী কোনটি?', 'ঢাকা', 'চট্টগ্রাম', 'খুলনা', 'সিলেট', '', '', 'ক', 1, '', '', '', '', ''],
+      ['example', 'Nine', 'Math', 'English Version', 'Geometry', 'Shapes', '', 'Which shape is in the picture?', 'Triangle', 'Square', 'Circle', '', '', '', 'A', 1, 'A triangle has three sides.', '', '', '', '', demoPicture('triangle')],
+      ['example', 'Nine', 'Math', 'English Version', 'Geometry', 'Shapes', '', 'Which picture is a circle?', '', '', '', '', '', '', 'B', 1, '', '', '', '', '', '', demoPicture('square'), demoPicture('circle'), demoPicture('triangle')],
     ];
     const help = [
       ['Column', 'What to write'],
       ['No', 'Any number. Rows marked "example" here are skipped, so you can leave the examples in. To try them, delete the word "example".'],
-      ['Class / Subject / Chapter / Topic', 'Leave blank to use the values you choose on the import screen.'],
+      ['Class / Subject / Version / Chapter / Topic', 'All five are needed. A blank cell takes the value you choose on the import screen. Class is one class of the school (Nine, Eleven …). Version is "Bangla Version" or "English Version". Spellings are matched to the ones already in use, and unknown ones are pointed out before you import.'],
       ['Type', 'single, multiple or true/false. Blank = worked out from "Correct".'],
       ['Question', 'The question text. It may be left blank if the question has a picture.'],
       ['Option A … Option F', 'Two to six options. For true/false you can leave them blank.'],
@@ -65,7 +65,7 @@
       const options = q.options || [];
       const cell = o => (o ? o.text || '' : '');
       const correct = (q.correct || []).map(id => options.findIndex(o => o.id === id)).filter(n => n >= 0).sort().map(n => LETTERS[n]).join(',');
-      return [i + 1, q.class_name, q.subject, q.chapter, q.topic,
+      return [i + 1, q.class_name, q.subject, q.version || '', q.chapter, q.topic,
         QZ.isTrueFalse(q) ? 'true/false' : q.type === 'multi' ? 'multiple' : 'single',
         q.text || '',
         ...[0, 1, 2, 3, 4, 5].map(n => cell(options[n])),
@@ -81,7 +81,7 @@
   };
 
   const HEADERS = {
-    no: 'no', class: 'class_name', classname: 'class_name', subject: 'subject', chapter: 'chapter', topic: 'topic',
+    no: 'no', class: 'class_name', classname: 'class_name', subject: 'subject', version: 'version', medium: 'version', chapter: 'chapter', topic: 'topic',
     type: 'type', question: 'text', questiontext: 'text',
     optiona: 'o0', optionb: 'o1', optionc: 'o2', optiond: 'o3', optione: 'o4', optionf: 'o5',
     correct: 'correct', correctanswer: 'correct', correctoption: 'correct', answer: 'correct',
@@ -177,7 +177,7 @@
     }
 
     const question = {
-      ...tags, type, text, image: get('img') || null, media, options: built, correct, marks, explanation: get('explanation'),
+      ...tags, version: get('version') || defaults.version || '', type, text, image: get('img') || null, media, options: built, correct, marks, explanation: get('explanation'),
       fixed_order: isTf || /^(y|yes|true|1|হ্যাঁ)$/i.test(get('keep')), time_sec: time,
     };
     if (!errors.length) {
@@ -186,6 +186,107 @@
     }
     return { question, errors };
   }
+
+  // ── Checking what an import says ──────────────────────────────────────────
+
+  const loose = v => String(v ?? '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+  const CLASS_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+  const BN_CLASSES = ['প্রথম', 'দ্বিতীয়', 'তৃতীয়', 'চতুর্থ', 'পঞ্চম', 'ষষ্ঠ', 'সপ্তম', 'অষ্টম', 'নবম', 'দশম', 'একাদশ', 'দ্বাদশ'].map(v => v.normalize('NFC'));
+  // "Class 9", "9th", "নবম শ্রেণি" and "Nine" are the same class.
+  const classKey = v => {
+    const t = asciiDigits(String(v ?? '')).normalize('NFC').trim().toLowerCase()
+      .replace(/^(class|grade)\b\s*[:\-]?\s*/, '').replace(/\s*(শ্রেণি|শ্রেণী)$/, '').trim();
+    const n = t.match(/^(\d{1,2})(st|nd|rd|th)?$/);
+    if (n && CLASS_WORDS[n[1] - 1]) return CLASS_WORDS[n[1] - 1];
+    const b = BN_CLASSES.indexOf(t);
+    return b >= 0 ? CLASS_WORDS[b] : loose(t);
+  };
+
+  // Slips needed to turn one word into the other; two swapped letters are one.
+  function distance(a, b) {
+    let before = null;
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j++) {
+        next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) next[j] = Math.min(next[j], before[j - 2] + 1);
+      }
+      before = row;
+      row = next;
+    }
+    return row[b.length];
+  }
+  // A likely misspelling of something known. "Chapter 3" is not a slip for "Chapter 4".
+  function nearest(value, known) {
+    const v = loose(value);
+    const digits = s => asciiDigits(s).replace(/\D/g, '');
+    let best = null, at = Math.max(1, Math.floor(v.length * 0.25)) + 1;
+    known.forEach(k => {
+      const other = loose(k);
+      if (digits(other) !== digits(v) || Math.abs(other.length - v.length) >= at) return;
+      const d = distance(v, other);
+      if (d < at) { best = k; at = d; }
+    });
+    return best;
+  }
+  const unique = list => [...new Set(list.map(v => String(v ?? '').trim()).filter(Boolean))];
+
+  // Checks class, subject, version, chapter and topic of one imported row against
+  // what the school already uses. row.errors stop the row; row.warnings only say
+  // "look at this". Matching values take the known spelling.
+  QZ.checkImport = function (item, row, school, cards) {
+    row.warnings = [];
+    const { classes = [], tags = [], syllabus = [] } = school || {};
+    const typed = String(item.version ?? '').trim();
+    const version = QZ.versionOf(typed);
+    if (!typed) row.errors.push('Version is missing');
+    else if (!version) row.errors.push(`Version "${typed}" should be Bangla Version or English Version`);
+    else item.version = version;
+
+    if (item.class_name) {
+      // a card is shown to the students of its class, so it must be a real one
+      const known = [...classes, ...(cards ? [] : tags.map(t => t.class_name))];
+      const hit = known.find(c => classKey(c) === classKey(item.class_name));
+      if (hit) item.class_name = hit;
+      else if (classes.length) row.errors.push(`Class "${item.class_name}" is not a class here. Use one class, such as Nine or Eleven`);
+    }
+
+    const spell = (key, label, known, sayNew) => {
+      const value = item[key];
+      if (!value || !known.length) return;
+      const same = known.find(k => loose(k) === loose(value));
+      if (same) { item[key] = same; return; }
+      const near = nearest(value, known);
+      if (near) row.warnings.push(`${label} "${value}": did you mean "${near}"?`);
+      else if (sayNew) row.warnings.push(`New ${label.toLowerCase()} "${value}"`);
+    };
+    spell('subject', 'Subject', unique([...(window._mySubjectNames ? window._mySubjectNames() : []), ...syllabus.map(r => r.subject)]), true);
+    const mine = syllabus.filter(r => classKey(r.class_name) === classKey(item.class_name) && loose(r.subject) === loose(item.subject)
+      && (!r.version || !version || r.version === version));
+    spell('chapter', 'Chapter', unique(mine.map(r => r.chapter)), true);
+    spell('topic', 'Topic', unique(mine.filter(r => loose(r.chapter) === loose(item.chapter)).map(r => r.topic)), false);
+
+    if (version && !/bangla|english|arabic|বাংলা|ইংরেজি|আরবি/i.test(item.subject || '')) {
+      const words = cards ? `${item.front} ${item.back}` : [item.text, ...(item.options || []).map(o => o.text)].join(' ');
+      const bangla = (words.match(/[\u0980-\u09FF]/g) || []).length;
+      const latin = (words.match(/[a-z]/gi) || []).length;
+      if (version === 'Bangla Version' && !bangla && latin > 20) row.warnings.push('Marked Bangla Version but written in English');
+      if (version === 'English Version' && bangla > latin) row.warnings.push('Marked English Version but written in Bangla');
+    }
+  };
+
+  QZ.tagLine = item => [[item.class_name, String(item.version || '').replace(/ Version$/, ''), item.subject].filter(Boolean).join(' · '), item.chapter, item.topic].filter(Boolean).join(' › ');
+  QZ.importStatus = row => (row.errors.length ? `<span class="text-red-600">${esc(row.errors.join('; '))}</span>`
+    : `<span class="text-emerald-600">Ready</span>${row.warnings?.length ? `<span class="block text-amber-700">Check: ${esc(row.warnings.join('; '))}</span>` : ''}`);
+  // Problems first, then rows worth a second look.
+  QZ.importOrder = rows => {
+    const rank = r => (r.errors.length ? 0 : r.warnings?.length ? 1 : 2);
+    return [...rows].sort((a, b) => rank(a) - rank(b) || a.line - b.line);
+  };
+
+  // The same checks for one question from anywhere: get(name) gives its cells.
+  QZ.parseQuestionRow = parseRow;
 
   QZ.parseQuestionFile = async function (file, defaults) {
     await ensureXLSX();

@@ -299,7 +299,7 @@ const actions = {
         const [bank] = await sb('teacher_staff', 'qbank_questions', {
           method: 'POST',
           body: {
-            ...bankShape(question, tags), is_shared: true, created_by: user.id, created_by_name: user.name,
+            ...bankShape(question, tags), version: row.version || null, is_shared: true, created_by: user.id, created_by_name: user.name,
             contributed_by: [row.student_name, [row.student_class, row.student_section].filter(Boolean).join(' ')].filter(Boolean).join(', '),
           },
         });
@@ -325,11 +325,11 @@ const actions = {
     if (payload.shared) filters.push('order=class_name.asc,subject.asc,chapter.asc,topic.asc,created_at.desc,id.desc', 'limit=1000');
     else filters.push('author_type=eq.teacher', `student_id=eq.${enc(user.id)}`, 'order=created_at.desc,id.desc', 'limit=500');
     const [rows, lists] = await Promise.all([
-      sb('student', `submissions?${filters.join('&')}&select=id,author_type,student_id,student_name,student_class,class_name,subject,chapter,topic,card`),
+      sb('student', `submissions?${filters.join('&')}&select=id,author_type,student_id,student_name,student_class,class_name,subject,version,chapter,topic,card`),
       sb('student', 'rpc/card_form_lists', { method: 'POST', body: {} }),
     ]);
     const items = rows.map(r => ({
-      id: r.id, class_name: r.class_name, subject: r.subject, chapter: r.chapter, topic: r.topic, ...r.card,
+      id: r.id, class_name: r.class_name, subject: r.subject, version: r.version, chapter: r.chapter, topic: r.topic, ...r.card,
       by: r.student_name, by_class: r.author_type === 'teacher' ? '' : r.student_class,
       mine: r.author_type === 'teacher' && r.student_id === user.id,
       reviewing: reviews(user, r, 'card'),
@@ -356,6 +356,8 @@ const actions = {
     }
     if (!card.front && !card.front_pics.length) throw new HttpError('Write the front of the card.');
     if (!card.back && !card.back_pics.length) throw new HttpError('Write the back of the card.');
+    // a screen that sends no version keeps what is there
+    tags.version = payload.version === undefined ? row?.version ?? null : Q.versionOf(payload.version);
 
     if (row) {
       const own = row.author_type === 'teacher' && row.student_id === user.id;

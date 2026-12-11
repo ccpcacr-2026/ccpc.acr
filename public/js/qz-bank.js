@@ -21,6 +21,7 @@
 
   QZ.tagChips = q => `
     <span class="qz-chip bg-indigo-50 text-indigo-700">${esc(q.class_name)} · ${esc(q.subject)}</span>
+    ${q.version ? `<span class="qz-chip bg-slate-100 text-slate-600">${esc(String(q.version).replace(/ Version$/, ''))}</span>` : ''}
     <span class="qz-chip bg-sky-50 text-sky-700">${esc(q.chapter)}</span>
     <span class="qz-chip bg-teal-50 text-teal-700">${esc(q.topic)}</span>
     ${q.type === 'multi' ? '<span class="qz-chip bg-fuchsia-50 text-fuchsia-700">Multiple answers</span>' : ''}
@@ -91,6 +92,7 @@
           <div class="flex flex-wrap gap-2">
             <button type="button" data-act="new" class="qz-btn qz-btn-fun">${QZ.icon('plus')} New questions</button>
             <button type="button" data-act="import" class="qz-btn qz-btn-glass">${QZ.icon('upload')} Import Excel</button>
+            <button type="button" data-act="notebook" class="qz-btn qz-btn-glass">${QZ.icon('sparkles')} From NotebookLM</button>
             <button type="button" data-act="dupes" class="qz-btn qz-btn-glass">${QZ.icon('copy-check')} Find duplicates</button>
           </div>
         </div>
@@ -611,28 +613,29 @@
 
   // `into` is given by the quiz editor: { defaults, add(questions) }. Without it
   // the questions are saved to the bank.
-  async function openImport(into) {
+  async function openImport(into, source) {
+    const nb = source === 'notebook';
     const suggest = await QZ.loadSuggest().catch(() => ({ tags: [], classes: [] }));
-    const defaults = into ? { ...emptyFilters(), ...into.defaults } : { ...S.filters };
-    let file = null, rows = [], shared = false;
+    const defaults = { version: '', ...(into ? { ...emptyFilters(), ...into.defaults } : S.filters) };
+    let file = null, text = '', rows = [], shared = false;
     const made = new Map(); // picture links already read
     const goText = n => (into ? `Add ${n} question${n === 1 ? '' : 's'} to the quiz` : `Import ${n} question${n === 1 ? '' : 's'}`);
     const modal = QZ.modal({
       id: 'qzImportModal',
-      title: into ? 'Add questions from Excel' : 'Import questions from Excel',
+      title: `${into ? 'Add' : 'Import'} questions from ${nb ? 'NotebookLM' : 'Excel'}`,
       size: 'lg',
       html: `
-        <div class="rounded-2xl bg-indigo-50 border border-indigo-100 p-3 mb-3 flex flex-wrap items-center gap-2">
+        ${nb ? '' : `<div class="rounded-2xl bg-indigo-50 border border-indigo-100 p-3 mb-3 flex flex-wrap items-center gap-2">
           <span class="text-xs font-bold text-indigo-900 grow">1. Fill the demo Excel, one question per row; pictures go in as web links. 2. Choose the file. 3. Check and import.</span>
           <button type="button" class="qz-btn qz-btn-primary" data-template>${QZ.icon('download', 'h-3.5 w-3.5')} Demo Excel</button>
-        </div>
-        <p class="qz-label">Used for rows where these cells are blank</p>
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">${QZ.TAG_LEVELS.map(k => `<div data-default="${k}"></div>`).join('')}</div>
+        </div>`}
+        <p class="qz-label">${nb ? 'Put in the prompt, and used where the reply leaves them out' : 'Used for rows where these cells are blank'}</p>
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-2 mb-3">${['class_name', 'subject'].map(k => `<div data-default="${k}"></div>`).join('')}${QZ.versionSelect('data-version', defaults.version)}${['chapter', 'topic'].map(k => `<div data-default="${k}"></div>`).join('')}</div>
         <div class="mb-3">${QZ.switchHtml('data-shared', false, 'Make the imported questions available to other teachers')}</div>
-        <label class="block rounded-2xl border-2 border-dashed border-slate-300 p-5 text-center cursor-pointer hover:border-indigo-400" data-zone>
+        ${nb ? '<div data-nb></div>' : `<label class="block rounded-2xl border-2 border-dashed border-slate-300 p-5 text-center cursor-pointer hover:border-indigo-400" data-zone>
           <input type="file" accept=".xlsx,.xls,.csv" class="hidden" data-file>
           <span class="qz-font text-base font-extrabold text-slate-700" data-filename>Choose or drop an .xlsx / .csv file</span>
-        </label>
+        </label>`}
         <div class="mt-3" data-preview></div>`,
       footer: '<button type="button" class="qz-btn qz-btn-plain" data-x>Cancel</button><button type="button" class="qz-btn qz-btn-go hidden" data-go></button>',
     });
@@ -642,26 +645,28 @@
       const good = rows.filter(r => !r.errors.length);
       const bad = rows.filter(r => r.errors.length);
       const correct = q => q.options.map((o, i) => (q.correct.includes(o.id) ? 'ABCDEF'[i] : null)).filter(Boolean).join(', ');
-      const status = r => (r.errors.length ? `<span class="text-red-600">${esc(r.errors.join('; '))}</span>` : '<span class="text-emerald-600">Ready</span>');
-      const ordered = [...bad, ...good].slice(0, 200);
+      const status = QZ.importStatus;
+      const unsure = good.filter(r => r.warnings?.length).length;
+      const ordered = QZ.importOrder(rows).slice(0, 200);
       const label = q => `${q.media ? '▶ ' : ''}${q.image || q.options.some(o => o.image) ? '🖼 ' : ''}${q.text.slice(0, 90) || 'Picture question'}`;
       $('[data-preview]').innerHTML = rows.length ? `
-        <p class="qz-font font-extrabold text-slate-700 mb-2">${good.length} ready${bad.length ? `, <span class="text-red-600">${bad.length} with problems (these are not imported)</span>` : ' 🎉'}</p>
+        <p class="qz-font font-extrabold text-slate-700 mb-2">${good.length} ready${bad.length ? `, <span class="text-red-600">${bad.length} with problems (these are not imported)</span>` : ''}${unsure ? `, <span class="text-amber-700">${unsure} to check</span>` : ''}</p>
         <table class="w-full text-xs max-md:hidden">
-          <thead><tr class="text-left text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100"><th class="py-1 pr-2">Row</th><th class="py-1 pr-2">Question</th><th class="py-1 pr-2">Chapter / Topic</th><th class="py-1 pr-2">Correct</th><th class="py-1">Check</th></tr></thead>
-          <tbody>${ordered.map(r => `<tr class="border-b border-slate-50 align-top"><td class="py-1.5 pr-2 qz-num">${r.line}</td><td class="py-1.5 pr-2 font-semibold">${esc(label(r.question))}</td><td class="py-1.5 pr-2">${esc(r.question.chapter)} / ${esc(r.question.topic)}</td><td class="py-1.5 pr-2">${esc(correct(r.question))}</td><td class="py-1.5 font-bold">${status(r)}</td></tr>`).join('')}</tbody>
+          <thead><tr class="text-left text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100"><th class="py-1 pr-2">${nb ? 'No.' : 'Row'}</th><th class="py-1 pr-2">Question</th><th class="py-1 pr-2">Class · Version · Subject › Chapter › Topic</th><th class="py-1 pr-2">Correct</th><th class="py-1">Check</th></tr></thead>
+          <tbody>${ordered.map(r => `<tr class="border-b border-slate-50 align-top"><td class="py-1.5 pr-2 qz-num">${r.line}</td><td class="py-1.5 pr-2 font-semibold">${esc(label(r.question))}</td><td class="py-1.5 pr-2">${esc(QZ.tagLine(r.question))}</td><td class="py-1.5 pr-2">${esc(correct(r.question))}</td><td class="py-1.5 font-bold">${status(r)}</td></tr>`).join('')}</tbody>
         </table>
-        <ul class="md:hidden space-y-2">${ordered.map(r => `<li class="rounded-xl border ${r.errors.length ? 'border-red-200 bg-red-50' : 'border-slate-200'} p-2 text-xs"><p class="font-bold">Row ${r.line}: ${esc(label(r.question))}</p><p class="mt-1 font-bold">${status(r)}${r.errors.length ? '' : ` · Correct: ${esc(correct(r.question))}`}</p></li>`).join('')}</ul>
-        ${rows.length > 200 ? `<p class="text-[11px] font-bold text-slate-400 mt-1">Showing 200 of ${rows.length} rows.</p>` : ''}` : (file ? '<p class="text-xs font-bold text-red-600">No questions found in that file.</p>' : '');
+        <ul class="md:hidden space-y-2">${ordered.map(r => `<li class="rounded-xl border ${r.errors.length ? 'border-red-200 bg-red-50' : 'border-slate-200'} p-2 text-xs"><p class="font-bold">${nb ? 'No.' : 'Row'} ${r.line}: ${esc(label(r.question))}</p><p class="mt-0.5 text-slate-500 font-semibold">${esc(QZ.tagLine(r.question))}</p><p class="mt-1 font-bold">${status(r)}${r.errors.length ? '' : ` · Correct: ${esc(correct(r.question))}`}</p></li>`).join('')}</ul>
+        ${rows.length > 200 ? `<p class="text-[11px] font-bold text-slate-400 mt-1">Showing 200 of ${rows.length}.</p>` : ''}` : (file || text.trim() ? `<p class="text-xs font-bold text-red-600">No questions found in that ${nb ? 'text. Paste the whole reply, with its { } brackets.' : 'file.'}</p>` : '');
       const go = $('[data-go]');
       go.classList.toggle('hidden', !good.length);
       go.textContent = goText(good.length);
     };
 
     const parse = async () => {
-      if (!file) return;
+      if (!file && !nb) return;
       try {
-        rows = await QZ.parseQuestionFile(file, defaults);
+        rows = nb ? QZ.notebook.questionRows(text, defaults) : await QZ.parseQuestionFile(file, defaults);
+        rows.filter(r => !r.unread).forEach(r => QZ.checkImport(r.question, r, suggest));
       } catch (err) {
         rows = [];
         QZ.fail(err);
@@ -683,13 +688,18 @@
         onChange: v => { defaults[level] = v; parse(); },
       });
     });
-    $('[data-template]').addEventListener('click', () => QZ.downloadTemplate().catch(QZ.fail));
     $('[data-shared]').addEventListener('change', e => { shared = e.target.checked; });
-    $('[data-file]').addEventListener('change', e => choose(e.target.files[0]));
-    const zone = $('[data-zone]');
-    zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('qz-drop'); });
-    zone.addEventListener('dragleave', () => zone.classList.remove('qz-drop'));
-    zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('qz-drop'); choose(e.dataTransfer.files[0]); });
+    $('[data-version]').addEventListener('change', e => { defaults.version = e.target.value; parse(); });
+    if (nb) {
+      QZ.notebook.panel($('[data-nb]'), { kind: 'questions', classes: suggest.classes, defaults: () => defaults, onText: value => { text = value; parse(); } });
+    } else {
+      $('[data-template]').addEventListener('click', () => QZ.downloadTemplate().catch(QZ.fail));
+      $('[data-file]').addEventListener('change', e => choose(e.target.files[0]));
+      const zone = $('[data-zone]');
+      zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('qz-drop'); });
+      zone.addEventListener('dragleave', () => zone.classList.remove('qz-drop'));
+      zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('qz-drop'); choose(e.dataTransfer.files[0]); });
+    }
     $('[data-go]').addEventListener('click', e => QZ.busy(e.currentTarget, async () => {
       const button = $('[data-go]');
       const ready = rows.filter(r => !r.errors.length);
@@ -739,6 +749,7 @@
     switch (name) {
       case 'new': return newQuestions();
       case 'import': return openImport();
+      case 'notebook': return openImport(null, 'notebook');
       case 'dupes': return QZ.dupes.open({
         isAdmin: isAdmin(),
         canSeeAll: QZ.roles().some(r => r === 'Admin' || r === 'Cord'),

@@ -18,7 +18,7 @@ const BUCKET = 'quiz';
 const MEDIA_BUCKET = 'quiz-media';
 const SEE_ALL_ROLES = ['Admin', 'VP', 'Cord', 'Principal'];
 const THEMES = ['ocean', 'sunset', 'forest', 'galaxy', 'candy', 'ember'];
-const BANK_FIELDS = ['class_name', 'subject', 'chapter', 'topic', 'type', 'text', 'image', 'media', 'options', 'correct', 'marks', 'explanation', 'fixed_order', 'time_sec'];
+const BANK_FIELDS = ['class_name', 'subject', 'version', 'chapter', 'topic', 'type', 'text', 'image', 'media', 'options', 'correct', 'marks', 'explanation', 'fixed_order', 'time_sec'];
 const TAG_LEVELS = ['class_name', 'subject', 'chapter', 'topic'];
 const STUDENT_COLUMNS = 'student_id,student_name,class,section,roll,group,session';
 const CLASS_ORDER = ['nursery', 'kg', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
@@ -128,6 +128,7 @@ function cleanQuestion(raw) {
     time_sec: time >= 5 && time <= 600 ? time : null,
     class_name: cleanLabel(raw?.class_name),
     subject: cleanLabel(raw?.subject),
+    version: Q.versionOf(raw?.version),
     chapter: cleanLabel(raw?.chapter),
     topic: cleanLabel(raw?.topic),
   };
@@ -209,7 +210,7 @@ function cleanSettings(input) {
 // `shareOwn` also applies each question's sharing switch to the owner's rows.
 // A "new" question the owner already has, word for word, is linked, not copied.
 const sameQuestionKey = q => JSON.stringify([
-  ...TAG_LEVELS.map(k => q[k]), q.type, q.text || '', q.image || null, q.media?.url || null,
+  ...TAG_LEVELS.map(k => q[k]), q.version || null, q.type, q.text || '', q.image || null, q.media?.url || null,
   (q.options || []).map(o => [o.id, o.text || '', o.image || null]), [...(q.correct || [])].sort(),
 ]);
 
@@ -269,6 +270,7 @@ async function loadSet(id, user) {
 function cleanHeader(h) {
   return {
     ...Object.fromEntries(TAG_LEVELS.map(k => [k, cleanLabel(h?.[k])])),
+    version: Q.versionOf(h?.version) || '',
     shared: !!h?.shared,
     sameChapter: h?.sameChapter !== false,
     sameTopic: h?.sameTopic !== false,
@@ -564,11 +566,17 @@ const actions = {
     }
     const out = { scope, tags: tallyTags(rows), can_see_all: user.bankAll, can_review: user.reviews.question.size > 0 };
     if (payload.suggest) {
-      const [bank, plans, students] = await Promise.all([
-        sbAll('teacher_staff', `qbank_questions?archived=eq.false&select=${TAG_LEVELS.join(',')}&order=id.asc`),
-        sbAll('teacher_staff', `lesson_plans?or=(created_by.eq.${enc(user.id)},is_shared.eq.true)&select=${TAG_LEVELS.join(',')}&order=id.asc`),
+      const [bank, plans, students, curricula] = await Promise.all([
+        sbAll('teacher_staff', `qbank_questions?archived=eq.false&select=version,${TAG_LEVELS.join(',')}&order=id.asc`),
+        sbAll('teacher_staff', `lesson_plans?or=(created_by.eq.${enc(user.id)},is_shared.eq.true)&select=version,${TAG_LEVELS.join(',')}&order=id.asc`),
         sbAll('student', 'students_data?select=class&order=id.asc'),
+        sbAll('teacher_staff', 'lesson_curricula?select=class_name,version,subject,chapter&order=id.asc'),
       ]);
+      // what an import is checked against: the chapters and topics already known
+      out.syllabus = [...new Map([...curricula, ...plans, ...bank].map(r => {
+        const row = pick(r, ['class_name', 'version', 'subject', 'chapter', 'topic']);
+        return [JSON.stringify(row), row];
+      })).values()];
       const classes = [...new Set(students.map(s => String(s.class ?? '').trim()).filter(Boolean))]
         .sort((a, b) => classRank(a) - classRank(b) || a.localeCompare(b));
       out.suggest = tallyTags([...bank, ...plans]);

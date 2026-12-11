@@ -50,7 +50,7 @@
 
   const chip = (label, status) => `<span class="qz-chip ${STATUS[status][1]}">${label}: ${STATUS[status][0]}</span>`;
   const who = r => [r.student_name, [r.student_class, r.student_section].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
-  const tags = r => [`Class ${r.class_name}${r.session ? ` (${r.session})` : ''}`, r.subject, r.chapter, r.topic].join(' › ');
+  const tags = r => [`Class ${r.class_name}${r.session ? ` (${r.session})` : ''}${r.version ? ` · ${r.version}` : ''}`, r.subject, r.chapter, r.topic].join(' › ');
 
   // The parts this teacher may decide on (a class reviewer may have only one).
   const may = (r, part) => !r.may || r.may[part];
@@ -177,9 +177,10 @@
           <div class="flex flex-wrap gap-2" role="tablist">${tab('waiting', 'Waiting')}${tab('done', 'Checked')}${tab('cards', 'Flashcards')}${tab('material', 'My material')}${tab('all', 'All material')}</div>
           ${view === 'cards' ? QZ.switchHtml('data-allcards', allCards, 'All flashcards') : canSeeAll && view !== 'all' ? QZ.switchHtml('data-everyone', everyone, 'All teachers') : ''}
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
           <button type="button" class="qz-btn qz-btn-go w-full" data-newcard>${QZ.icon('plus', 'h-3.5 w-3.5')} New flashcard</button>
           <button type="button" class="qz-btn qz-btn-plain w-full" data-cardimport>${QZ.icon('file-spreadsheet', 'h-3.5 w-3.5')} Flashcards from Excel</button>
+          <button type="button" class="qz-btn qz-btn-plain w-full" data-cardnotebook>${QZ.icon('sparkles', 'h-3.5 w-3.5')} Flashcards from NotebookLM</button>
           <button type="button" class="qz-btn qz-btn-primary w-full" data-add>${QZ.icon('upload', 'h-3.5 w-3.5')} Upload study material</button>
         </div>
         ${message ? `<div class="py-12 text-center text-sm font-bold text-slate-500">${message}</div>`
@@ -485,6 +486,7 @@
       html: `
         <form class="space-y-3" data-form>
           ${tagFields(old, true)}
+          <label class="block"><span class="${label}">Version</span>${QZ.versionSelect('name="version"', old.version, 'Not set', field)}</label>
           ${sideFields('front', 'Front', 'The question or the word')}
           ${sideFields('back', 'Back', 'The answer or the meaning')}
           <p class="text-xs font-bold text-slate-500">Students of this class see the card at once under Study Zone → Cards.</p>
@@ -507,6 +509,7 @@
         const tagValues = Object.fromEntries(Object.keys(FIELD_NAMES).map(k => [k, value(k)]));
         if (editors.some(e => e.busy())) { error.textContent = 'A picture is still uploading.'; return; }
         if (Object.values(tagValues).some(v => !v.trim())) { error.textContent = 'Fill in the class, subject, chapter and topic.'; return; }
+        tagValues.version = value('version');
         try {
           await api('save_card', { id: card?.id, ...tagValues, front: value('front'), back: value('back'), ...cardPictures(states) });
         } catch (err) { error.textContent = err.message; return; }
@@ -555,13 +558,14 @@
     : api('materials', {}).then(d => { lists = { classes: d.classes, tags: d.tags }; }).catch(() => {}));
 
   async function onClick(e) {
-    const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry], [data-add], [data-check], [data-drop-material], [data-newcard], [data-cardimport], [data-editcard], [data-dropcard], [data-opened]');
+    const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry], [data-add], [data-check], [data-drop-material], [data-newcard], [data-cardimport], [data-cardnotebook], [data-editcard], [data-dropcard], [data-opened]');
     if (!t) return;
     if (t.dataset.opened) { api('opened_material', { id: Number(t.dataset.opened) }).catch(() => {}); return; }   // the link still opens
     if (t.dataset.view) { view = t.dataset.view; pick = {}; load(); return; }
     if (t.hasAttribute('data-newcard')) { await needLists(); cardDialog(null); return; }
-    if (t.hasAttribute('data-cardimport')) {
-      QZ.busy(t, () => QZ.cardImport.open({ api, done: () => { view = 'cards'; load(); } }).catch(QZ.fail));
+    if (t.hasAttribute('data-cardimport') || t.hasAttribute('data-cardnotebook')) {
+      const source = t.hasAttribute('data-cardnotebook') ? 'notebook' : 'excel';
+      QZ.busy(t, () => QZ.cardImport.open({ api, source, done: () => { view = 'cards'; load(); } }).catch(QZ.fail));
       return;
     }
     if (t.dataset.editcard) {

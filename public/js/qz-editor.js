@@ -26,7 +26,7 @@
   QZ.loadSuggest = async function (force) {
     if (!suggestCache || force) {
       const res = await QZ.api('get_bank_options', { scope: 'mine', suggest: true });
-      suggestCache = { tags: res.suggest || [], classes: res.classes || [] };
+      suggestCache = { tags: res.suggest || [], classes: res.classes || [], syllabus: res.syllabus || [] };
     }
     return suggestCache;
   };
@@ -35,6 +35,7 @@
   // One question as the API expects it.
   const shape = (q, tags, shared) => ({
     ...tags,
+    version: q.version || null,
     type: q.type,
     text: String(q.text || '').trim(),
     image: q.image || null,
@@ -79,7 +80,7 @@
     const E = {
       header: {
         class_name: '', subject: '', chapter: '', topic: '', shared: false,
-        ...(first ? { class_name: first.class_name || '', subject: first.subject || '', chapter: first.chapter || '', topic: first.topic || '', shared: !!first.is_shared } : {}),
+        ...(first ? { class_name: first.class_name || '', subject: first.subject || '', version: first.version || '', chapter: first.chapter || '', topic: first.topic || '', shared: !!first.is_shared } : {}),
         ...given,
         sameClass: !mixed.class_name,
         sameSubject: !mixed.subject,
@@ -308,12 +309,19 @@
             ${field('subject', E.header.sameSubject ? 'Subject' : 'Subject for new cards', mixed.subject ? same('sameSubject', 'Same subject for all') : '')}
             ${field('chapter', E.header.sameChapter ? 'Chapter' : 'Chapter for new cards', cfg.single ? '' : `<div class="mt-1.5">${QZ.switchHtml('data-head-switch="sameChapter"', E.header.sameChapter, 'Same chapter for all')}</div>`)}
             ${field('topic', E.header.sameTopic ? 'Topic' : 'Topic for new cards', cfg.single ? '' : `<div class="mt-1.5">${QZ.switchHtml('data-head-switch="sameTopic"', E.header.sameTopic, 'Same topic for all')}</div>`)}
+            <label class="block col-span-2"><span class="qz-label">Version</span>${QZ.versionSelect('data-head-version', E.header.version, 'Not set')}</label>
           </div>
           <div class="mt-3 pt-3 border-t border-indigo-100 flex flex-wrap items-center gap-2">
             ${QZ.switchHtml('data-head-switch="shared"', E.header.shared, 'Make available to other teachers')}
             <span class="text-[11px] font-semibold text-slate-500">They can reuse them only when no exam using them is running.</span>
           </div>
         </div>`;
+      box.querySelector('[data-head-version]').addEventListener('change', e => {
+        const before = E.header.version;
+        E.header.version = e.target.value;
+        E.questions.forEach(q => { if (!q.version || q.version === before) q.version = e.target.value; });
+        changed();
+      });
       box.querySelectorAll('[data-head-combo]').forEach(el => {
         const level = el.dataset.headCombo;
         QZ.combo(el, {
@@ -380,7 +388,7 @@
     function addQuestion(after) {
       if (cfg.single || cfg.lockStructure) return;
       const prev = after || E.questions[E.questions.length - 1];
-      const q = prepare({ ...QZ.blankQuestion({ chapter: prev.chapter || E.header.chapter, topic: prev.topic || E.header.topic }), class_name: prev.class_name || E.header.class_name, subject: prev.subject || E.header.subject });
+      const q = prepare({ ...QZ.blankQuestion({ chapter: prev.chapter || E.header.chapter, topic: prev.topic || E.header.topic }), class_name: prev.class_name || E.header.class_name, subject: prev.subject || E.header.subject, version: prev.version || E.header.version });
       q.marks = prev.marks;
       E.questions.splice(E.questions.indexOf(prev) + 1, 0, q);
       E.active = q.key;
@@ -598,7 +606,7 @@
     });
     const setPayload = (name, list) => ({
       name,
-      header: { class_name: E.header.class_name, subject: E.header.subject, chapter: E.header.chapter, topic: E.header.topic, shared: E.header.shared, sameChapter: E.header.sameChapter, sameTopic: E.header.sameTopic },
+      header: { class_name: E.header.class_name, subject: E.header.subject, version: E.header.version, chapter: E.header.chapter, topic: E.header.topic, shared: E.header.shared, sameChapter: E.header.sameChapter, sameTopic: E.header.sameTopic },
       items: list.map(built),
     });
     const stillUploading = () => {

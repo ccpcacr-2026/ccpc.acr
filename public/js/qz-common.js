@@ -22,6 +22,16 @@
   QZ.TAG_NAMES = { class_name: 'Class', subject: 'Subject', chapter: 'Chapter', topic: 'Topic' };
   QZ.INSTITUTION = 'Chattogram Cantonment Public College, Bayezid, Chattogram';
 
+  QZ.VERSIONS = ['Bangla Version', 'English Version'];
+  // mirrors versionOf in lib/quiz-core.mjs — change both
+  QZ.versionOf = v => {
+    const t = String(v ?? '').trim().toLowerCase().replace(/\s*(version|medium|ভার্সন|মাধ্যম)$/, '').trim();
+    if (['bangla', 'bengali', 'bn', 'b', 'বাংলা'].includes(t)) return 'Bangla Version';
+    if (['english', 'en', 'e', 'ইংরেজি', 'ইংলিশ'].includes(t)) return 'English Version';
+    return null;
+  };
+  QZ.versionSelect = (attrs, value, blank, cls) => `<select class="${cls || 'qz-input'}" aria-label="Version" ${attrs}><option value="">${blank || 'Version'}</option>${QZ.VERSIONS.map(v => `<option ${v === value ? 'selected' : ''}>${v}</option>`).join('')}</select>`;
+
   // ── Small utilities ───────────────────────────────────────────────────────
 
   const esc = (QZ.esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])));
