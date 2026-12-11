@@ -242,6 +242,7 @@
   function pictureEditor(host, key, state, { add, locked, error }) {
     const max = QZ.card.PICTURES;
     let uploading = 0;
+    let draft = ''; // a picture link being typed
     const preview = () => {
       const box = host.querySelector('[data-preview]');
       if (box) box.innerHTML = QZ.card.shots(state.pics, state.layout);
@@ -260,7 +261,11 @@
             </div>`).join('')}
           ${uploading ? '<span class="qz-spin"></span>' : ''}
           ${add && state.pics.length < max ? `<label class="qz-btn qz-btn-plain cursor-pointer">${QZ.icon('image-plus', 'h-3.5 w-3.5')} Add a picture (${state.pics.length} of ${max})
-            <input type="file" accept="image/*" multiple class="sr-only" data-picture="${key}"></label>` : ''}
+            <input type="file" accept="image/*" multiple class="sr-only" data-picture="${key}"></label>
+          <div class="flex gap-2">
+            <input type="url" data-link="${key}" value="${esc(draft)}" class="${field} grow min-w-0" placeholder="or paste a picture link (https://…)" aria-label="Picture link" inputmode="url" autocomplete="off">
+            <button type="button" class="qz-btn qz-btn-plain shrink-0" data-addlink="${key}">Add link</button>
+          </div>` : ''}
           ${state.pics.length > 1 ? `
             <div class="space-y-1">
               <span class="${label}">Arrangement of the pictures</span>
@@ -273,10 +278,29 @@
       preview();
       QZ.icons();
     };
+    // A picture given as a web link: the server reads it, and the portal keeps its own copy.
+    const addLink = async () => {
+      const link = draft.trim();
+      if (!link) return;
+      error.textContent = '';
+      if (state.pics.length + uploading >= max) { error.textContent = `Only ${max} pictures fit on each side.`; return; }
+      if (!QZ.isPictureLink(link)) { error.textContent = 'A picture link must start with https://'; return; }
+      draft = '';
+      uploading++;
+      draw();
+      try { state.pics.push({ url: await QZ.pictureFromLink(link), note: '' }); } catch (err) { draft = link; error.textContent = err.message; }
+      uploading--;
+      draw();
+    };
     host.addEventListener('input', e => {
       if (e.target.dataset.note !== undefined) state.pics[Number(e.target.dataset.note)].note = e.target.value;
+      if (e.target.dataset.link !== undefined) draft = e.target.value;
+    });
+    host.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target.dataset.link !== undefined) { e.preventDefault(); addLink(); }
     });
     host.addEventListener('click', e => {
+      if (e.target.closest('[data-addlink]')) { addLink(); return; }
       const drop = e.target.closest('[data-unpicture]');
       if (!drop) return;
       state.pics.splice(Number(drop.dataset.unpicture), 1);

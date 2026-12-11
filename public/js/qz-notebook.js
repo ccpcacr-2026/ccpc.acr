@@ -46,10 +46,27 @@
     (/^(true|false|null)\b/.test(value) ? m : `${key}"${value}${end}`));
 
   const has = (o, ...keys) => keys.some(k => o[k] !== undefined && o[k] !== null);
-  const IS_ITEM = {
+  const DIRECT = {
     questions: o => has(o, 'question', 'Question') || (has(o, 'options', 'choices') && has(o, 'correct', 'answer', 'correct_answer')),
     cards: o => has(o, 'front', 'Front', 'back', 'Back', 'front_images', 'back_images'),
   };
+  // Both languages in one item: shared values on the outside, then an "en" and a
+  // "bn" block with the words of each (the same way the lesson plan prompt works).
+  const isBlock = v => v && typeof v === 'object' && !Array.isArray(v);
+  const BOTH = [['en', 'English Version'], ['bn', 'Bangla Version']];
+  const IS_ITEM = {
+    questions: o => DIRECT.questions(o) || BOTH.some(([k]) => isBlock(o[k]) && DIRECT.questions(o[k])),
+    cards: o => DIRECT.cards(o) || BOTH.some(([k]) => isBlock(o[k]) && DIRECT.cards(o[k])),
+  };
+  // One item per language. Anything in a block replaces the shared value.
+  function split(item, kind) {
+    const v = item.value;
+    if (!v || DIRECT[kind](v) || !BOTH.some(([k]) => isBlock(v[k]))) return [item];
+    const shared = { ...v };
+    BOTH.forEach(([k]) => delete shared[k]);
+    return BOTH.filter(([k]) => isBlock(v[k]) && DIRECT[kind](v[k]))
+      .map(([k, version]) => ({ start: item.start, value: { ...shared, ...v[k], version: v[k].version || version } }));
+  }
   const ITEM_KEY = { questions: /"question"\s*:/gi, cards: /"front"\s*:/gi };
 
   // Every item object in the text, however it is wrapped: a plain array, a code
@@ -74,10 +91,10 @@
           const own = (block.match(ITEM_KEY[kind]) || []).length === 1;
           if (own && !broken.some(b => b.start > start && b.end < i)) broken.push({ start, end: i, block });
         }
-        if (value && IS_ITEM[kind](value)) items.push({ start, value });
+        if (value && IS_ITEM[kind](value)) items.push({ start, end: i, value });
       }
     }
-    return { items, broken };
+    return { items: items.filter(a => !items.some(b => b !== a && b.start < a.start && b.end > a.end)), broken };
   }
 
   function readItems(text, kind) {
@@ -87,7 +104,7 @@
       if (again.items.length > found.items.length) found = again;
     }
     return [
-      ...found.items.map(x => ({ start: x.start, value: x.value })),
+      ...found.items.flatMap(x => split({ start: x.start, value: x.value }, kind)),
       ...found.broken.map(x => ({ start: x.start, broken: x.block })),
     ].sort((a, b) => a.start - b.start);
   }
@@ -257,17 +274,30 @@
 
   // ── The prompt ────────────────────────────────────────────────────────────
 
-  function promptFor(kind, { defaults = {}, count = 20, links = '', classes = [] } = {}) {
+  function promptFor(kind, { defaults = {}, count = 20, links = '', classes = [], both = false } = {}) {
     const cards = kind === 'cards';
     const levels = ['class_name', 'subject', 'version', 'chapter', 'topic'];
-    const known = levels.filter(k => defaults[k]).map(k => `${k === 'class_name' ? 'class' : k}: "${defaults[k]}"`);
+    // Both languages: only the class and the subject are fixed; each language takes its own chapter and topic from the book.
+    const fixed = both ? ['class_name', 'subject'] : levels;
+    const known = fixed.filter(k => defaults[k]).map(k => `${k === 'class_name' ? 'class' : k}: "${defaults[k]}"`);
     const example = {
       class: defaults.class_name || 'Nine', subject: defaults.subject || 'Physics', version: defaults.version || 'English Version',
       chapter: defaults.chapter || 'Motion', topic: defaults.topic || 'Speed',
     };
     const head = Object.entries(example).map(([k, v]) => `"${k}": ${JSON.stringify(v)}`).join(', ');
     const pictures = String(links).split('\n').map(l => l.trim()).filter(Boolean);
-    const shape = cards ? `[
+    const pair = (shared, block) => `[
+  {"class": ${JSON.stringify(example.class)}, "subject": ${JSON.stringify(example.subject)},
+   ${shared ? `${shared}\n   ` : ''}"en": {"version": "English Version", "chapter": "chapter in English", "topic": "topic in English", ${block('English')}},
+   "bn": {"version": "Bangla Version", "chapter": "অধ্যায় বাংলায়", "topic": "বিষয় বাংলায়", ${block('Bangla')}}}
+]`;
+    const bothShape = cards
+      ? pair('', language => `"front": "the question or term in ${language}", "back": "the answer or meaning in ${language}",
+    "front_images": [{"link": "", "description": "in ${language}"}], "front_arrangement": "vertical",
+    "back_images": [], "back_arrangement": "vertical"`)
+      : pair('"type": "single", "correct": "B", "marks": 1, "image": "", "option_images": ["", "", "", ""],',
+        language => `"question": "the question in ${language}", "options": ["first", "second", "third", "fourth"], "explanation": "one sentence in ${language} saying why"`);
+    const shape = both ? bothShape : cards ? `[
   {${head},
    "front": "the question or term", "back": "the answer or meaning",
    "front_images": [{"link": "", "description": ""}], "front_arrangement": "vertical",
@@ -281,14 +311,16 @@
     return [
       `Make ${count} ${cards ? 'flashcards' : 'multiple choice questions'} from the sources in this notebook, for school students.`,
       known.length ? `Use these values exactly: ${known.join(', ')}.` : '',
-      'Every item must carry class, subject, version, chapter and topic.',
-      known.length < levels.length ? `Take ${known.length ? 'the other values' : 'them'} from the source, spelled as the book spells them.` : '',
-      defaults.version ? '' : '"version" is "Bangla Version" or "English Version", matching the language of the book.',
+      both ? 'Every item carries the class and subject once, then an "en" block (English Version) and a "bn" block (Bangla Version), each with its own chapter and topic.'
+        : 'Every item must carry class, subject, version, chapter and topic.',
+      known.length < fixed.length ? `Take ${known.length ? 'the other values' : 'them'} from the source, spelled as the book spells them.` : '',
+      both || defaults.version ? '' : '"version" is "Bangla Version" or "English Version", matching the language of the book.',
       !defaults.class_name && classes.length ? `"class" is one of: ${classes.join(', ')}. One class only, never "Nine-Ten".` : '',
       '',
       'RULES',
       '- Use only what the sources say. Do not invent facts, numbers or examples.',
-      '- Write in the language of the source (Bangla source: write in Bangla). Keep the field names in English.',
+      both ? `- Make both languages from the source yourself: write the "en" block in English and the "bn" block in Bangla. They say the same thing; do not translate word for word.${cards ? '' : ' Keep the options in the same order in both, so one letter is correct in both.'}`
+        : '- Write in the language of the source (Bangla source: write in Bangla). Keep the field names in English.',
       cards ? '- One idea on each card. Keep the front short and the back under 60 words.'
         : '- Four options with one correct answer. "type" may instead be "multiple" (more than one correct, "correct": "A,C") or "true/false" (options ["True", "False"]).',
       cards ? '' : '- "correct" is the letter of the right option: A, B, C or D. Spread the right answers across the letters.',
@@ -297,6 +329,7 @@
       pictures.length
         ? `- Pictures: use only the links listed at the end, copied exactly, and only where that picture belongs.${cards ? ' At most 3 on each side; "front_arrangement" and "back_arrangement" are horizontal, vertical or random.' : ''}`
         : `- Pictures: I have no picture links. ${cards ? 'Write "front_images": [] and "back_images": [].' : 'Leave "image" and "option_images" empty.'}`,
+      both && pictures.length && cards ? '- Put the same picture links in both blocks; only the descriptions change with the language.' : '',
       '- Never make up a web link.',
       '',
       'REPLY with one JSON array inside one code block, and nothing else:',
@@ -318,10 +351,12 @@
         <p class="qz-label">1. Get the prompt for NotebookLM</p>
         <div class="grid grid-cols-1 md:grid-cols-4 gap-2 mb-2">
           <label class="block"><span class="qz-label">How many ${what}</span><input type="number" min="1" max="100" value="20" class="qz-input" data-nb-count></label>
-          <label class="block md:col-span-3"><span class="qz-label">Your picture links, one per line (optional)</span><textarea rows="2" class="qz-input" data-nb-links placeholder="https://… ray diagram of a mirror"></textarea></label>
+          <label class="block md:col-span-3"><span class="qz-label">Language</span>
+            <select class="qz-input" data-nb-lang><option value="both">Bangla and English together</option><option value="one">One language, as in the book</option></select></label>
+          <label class="block md:col-span-4"><span class="qz-label">Your picture links, one per line (optional)</span><textarea rows="2" class="qz-input" data-nb-links placeholder="https://… ray diagram of a mirror"></textarea></label>
         </div>
         <button type="button" class="qz-btn qz-btn-primary" data-nb-copy>${QZ.icon('copy', 'h-3.5 w-3.5')} Copy prompt</button>
-        <p class="text-[11px] font-semibold text-slate-500 mt-2">NotebookLM cannot find pictures on the internet. It uses only the links you list here.</p>
+        <p class="text-[11px] font-semibold text-slate-500 mt-2">NotebookLM cannot find pictures on the internet. It uses only the links you list here. With both languages, each ${kind === 'cards' ? 'card' : 'question'} is saved twice, once in each language, and the Version chosen in this window is not used.</p>
         <textarea rows="8" readonly class="qz-input mt-2 hidden" style="font-family:monospace;font-size:11px" data-nb-prompt></textarea>
       </div>
       <p class="qz-label">2. Paste NotebookLM's reply</p>
@@ -331,7 +366,7 @@
     let timer = null;
     $('[data-nb-copy]').addEventListener('click', async () => {
       const prompt = promptFor(kind, {
-        defaults: defaults(), links: $('[data-nb-links]').value, classes,
+        defaults: defaults(), links: $('[data-nb-links]').value, classes, both: $('[data-nb-lang]').value === 'both',
         count: Math.min(100, Math.max(1, Math.round(Number($('[data-nb-count]').value)) || 20)),
       });
       const box = $('[data-nb-prompt]');
