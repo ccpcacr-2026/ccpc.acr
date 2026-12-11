@@ -63900,7 +63900,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!sched) return;
     const comp = _admSpCompute(sched);
     if (!comp.assignments.length) { showToast('No seated students to export', 'error'); return; }
-    if (typeof XLSX === 'undefined') { showToast('Excel library not loaded — use Print or SMS CSV instead', 'error'); return; }
+    // The library is fetched on first use; nothing else on this page loads it.
+    ensureXLSX().then(() => _admSpWriteWorkbook(sched, comp))
+      .catch(e => showToast(e.message || 'Could not create the Excel file', 'error'));
+  }
+
+  function _admSpWriteWorkbook(sched, comp) {
     const wb = XLSX.utils.book_new();
     const glanceData = comp.rows.filter(r => r.actualCount > 0 && r.room).map((r, i) => ({
       SL: i + 1,
