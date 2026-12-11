@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import * as Q from '../../../lib/quiz-core.mjs';
+import { reviewScope, covers } from '../../../lib/review-scope.mjs';
 
 // Question Bank & Quizzes, teacher side. The student side is in ccpc-students
 // (/api/portal). Rules both sides must agree on live in lib/quiz-core.mjs.
@@ -76,9 +77,10 @@ async function inBatches(list, size, fn) {
 
 async function loadUser(userId) {
   if (!userId) throw new HttpError('Please sign in again.', 401);
-  const [rows, profile] = await Promise.all([
+  const [rows, profile, reviewing] = await Promise.all([
     sb('teacher_staff', `app_users?user_id=eq.${enc(userId)}&select=user_id,role,email`),
     sb('teacher_staff', `users_profile?teacher_id=eq.${enc(userId)}&select=full_name`),
+    sb('student', `reviewers?teacher_id=eq.${enc(userId)}&select=role,class_name`),
   ]);
   const roles = String(rows[0]?.role || '').split(',').map(r => r.trim()).filter(Boolean);
   if (!rows[0] || !roles.length) throw new HttpError('You do not have access to quizzes.', 403);
@@ -88,6 +90,7 @@ async function loadUser(userId) {
     isAdmin: roles.includes('Admin'),
     seesAll: roles.some(r => SEE_ALL_ROLES.includes(r)),
     bankAll: roles.some(r => r === 'Admin' || r === 'Cord'),
+    reviews: reviewScope(reviewing),   // classes this teacher reviews (Study Zone Settings)
   };
 }
 
@@ -327,14 +330,37 @@ async function audienceStudents(audience, columns = STUDENT_COLUMNS) {
 
 // ── Quizzes: shared helpers ─────────────────────────────────────────────────
 
-async function loadQuiz(id, user, { write = false } = {}) {
+const AUDIENCE_COLUMNS = 'student_id,class,section,group,session';
+
+async function audienceClasses(audience) {
+  const list = audience?.mode === 'students'
+    ? (await audienceStudents(audience, AUDIENCE_COLUMNS)).map(s => s.class)
+    : (audience?.sections || []).map(s => s.class);
+  return [...new Set(list.filter(Boolean))];
+}
+
+// A quiz reviewer sees a published quiz that is for one of their classes, and may
+// change it only when every class it is for is one of theirs.
+async function quizReview(quiz, user) {
+  if (!user.reviews.quiz.size || quiz.status === 'draft') return { see: false, change: false };
+  const classes = await audienceClasses(quiz.audience);
+  const theirs = classes.filter(c => covers(user.reviews.quiz, c));
+  return { see: theirs.length > 0, change: classes.length > 0 && theirs.length === classes.length };
+}
+
+// review: this write is one a quiz reviewer may make (edit, close, archive, delete).
+async function loadQuiz(id, user, { write = false, review = false } = {}) {
   const quizId = Number(id);
   if (!Number.isInteger(quizId) || quizId <= 0) throw new HttpError('Quiz not found.', 404);
   const [quiz] = await sb('student', `quizzes?id=eq.${quizId}&select=*`);
   if (!quiz) throw new HttpError('Quiz not found.', 404);
-  const own = quiz.created_by === user.id;
-  if (!own && !(write ? user.isAdmin : user.seesAll)) throw new HttpError('This quiz belongs to another teacher.', 403);
-  return quiz;
+  if (quiz.created_by === user.id || (write ? user.isAdmin : user.seesAll)) return quiz;
+  if (!write || review) {
+    const may = await quizReview(quiz, user);
+    if (write ? may.change : may.see) return quiz;
+    if (may.see) throw new HttpError('This quiz is also for classes you do not review.', 403);
+  }
+  throw new HttpError('This quiz belongs to another teacher.', 403);
 }
 
 const hasAttempts = async quizId => (await sb('student', `quiz_attempts?quiz_id=eq.${quizId}&select=id&limit=1`)).length > 0;
@@ -493,7 +519,21 @@ async function resultsFor(quiz, { phones = false, detail = false } = {}) {
 // ── Question bank actions ───────────────────────────────────────────────────
 
 const bankScope = (payload, user) =>
-  payload.scope === 'shared' ? 'shared' : payload.scope === 'all' && user.bankAll ? 'all' : 'mine';
+  payload.scope === 'shared' ? 'shared' : payload.scope === 'all' && user.bankAll ? 'all'
+    : payload.scope === 'review' && user.reviews.question.size ? 'review' : 'mine';
+
+// Question reviewers: every question of their classes, whoever wrote it.
+const reviewsClass = (user, label) => covers(user.reviews.question, label);
+async function reviewedFilter(user) {
+  const rows = await sbAll('teacher_staff', 'qbank_questions?select=class_name&order=id.asc');
+  const labels = [...new Set(rows.map(r => r.class_name))].filter(c => reviewsClass(user, c));
+  return labels.length ? `class_name=in.${inList(labels)}` : 'id=eq.0';
+}
+const bankRights = (row, user) => {
+  const mine = row.created_by === user.id;
+  const theirs = reviewsClass(user, row.class_name);
+  return { mine, may_edit: mine || theirs, may_archive: mine || user.isAdmin || theirs };
+};
 
 const tallyTags = rows => {
   const map = new Map();
@@ -511,12 +551,13 @@ const actions = {
     let path = `qbank_questions?archived=eq.false&select=id,${TAG_LEVELS.join(',')}`;
     if (scope === 'mine') path += `&created_by=eq.${enc(user.id)}`;
     if (scope === 'shared') path += `&is_shared=eq.true&created_by=neq.${enc(user.id)}`;
+    if (scope === 'review') path += `&${await reviewedFilter(user)}`;
     let rows = await sbAll('teacher_staff', `${path}&order=id.asc`);
     if (scope === 'shared') {
       const locks = await currentLocks();
       rows = rows.filter(r => !locks.has(r.id));
     }
-    const out = { scope, tags: tallyTags(rows), can_see_all: user.bankAll };
+    const out = { scope, tags: tallyTags(rows), can_see_all: user.bankAll, can_review: user.reviews.question.size > 0 };
     if (payload.suggest) {
       const [bank, plans, students] = await Promise.all([
         sbAll('teacher_staff', `qbank_questions?archived=eq.false&select=${TAG_LEVELS.join(',')}&order=id.asc`),
@@ -542,6 +583,7 @@ const actions = {
     if (!(scope === 'mine' && payload.include_archived)) params.push('archived=eq.false');
     if (scope === 'mine') params.push(`created_by=eq.${enc(user.id)}`);
     if (scope === 'shared') params.push('is_shared=eq.true', `created_by=neq.${enc(user.id)}`);
+    if (scope === 'review') params.push(await reviewedFilter(user));
     const term = String(payload.search || '').trim().slice(0, 100);
     if (term) {
       const value = enc(`"*${term.replace(/["\\]/g, '\\$&')}*"`);
@@ -563,7 +605,7 @@ const actions = {
       page_size: size,
       questions: pageIds.map(id => byId.get(id)).filter(Boolean).map(r => ({
         ...r,
-        mine: r.created_by === user.id,
+        ...bankRights(r, user),
         locked: locks.has(r.id),
         locked_until: locks.has(r.id) && locks.get(r.id) !== null ? new Date(locks.get(r.id)).toISOString() : null,
       })),
@@ -581,8 +623,8 @@ const actions = {
     const byId = new Map(rows.map(r => [r.id, r]));
     const questions = ids.map(id => byId.get(id)).filter(Boolean).filter(r => {
       const v = Q.bankVisibility(r, user.id, locks);
-      return v === 'own' || v === 'shared' || user.bankAll;
-    }).map(r => ({ ...r, mine: r.created_by === user.id }));
+      return v === 'own' || v === 'shared' || user.bankAll || reviewsClass(user, r.class_name);
+    }).map(r => ({ ...r, ...bankRights(r, user) }));
     return { questions, unavailable: ids.length - questions.length };
   },
 
@@ -594,9 +636,10 @@ const actions = {
     // "shared" here means my own and everyone's shared ones together
     if (scope === 'mine') path += `&created_by=eq.${enc(user.id)}`;
     if (scope === 'shared') path += `&or=(created_by.eq.${enc(user.id)},is_shared.eq.true)`;
+    if (scope === 'review') path += `&${await reviewedFilter(user)}`;
     const [rows, locks] = await Promise.all([sbAll('teacher_staff', `${path}&order=id.asc`), currentLocks()]);
     const visible = scope === 'shared' ? rows.filter(r => ['own', 'shared'].includes(Q.bankVisibility(r, user.id, locks))) : rows;
-    return { questions: visible.map(({ created_by, ...r }) => ({ ...r, mine: created_by === user.id })) };
+    return { questions: visible.map(({ created_by, ...r }) => ({ ...r, ...bankRights({ ...r, created_by }, user) })) };
   },
 
   async save_bank_questions(payload, user) {
@@ -609,10 +652,14 @@ const actions = {
       if (problem) throw new HttpError(`Question ${i + 1}: ${problem}`);
     });
     const editIds = cleanIds(list.map(q => q.id));
-    const existing = editIds.length ? await sb('teacher_staff', `qbank_questions?id=in.(${editIds.join(',')})&select=id,created_by,is_shared`) : [];
-    if (editIds.some(id => existing.find(r => r.id === id)?.created_by !== user.id)) {
-      throw new HttpError('You can only edit your own questions. Copy it to your bank first.', 403);
-    }
+    const existing = editIds.length ? await sb('teacher_staff', `qbank_questions?id=in.(${editIds.join(',')})&select=id,created_by,is_shared,class_name`) : [];
+    // Your own, or one of a class you review (which then stays in those classes).
+    const refused = list.some((q, i) => {
+      if (!Number(q.id)) return false;
+      const row = existing.find(r => r.id === Number(q.id));
+      return !row || (row.created_by !== user.id && !(reviewsClass(user, row.class_name) && reviewsClass(user, cleaned[i].class_name)));
+    });
+    if (refused) throw new HttpError('You can only edit your own questions, or those of a class you review. Copy it to your bank first.', 403);
     const known = await knownTags();
     const saved = new Array(list.length);
     const inserts = [], insertAt = [];
@@ -621,7 +668,8 @@ const actions = {
       const id = Number(list[i].id) || null;
       if (id) {
         const row = existing.find(r => r.id === id);
-        const shared = list[i].is_shared === undefined ? row.is_shared : !!list[i].is_shared;
+        // sharing stays the owner's choice
+        const shared = row.created_by !== user.id || list[i].is_shared === undefined ? row.is_shared : !!list[i].is_shared;
         [saved[i]] = await sb('teacher_staff', `qbank_questions?id=eq.${id}`, {
           method: 'PATCH', body: { ...pick(q, BANK_FIELDS), is_shared: shared, updated_at: nowIso() },
         });
@@ -680,10 +728,14 @@ const actions = {
   async archive_bank_questions(payload, user) {
     const ids = cleanIds(payload.ids);
     if (!ids.length) throw new HttpError('Select some questions first.');
-    const owner = user.isAdmin ? '' : `&created_by=eq.${enc(user.id)}`;
-    const rows = await sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})${owner}`, {
+    let allowed = ids;
+    if (!user.isAdmin) {
+      const found = await sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&select=id,created_by,class_name`);
+      allowed = found.filter(r => bankRights(r, user).may_archive).map(r => r.id);
+    }
+    const rows = allowed.length ? await sb('teacher_staff', `qbank_questions?id=in.(${allowed.join(',')})`, {
       method: 'PATCH', body: { archived: payload.archived !== false, updated_at: nowIso() },
-    });
+    }) : [];
     return { updated: rows.length, skipped: ids.length - rows.length };
   },
 
@@ -849,11 +901,19 @@ const actions = {
 
   async list_quizzes(payload, user) {
     const everyone = user.seesAll && payload.scope === 'all';
+    const reviewing = payload.scope === 'review' && user.reviews.quiz.size > 0;
+    const rights = { can_see_all: user.seesAll, can_review: user.reviews.quiz.size > 0 };
     let path = 'quizzes?select=id,title,quiz_type,subject,chapter,topics,class_dates,audience,question_count,total_marks,draw_count,opens_at,closes_at,timer_mode,time_limit_min,max_attempts,score_policy,rank_by,theme,status,archived,results_released,result_visibility,created_by,created_by_name,published_at,updated_at';
-    if (!everyone) path += `&created_by=eq.${enc(user.id)}`;
+    if (reviewing) path += `&status=neq.draft&created_by=neq.${enc(user.id)}`;
+    else if (!everyone) path += `&created_by=eq.${enc(user.id)}`;
     if (!payload.show_archived) path += '&archived=eq.false';
-    const quizzes = await sbAll('student', `${path}&order=updated_at.desc,id.desc`);
-    if (!quizzes.length) return { quizzes: [], can_see_all: user.seesAll };
+    let quizzes = await sbAll('student', `${path}&order=updated_at.desc,id.desc`);
+    const review = new Map();
+    if (reviewing) {
+      await inBatches(quizzes, 8, async q => { review.set(q.id, await quizReview(q, user)); });
+      quizzes = quizzes.filter(q => review.get(q.id).see);
+    }
+    if (!quizzes.length) return { quizzes: [], ...rights };
 
     const ids = quizzes.map(q => q.id);
     const classes = [...new Set(quizzes.flatMap(q => (q.audience?.mode === 'students' ? [] : (q.audience?.sections || []).map(s => s.class))))];
@@ -869,13 +929,14 @@ const actions = {
       students.get(a.student_id).push(a);
     });
     return {
-      can_see_all: user.seesAll,
+      ...rights,
       quizzes: quizzes.map(q => {
         const students = [...(byQuiz.get(q.id)?.values() || [])];
         const counted = students.map(list => Q.countedResult(list, q.score_policy)).filter(Boolean);
         return {
           ...q,
           mine: q.created_by === user.id,
+          may_change: q.created_by === user.id || user.isAdmin || !!review.get(q.id)?.change,
           state: Q.windowState(q),
           eligible: q.audience?.mode === 'students' ? (q.audience.student_ids || []).length : roster.filter(s => Q.isEligible(q, s)).length,
           attempted: students.length,
@@ -888,12 +949,18 @@ const actions = {
 
   async get_quiz(payload, user) {
     const quiz = await loadQuiz(payload.id, user);
-    return { quiz, has_attempts: await hasAttempts(quiz.id), can_edit: quiz.created_by === user.id || user.isAdmin };
+    const full = quiz.created_by === user.id || user.isAdmin;
+    const reviewing = !full && (await quizReview(quiz, user)).change;
+    return { quiz, has_attempts: await hasAttempts(quiz.id), can_edit: full || reviewing, reviewing };
   },
 
   async save_quiz(payload, user) {
     const input = payload.quiz || {};
-    const existing = input.id ? await loadQuiz(input.id, user, { write: true }) : null;
+    const existing = input.id ? await loadQuiz(input.id, user, { write: true, review: true }) : null;
+    // A reviewer corrects a colleague's quiz: it stays the colleague's, and new or
+    // changed questions go to the colleague's bank.
+    const reviewing = !!existing && existing.created_by !== user.id && !user.isAdmin;
+    const owner = reviewing ? { id: existing.created_by, name: existing.created_by_name } : user;
     const poolLocked = existing ? await hasAttempts(existing.id) : false;
     const title = cleanLabel(input.title);
     if (!title) throw new HttpError('Give the quiz a title.');
@@ -929,6 +996,12 @@ const actions = {
     const draft = { ...settings, audience, questions: snapshot };
     const publishing = !!payload.publish;
     const live = existing && existing.status === 'published';
+    if (reviewing) {
+      if (publishing && !live) throw new HttpError('Only its teacher can publish this quiz.', 403);
+      if (!(await quizReview({ status: existing.status, audience }, user)).change) {
+        throw new HttpError('Keep the quiz for classes you review.', 403);
+      }
+    }
     if (publishing || live) {
       const problem = publishProblem(draft, { poolLocked, publishingNow: publishing && !live });
       if (problem) throw new HttpError(problem);
@@ -947,13 +1020,13 @@ const actions = {
     snapshot.forEach(q => {
       const row = bankById.get(q.bank_id);
       if (!row || previousBank.has(row.id)) return;
-      const v = Q.bankVisibility(row, user.id, locks);
-      if (v !== 'own' && v !== 'shared') {
+      const available = [owner.id, user.id].some(id => ['own', 'shared'].includes(Q.bankVisibility(row, id, locks)));
+      if (!available) {
         throw new HttpError('One of the added questions is no longer available (its owner stopped sharing it, or it is in a running exam). Remove it and try again.');
       }
     });
 
-    await syncToBank(snapshot, user, bankById);
+    await syncToBank(snapshot, owner, bankById);
 
     const questions = snapshot.map(({ edited, is_shared, ...q }) => q);
     const row = {
@@ -989,7 +1062,7 @@ const actions = {
   },
 
   async set_quiz_status(payload, user) {
-    const quiz = await loadQuiz(payload.id, user, { write: true });
+    const quiz = await loadQuiz(payload.id, user, { write: true, review: ['close', 'unschedule'].includes(payload.op) });
     let patch;
     if (payload.op === 'publish') {
       const problem = publishProblem(quiz, { publishingNow: true, poolLocked: await hasAttempts(quiz.id) });
@@ -1049,13 +1122,13 @@ const actions = {
   },
 
   async archive_quiz(payload, user) {
-    const quiz = await loadQuiz(payload.id, user, { write: true });
+    const quiz = await loadQuiz(payload.id, user, { write: true, review: true });
     await sb('student', `quizzes?id=eq.${quiz.id}`, { method: 'PATCH', body: { archived: payload.archived !== false, updated_at: nowIso() } });
     return {};
   },
 
   async delete_quiz(payload, user) {
-    const quiz = await loadQuiz(payload.id, user, { write: true });
+    const quiz = await loadQuiz(payload.id, user, { write: true, review: true });
     if (await hasAttempts(quiz.id)) throw new HttpError('Students have taken this quiz, so it cannot be deleted. Archive it instead.');
     await sb('student', `quizzes?id=eq.${quiz.id}`, { method: 'DELETE' });
     return {};
@@ -1067,13 +1140,15 @@ const actions = {
   // detail = every attempt's answers and times, for the Excel export.
   async get_quiz_results(payload, user) {
     const quiz = await loadQuiz(payload.id, user);
-    const { now, attempts, students } = await resultsFor(quiz, { phones: !payload.lite, detail: !!payload.detail && !payload.lite });
+    const phones = !payload.lite && (quiz.created_by === user.id || user.seesAll);   // not for class reviewers
+    const { now, attempts, students } = await resultsFor(quiz, { phones, detail: !!payload.detail && !payload.lite });
     const meta = { ...quiz };
     delete meta.questions;
     return {
       server_now: new Date(now).toISOString(),
       quiz: { ...(payload.lite ? meta : quiz), state: Q.windowState(quiz, now) },
       can_edit: quiz.created_by === user.id || user.isAdmin,
+      can_close: quiz.created_by === user.id || user.isAdmin || (await quizReview(quiz, user)).change,
       students,
       analysis: payload.lite ? undefined : questionAnalysis(quiz, attempts),
     };

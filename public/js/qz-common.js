@@ -175,7 +175,7 @@
 .qz-input.qz-bad{border-color:#ef4444;background:#fef2f2}
 .qz-label{display:block;font-size:10px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:#64748b;margin-bottom:4px}
 .qz-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:800;line-height:1.7;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.qz-tab{padding:8px 14px;border-radius:12px;font-size:12px;font-weight:800;color:#64748b;white-space:nowrap}
+.qz-tab{flex:none;padding:8px 14px;border-radius:12px;font-size:12px;font-weight:800;color:#64748b;white-space:nowrap}
 .qz-tab.on{background:#312e81;color:#fff}
 .qz-tabs{display:flex;flex-wrap:wrap;gap:4px}.qz-tabs>.qz-tab{flex:none}
 .qz-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}@media (min-width:768px){.qz-stats{grid-template-columns:repeat(6,minmax(0,1fr))}}

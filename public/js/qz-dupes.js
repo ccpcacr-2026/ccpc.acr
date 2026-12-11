@@ -117,10 +117,10 @@
 
   const SHOW = 30;
 
-  function open({ isAdmin, canSeeAll, onChange }) {
+  function open({ isAdmin, canSeeAll, canReview, onChange }) {
     const esc = QZ.esc;
     const S = { min: 85, scope: 'mine', sameSubject: true, withOptions: true, rows: null, groups: [], picked: new Set(), shown: SHOW, token: 0 };
-    const scopes = [['mine', 'My questions'], ['shared', 'Mine and shared ones'], ...(canSeeAll ? [['all', 'All teachers']] : [])];
+    const scopes = [['mine', 'My questions'], ['shared', 'Mine and shared ones'], ...(canReview ? [['review', 'Classes I review']] : []), ...(canSeeAll ? [['all', 'All teachers']] : [])];
     const modal = QZ.modal({
       id: 'qzDupesModal', title: 'Find duplicate questions', size: 'xl',
       html: `
@@ -145,7 +145,7 @@
     });
     const $ = sel => modal.el.querySelector(sel);
     const result = $('[data-result]');
-    const mayRemove = q => q.mine || isAdmin;
+    const mayRemove = q => q.mine || isAdmin || !!q.may_archive;
     const message = (text, extra) => { result.innerHTML = `<div class="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-sm font-bold text-slate-500">${text}${extra || ''}</div>`; };
 
     function card(q, head, group) {

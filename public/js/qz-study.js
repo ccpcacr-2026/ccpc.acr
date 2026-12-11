@@ -52,20 +52,24 @@
   const who = r => [r.student_name, [r.student_class, r.student_section].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
   const tags = r => [`Class ${r.class_name}`, r.subject, r.chapter, r.topic].join(' › ');
 
+  // The parts this teacher may decide on (a class reviewer may have only one).
+  const may = (r, part) => !r.may || r.may[part];
+  const toDecide = (r, part) => r[`${part}_status`] === 'pending' && may(r, part);
+
   function rowHtml(r) {
-    const open = r.card_status === 'pending' || r.question_status === 'pending';
+    const open = toDecide(r, 'card') || toDecide(r, 'question');
     return `
       <article class="bg-white rounded-3xl border-2 border-slate-200 p-3 md:p-4 flex flex-col md:flex-row md:items-center gap-3">
         <div class="min-w-0 grow">
           <p class="text-[11px] font-bold text-slate-400 break-words">${esc(tags(r))}</p>
           <p class="font-black text-slate-800 text-sm break-words">${esc(r.card.front || 'Picture card')}</p>
-          <p class="text-xs font-bold text-slate-500 break-words">${esc(who(r))} · ${esc(QZ.fmtDateTime(r.submitted_at))}${everyone ? ` · for ${esc(r.teacher_name)}` : ''}</p>
+          <p class="text-xs font-bold text-slate-500 break-words">${esc(who(r))} · ${esc(QZ.fmtDateTime(r.submitted_at))}${everyone || String(r.teacher_id) !== String(QZ.userId()) ? ` · for ${esc(r.teacher_name)}` : ''}</p>
           <p class="flex flex-wrap gap-1 mt-1">${chip('Card', r.card_status)}${chip('Question', r.question_status)}</p>
         </div>
         <div class="flex gap-2 md:shrink-0">
           ${open ? `<button type="button" class="qz-btn qz-btn-primary grow md:grow-0" data-open="${r.id}">${QZ.icon('check-check', 'h-3.5 w-3.5')} Check</button>`
     : `<button type="button" class="qz-btn qz-btn-plain grow md:grow-0" data-open="${r.id}">${QZ.icon('eye', 'h-3.5 w-3.5')} View</button>`}
-          ${r.card_status === 'approved' ? `<button type="button" class="qz-btn qz-btn-plain" data-remove="${r.id}">${QZ.icon('eye-off', 'h-3.5 w-3.5')} Remove card</button>` : ''}
+          ${r.card_status === 'approved' && may(r, 'card') ? `<button type="button" class="qz-btn qz-btn-plain" data-remove="${r.id}">${QZ.icon('eye-off', 'h-3.5 w-3.5')} Remove card</button>` : ''}
         </div>
       </article>`;
   }
@@ -119,8 +123,8 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-xs font-bold text-slate-500 break-words">${esc(c.mine ? 'Your card' : [c.by, c.by_class].filter(Boolean).join(' · '))}</p>
         <div class="flex gap-2">
-          ${c.mine ? `<button type="button" class="qz-btn qz-btn-plain" data-editcard="${c.id}">${QZ.icon('pencil', 'h-3.5 w-3.5')} Edit</button>` : ''}
-          ${c.mine || canSeeAll ? `<button type="button" class="qz-btn qz-btn-plain" data-dropcard="${c.id}">${QZ.icon('eye-off', 'h-3.5 w-3.5')} Remove</button>` : ''}
+          ${c.mine || c.reviewing ? `<button type="button" class="qz-btn qz-btn-plain" data-editcard="${c.id}">${QZ.icon('pencil', 'h-3.5 w-3.5')} Edit</button>` : ''}
+          ${c.mine || c.reviewing || canSeeAll ? `<button type="button" class="qz-btn qz-btn-plain" data-dropcard="${c.id}">${QZ.icon('eye-off', 'h-3.5 w-3.5')} Remove</button>` : ''}
         </div>
       </div>
     </article>`;
@@ -223,16 +227,16 @@
       ${locked ? '' : `<button type="button" class="qz-btn qz-btn-plain" data-drop="${name}">Remove picture</button>`}
     </div>` : '');
 
-  function decisionHtml(part, status) {
-    if (status !== 'pending') return `<p>${chip(part === 'card' ? 'Card' : 'Question', status)}</p>`;
+  function decisionHtml(part, status, allowed) {
+    if (status !== 'pending' || !allowed) return `<p>${chip(part === 'card' ? 'Card' : 'Question', status)}</p>`;
     const option = (value, text) => `<label class="flex-1"><input type="radio" class="peer sr-only" name="${part}_decision" value="${value}">
       <span class="qz-btn qz-btn-plain w-full peer-checked:!bg-slate-800 peer-checked:!text-white peer-focus-visible:ring-2 peer-focus-visible:ring-blue-500">${text}</span></label>`;
     return `<div class="flex gap-2" role="radiogroup" aria-label="Decision for the ${part}">${option('approve', 'Approve')}${option('return', 'Send back')}${option('reject', 'Reject')}</div>`;
   }
 
   function openItem(r) {
-    const cardLocked = r.card_status !== 'pending';
-    const qLocked = r.question_status !== 'pending';
+    const cardLocked = !toDecide(r, 'card');
+    const qLocked = !toDecide(r, 'question');
     const open = !cardLocked || !qLocked;
     const options = r.question.options.map(o => `
       <div class="flex items-center gap-2">
@@ -250,14 +254,14 @@
             <h4 class="font-black text-slate-800 text-sm">Flashcard</h4>
             ${area('front', 'Front', r.card.front, 2, cardLocked)}${picture('front_image', r.card.front_image, cardLocked)}
             ${area('back', 'Back', r.card.back, 3, cardLocked)}${picture('back_image', r.card.back_image, cardLocked)}
-            ${decisionHtml('card', r.card_status)}
+            ${decisionHtml('card', r.card_status, may(r, 'card'))}
           </section>
           <section class="space-y-2">
             <h4 class="font-black text-slate-800 text-sm">Question <span class="font-bold text-slate-400">(goes to the shared question bank)</span></h4>
             ${area('text', 'Question', r.question.text, 2, qLocked)}
             <span class="${label}">Choices — mark the correct one</span>${options}
             ${area('explanation', 'Explanation (optional)', r.question.explanation, 2, qLocked)}
-            ${decisionHtml('question', r.question_status)}
+            ${decisionHtml('question', r.question_status, may(r, 'question'))}
           </section>
           ${open ? area('note', 'Note to the student (needed when sending back)', '', 2, false)
     : r.note ? `<p class="text-sm font-bold text-slate-600">Note: ${esc(r.note)}</p>` : ''}

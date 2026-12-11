@@ -2009,13 +2009,15 @@ let allStaffCache = [];
     if (!_xpScriptPromise) {
       const appScript = document.querySelector('script[src^="/app.js"]');
       const version = (appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now();
-      _xpScriptPromise = new Promise((resolve, reject) => {
+      const load = name => new Promise((resolve, reject) => {
         const sc = document.createElement('script');
-        sc.src = '/js/qz-xp.js?v=' + version;
+        sc.src = '/js/' + name + '.js?v=' + version;
         sc.onload = resolve;
-        sc.onerror = () => { sc.remove(); _xpScriptPromise = null; reject(new Error('Could not load the XP page — check your connection and retry.')); };
+        sc.onerror = () => { sc.remove(); reject(new Error('Could not load the XP page — check your connection and retry.')); };
         document.head.appendChild(sc);
       });
+      _xpScriptPromise = Promise.all(['qz-xp', 'qz-setup'].map(load))
+        .catch(err => { _xpScriptPromise = null; throw err; });
     }
     return _xpScriptPromise;
   }
@@ -2039,7 +2041,7 @@ let allStaffCache = [];
   }
 
   function loadXpSettingsView() {
-    _openXpPage('xp_settings', 'nav-xp-settings', 'XP Settings', 'sliders-horizontal', c => window.CCPCTeacherXp.settings(c));
+    _openXpPage('xp_settings', 'nav-xp-settings', 'Study Zone Settings', 'sliders-horizontal', c => window.CCPCTeacherXp.settings(c));
   }
 
   function _xpShowOnProfile(teacherId) {
@@ -67690,7 +67692,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'study_reviews',    label: 'Study Material',     navId: 'nav-study-reviews' },
     { key: 'flashcards',       label: 'Flashcards',         navId: 'nav-flashcards' },
     { key: 'xp_board',         label: 'XP & Leaderboard',   navId: 'nav-xp-board' },
-    { key: 'xp_settings',      label: 'XP Settings',        navId: 'nav-xp-settings' },
+    { key: 'xp_settings',      label: 'Study Zone Settings',        navId: 'nav-xp-settings' },
     { key: 'forum',            label: 'Forum',              navId: 'nav-forum' },
     { key: 'student_message_history', label: 'Message History', navId: 'nav-student-message-history' },
     { key: 'textbooks',        label: 'NCTB Books',         navId: 'nav-textbooks' },

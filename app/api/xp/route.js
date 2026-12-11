@@ -1,11 +1,14 @@
 import { NextResponse } from 'next/server';
 import { levelFor } from '../../../lib/xp-core.mjs';
+import { SETUP_ACTIONS, runSetup, Refused } from '../../../lib/study-setup.mjs';
 
 // Teacher XP. The database works the points out from the teacher's own records
 // (teacher_staff.xp_entries, last defined in migration_study_xp_admin.sql);
 // nothing here adds points except the active-time ping, which the database
-// limits to one minute a minute. Admins can change every rule's value, and the
-// goals and names of the badges (migration_study_badges.sql).
+// limits to one minute a minute. Admins set up Study Zone here: every rule's
+// value, the badges' goals and names (migration_study_badges.sql), and the
+// school's own badges, crowns and class reviewers
+// (migration_study_zone_settings.sql, lib/study-setup.mjs).
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +25,7 @@ async function sb(path, { method = 'GET', body, schema = 'teacher_staff' } = {})
       'Content-Type': 'application/json',
       'Accept-Profile': schema,
       'Content-Profile': schema,
-      ...(method === 'PATCH' ? { Prefer: 'return=representation' } : {}),
+      ...(method === 'PATCH' || method === 'POST' ? { Prefer: 'return=representation' } : {}),
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
@@ -33,7 +36,7 @@ async function sb(path, { method = 'GET', body, schema = 'teacher_staff' } = {})
 
 const fail = (message, status = 400) => NextResponse.json({ result: 'error', message }, { status });
 const ok = data => NextResponse.json({ result: 'success', ...data });
-const ACTIONS = new Set(['ping', 'total', 'status', 'get_xp', 'leaderboard', 'winners', 'get_rules', 'save_rules', 'get_goals', 'save_goals', 'history', 'student_groups', 'student_board']);
+const ACTIONS = new Set(['ping', 'total', 'status', 'get_xp', 'leaderboard', 'winners', 'get_rules', 'save_rules', 'get_goals', 'save_goals', 'history', 'student_groups', 'student_board', ...SETUP_ACTIONS]);
 const allRules = () => sb('xp_rules?select=key,audience,label,xp,daily_cap,active&order=audience.desc,sort.asc,key.asc', { schema: 'student' });
 
 const goalRows = audience => sb(`badge_goals?${audience ? `audience=eq.${audience}&` : ''}select=audience,track,title,unit,goal1,goal2,goal3,name1,name2,name3&order=audience.desc,sort.asc`, { schema: 'student' });
@@ -111,14 +114,17 @@ export async function POST(req) {
 
     if (action === 'status') {
       // The crown, stars and rank shown in the top corner.
-      const [goals, stats, board] = await Promise.all([
+      const [goals, stats, board, extra] = await Promise.all([
         goalRows('teacher'),
         sb('rpc/badge_stats', { method: 'POST', body: { p_user: me } }),
         sb('rpc/xp_leaderboard', { method: 'POST', body: { p_user: me, p_month: false } }),
+        call('badge_extra', { p_audience: 'teacher', p_user: me }),
       ]);
       return ok({
         total: Number(stats.xp) || 0,
-        tracks: goals.map(g => track(g, stats)),
+        tracks: [...goals.map(g => track(g, stats)), ...(extra?.tracks || [])],
+        crowns: extra?.crowns || [],
+        awards: extra?.awards || [],
         rank: board.me ? { place: board.me.place, of: board.count, among: 'teachers' } : null,
         top: board.top,
       });
@@ -145,7 +151,8 @@ export async function POST(req) {
       return ok({ scope, period: month ? 'month' : 'all', ...board });
     }
 
-    if (!mine.includes('Admin')) return fail('Only an Admin can change the XP rules.', 403);
+    if (!mine.includes('Admin')) return fail('Only an Admin can change the Study Zone settings.', 403);
+    if (SETUP_ACTIONS.includes(action)) return ok(await runSetup(action, payload || {}, { sb, me }));
     if (action === 'get_rules') return ok({ rules: await allRules() });
     if (action === 'get_goals') return ok({ goals: await goalRows() });
     if (action === 'save_goals') {
@@ -182,6 +189,7 @@ export async function POST(req) {
     }
     return ok({ changed: changes.length, rules: await allRules() });
   } catch (e) {
+    if (e instanceof Refused) return fail(e.message);
     console.error('xp', action, e);
     return fail('XP is not available right now.', 500);
   }

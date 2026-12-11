@@ -1,5 +1,5 @@
 // Teacher XP: the jar on a profile, the XP & Leaderboard page, and the Admin's
-// XP Settings page. Self-contained (no other qz files needed). API: app/api/xp.
+// XP pages and Study Zone Settings (with qz-setup.js). API: app/api/xp.
 (function () {
   'use strict';
   const esc = v => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -298,7 +298,7 @@
     // The six badges with their stars (drawn by xp-counter.js).
     if (window.CCPCXpCounter && window.CCPCXpCounter.badgesHtml) {
       api('status').then(data => {
-        if (root.isConnected) root.querySelector('[data-xp-badges]').innerHTML = `<h3 class="text-sm font-black text-slate-700 mb-2">My badges</h3>${window.CCPCXpCounter.badgesHtml(data.tracks)}`;
+        if (root.isConnected) root.querySelector('[data-xp-badges]').innerHTML = `<h3 class="text-sm font-black text-slate-700 mb-2">My badges</h3>${window.CCPCXpCounter.badgesHtml(data.tracks, data.awards)}`;
       }).catch(err => console.error(err));
     }
     const target = root.querySelector('[data-xp-board]');
@@ -321,20 +321,20 @@
     load();
   }
 
-  // ── XP Settings (Admin) ───────────────────────────────────────────────────
+  // ── Study Zone Settings (Admin) ───────────────────────────────────────────
 
   const input = 'w-24 min-h-[40px] rounded-xl border border-slate-200 px-3 text-sm font-black text-slate-800';
-  const field = (r, name, extra) => `<input type="number" step="1" inputmode="numeric" data-key="${esc(r.key)}" data-field="${name}" value="${r[name] === null ? '' : Number(r[name])}" class="${input}" ${extra}>`;
-  const onBox = r => `<input type="checkbox" data-key="${esc(r.key)}" data-field="active" ${r.active ? 'checked' : ''} class="w-6 h-6 accent-indigo-700" aria-label="Count ${esc(r.label)}">`;
+  const field = (r, name, extra, look) => `<input type="number" step="1" inputmode="numeric" data-key="${esc(r.key)}" data-field="${name}" value="${r[name] === null ? '' : Number(r[name])}" class="${look || input}" ${extra}>`;
+  const onBox = (r, look) => `<input type="checkbox" data-key="${esc(r.key)}" data-field="active" ${r.active ? 'checked' : ''} class="${look || 'w-6 h-6 accent-indigo-700'}" aria-label="Count ${esc(r.label)}">`;
 
   function rulesHtml(rules) {
     if (!rules.length) return note('No rules.');
     const phone = rules.map(r => `
-      <li class="rounded-2xl border-2 border-slate-200 bg-white p-3">
-        <label class="flex items-start gap-3">${onBox(r)}<b class="text-sm font-black text-slate-800">${esc(r.label)}</b></label>
-        <div class="flex gap-3 mt-2">
-          <label class="text-[10px] font-black uppercase tracking-wider text-slate-400">XP<br>${field(r, 'xp', '')}</label>
-          <label class="text-[10px] font-black uppercase tracking-wider text-slate-400">Most per day<br>${field(r, 'daily_cap', 'min="0" placeholder="no limit"')}</label>
+      <li class="szs-rule">
+        <label class="szs-rule-top"><b>${esc(r.label)}</b>${onBox(r, 'szs-switch')}</label>
+        <div class="szs-rule-fields">
+          <label><span>XP</span>${field(r, 'xp', '', 'szs-in szs-num')}</label>
+          <label><span>Daily max</span>${field(r, 'daily_cap', 'min="0" placeholder="–"', 'szs-in szs-num')}</label>
         </div>
       </li>`).join('');
     const desk = rules.map(r => `
@@ -345,7 +345,7 @@
         <td class="py-2 px-4 text-center">${onBox(r)}</td>
       </tr>`).join('');
     return `
-      <ul class="md:hidden space-y-2" data-rules-phone>${phone}</ul>
+      <ul class="md:hidden szs-list" data-rules-phone>${phone}</ul>
       <div class="max-md:hidden rounded-3xl border border-slate-200 bg-white overflow-hidden" data-rules-desk>
         <table class="w-full text-left"><thead><tr class="text-[10px] font-black uppercase tracking-widest text-slate-400">
           <th class="py-3 px-4">What is done</th><th class="py-3 px-3">XP</th><th class="py-3 px-3">Most XP per day</th><th class="py-3 px-4 text-center">Counted</th></tr></thead><tbody>${desk}</tbody></table>
@@ -354,41 +354,149 @@
 
   // The six badge measures: three goals and three badge names each.
   function goalsHtml(goals) {
-    return goals.map(g => `
-      <div class="rounded-2xl border-2 border-slate-200 bg-white p-3" data-goal-card="${esc(g.audience)}/${esc(g.track)}">
-        <p class="text-sm font-black text-slate-800">${esc(g.title)} <small class="font-bold text-slate-400">counted in ${esc(g.unit)}</small></p>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-2 mt-2">${[1, 2, 3].map(n => `
-          <fieldset class="rounded-xl bg-slate-50 p-2 min-w-0">
-            <legend class="text-amber-500 text-sm" aria-label="${n} star${n === 1 ? '' : 's'}">${'★'.repeat(n)}</legend>
-            <div class="flex md:flex-col gap-2">
-              <input type="text" maxlength="40" data-goal="${esc(g.audience)}/${esc(g.track)}" data-gfield="name${n}" value="${esc(g[`name${n}`])}" aria-label="${esc(g.title)}: name of badge ${n}" class="${input} !w-full min-w-0">
-              <input type="number" min="1" step="1" inputmode="numeric" data-goal="${esc(g.audience)}/${esc(g.track)}" data-gfield="goal${n}" value="${g[`goal${n}`] === '' ? '' : Number(g[`goal${n}`])}" aria-label="${esc(g.title)}: goal for badge ${n}" class="${input} md:!w-full">
-            </div>
-          </fieldset>`).join('')}</div>
-      </div>`).join('');
+    return goals.map(g => {
+      const key = `${esc(g.audience)}/${esc(g.track)}`;
+      return `
+      <div class="szs-card" data-goal-card="${key}">
+        <p class="szs-title">${esc(g.title)} <small>counted in ${esc(g.unit)}</small></p>
+        <div class="szs-stars">${[1, 2, 3].map(n => `
+          <div class="szs-star">
+            <span aria-hidden="true">${'★'.repeat(n)}</span>
+            <input type="text" maxlength="40" data-goal="${key}" data-gfield="name${n}" value="${esc(g[`name${n}`])}" aria-label="${esc(g.title)}: name of badge ${n}" class="szs-in">
+            <input type="number" min="1" step="1" inputmode="numeric" data-goal="${key}" data-gfield="goal${n}" value="${g[`goal${n}`] === '' ? '' : Number(g[`goal${n}`])}" aria-label="${esc(g.title)}: goal for badge ${n}" class="szs-in szs-num">
+          </div>`).join('')}</div>
+      </div>`;
+    }).join('');
   }
 
+  // The settings page's own look. The app's phone rules make every checkbox and
+  // button at least 44x44 and pad inputs heavily, so these are more specific.
+  const SZS_CSS = `
+    .szs{max-width:48rem;margin:0 auto;padding:6px 0 96px;display:flex;flex-direction:column;gap:10px}
+    .szs button,.szs input,.szs select{min-width:0}
+    .szs [data-part],.szs [data-goals],.szs section{display:flex;flex-direction:column;gap:8px}
+    .szs-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;border-radius:16px;background:rgba(100,116,139,.13)}
+    .szs-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;border:0;border-radius:12px;background:transparent;color:#475569;font-size:11px;font-weight:800;line-height:1.1;cursor:pointer}
+    .szs-tab i{font-style:normal;font-size:17px;line-height:1}
+    .szs-tab[aria-selected="true"]{background:#fff;color:#4338ca;box-shadow:0 1px 5px rgba(15,23,42,.14)}
+    .szs-seg{display:flex;align-self:center;gap:2px;padding:3px;border-radius:999px;background:rgba(100,116,139,.13)}
+    .szs-seg button{min-height:36px;padding:0 24px;border:0;border-radius:999px;background:transparent;color:#475569;font-size:12px;font-weight:800;cursor:pointer}
+    .szs-seg button[aria-pressed="true"]{background:#4f46e5;color:#fff}
+    .szs h3{margin:6px 0 0;font-size:15px;font-weight:900;color:#1e293b}
+    .szs-help{margin:0;font-size:12px;line-height:1.45;font-weight:600;color:#64748b}
+    .szs-card{border:1px solid #e2e8f0;border-radius:14px;background:#fff;padding:12px;min-width:0}
+    .szs-card.editing{border-color:#a5b4fc}
+    .szs-form{display:flex;flex-direction:column;gap:10px}
+    .szs-title{margin:0;font-size:14px;font-weight:900;color:#1e293b;overflow-wrap:anywhere}
+    .szs-title small{font-size:11px;font-weight:700;color:#94a3b8}
+    .szs-label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:800;color:#64748b}
+    .szs input.szs-in,.szs select.szs-in{width:100%;height:40px;min-height:40px!important;margin:0;padding:0 10px!important;border:1px solid #dbe3ee;border-radius:10px;background:#fff;color:#0f172a;font-size:14px!important;font-weight:700}
+    .szs input.szs-in.szs-num{width:72px;flex:none;text-align:center;padding:0 4px!important}
+    .szs input[type="checkbox"].szs-switch{-webkit-appearance:none;appearance:none;position:relative;flex:none;width:40px!important;height:24px!important;min-width:40px;min-height:24px;margin:0;padding:0;border:0;border-radius:999px;background:#cbd5e1;cursor:pointer;transition:background-color .15s}
+    .szs input[type="checkbox"].szs-switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .15s}
+    .szs input[type="checkbox"].szs-switch:checked{background:#4f46e5}
+    .szs input[type="checkbox"].szs-switch:checked::after{transform:translateX(16px)}
+    .szs input[type="checkbox"].szs-switch:focus-visible{outline:2px solid #4f46e5;outline-offset:2px}
+    .szs input[type="color"]{flex:none;width:40px;height:40px;min-height:40px;padding:0;border:0;border-radius:10px;background:none;cursor:pointer}
+    .szs input[type="color"]::-webkit-color-swatch-wrapper{padding:0}
+    .szs input[type="color"]::-webkit-color-swatch{border:1px solid rgba(15,23,42,.15);border-radius:10px}
+    .szs-btn{flex:none;min-height:40px;padding:0 14px;border:1px solid #dbe3ee;border-radius:10px;background:#fff;color:#475569;font-size:12px;font-weight:800;cursor:pointer}
+    .szs-btn.main{border-color:#4f46e5;background:#4f46e5;color:#fff}
+    .szs-btn.danger{border-color:#fecdd3;color:#be123c}
+    .szs-btn.add{width:100%;border:1px dashed #a5b4fc;background:rgba(238,242,255,.7);color:#4338ca}
+    .szs-btn.save{width:100%;min-height:46px;font-size:14px}
+    .szs-btn:disabled{opacity:.6}
+    .szs-row{display:flex;align-items:center;gap:8px;min-width:0}
+    .szs-row>.grow{flex:1;min-width:0}
+    .szs-actions{display:flex;justify-content:flex-end;gap:8px}
+    .szs-switch-line{display:flex;align-items:center;gap:8px;min-height:36px;font-size:13px;font-weight:700;color:#334155;cursor:pointer}
+    .szs-list{list-style:none;margin:0;padding:0;border:1px solid #e2e8f0;border-radius:14px;background:#fff;overflow:hidden}
+    .szs-rule{padding:10px 12px}
+    .szs-rule+.szs-rule{border-top:1px solid #eef2f7}
+    .szs-rule-top{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:30px;cursor:pointer}
+    .szs-rule-top b{font-size:13px;line-height:1.35;font-weight:800;color:#1e293b}
+    .szs-rule-fields{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:6px}
+    .szs-rule-fields label{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:800;color:#94a3b8}
+    .szs-stars{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+    .szs-star{display:flex;align-items:center;gap:8px;min-width:0}
+    .szs-star>span{flex:none;width:36px;font-size:11px;letter-spacing:-1px;color:#f59e0b}
+    .szs-chips{display:flex;flex-wrap:wrap;gap:6px}
+    .szs-chip{min-height:36px;min-width:44px;padding:0 12px;border:1px solid #dbe3ee;border-radius:999px;background:#fff;color:#475569;font-size:12px;font-weight:800;cursor:pointer}
+    .szs-chip[aria-pressed="true"]{border-color:#4f46e5;background:#4f46e5;color:#fff}
+    .szs-tag{display:inline-block;border-radius:999px;padding:2px 9px;background:#eef2ff;color:#4338ca;font-size:11px;font-weight:800}
+    .szs-icons{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+    .szs-icons button{min-height:40px;padding:0;border:1px solid #e2e8f0;border-radius:10px;background:#fff;font-size:18px;cursor:pointer}
+    .szs-icons button[aria-pressed="true"]{border:2px solid #4f46e5;background:#eef2ff}
+    .szs-error:empty{display:none}
+    .szs-error{margin:0;font-size:13px;font-weight:700;color:#e11d48}
+    @media (min-width:768px){
+      .szs-tab{flex-direction:row;gap:8px;min-height:44px;font-size:13px}
+      .szs-stars{flex-direction:row}
+      .szs-star{flex:1;flex-direction:column;align-items:stretch;gap:6px}
+      .szs-star>span{width:auto}
+      .szs .szs-star input.szs-in.szs-num{width:100%}
+      .szs-icons{grid-template-columns:repeat(12,minmax(0,1fr))}
+      .szs-btn.save{width:auto;align-self:flex-end;padding:0 32px}
+    }`;
+  function addSettingsCss() {
+    if (document.getElementById('szs-css')) return;
+    const style = document.createElement('style');
+    style.id = 'szs-css';
+    style.textContent = SZS_CSS;
+    document.head.appendChild(style);
+  }
+
+  // Study Zone Settings: points, badges, crowns and reviewers.
   function settings(container) {
     let audience = 'teacher';
+    let tab = 'points';
     let rules = [];
     let goals = [];
-    container.innerHTML = '<div class="max-w-3xl mx-auto space-y-3 pt-3 pb-24" data-xp-settings></div>';
+    let setup = null;
+    addSettingsCss();
+    container.innerHTML = '<div class="szs" data-xp-settings></div>';
     const root = container.firstElementChild;
 
+    const TABS = [['points', '⚡', 'Points'], ['badges', '🏅', 'Badges'], ['crowns', '👑', 'Crowns'], ['reviewers', '✅', 'Reviewers']];
+    const who = (key, text) => `<button type="button" data-audience="${key}" aria-pressed="${audience === key}">${text}</button>`;
+    const head = () => `
+      <div class="szs-tabs" role="tablist" data-setup-tabs>${TABS.map(([key, icon, text]) => `<button type="button" role="tab" class="szs-tab" aria-selected="${tab === key}" data-setup="${key}"><i aria-hidden="true">${icon}</i>${text}</button>`).join('')}</div>
+      ${tab === 'reviewers' ? '' : `<div class="szs-seg" role="group" aria-label="Whose settings">${who('teacher', 'Teachers')}${who('student', 'Students')}</div>`}`;
+
+    // A fresh box each time, so a part never keeps an earlier part's listeners.
+    function part(name) {
+      const box = document.createElement('div');
+      box.dataset.part = name;
+      root.appendChild(box);
+      window.CCPCStudySetup[name](box, {
+        audience, data: setup, api,
+        reload: async () => { setup = await api('get_setup'); const y = window.scrollY; render(); window.scrollTo(0, y); },
+      });
+    }
+
     function render(message, badgeMessage) {
-      root.innerHTML = `
-        <div class="flex gap-2" role="group" aria-label="Whose rules">${button('Teachers', audience === 'teacher', 'data-audience="teacher"')}${button('Students', audience === 'student', 'data-audience="student"')}</div>
-        <p class="text-xs font-bold text-slate-500">${audience === 'teacher'
+      if (tab === 'crowns' || tab === 'reviewers') {
+        root.innerHTML = head();
+        part(tab);
+        return;
+      }
+      if (tab === 'badges') {
+        root.innerHTML = head() + `
+          <h3>The six standard badges</h3>
+          <p class="szs-help">Each has three stars. Each goal must be bigger than the one before.</p>
+          <div data-goals>${goalsHtml(goals.filter(g => g.audience === audience))}</div>
+          <p class="text-sm font-bold ${badgeMessage && badgeMessage.good ? 'text-emerald-600' : 'text-rose-600'}" role="status" data-goal-msg>${badgeMessage ? esc(badgeMessage.text) : ''}</p>
+          <button type="button" data-save-goals class="szs-btn main save">Save standard badges</button>`;
+        part('badges');
+        return;
+      }
+      root.innerHTML = head() + `
+        <p class="szs-help">${audience === 'teacher'
     ? 'Teacher XP is worked out from saved records, so a new value also applies to what was done before.'
     : 'Student rewards already given stay as they were. Quiz-mark and streak XP follow the new value.'} Leave the daily limit blank for no limit.</p>
         ${rulesHtml(rules.filter(r => r.audience === audience))}
         <p class="text-sm font-bold ${message && message.good ? 'text-emerald-600' : 'text-rose-600'}" role="status" data-msg>${message ? esc(message.text) : ''}</p>
-        <button type="button" data-save class="w-full min-h-[48px] rounded-2xl bg-indigo-700 text-white text-sm font-black shadow-lg">Save changes</button>
-        <h3 class="text-base font-black text-slate-800 pt-4">Badges and goals</h3>
-        <p class="text-xs font-bold text-slate-500">Each measure has three stars. Each goal must be bigger than the one before.</p>
-        <div class="space-y-2" data-goals>${goalsHtml(goals.filter(g => g.audience === audience))}</div>
-        <p class="text-sm font-bold ${badgeMessage && badgeMessage.good ? 'text-emerald-600' : 'text-rose-600'}" role="status" data-goal-msg>${badgeMessage ? esc(badgeMessage.text) : ''}</p>
-        <button type="button" data-save-goals class="w-full min-h-[48px] rounded-2xl bg-amber-500 text-white text-sm font-black shadow-lg">Save badges</button>`;
+        <button type="button" data-save class="szs-btn main save">Save changes</button>`;
     }
 
     // Phone and desktop each have their own inputs: keep both and the data in step.
@@ -406,9 +514,10 @@
     async function load() {
       root.innerHTML = note('Loading…');
       try {
-        const [r, g] = await Promise.all([api('get_rules'), api('get_goals')]);
+        const [r, g, s] = await Promise.all([api('get_rules'), api('get_goals'), api('get_setup')]);
         rules = r.rules;
         goals = g.goals;
+        setup = s;
         if (root.isConnected) render();
       } catch (err) {
         if (root.isConnected) root.innerHTML = note(`${esc(err.message)}<br><button type="button" data-retry class="mt-3 underline">Try again</button>`);
@@ -437,8 +546,9 @@
     root.addEventListener('input', e => { if (e.target.dataset.field) remember(e.target); if (e.target.dataset.goal) rememberGoal(e.target); });
     root.addEventListener('change', e => { if (e.target.dataset.field) remember(e.target); });
     root.addEventListener('click', async e => {
-      const b = e.target.closest('[data-audience], [data-save], [data-retry], [data-save-goals]');
+      const b = e.target.closest('[data-setup], [data-audience], [data-save], [data-retry], [data-save-goals]');
       if (!b) return;
+      if (b.dataset.setup) { tab = b.dataset.setup; render(); return; }
       if (b.hasAttribute('data-save-goals')) { saveGoals(b); return; }
       if (b.dataset.audience) { audience = b.dataset.audience; render(); return; }
       if (b.hasAttribute('data-retry')) { load(); return; }

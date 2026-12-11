@@ -15,7 +15,7 @@
   const emptyFilter = () => ({ status: '', type: '', cls: '', subject: '', search: '' });
   const CONTENT = ['class_name', 'subject', 'chapter', 'topic', 'type', 'text', 'image', 'media', 'options', 'correct', 'marks', 'explanation', 'fixed_order', 'time_sec'];
 
-  const S = { host: null, root: null, scope: 'mine', canSeeAll: false, archived: false, quizzes: null, filter: emptyFilter(), selected: new Set(), token: 0 };
+  const S = { host: null, root: null, scope: 'mine', canSeeAll: false, canReview: false, archived: false, quizzes: null, filter: emptyFilter(), selected: new Set(), token: 0 };
   let pending = null; // what to open when the page is next mounted
 
   const alive = () => !!(S.root && S.root.isConnected);
@@ -58,7 +58,7 @@
           <button type="button" data-act="new" class="qz-btn qz-btn-fun">${QZ.icon('plus')} New quiz</button>
         </div>
       </div>
-      <div class="flex gap-1 overflow-x-auto mb-3" data-scope></div>
+      <div class="qz-tabs mb-3" data-scope></div>
       <div class="bg-white rounded-2xl border border-slate-200 p-3 mb-3">
         <div class="flex gap-2">
           <input type="search" class="qz-input" data-search placeholder="Search by title, chapter or topic…" aria-label="Search quizzes" value="${esc(S.filter.search)}">
@@ -90,8 +90,9 @@
 
   function renderControls() {
     if (!alive()) return;
-    S.root.querySelector('[data-scope]').innerHTML = S.canSeeAll
-      ? [['mine', 'My quizzes'], ['all', 'All teachers']].map(([v, label]) => `<button type="button" data-act="scope" data-v="${v}" class="qz-tab ${S.scope === v ? 'on' : 'bg-white border border-slate-200'}">${label}</button>`).join('')
+    const scopes = [['mine', 'My quizzes'], ...(S.canReview ? [['review', 'To review']] : []), ...(S.canSeeAll ? [['all', 'All teachers']] : [])];
+    S.root.querySelector('[data-scope]').innerHTML = scopes.length > 1
+      ? scopes.map(([v, label]) => `<button type="button" data-act="scope" data-v="${v}" class="qz-tab ${S.scope === v ? 'on' : 'bg-white border border-slate-200'}">${label}</button>`).join('')
       : '';
     S.root.querySelector('[data-status]').innerHTML = [['', 'All'], ...Object.entries(STATES).map(([k, v]) => [k, v[0]])].map(([v, label]) => {
       const n = (S.quizzes || []).filter(q => !v || q.state === v).length;
@@ -110,6 +111,7 @@
       if (token !== S.token || !alive()) return;
       S.quizzes = res.quizzes;
       S.canSeeAll = res.can_see_all;
+      S.canReview = res.can_review;
       renderControls();
       renderList();
     } catch (err) {
@@ -131,14 +133,18 @@
   function rowActions(q, labelled) {
     const button = (act, icon, label, cls) => `<button type="button" data-act="${act}" data-id="${q.id}" title="${label}" aria-label="${label}" class="qz-btn ${cls || 'qz-btn-plain'} !min-h-[36px] ${labelled ? '' : '!px-2.5'}">${QZ.icon(icon, 'h-3.5 w-3.5')}${labelled ? ` ${label}` : ''}</button>`;
     const out = [];
-    const editable = q.mine || QZ.roles().includes('Admin');
+    const full = q.mine || QZ.roles().includes('Admin');
+    const editable = full || !!q.may_change;
     if (QZ.results && q.status !== 'draft') out.push(button('results', 'bar-chart-3', 'Results', 'qz-btn-primary'));
     out.push(button('edit', editable ? 'pencil' : 'eye', editable ? 'Edit' : 'View', QZ.results && q.status !== 'draft' ? '' : 'qz-btn-primary'));
     out.push(button('duplicate', 'copy', 'Duplicate'));
     if (editable) {
       if (q.state === 'open') out.push(button('close', 'square', 'Close now'));
-      if (q.state === 'scheduled') out.push(button('start', 'play', 'Start now'), button('unschedule', 'calendar-x', 'Unschedule'));
-      if (q.state === 'closed' && !q.archived) out.push(button('reopen', 'rotate-ccw', 'Reopen'));
+      if (q.state === 'scheduled') {
+        if (full) out.push(button('start', 'play', 'Start now'));
+        out.push(button('unschedule', 'calendar-x', 'Unschedule'));
+      }
+      if (full && q.state === 'closed' && !q.archived) out.push(button('reopen', 'rotate-ccw', 'Reopen'));
       if (q.attempted === 0) out.push(button('delete', 'trash-2', 'Delete', 'qz-btn-danger'));
       else out.push(button('archive', q.archived ? 'archive-restore' : 'archive', q.archived ? 'Restore' : 'Archive'));
     }
@@ -345,7 +351,7 @@
   async function openExisting(id, extra) {
     const res = await QZ.api('get_quiz', { id });
     adopt(res.quiz);
-    ED = { dirty: false, hasAttempts: res.has_attempts, canEdit: res.can_edit, preset: null };
+    ED = { dirty: false, hasAttempts: res.has_attempts, canEdit: res.can_edit, reviewing: !!res.reviewing, preset: null };
     const added = extra && extra.length ? addQuestions(extra) : 0;
     render();
     // "Add to a draft quiz" from the bank is saved at once, not left on screen.
@@ -667,7 +673,7 @@
     const left = blockers();
     const foot = ED.root.querySelector('[data-foot-text]');
     if (!foot) return;
-    foot.innerHTML = !ED.canEdit ? '<span class="text-slate-500">You can view this quiz; only its author or an admin can change it.</span>'
+    foot.innerHTML = !ED.canEdit ? '<span class="text-slate-500">You can view this quiz; only its author, an admin or its class reviewer can change it.</span>'
       : left.length ? `<span class="text-slate-700">${esc(left[0])}${left.length > 1 ? ` <span class="text-slate-400">+ ${left.length - 1} more</span>` : ''}</span>`
         : `<span class="text-emerald-700">${Z.status !== 'draft' ? 'All set' : Z.opens_at && Date.parse(Z.opens_at) > Date.now() ? 'Ready to schedule 🎉' : 'Ready to publish 🎉'}</span> <span class="text-slate-400 qz-num">${plural(drawn(), 'question')}${Z.timer_mode === 'quiz' ? ` · ${Z.time_limit_min} min` : ''}</span>`;
     const steps = [!!Z.title.trim(), live().length > 0, Z.audience.mode === 'students' ? Z.audience.student_ids.length > 0 : Z.audience.sections.length > 0, left.length === 0];
@@ -699,9 +705,11 @@
     if (ED.canEdit) {
       if (Z.status === 'draft') actions.push(button('save', 'qz-btn-plain', 'save', 'Save draft'), button('publish', 'qz-btn-go', 'rocket', 'Publish'));
       else {
-        if (published && Z.opens_at && Date.parse(Z.opens_at) > Date.now()) actions.push(button('unschedule', 'qz-btn-plain', 'calendar-x', 'Unschedule'), button('start-now', 'qz-btn-primary', 'play', 'Start now'));
-        else if (published) actions.push(button('close-now', 'qz-btn-danger', 'square', 'Close now'));
-        else actions.push(button('reopen', 'qz-btn-plain', 'rotate-ccw', 'Reopen'));
+        if (published && Z.opens_at && Date.parse(Z.opens_at) > Date.now()) {
+          actions.push(button('unschedule', 'qz-btn-plain', 'calendar-x', 'Unschedule'));
+          if (!ED.reviewing) actions.push(button('start-now', 'qz-btn-primary', 'play', 'Start now'));
+        } else if (published) actions.push(button('close-now', 'qz-btn-danger', 'square', 'Close now'));
+        else if (!ED.reviewing) actions.push(button('reopen', 'qz-btn-plain', 'rotate-ccw', 'Reopen'));
         actions.push(button('save', 'qz-btn-go', 'check', 'Save changes'));
       }
     }
@@ -1223,6 +1231,7 @@
         case 'unschedule': {
           const saved = await changeSchedule(Z.id, Z.title, name === 'start-now');
           if (!saved) return undefined;
+          if (ED.reviewing && saved.status === 'draft') return showList();   // back with its teacher
           Z.status = saved.status;
           Z.opens_at = saved.opens_at;
           return render();

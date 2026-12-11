@@ -92,7 +92,7 @@
 
   // Redraws everything that depends on the data, keeping the tab and filters.
   function refresh(r) {
-    const { quiz, can_edit: canEdit, students } = r.data;
+    const { quiz, can_edit: canEdit, can_close: canClose, students } = r.data;
     r.root.querySelector('[data-window]').innerHTML = chip(WINDOW[quiz.state] || WINDOW.closed);
 
     const act = (name, icon, label, cls) => `<button type="button" data-act="${name}" class="qz-btn ${cls || 'qz-btn-plain'}">${QZ.icon(icon, 'h-3.5 w-3.5')} ${label}</button>`;
@@ -103,7 +103,7 @@
       if (quiz.result_visibility === 'manual') actions.push(act('release', quiz.results_released ? 'eye-off' : 'send', quiz.results_released ? 'Hide results' : 'Release results', quiz.results_released ? '' : 'qz-btn-primary'));
       if (quiz.state === 'open') actions.push(act('extend', 'clock', 'Change closing time'), act('close', 'square', 'Close now', 'qz-btn-danger'));
       if (quiz.state === 'closed') actions.push(act('extend', 'rotate-ccw', 'Reopen'));
-    }
+    } else if (canClose && quiz.state === 'open') actions.push(act('close', 'square', 'Close now', 'qz-btn-danger'));
     actions.push(act('export', 'download', 'Export'));
     r.root.querySelector('[data-actions]').innerHTML = actions.join('');
     r.root.querySelector('[data-news]').innerHTML = r.news ? `<p class="qz-pop rounded-2xl bg-emerald-50 text-emerald-800 text-xs font-bold p-3 mb-3">${esc(r.news)}</p>` : '';

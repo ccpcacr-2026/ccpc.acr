@@ -250,7 +250,7 @@
             <label class="flex items-center gap-1.5"><span class="qz-label !mb-0" title="Used only when a quiz has a per-question timer">Seconds</span>
               <input type="number" min="5" max="600" class="qz-input qz-num !w-20" data-field="time_sec" value="${esc(q.time_sec || '')}" placeholder="auto"></label>
             ${q.tf ? '' : QZ.switchHtml('data-field="fixed_order"', q.fixed_order, 'Keep option order')}
-            ${fromOther(q) ? '<span class="text-[11px] font-bold text-violet-600">Another teacher\'s question — changing it makes your own copy</span>' : QZ.switchHtml('data-field="shared"', q.shared === undefined ? E.header.shared : q.shared, 'Share')}
+            ${fromOther(q) ? `<span class="text-[11px] font-bold text-violet-600">Another teacher's question — ${cfg.correcting ? 'your changes are saved to it' : 'changing it makes your own copy'}</span>` : QZ.switchHtml('data-field="shared"', q.shared === undefined ? E.header.shared : q.shared, 'Share')}
             <button type="button" data-act="explain" class="text-xs font-black text-slate-500 hover:text-slate-800">${QZ.icon('lightbulb', 'h-3.5 w-3.5 inline')} Explanation</button>
           </div>
           ${q.showExplain ? `<textarea class="qz-input mt-2" rows="2" data-field="explanation" placeholder="Why is this the answer? Students see it with the answers." aria-label="Explanation">${esc(q.explanation)}</textarea>` : ''}

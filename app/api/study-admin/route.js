@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import * as Q from '../../../lib/quiz-core.mjs';
+import { reviewScope, covers } from '../../../lib/review-scope.mjs';
 
 // Study Zone, teacher side: adding study material, and checking the flashcards,
 // questions and material students send. The student side is ccpc-students
@@ -9,6 +10,8 @@ import * as Q from '../../../lib/quiz-core.mjs';
 // An approved card goes to the students of its class. An approved question goes
 // into the question bank, shared with all teachers and marked with the student's
 // name. The reviewer is the teacher the student chose; Admin and VP see all.
+// The card and question reviewers of a class (Study Zone Settings) can check its
+// work too, and card reviewers can correct or remove its published cards.
 
 export const dynamic = 'force-dynamic';
 
@@ -57,9 +60,10 @@ async function sb(schema, path, { method = 'GET', body, headers = {} } = {}) {
 // user_id and the roles are read from the database.
 async function loadUser(userId) {
   if (!userId) throw new HttpError('Please sign in again.', 401);
-  const [rows, profile] = await Promise.all([
+  const [rows, profile, reviewing] = await Promise.all([
     sb('teacher_staff', `app_users?user_id=eq.${enc(userId)}&select=user_id,role,email`),
     sb('teacher_staff', `users_profile?teacher_id=eq.${enc(userId)}&select=full_name`),
+    sb('student', `reviewers?teacher_id=eq.${enc(userId)}&select=role,class_name`),
   ]);
   const roles = String(rows[0]?.role || '').split(',').map(r => r.trim()).filter(Boolean);
   if (!rows[0] || !roles.length) throw new HttpError('You do not have access to student reviews.', 403);
@@ -67,14 +71,27 @@ async function loadUser(userId) {
     id: rows[0].user_id,
     name: profile[0]?.full_name || rows[0].email || rows[0].user_id,
     seesAll: roles.some(r => SEE_ALL_ROLES.includes(r)),
+    reviews: reviewScope(reviewing),
   };
 }
+
+const classOf = row => row.class_name || row.student_class;
+const reviews = (user, row, part) => covers(user.reviews[part], classOf(row));
+// Whether this user may decide on the card, or the question, of an item.
+const mayCheck = (user, row, part) => row.teacher_id === user.id || user.seesAll || reviews(user, row, part);
+const withMay = (user, row) => ({ ...row, may: { card: mayCheck(user, row, 'card'), question: mayCheck(user, row, 'question') } });
+const isClassReviewer = user => user.reviews.card.size + user.reviews.question.size > 0;
+// Waiting work: the student chose me, or a part of it waits in a class I review.
+const waitsForMe = (user, row) => row.teacher_id === user.id
+  || ['card', 'question'].some(part => row[`${part}_status`] === 'pending' && reviews(user, row, part));
 
 // The item, if this user may review it.
 async function loadItem(id, user) {
   const [row] = await sb('student', `submissions?id=eq.${Number(id) || 0}&select=*`);
   if (!row) throw new HttpError('That item no longer exists.', 404);
-  if (row.teacher_id !== user.id && !user.seesAll) throw new HttpError('The student asked another teacher to check this one.', 403);
+  if (!mayCheck(user, row, 'card') && !mayCheck(user, row, 'question')) {
+    throw new HttpError('The student asked another teacher to check this one.', 403);
+  }
   return row;
 }
 
@@ -184,11 +201,12 @@ async function reward(studentId, kind, ref) {
 
 const actions = {
   async pending_count(payload, user) {
+    const mine = isClassReviewer(user) ? '' : `teacher_id=eq.${enc(user.id)}&`;
     const [cards, materials] = await Promise.all([
-      sb('student', `submissions?teacher_id=eq.${enc(user.id)}&author_type=eq.student&${WAITING}&select=id`),
+      sb('student', `submissions?${mine}author_type=eq.student&${WAITING}&select=id,teacher_id,class_name,student_class,card_status,question_status&limit=1000`),
       sb('student', `materials?teacher_id=eq.${enc(user.id)}&status=eq.pending&select=id`),
     ]);
-    return { count: cards.length + materials.length };
+    return { count: cards.filter(r => waitsForMe(user, r)).length + materials.length };
   },
 
   async list(payload, user) {
@@ -199,18 +217,22 @@ const actions = {
       done ? 'card_status=neq.pending&question_status=neq.pending' : WAITING,
       done ? 'order=reviewed_at.desc,id.desc' : 'order=submitted_at.asc,id.asc',   // oldest waiting first
     ];
-    if (!everyone) filters.push(`teacher_id=eq.${enc(user.id)}`);
+    const byClass = !everyone && isClassReviewer(user);   // narrowed below
+    if (!everyone && !byClass) filters.push(`teacher_id=eq.${enc(user.id)}`);
     const sent = [
       'owner_type=eq.student',
       done ? 'status=neq.pending' : 'status=eq.pending',
       done ? 'order=reviewed_at.desc,id.desc' : 'order=created_at.asc,id.asc',
       ...(everyone ? [] : [`teacher_id=eq.${enc(user.id)}`]),
     ];
-    const [items, materials] = await Promise.all([
-      sb('student', `submissions?${filters.join('&')}&select=*&limit=200`),
+    const [rows, materials] = await Promise.all([
+      sb('student', `submissions?${filters.join('&')}&select=*&limit=${byClass ? 1000 : 200}`),
       sb('student', `materials?${sent.join('&')}&select=*&limit=200`),
     ]);
-    return { items, materials, can_see_all: user.seesAll };
+    const items = byClass
+      ? rows.filter(r => (done ? mayCheck(user, r, 'card') || mayCheck(user, r, 'question') : waitsForMe(user, r))).slice(0, 200)
+      : rows;
+    return { items: items.map(r => withMay(user, r)), materials, can_see_all: user.seesAll };
   },
 
   async review(payload, user) {
@@ -220,6 +242,7 @@ const actions = {
       const choice = payload[`${part}_decision`];
       if (!choice) continue;
       if (!Object.prototype.hasOwnProperty.call(DECISIONS, choice)) throw new HttpError('Unknown decision.');
+      if (!mayCheck(user, row, part)) throw new HttpError(`You do not review ${part === 'card' ? 'flashcards' : 'questions'} of this class.`, 403);
       if (row[`${part}_status`] !== 'pending') throw new HttpError(`The ${part} has already been decided.`, 409);
       decided[part] = DECISIONS[choice];
     }
@@ -237,8 +260,10 @@ const actions = {
     }
 
     const now = new Date().toISOString();
+    // keep what was asked about the other part if this decision says nothing
+    const asked = ['card', 'question'].some(part => !decided[part] && row[`${part}_status`] === 'returned');
     let saved = await saveItem(row, {
-      card, question, note,
+      card, question, note: note || (asked ? row.note : ''),
       card_status: decided.card || row.card_status,
       question_status: decided.question || row.question_status,
       reviewed_by: user.id, reviewed_by_name: user.name, reviewed_at: now,
@@ -263,7 +288,7 @@ const actions = {
       await reward(row.student_id, 'question_approved', row.id);
     }
     if (decided.card === 'approved') await reward(row.student_id, 'card_approved', row.id);
-    return { item: saved };
+    return { item: withMay(user, saved) };
   },
 
   // ── Flashcards the teachers write ─────────────────────────────────────────
@@ -281,12 +306,14 @@ const actions = {
       id: r.id, class_name: r.class_name, subject: r.subject, chapter: r.chapter, topic: r.topic, ...r.card,
       by: r.student_name, by_class: r.author_type === 'teacher' ? '' : r.student_class,
       mine: r.author_type === 'teacher' && r.student_id === user.id,
+      reviewing: reviews(user, r, 'card'),
       title: r.card.front, owner_name: r.student_name,
     }));
     return { items, classes: lists.classes, tags: lists.tags, can_see_all: user.seesAll, me: user.id };
   },
 
-  // A new card, or a change to your own. It is published straight away.
+  // A new card, or a change to your own (or, for a card reviewer, to one of their
+  // classes; it stays the author's). It is published straight away.
   async save_card(payload, user) {
     const tags = await filedSpelling(materialTags({ ...payload, title: 'card' }));
     delete tags.title;
@@ -301,9 +328,11 @@ const actions = {
 
     if (payload.id) {
       const row = await loadItem(payload.id, user);
-      if (row.author_type !== 'teacher' || row.student_id !== user.id || row.card_status !== 'approved') {
-        throw new HttpError('Only your own published cards can be changed.', 403);
+      const own = row.author_type === 'teacher' && row.student_id === user.id;
+      if ((!own && !reviews(user, row, 'card')) || row.card_status !== 'approved') {
+        throw new HttpError('Only your own published cards, or those of a class you review, can be changed.', 403);
       }
+      if (!own && !covers(user.reviews.card, tags.class_name)) throw new HttpError('Keep the card in a class you review.', 403);
       return { item: await saveItem(row, { ...tags, card }) };
     }
     const [item] = await sb('student', 'submissions', {
@@ -422,6 +451,7 @@ const actions = {
   // Takes an approved card away from the students. XP already given stays.
   async remove_card(payload, user) {
     const row = await loadItem(payload.id, user);
+    if (!mayCheck(user, row, 'card')) throw new HttpError('You do not review flashcards of this class.', 403);
     if (row.card_status !== 'approved') throw new HttpError('This card is not published.');
     return { item: await saveItem(row, { card_status: 'removed' }) };
   },

@@ -10,7 +10,7 @@
   const S = {
     host: null, root: null,
     scope: 'mine', filters: emptyFilters(), type: '', picture: false, search: '', archived: false,
-    tags: [], canSeeAll: false, page: 0, total: 0, allIds: [], rows: [],
+    tags: [], canSeeAll: false, canReview: false, page: 0, total: 0, allIds: [], rows: [],
     selected: new Set(), cache: new Map(), token: 0, tagToken: 0,
     sets: null, // my saved sets
   };
@@ -95,7 +95,7 @@
           </div>
         </div>
       </div>
-      <div class="flex gap-1 overflow-x-auto mb-3" data-tabs role="tablist"></div>
+      <div class="qz-tabs mb-3" data-tabs role="tablist"></div>
       <div data-banner></div>
       <div class="bg-white rounded-2xl border border-slate-200 p-3 mb-3 ${S.scope === 'sets' ? 'hidden' : ''}" data-searchbox>
         <div class="flex gap-2">
@@ -118,6 +118,7 @@
 
   function renderTabs() {
     const tabs = [['mine', 'My questions'], ['sets', `My sets${S.sets && S.sets.length ? ` (${S.sets.length})` : ''}`], ['shared', 'Shared by others']];
+    if (S.canReview) tabs.push(['review', 'To review']);
     if (S.canSeeAll) tabs.push(['all', 'All teachers']);
     S.root.querySelector('[data-tabs]').innerHTML = tabs.map(([key, label]) =>
       `<button type="button" role="tab" aria-selected="${S.scope === key}" data-act="scope" data-v="${key}" class="qz-tab ${S.scope === key ? 'on' : 'bg-white border border-slate-200'}">${label}</button>`).join('');
@@ -160,6 +161,7 @@
       if (token !== S.tagToken || !alive()) return;
       S.tags = res.tags;
       S.canSeeAll = res.can_see_all;
+      S.canReview = res.can_review;
       renderTabs();
       renderFilters();
       renderStats();
@@ -220,8 +222,10 @@
           ${q.mine ? `
             ${button('share', q.is_shared ? 'lock' : 'globe', q.is_shared ? 'Stop sharing' : 'Share')}
             ${button('duplicate', 'copy', 'Duplicate')}
-            ${button('edit', 'pencil', 'Edit', 'qz-btn-primary')}` : button('copy', 'copy-plus', 'Copy to my bank', 'qz-btn-primary')}
-          ${q.mine || isAdmin() ? button('archive', q.archived ? 'archive-restore' : 'archive', q.archived ? 'Restore' : 'Archive') : ''}
+            ${button('edit', 'pencil', 'Edit', 'qz-btn-primary')}` : `
+            ${S.scope !== 'review' || q.is_shared ? button('copy', 'copy-plus', 'Copy to my bank', q.may_edit ? '' : 'qz-btn-primary') : ''}
+            ${q.may_edit ? button('edit', 'pencil', 'Edit', 'qz-btn-primary') : ''}`}
+          ${q.mine || q.may_archive || isAdmin() ? button('archive', q.archived ? 'archive-restore' : 'archive', q.archived ? 'Restore' : 'Archive') : ''}
         </div>
       </article>`;
   }
@@ -233,8 +237,8 @@
       list.innerHTML = `
         <div class="text-center bg-white rounded-3xl border border-dashed border-slate-300 py-12 px-5">
           <div class="qz-font text-5xl mb-2" aria-hidden="true">🧠</div>
-          <p class="qz-font text-lg font-extrabold text-slate-700">${filtered ? 'Nothing matches these filters' : S.scope === 'mine' ? 'Your bank is empty — let\'s fill it!' : 'No shared questions yet'}</p>
-          <p class="text-xs font-semibold text-slate-400 mt-1">${S.scope === 'shared' ? 'Questions other teachers share appear here once their exams are over.' : 'Type questions one by one, or import many from Excel.'}</p>
+          <p class="qz-font text-lg font-extrabold text-slate-700">${filtered ? 'Nothing matches these filters' : S.scope === 'mine' ? 'Your bank is empty — let\'s fill it!' : S.scope === 'review' ? 'No questions for your classes yet' : 'No shared questions yet'}</p>
+          <p class="text-xs font-semibold text-slate-400 mt-1">${S.scope === 'shared' ? 'Questions other teachers share appear here once their exams are over.' : S.scope === 'review' ? 'Every question of the classes you review is listed here.' : 'Type questions one by one, or import many from Excel.'}</p>
           ${S.scope === 'mine' && !filtered ? `<div class="flex justify-center gap-2 mt-4"><button type="button" data-act="new" class="qz-btn qz-btn-fun">+ New questions</button><button type="button" data-act="template" class="qz-btn qz-btn-plain">Excel template</button></div>` : ''}
         </div>`;
     } else {
@@ -277,7 +281,7 @@
     items.push(['to-set', 'bookmark', 'Save to a set'], ['word', 'file-text', 'Export Word'], ['excel', 'sheet', 'Export Excel']);
     if (mine) items.push(['share-on', 'globe', 'Share'], ['share-off', 'lock', 'Stop sharing'], ['retag', 'tags', 'Change tags']);
     if (others) items.push(['copy-selected', 'copy-plus', 'Copy to my bank']);
-    if (mine || isAdmin()) items.push([archivedOnly ? 'restore-selected' : 'archive-selected', archivedOnly ? 'archive-restore' : 'archive', archivedOnly ? 'Restore' : 'Archive']);
+    if (mine || isAdmin() || rows.some(r => r && r.may_archive)) items.push([archivedOnly ? 'restore-selected' : 'archive-selected', archivedOnly ? 'archive-restore' : 'archive', archivedOnly ? 'Restore' : 'Archive']);
     return items.map(([act, icon, label, cls]) => `<button type="button" data-act="${act}" class="qz-btn ${cls || 'qz-btn-plain'}">${QZ.icon(icon, 'h-3.5 w-3.5')} ${label}</button>`).join('');
   }
 
@@ -529,6 +533,7 @@
     title: 'Edit question',
     questions: [row],
     single: true,
+    correcting: row.mine === false,
     saveLabel: 'Save changes',
     onSave: async list => { await QZ.api('save_bank_questions', { questions: list }); QZ.toast('Question saved.'); },
   });
@@ -713,6 +718,7 @@
       case 'dupes': return QZ.dupes.open({
         isAdmin: isAdmin(),
         canSeeAll: QZ.roles().some(r => r === 'Admin' || r === 'Cord'),
+        canReview: S.canReview,
         onChange: () => { if (alive() && S.scope !== 'sets') { S.selected.clear(); loadTags(); loadList(); } },
       });
       case 'template': return QZ.downloadTemplate().catch(QZ.fail);
