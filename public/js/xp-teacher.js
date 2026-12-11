@@ -70,7 +70,7 @@
         progress: level.progress,
         rows: data.rules.map(r => ({ label: r.label, hint: HOW[r.key] || '', xp: Number(r.xp), cap: r.daily_cap, earned: Number(data.by_kind[r.key]) || 0 })),
         note: 'XP is worked out from what you save in the portal. Deleting a record takes its XP back; History shows it.',
-        actions: window.loadXpBoardView ? [{ label: '🏆 Teacher and student leaderboards', run: () => window.loadXpBoardView() }] : [],
+        actions: window.loadXpBoardView ? [{ label: '🏆 Teacher and student leaderboards', run: () => { window.CCPCXpPageTab = 'ranks'; window.loadXpBoardView(); } }] : [],
       };
     },
   });

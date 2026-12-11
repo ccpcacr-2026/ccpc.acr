@@ -252,24 +252,46 @@
   function board(container) {
     let period = 'all';
     let asked = 0;
+    // The XP popup's leaderboard button asks for the ranking straight away.
+    let tab = window.CCPCXpPageTab === 'ranks' ? 'ranks' : 'stars';
+    window.CCPCXpPageTab = '';
     container.innerHTML = `<div class="max-w-3xl mx-auto space-y-3 pt-3 pb-24" data-xp-page>
-      <div class="gap-2" style="display:grid;grid-template-columns:1fr 1fr" role="group" aria-label="Whose ranking" data-who></div>
-      <div class="space-y-3" data-xp-mine><div data-xp-card></div><div data-xp-badges></div><div class="space-y-3" data-xp-board></div></div>
-      <div class="space-y-3 hidden" data-xp-students></div></div>`;
+      <div class="gap-2" style="display:grid;grid-template-columns:1fr 1fr" role="tablist" data-tabs>
+        <button type="button" role="tab" data-tab-page="stars">⭐ My stars</button>
+        <button type="button" role="tab" data-tab-page="ranks">🏆 Leaderboard</button>
+      </div>
+      <a href="/xp-guide/teachers" target="_blank" rel="noopener" data-xp-guide class="flex items-center justify-center min-h-[44px] rounded-xl border-2 border-dashed border-indigo-200 text-xs font-black text-indigo-700">📘 How XP works: read the guide</a>
+      <div class="space-y-3" data-xp-mine><div data-xp-card></div><div data-xp-badges></div></div>
+      <div class="space-y-3" data-xp-ranks>
+        <div class="flex gap-2" role="group" aria-label="Whose ranking" data-who></div>
+        <div class="space-y-3" data-xp-board></div>
+        <div class="space-y-3 hidden" data-xp-students></div>
+      </div></div>`;
     const root = container.firstElementChild;
-    const tabs = root.querySelector('[data-who]');
+    const who = root.querySelector('[data-who]');
     let shown = 'teachers', studentsOpened = false;
-    const drawTabs = () => {
-      tabs.innerHTML = button('Teachers', shown === 'teachers', 'data-show="teachers"') + button('Students', shown === 'students', 'data-show="students"');
-    };
-    drawTabs();
-    tabs.addEventListener('click', e => {
-      const b = e.target.closest('[data-show]');
-      if (!b) return;
-      shown = b.dataset.show;
-      drawTabs();
-      root.querySelector('[data-xp-mine]').classList.toggle('hidden', shown !== 'teachers');
+    const draw = () => {
+      root.querySelectorAll('[data-tab-page]').forEach(el => {
+        const on = el.dataset.tabPage === tab;
+        el.setAttribute('aria-selected', String(on));
+        el.className = `min-h-[48px] rounded-2xl border-2 text-sm font-black transition-colors ${on ? 'bg-indigo-700 border-indigo-700 text-white shadow-lg' : 'bg-white border-slate-200 text-slate-600'}`;
+      });
+      root.querySelector('[data-xp-mine]').classList.toggle('hidden', tab !== 'stars');
+      root.querySelector('[data-xp-ranks]').classList.toggle('hidden', tab !== 'ranks');
+      who.innerHTML = button('Teachers', shown === 'teachers', 'data-show="teachers"') + button('Students', shown === 'students', 'data-show="students"');
+      root.querySelector('[data-xp-board]').classList.toggle('hidden', shown !== 'teachers');
       root.querySelector('[data-xp-students]').classList.toggle('hidden', shown !== 'students');
+    };
+    draw();
+    root.querySelector('[data-tabs]').addEventListener('click', e => {
+      const el = e.target.closest('[data-tab-page]');
+      if (el) { tab = el.dataset.tabPage; draw(); }
+    });
+    who.addEventListener('click', e => {
+      const el = e.target.closest('[data-show]');
+      if (!el) return;
+      shown = el.dataset.show;
+      draw();
       if (shown === 'students' && !studentsOpened) { studentsOpened = true; students(root.querySelector('[data-xp-students]')); }
     });
     mount(root.querySelector('[data-xp-card]'), myId());
