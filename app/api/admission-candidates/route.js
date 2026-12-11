@@ -69,6 +69,40 @@ async function sbAdmission(path, method = 'GET', body = null, extraHeaders = {})
   return text ? JSON.parse(text) : null;
 }
 
+// Whole-roster reads go page by page: one statement for a few thousand
+// candidates can pass the database's 8-second limit when the server is busy
+// (57014). The path needs an order ending in a unique column and no limit.
+// Same idea as app/api/admission-admin/route.js's sbAdmissionAllRows.
+async function sbAdmissionAllRows(path) {
+  const PAGE = 1000;
+  const AT_ONCE = 3;
+  let total = Infinity;
+  const page = async (from) => {
+    const res = await fetch(`${SB_URL}/rest/v1/${path}`, {
+      headers: {
+        apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Accept-Profile': 'admission',
+        Range: `${from}-${from + PAGE - 1}`, ...(from === 0 ? { Prefer: 'count=exact' } : {}),
+      },
+    });
+    if (!res.ok) throw new Error(await res.text());
+    if (from === 0) total = Number(/\/(\d+)$/.exec(res.headers.get('content-range') || '')?.[1] ?? Infinity);
+    return res.json();
+  };
+  try {
+    let rows = await page(0);
+    let last = rows.length;
+    for (let from = PAGE; last === PAGE && from < total; from += PAGE * AT_ONCE) {
+      const starts = Array.from({ length: AT_ONCE }, (_, i) => from + i * PAGE).filter(n => n < total);
+      const pages = await Promise.all(starts.map(page));
+      rows = rows.concat(...pages);
+      last = pages[pages.length - 1].length;
+    }
+    return rows;
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
 // Part 9: cross-schema read/write into the Inventory module's rooms/
 // buildings tables -- the portal-wide Rooms registry this module's own
 // Rooms tab now shares with the regular Exam module's Seat Plan feature and
@@ -606,7 +640,7 @@ export async function POST(req) {
     const circularId = parseInt(payload.circular_id, 10);
     if (!circularId) return NextResponse.json({ candidates: [] });
     if (!isFullAdmin && !_tabOk(false, await _getCommitteePerms(user_id, circularId), 'candidates', 'view')) return _forbidden();
-    let q = `admission_applications?select=*&circular_id=eq.${circularId}&order=created_at.desc&limit=5000`;
+    let q = `admission_applications?select=*&circular_id=eq.${circularId}&order=created_at.desc,id.desc`;
     if (payload.class)    q += `&class=eq.${encodeURIComponent(payload.class)}`;
     if (payload.category) q += `&category=eq.${encodeURIComponent(payload.category)}`;
     if (payload.room_id)  q += `&room_id=eq.${parseInt(payload.room_id, 10) || 0}`;
@@ -615,7 +649,7 @@ export async function POST(req) {
       const s = encodeURIComponent(payload.search.trim());
       q += `&or=(token.ilike.*${s}*,name_english.ilike.*${s}*,name_bangla.ilike.*${s}*,external_key.ilike.*${s}*)`;
     }
-    const rows = await sbAdmission(q);
+    const rows = await sbAdmissionAllRows(q);
     if (rows?.error) return NextResponse.json({ error: rows.error });
     return NextResponse.json({ candidates: rows || [] });
   }
@@ -630,7 +664,7 @@ export async function POST(req) {
     const circularId = parseInt(payload.circular_id, 10);
     if (!circularId) return NextResponse.json({ candidates: [] });
     if (!isFullAdmin && !_tabOk(false, await _getCommitteePerms(user_id, circularId), 'scan', 'view')) return _forbidden();
-    const rows = await sbAdmission(`admission_applications?select=id,token,external_key,tracking_id,index_id,class,category,room_id,name_english,student_photo,scan_values&circular_id=eq.${circularId}&order=created_at.desc&limit=5000`);
+    const rows = await sbAdmissionAllRows(`admission_applications?select=id,token,external_key,tracking_id,index_id,class,category,room_id,name_english,student_photo,scan_values&circular_id=eq.${circularId}&order=created_at.desc,id.desc`);
     if (rows?.error) return NextResponse.json({ error: rows.error });
     return NextResponse.json({ candidates: rows || [] });
   }
@@ -827,10 +861,11 @@ export async function POST(req) {
     // Allocation UI now offers for Filter/Sort/Group By (previously only
     // class/category were wired end-to-end here, even though the UI's
     // intent was always "any roster field").
-    let q = `admission_applications?select=id,token,name_english,class,category,version,session,status,source,external_key&circular_id=eq.${circularId}&limit=10000`;
+    let q = `admission_applications?select=id,token,name_english,class,category,version,session,status,source,external_key&circular_id=eq.${circularId}&order=id.asc`;
     const filters = criteria.filters || {};
     for (const f of ALLOC_FIELDS) { if (filters[f]) q += `&${f}=eq.${encodeURIComponent(filters[f])}`; }
-    const candidates = await sbAdmission(q);
+    const candidates = await sbAdmissionAllRows(q);
+    if (candidates?.error) return NextResponse.json({ error: candidates.error });
     if (!Array.isArray(candidates) || !candidates.length) return NextResponse.json({ error: 'No matching candidates to allocate.' });
 
     const sortBy = ALLOC_FIELDS.concat(['token', 'name_english']).includes(criteria.sort_by) ? criteria.sort_by : 'token';
@@ -1006,7 +1041,7 @@ export async function POST(req) {
 
     const candSelect = 'id,token,external_key,tracking_id,index_id,class,version,category,status,source,name_english,name_bangla,father_name,mother_name,mobile,father_contact,mother_contact,room_id,seat_no,scan_values,extra_fields,created_at';
     const [candRows, roomRows, bldgRows, schedSetting, customColsSetting, smsSetting, roomLayoutsSetting, campusMapSetting, receptionSetting, scanOptRows, circRows] = await Promise.all([
-      sbAdmission(`admission_applications?select=${candSelect}&circular_id=eq.${circularId}&order=id.asc&limit=10000`),
+      sbAdmissionAllRows(`admission_applications?select=${candSelect}&circular_id=eq.${circularId}&order=id.asc`),
       sbInventory('rooms?select=id,name,capacity,building_id&order=name.asc'),
       sbInventory('buildings?select=id,name'),
       _getAdmissionSetting(`seat_plan_schedules_${circularId}`),
@@ -1429,12 +1464,13 @@ export async function POST(req) {
     const circularId = parseInt(payload.circular_id, 10);
     if (!circularId) return NextResponse.json({ candidates: [] });
     if (!isFullAdmin && !_tabOk(false, await _getCommitteePerms(user_id, circularId), 'print', 'view')) return _forbidden();
-    let q = `admission_applications?select=token,name_english,class,category,room_id,seat_no&circular_id=eq.${circularId}&order=token.asc&limit=5000`;
+    let q = `admission_applications?select=token,name_english,class,category,room_id,seat_no&circular_id=eq.${circularId}&order=token.asc,id.asc`;
     if (payload.class)    q += `&class=eq.${encodeURIComponent(payload.class)}`;
     if (payload.category) q += `&category=eq.${encodeURIComponent(payload.category)}`;
     if (payload.room_id)  q += `&room_id=eq.${parseInt(payload.room_id, 10) || 0}`;
     if (Array.isArray(payload.ids) && payload.ids.length) q += `&id=in.(${payload.ids.map(n => parseInt(n, 10)).filter(Boolean).join(',')})`;
-    const rows = await sbAdmission(q);
+    const rows = await sbAdmissionAllRows(q);
+    if (rows?.error) return NextResponse.json({ error: rows.error });
     return NextResponse.json({ candidates: Array.isArray(rows) ? rows : [] });
   }
 
