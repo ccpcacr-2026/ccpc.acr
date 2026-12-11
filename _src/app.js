@@ -638,6 +638,7 @@ let allStaffCache = [];
     lesson_plan:   () => loadLessonPlanView(),
     question_bank: () => loadQuestionBankView(),
     quizzes:       () => loadQuizzesView(),
+    study_reviews: () => loadStudentReviewsView(),
     forum:         () => loadForumView(),
     student_message_history: () => loadStudentMessageHistoryView(),
     textbooks:     () => loadTextbooksView(),
@@ -812,6 +813,7 @@ let allStaffCache = [];
       const el = document.getElementById(m.navId);
       if (el) el.style.display = _hasModuleAccess(m.key) ? '' : 'none';
     });
+    if (window._studyBadge) window._studyBadge();
     // Hide a nav section's group container/label if every link inside it is hidden
     // (nav-sublink items under #erp-links are excluded — they're not gated
     // individually here, and would otherwise read as "visible" via their own
@@ -5609,7 +5611,7 @@ let allStaffCache = [];
       sc.onerror = () => { sc.remove(); reject(new Error('Could not load the quiz tools — check your connection and retry.')); };
       document.head.appendChild(sc);
     });
-    _qzAssetsPromise = Promise.all(['qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'qz-quiz', 'qz-results'].map(load))
+    _qzAssetsPromise = Promise.all(['qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'qz-quiz', 'qz-results', 'qz-study'].map(load))
       .catch(err => { _qzAssetsPromise = null; throw err; });
     return _qzAssetsPromise;
   }
@@ -5635,6 +5637,32 @@ let allStaffCache = [];
   function loadQuizzesView() {
     _openQuizPage('quizzes', 'nav-quizzes', 'Quizzes', 'gamepad-2', c => window.QZ.quiz.mount(c));
   }
+
+  function loadStudentReviewsView() {
+    _openQuizPage('study_reviews', 'nav-study-reviews', 'Student Reviews', 'check-check', c => window.QZ.study.mount(c));
+  }
+
+  // How many flashcards are waiting for this teacher, shown beside the menu item.
+  window._studyBadge = function () {
+    const link = document.getElementById('nav-study-reviews');
+    const userId = window.APP_USER && window.APP_USER.user_id;
+    if (!link || !userId || !_hasModuleAccess('study_reviews')) return;
+    fetch('/api/study-admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'pending_count', user_id: userId }) })
+      .then(res => res.json())
+      .then(data => {
+        if (data.result !== 'success') return;
+        let badge = link.querySelector('[data-study-count]');
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.setAttribute('data-study-count', '');
+          badge.style.cssText = 'margin-left:auto;min-width:20px;padding:1px 6px;border-radius:99px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;text-align:center';
+          link.appendChild(badge);
+        }
+        badge.textContent = data.count;
+        badge.hidden = !data.count;
+      })
+      .catch(() => {});
+  };
 
   function loadLessonPlanView() {
     _setViewHash('lesson_plan');
@@ -67336,6 +67364,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'lesson_plan',      label: 'My Lesson Plan',     navId: 'nav-lesson-plan' },
     { key: 'question_bank',    label: 'Question Bank',      navId: 'nav-question-bank' },
     { key: 'quizzes',          label: 'Quizzes',            navId: 'nav-quizzes' },
+    { key: 'study_reviews',    label: 'Student Reviews',    navId: 'nav-study-reviews' },
     { key: 'forum',            label: 'Forum',              navId: 'nav-forum' },
     { key: 'student_message_history', label: 'Message History', navId: 'nav-student-message-history' },
     { key: 'textbooks',        label: 'NCTB Books',         navId: 'nav-textbooks' },
@@ -67394,6 +67423,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     lesson_plan:   ['Teacher'],
     question_bank: ['Teacher','Class Teacher','VP','Cord','Principal'],
     quizzes:       ['Teacher','Class Teacher','VP','Cord','Principal'],
+    study_reviews: ['Teacher','Class Teacher','VP','Cord','Principal'],
     forum:         ALL_ROLES,
     student_message_history: ['Admin','VP','Cord','Principal','Teacher'],
     textbooks:     ALL_ROLES,

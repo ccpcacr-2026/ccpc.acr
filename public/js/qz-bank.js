@@ -198,6 +198,7 @@
     const own = q.mine
       ? (q.is_shared ? '<span class="qz-chip bg-emerald-50 text-emerald-700">Shared</span>' : '<span class="qz-chip bg-slate-100 text-slate-500">Private</span>')
       : `<span class="qz-chip bg-violet-50 text-violet-700">by ${esc(q.created_by_name)}</span>`;
+    const from = q.contributed_by ? `<span class="qz-chip bg-amber-50 text-amber-800">Student: ${esc(q.contributed_by)}</span>` : '';
     const button = (act, icon, label, cls) => `<button type="button" data-act="${act}" data-id="${q.id}" class="qz-btn ${cls || 'qz-btn-plain'} !min-h-[36px]">${QZ.icon(icon, 'h-3.5 w-3.5')} ${label}</button>`;
     return `
       <article class="bg-white rounded-3xl border-2 ${selected ? 'border-indigo-500 shadow-md' : 'border-slate-200'} p-3 md:p-4" data-row="${q.id}">
@@ -205,7 +206,7 @@
           <label class="pt-0.5 cursor-pointer"><input type="checkbox" data-select="${q.id}" ${selected ? 'checked' : ''} class="qz-check w-5 h-5 rounded accent-indigo-600" aria-label="Select this question"></label>
           <div class="min-w-0 grow">
             <div class="flex flex-wrap gap-1 mb-2">
-              ${QZ.tagChips(q)}${own}
+              ${QZ.tagChips(q)}${own}${from}
               ${q.used_count ? `<span class="qz-chip bg-slate-100 text-slate-500">Used in ${q.used_count} quiz${q.used_count > 1 ? 'zes' : ''}</span>` : ''}
               ${q.mine && q.locked && q.is_shared ? `<span class="qz-chip bg-orange-50 text-orange-700" title="Shared questions are hidden from other teachers while they are in a running exam">🔒 Hidden from others ${q.locked_until ? `until ${esc(QZ.fmtDateTime(q.locked_until))}` : 'while its quiz is open'}</span>` : ''}
               ${q.archived ? '<span class="qz-chip bg-red-50 text-red-600">Archived</span>' : ''}

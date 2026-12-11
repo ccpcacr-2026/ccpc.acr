@@ -1,0 +1,231 @@
+import { NextResponse } from 'next/server';
+import * as Q from '../../../lib/quiz-core.mjs';
+
+// Study Zone, teacher side: checking the flashcards and questions students send.
+// The student side is ccpc-students /api/study. Tables: student.submissions,
+// student.xp_ledger (migration_study_cards.sql).
+//
+// An approved card goes to the students of its class. An approved question goes
+// into the question bank, shared with all teachers and marked with the student's
+// name. The reviewer is the teacher the student chose; Admin and VP see all.
+
+export const dynamic = 'force-dynamic';
+
+const SB_URL = process.env.SUPABASE_URL;
+const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
+const SEE_ALL_ROLES = ['Admin', 'VP'];
+const WAITING = 'or=(card_status.eq.pending,question_status.eq.pending)';
+const DECISIONS = { approve: 'approved', return: 'returned', reject: 'rejected' };
+const TAG_LEVELS = ['class_name', 'subject', 'chapter', 'topic'];
+
+class HttpError extends Error {
+  constructor(message, status = 400) { super(message); this.status = status; }
+}
+
+const enc = encodeURIComponent;
+const line = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max);
+const block = (v, max) => String(v ?? '').replace(/\r/g, '').trim().slice(0, max);
+
+async function sb(schema, path, { method = 'GET', body, headers = {} } = {}) {
+  const res = await fetch(`${SB_URL}/rest/v1/${path}`, {
+    method,
+    headers: {
+      apikey: SB_KEY,
+      Authorization: `Bearer ${SB_KEY}`,
+      'Content-Type': 'application/json',
+      'Accept-Profile': schema,
+      'Content-Profile': schema,
+      ...(method === 'GET' ? {} : { Prefer: 'return=representation' }),
+      ...headers,
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: 'no-store',
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    console.error('study-admin database error', method, path.split('?')[0], res.status, text);
+    throw new HttpError('Database error. Please try again.', 500);
+  }
+  return text ? JSON.parse(text) : [];
+}
+
+// Same trust model as the rest of this app's admin routes: the client sends
+// user_id and the roles are read from the database.
+async function loadUser(userId) {
+  if (!userId) throw new HttpError('Please sign in again.', 401);
+  const [rows, profile] = await Promise.all([
+    sb('teacher_staff', `app_users?user_id=eq.${enc(userId)}&select=user_id,role,email`),
+    sb('teacher_staff', `users_profile?teacher_id=eq.${enc(userId)}&select=full_name`),
+  ]);
+  const roles = String(rows[0]?.role || '').split(',').map(r => r.trim()).filter(Boolean);
+  if (!rows[0] || !roles.length) throw new HttpError('You do not have access to student reviews.', 403);
+  return {
+    id: rows[0].user_id,
+    name: profile[0]?.full_name || rows[0].email || rows[0].user_id,
+    seesAll: roles.some(r => SEE_ALL_ROLES.includes(r)),
+  };
+}
+
+// The item, if this user may review it.
+async function loadItem(id, user) {
+  const [row] = await sb('student', `submissions?id=eq.${Number(id) || 0}&select=*`);
+  if (!row) throw new HttpError('That item no longer exists.', 404);
+  if (row.teacher_id !== user.id && !user.seesAll) throw new HttpError('The student asked another teacher to check this one.', 403);
+  return row;
+}
+
+// Writes only if nobody else changed the item since it was read.
+async function saveItem(row, changes) {
+  const rows = await sb('student', `submissions?id=eq.${row.id}&updated_at=eq.${enc(row.updated_at)}`, {
+    method: 'PATCH', body: { ...changes, updated_at: new Date().toISOString() },
+  });
+  if (!rows.length) throw new HttpError('Someone else has just changed this item. Reload the list.', 409);
+  return rows[0];
+}
+
+function editedCard(row, input) {
+  if (!input) return row.card;
+  const keep = key => (input[key] ? row.card[key] || null : null);   // a teacher can remove a picture, not add one
+  const card = { front: block(input.front, 600), back: block(input.back, 1500), front_image: keep('front_image'), back_image: keep('back_image') };
+  if (!card.front && !card.front_image) throw new HttpError('The front of the card is empty.');
+  if (!card.back && !card.back_image) throw new HttpError('The back of the card is empty.');
+  return card;
+}
+
+function editedQuestion(row, input) {
+  if (!input) return row.question;
+  const options = (Array.isArray(input.options) ? input.options : []).slice(0, 6)
+    .map(o => ({ id: String(o?.id ?? ''), text: line(o?.text, 500) }))
+    .filter(o => /^[a-f]$/.test(o.id) && o.text);
+  const ids = new Set(options.map(o => o.id));
+  return {
+    text: block(input.text, 2000),
+    options,
+    correct: (Array.isArray(input.correct) ? input.correct : []).map(String).filter(id => ids.has(id)).slice(0, 1),
+    explanation: block(input.explanation, 1000),
+  };
+}
+
+const bankShape = (question, tags) => ({
+  ...tags,
+  type: 'single', text: question.text, options: question.options.map(o => ({ ...o, image: null })),
+  correct: question.correct, explanation: question.explanation, marks: 1,
+});
+
+// "vectors " typed by a student takes the spelling the bank already uses.
+async function bankTags(row) {
+  const out = {};
+  let filter = 'archived=eq.false';
+  for (const level of TAG_LEVELS) {
+    const rows = await sb('teacher_staff', `qbank_questions?${filter}&select=${level}&limit=2000`);
+    const hit = rows.find(r => line(r[level], 200).toLowerCase() === line(row[level], 200).toLowerCase());
+    out[level] = hit ? hit[level] : line(row[level], 200);
+    filter += `&${level}=eq.${enc(out[level])}`;
+  }
+  return out;
+}
+
+async function reward(studentId, kind, ref) {
+  const [rule] = await sb('student', `xp_rules?key=eq.${kind}&active=eq.true&select=xp`);
+  if (!rule) return;
+  await sb('student', 'xp_ledger?on_conflict=student_id,kind,ref', {
+    method: 'POST',
+    body: { student_id: studentId, kind, ref: String(ref), xp: rule.xp },
+    headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' },
+  });
+}
+
+const actions = {
+  async pending_count(payload, user) {
+    const rows = await sb('student', `submissions?teacher_id=eq.${enc(user.id)}&${WAITING}&select=id`);
+    return { count: rows.length };
+  },
+
+  async list(payload, user) {
+    const done = payload.view === 'done';
+    const everyone = user.seesAll && !!payload.everyone;
+    const filters = [
+      done ? 'card_status=neq.pending&question_status=neq.pending' : WAITING,
+      done ? 'order=reviewed_at.desc,id.desc' : 'order=submitted_at.asc,id.asc',   // oldest waiting first
+    ];
+    if (!everyone) filters.push(`teacher_id=eq.${enc(user.id)}`);
+    const items = await sb('student', `submissions?${filters.join('&')}&select=*&limit=200`);
+    return { items, can_see_all: user.seesAll };
+  },
+
+  async review(payload, user) {
+    const row = await loadItem(payload.id, user);
+    const decided = {};
+    for (const part of ['card', 'question']) {
+      const choice = payload[`${part}_decision`];
+      if (!choice) continue;
+      if (!Object.prototype.hasOwnProperty.call(DECISIONS, choice)) throw new HttpError('Unknown decision.');
+      if (row[`${part}_status`] !== 'pending') throw new HttpError(`The ${part} has already been decided.`, 409);
+      decided[part] = DECISIONS[choice];
+    }
+    if (!Object.keys(decided).length) throw new HttpError('Choose Approve, Return or Reject.');
+    const note = block(payload.note, 500);
+    if (Object.values(decided).includes('returned') && !note) throw new HttpError('Tell the student what to change.');
+
+    const card = decided.card ? editedCard(row, payload.card) : row.card;
+    const question = decided.question ? editedQuestion(row, payload.question) : row.question;
+    let tags = null;
+    if (decided.question === 'approved') {
+      tags = await bankTags(row);
+      const problem = Q.validateQuestion(bankShape(question, tags));
+      if (problem) throw new HttpError(problem);
+    }
+
+    const now = new Date().toISOString();
+    let saved = await saveItem(row, {
+      card, question, note,
+      card_status: decided.card || row.card_status,
+      question_status: decided.question || row.question_status,
+      reviewed_by: user.id, reviewed_by_name: user.name, reviewed_at: now,
+      first_reviewed_by: row.first_reviewed_by || user.id,
+      first_reviewed_at: row.first_reviewed_at || now,
+    });
+
+    if (decided.question === 'approved') {
+      try {
+        const [bank] = await sb('teacher_staff', 'qbank_questions', {
+          method: 'POST',
+          body: {
+            ...bankShape(question, tags), is_shared: true, created_by: user.id, created_by_name: user.name,
+            contributed_by: [row.student_name, [row.student_class, row.student_section].filter(Boolean).join(' ')].filter(Boolean).join(', '),
+          },
+        });
+        saved = await saveItem(saved, { bank_question_id: bank.id });
+      } catch (e) {
+        await saveItem(saved, { question_status: 'pending' }).catch(() => {});
+        throw e;
+      }
+      await reward(row.student_id, 'question_approved', row.id);
+    }
+    if (decided.card === 'approved') await reward(row.student_id, 'card_approved', row.id);
+    return { item: saved };
+  },
+
+  // Takes an approved card away from the students. XP already given stays.
+  async remove_card(payload, user) {
+    const row = await loadItem(payload.id, user);
+    if (row.card_status !== 'approved') throw new HttpError('This card is not published.');
+    return { item: await saveItem(row, { card_status: 'removed' }) };
+  },
+};
+
+export async function POST(req) {
+  let body;
+  try { body = await req.json(); } catch { return NextResponse.json({ result: 'error', message: 'Bad request.' }, { status: 400 }); }
+  const { action, payload = {}, user_id: userId } = body || {};
+  if (!Object.prototype.hasOwnProperty.call(actions, action)) {
+    return NextResponse.json({ result: 'error', message: 'Unknown action.' }, { status: 400 });
+  }
+  try {
+    const user = await loadUser(userId);
+    return NextResponse.json({ result: 'success', ...(await actions[action](payload || {}, user)) });
+  } catch (e) {
+    if (!(e instanceof HttpError)) console.error('study-admin', action, e);
+    return NextResponse.json({ result: 'error', message: e instanceof HttpError ? e.message : 'Something went wrong. Please try again.' }, { status: e.status || 500 });
+  }
+}
