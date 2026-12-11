@@ -663,7 +663,12 @@ export async function POST(req) {
   if (action === 'listCandidatesForScan') {
     const circularId = parseInt(payload.circular_id, 10);
     if (!circularId) return NextResponse.json({ candidates: [] });
-    if (!isFullAdmin && !_tabOk(false, await _getCommitteePerms(user_id, circularId), 'scan', 'view')) return _forbidden();
+    if (!isFullAdmin) {
+      const perms = await _getCommitteePerms(user_id, circularId);
+      if (!_tabOk(false, perms, 'scan', 'view')) return _forbidden();
+      // someone who may only mark blind gets no names
+      if (await _blindOnly(circularId, perms)) return NextResponse.json({ candidates: [] });
+    }
     const rows = await sbAdmissionAllRows(`admission_applications?select=id,token,external_key,tracking_id,index_id,class,category,room_id,name_english,student_photo,scan_values&circular_id=eq.${circularId}&order=created_at.desc,id.desc`);
     if (rows?.error) return NextResponse.json({ error: rows.error });
     return NextResponse.json({ candidates: rows || [] });
@@ -1517,10 +1522,70 @@ export async function POST(req) {
     }
     return findCandidateByCode(circularId, payload.code);
   }
+  // ── Blind entry ─────────────────────────────────────────────────────────
+  // A 'form' scan option with config.blind = { show, label, find } is marked by
+  // code only: the chosen column is shown in place of the name and photo.
+  // find 'show' = that column is also what is scanned or typed.
+  function _blindColumn(key) {
+    if (['token', 'tracking_id', 'index_id', 'external_key', 'seat_no'].includes(key)) return key;
+    const extra = /^extra:([A-Za-z0-9_]+)$/.exec(String(key || ''));
+    return extra ? `extra_fields->>${extra[1]}` : null;
+  }
+  async function _blindFor(circularId, optionKey) {
+    const rows = await sbAdmission(`scan_options?circular_id=eq.${circularId}&key=eq.${encodeURIComponent(optionKey)}&select=behavior,config`);
+    const option = Array.isArray(rows) ? rows[0] : null;
+    const blind = option?.behavior === 'form' ? option.config?.blind : null;
+    return blind && _blindColumn(blind.show) ? blind : null;
+  }
+  // True for a committee member whose only way to candidates is blind marking.
+  async function _blindOnly(circularId, perms) {
+    if (_tabOk(false, perms, 'candidates', 'view') || _tabOk(false, perms, 'applications', 'view')) return false;
+    const mine = Array.isArray(perms?.scan_options) ? perms.scan_options : [];
+    if (!mine.length) return false;
+    const rows = await sbAdmission(`scan_options?circular_id=eq.${circularId}&select=key,behavior,config`);
+    if (!Array.isArray(rows)) return true;
+    return mine.every(key => {
+      const option = rows.find(r => r.key === key);
+      return !option || (option.behavior === 'form' && !!option.config?.blind);
+    });
+  }
+  async function _findBlind(circularId, payload, blind) {
+    const code = String(payload.code || '').trim();
+    if (!code) return { error: 'Scan or type a code.' };
+    let matches;
+    if (blind.find === 'show') {
+      const rows = await sbAdmission(`admission_applications?circular_id=eq.${circularId}&${_blindColumn(blind.show)}=eq.${encodeURIComponent(code)}&select=*&limit=50`);
+      matches = Array.isArray(rows) ? rows : [];
+    } else {
+      const one = await findCandidateByCode(circularId, code);
+      matches = one ? [one] : [];
+    }
+    if (!matches.length) return { error: `No candidate matches "${code}".` };
+    const inScope = matches.filter(c => scopeMatches(c, payload.scope));
+    if (!inScope.length) return { error: 'This code is outside the selected scope.' };
+    // never guess whose mark it is
+    if (inScope.length > 1) return { error: `More than one candidate has the code "${code}". Lock the class or room under Scope first.` };
+    return { candidate: inScope[0] };
+  }
+  function _blindView(candidate, blind, optionKey) {
+    const code = blind.show.startsWith('extra:') ? candidate.extra_fields?.[blind.show.slice(6)] : candidate[blind.show];
+    return { id: candidate.id, blind_code: String(code ?? ''), scan_values: { [optionKey]: (candidate.scan_values || {})[optionKey] } };
+  }
   if (action === 'lookupCandidateByToken') {
     const circularId = parseInt(payload.circular_id, 10);
     if (!circularId) return NextResponse.json({ error: 'Pick a circular first.' });
-    if (!isFullAdmin && !_tabOk(false, await _getCommitteePerms(user_id, circularId), 'scan', 'view')) return _forbidden();
+    const perms = isFullAdmin ? null : await _getCommitteePerms(user_id, circularId);
+    if (!isFullAdmin && !_tabOk(false, perms, 'scan', 'view')) return _forbidden();
+    const optionKey = String(payload.option_key || '').trim();
+    const blind = optionKey ? await _blindFor(circularId, optionKey) : null;
+    if (blind) {
+      // Blind entry: only the chosen code leaves the server, never who it is.
+      if (!isFullAdmin && !_scanOk(false, perms, optionKey)) return _forbidden();
+      const found = await _findBlind(circularId, payload, blind);
+      if (found.error) return NextResponse.json({ error: found.error });
+      return NextResponse.json({ candidate: _blindView(found.candidate, blind, optionKey) });
+    }
+    if (!isFullAdmin && await _blindOnly(circularId, perms)) return _forbidden();
     const candidate = await _resolveScanCandidate(circularId, payload);
     if (!candidate) return NextResponse.json({ error: `No candidate matches "${payload.code}".` });
     if (!scopeMatches(candidate, payload.scope)) return NextResponse.json({ error: 'This candidate is outside the selected scope.', out_of_scope: true, candidate });
@@ -1562,6 +1627,8 @@ export async function POST(req) {
       // already reference the key by value, and switching behavior would
       // make existing recorded values meaningless.
       const config = (payload.config && typeof payload.config === 'object') ? payload.config : {};
+      // a column the server cannot read would silently show names again
+      if (config.blind && !_blindColumn(config.blind.show)) return NextResponse.json({ error: 'That column cannot be used for blind entry.' });
       const res = await sbAdmission(`scan_options?id=eq.${id}`, 'PATCH', { label, config });
       if (res?.error) return NextResponse.json({ error: res.error });
       return NextResponse.json({ success: true, id });
@@ -1684,6 +1751,7 @@ export async function POST(req) {
     // skip the UI entirely). Scoped to this candidate's own circular, since
     // scan_options' key is only unique per-circular, not globally.
     const optRows = await sbAdmission(`scan_options?circular_id=eq.${circularId}&key=eq.${encodeURIComponent(optionKey)}&select=config`);
+    const blind = !!(Array.isArray(optRows) && optRows[0]?.config?.blind);
     const fields = (Array.isArray(optRows) && optRows[0] && optRows[0].config && optRows[0].config.fields) || [];
     const value = (payload.value && typeof payload.value === 'object') ? payload.value : {};
     for (const f of fields) {
@@ -1696,6 +1764,7 @@ export async function POST(req) {
       }
     }
     const { scan_values, scan_dates } = await _applyScanValue(candidateId, optionKey, payload.value);
+    if (blind) return NextResponse.json({ success: true, scan_values: { [optionKey]: scan_values[optionKey] }, scan_dates: { [optionKey]: scan_dates[optionKey] } });
     return NextResponse.json({ success: true, scan_values, scan_dates });
   }
   if (action === 'bulkUpdateScanOptionValue') {

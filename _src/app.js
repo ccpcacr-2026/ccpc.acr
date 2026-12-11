@@ -56736,7 +56736,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                 <option value="name_asc">Name (A-Z)</option>
                 <option value="tracking_asc">Tracking ID</option>
               </select>
-              <button type="button" onclick="_admCandScanDataToggleColsPanel()" class="flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-[10px] font-black uppercase"><i data-lucide="columns" class="h-3 w-3"></i> Columns</button>
+              <button type="button" id="admCandScanDataColsBtn" onclick="_admCandScanDataToggleColsPanel()" class="flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-[10px] font-black uppercase"><i data-lucide="columns" class="h-3 w-3"></i> Columns</button>
               <button type="button" onclick="_admCandScanDataExportCsv()" class="flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-[10px] font-black uppercase"><i data-lucide="download" class="h-3 w-3"></i> Export CSV</button>
               <button type="button" onclick="_admCandScanDataPrint()" class="flex items-center gap-1.5 px-2.5 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-[10px] font-black uppercase"><i data-lucide="printer" class="h-3 w-3"></i> Print</button>
             </div>
@@ -65510,7 +65510,62 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       <div class="flex flex-wrap gap-1.5">
         ${fields.map(f => `<span class="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 rounded-full text-[10px] font-bold text-slate-700">${_escHtml(f.label)} <span class="text-slate-400 uppercase">${f.input_type === 'text' ? 'Text' : 'Number'}${f.input_type === 'number' && Number.isFinite(f.max_marks) ? ' / ' + f.max_marks : ''}</span> ${isAdmin ? `<button onclick='_admCandFormFieldRemove(${JSON.stringify(f.key)})' class="text-red-500 ml-1">×</button>` : ''}</span>`).join('') || `<span class="text-xs text-slate-400">${isAdmin ? 'No fields yet — add one above.' : 'No fields defined yet.'}</span>`}
       </div>
-      <p class="text-[10px] text-slate-400 mt-2">After each scan, the candidate's short info and these fields appear for entry — submitting saves them and automatically returns to scanning for the next candidate.</p>`;
+      <p class="text-[10px] text-slate-400 mt-2">After each scan, ${_admCandBlind(opt) ? 'only the <b>' + _escHtml(_admCandBlind(opt).label) + '</b>' : "the candidate's short info"} and these fields appear for entry — submitting saves them and automatically returns to scanning for the next candidate.</p>
+      ${isAdmin ? _admCandBlindSettingHtml(opt) : ''}`;
+    // the column list needs the circular's form fields
+    if (isAdmin && !_admCandFormFieldDefs.length && !_admCandBlindFieldsAsked) {
+      _admCandBlindFieldsAsked = true;
+      _admCandLoadFormFieldsForMapping().then(() => { if (_admCandFormFieldDefs.length) _admCandRenderScanOptionPanel(); });
+    }
+  }
+  // ── Blind entry: marks are typed against a code, with no name or photo ──
+  let _admCandBlindFieldsAsked = false;
+  function _admCandBlind(opt) {
+    const b = opt && opt.behavior === 'form' && opt.config && opt.config.blind;
+    return b && b.show ? b : null;
+  }
+  function _admCandBlindValue(a, key) {
+    const v = key.startsWith('extra:') ? (a.extra_fields || {})[key.slice(6)] : a[key];
+    return String(v === null || v === undefined ? '' : v);
+  }
+  function _admCandBlindColumns() {
+    const columns = new Map([['index_id', 'Index ID'], ['token', 'Token'], ['tracking_id', 'Tracking ID'], ['external_key', 'External key'], ['seat_no', 'Seat No']]);
+    (_admCandFormFieldDefs || []).filter(f => !f.built_in).forEach(f => columns.set('extra:' + f.key, f.label));
+    // imported columns that were never registered as form fields
+    Object.keys(((_admAllApps || [])[0] || {}).extra_fields || {}).forEach(k => { if (/^[A-Za-z0-9_]+$/.test(k) && !columns.has('extra:' + k)) columns.set('extra:' + k, k); });
+    return [...columns];
+  }
+  function _admCandBlindSettingHtml(opt) {
+    const b = _admCandBlind(opt);
+    const columns = _admCandBlindColumns();
+    if (b && !columns.some(([key]) => key === b.show)) columns.push([b.show, b.label]);
+    const box = 'w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs';
+    return `<div class="mt-3 pt-3 border-t border-slate-100">
+      <p class="text-[10px] uppercase text-slate-400 font-bold mb-1">Blind entry (hide name and photo)</p>
+      <label class="block text-[10px] text-slate-500 font-bold mb-0.5">Show only this column</label>
+      <select id="admCandBlindShow" class="${box} mb-2"><option value="">Off: show name and photo</option>${columns.map(([key, label]) => `<option value="${_escHtml(key)}" ${b && b.show === key ? 'selected' : ''}>${_escHtml(label)}</option>`).join('')}</select>
+      <label class="block text-[10px] text-slate-500 font-bold mb-0.5">What you scan or type</label>
+      <select id="admCandBlindFind" class="${box} mb-2">
+        <option value="show" ${!b || b.find === 'show' ? 'selected' : ''}>The same column</option>
+        <option value="codes" ${b && b.find === 'codes' ? 'selected' : ''}>Token, index ID or tracking ID (admit card QR)</option>
+      </select>
+      <button type="button" onclick="_admCandBlindSave()" class="px-3 py-1.5 bg-slate-800 text-white rounded-lg text-[10px] font-black uppercase">Save</button>
+    </div>`;
+  }
+  async function _admCandBlindSave() {
+    const opt = _admCandScanSelectedOption;
+    if (!opt || opt.behavior !== 'form') return;
+    const select = document.getElementById('admCandBlindShow');
+    const config = { ...(opt.config || {}) };
+    if (select.value) config.blind = { show: select.value, label: select.options[select.selectedIndex].text, find: document.getElementById('admCandBlindFind').value };
+    else delete config.blind;
+    try {
+      const res = await _admCandFetch('saveScanOption', { circular_id: _admCandActiveCircularId, id: opt.id, label: opt.label, config });
+      if (res.error) { showToast(res.error, 'error'); return; }
+      showToast(config.blind ? 'Blind entry is on' : 'Name and photo are shown again', 'success');
+      _admCandScanStop();
+      await _admCandLoadScanOptions();
+    } catch (e) { showToast(e.message || 'Failed', 'error'); }
   }
   // Review table for whichever Scan Option is currently selected -- shows
   // every applicant (not just the ones already scanned, so the admin can
@@ -65562,6 +65617,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const sel = document.getElementById('admCandScanDataSort');
     if (!sel) return;
     const prev = sel.value;
+    if (_admCandBlind(_admCandScanSelectedOption)) {
+      sel.innerHTML = '<option value="scanned_desc">Last Scanned (Newest)</option><option value="scanned_asc">Last Scanned (Oldest)</option><option value="code_asc">Code</option>';
+      if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+      return;
+    }
     const byKey = {}; _admAppFieldCatalog().forEach(f => { byKey[f.key] = f; });
     const extraOptions = _admCandScanDataExtraCols.map(k => `<option value="col:${k}">${_escHtml((byKey[k] || {}).label || k)}</option>`).join('');
     sel.innerHTML = `
@@ -65584,11 +65644,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // the way the old per-option value/field dropdowns were.
     const st = _admCandScanDataFilterState;
     const activeFormFieldDims = _admActiveFormFieldDims(st);
+    const blind = _admCandBlind(opt);
     let rows = (_admAllApps || []).filter(a =>
-      (!q || `${a.name_english || ''} ${a.tracking_id || ''} ${a.token || ''}`.toLowerCase().includes(q)) &&
+      // a blind option is searched by its code only, or a name would give it away
+      (!q || (blind ? _admCandBlindValue(a, blind.show) : `${a.name_english || ''} ${a.tracking_id || ''} ${a.token || ''}`).toLowerCase().includes(q)) &&
       _admMatchesFilterState(a, st, activeFormFieldDims)
     );
     rows = [...rows].sort((a, b) => {
+      if (sortBy === 'code_asc' && blind) return _admCandBlindValue(a, blind.show).localeCompare(_admCandBlindValue(b, blind.show), undefined, { numeric: true });
       if (sortBy.startsWith('col:')) {
         const fieldKey = sortBy.slice(4);
         return _admCandScanDataSortValue(fieldKey, a).localeCompare(_admCandScanDataSortValue(fieldKey, b), undefined, { numeric: true });
@@ -65636,7 +65699,26 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <span class="text-[10px] font-bold text-slate-500 tabular-nums">Page ${_admCandScanDataPage + 1} of ${totalPages}</span>
         <button type="button" onclick="_admCandScanDataGoPage(1)" ${_admCandScanDataPage >= totalPages - 1 ? 'disabled' : ''} class="px-2.5 py-1 border border-slate-200 rounded-lg text-[10px] font-black uppercase ${_admCandScanDataPage >= totalPages - 1 ? 'text-slate-300' : 'text-slate-600 hover:bg-slate-50'}">Next</button>` : '';
     }
+    const blind = _admCandBlind(opt);
+    const search = document.getElementById('admCandScanDataSearch');
+    if (search) search.placeholder = blind ? 'Search code…' : 'Search name/tracking ID…';
+    document.getElementById('admCandScanDataColsBtn')?.classList.toggle('hidden', !!blind);
+    if (blind) document.getElementById('admCandScanDataColsPanel')?.classList.add('hidden');
     const headRow = document.getElementById('admCandScanDataHeadRow');
+    if (headRow && blind) {
+      const th = text => `<th class="px-2 py-2 text-left font-black text-slate-400 uppercase whitespace-nowrap">${_escHtml(text)}</th>`;
+      headRow.innerHTML = th(blind.label) + th('Last Scanned') + th('Value');
+      const blindBody = document.getElementById('admCandScanDataBody');
+      if (blindBody) {
+        blindBody.innerHTML = pageRows.map(a => `
+        <tr class="border-t border-slate-50">
+          <td class="px-2 py-2 font-mono font-bold whitespace-nowrap">${_escHtml(_admCandBlindValue(a, blind.show) || '—')}</td>
+          <td class="px-2 py-2 text-slate-400 whitespace-nowrap">${a.last_scanned_at ? _escHtml(new Date(a.last_scanned_at).toLocaleString()) : '—'}</td>
+          <td class="px-2 py-2">${_escHtml(_admCandScanValueForOption(opt, (a.scan_values || {})[opt.key], (a.scan_dates || {})[opt.key]))}</td>
+        </tr>`).join('') || '<tr><td colspan="3" class="px-2 py-6 text-center text-slate-400">No matches.</td></tr>';
+      }
+      return;
+    }
     if (headRow) {
       // No responsive hidden/table-cell classes here on purpose -- the
       // table already sits inside an overflow-x-auto wrapper, so a narrow
@@ -65684,9 +65766,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const { opt, rows } = _admCandScanDataComputeFilteredRows();
     if (!opt) return;
     if (!rows.length) { showToast('No rows to export', 'error'); return; }
-    const headers = ['Tracking ID', 'Name', 'Roll', 'Class', 'Version', 'Category', 'Last Scanned', ..._admCandScanDataExtraCols.map(k => _admAppFieldLabel(k)), opt.label || 'Value'];
+    const blind = _admCandBlind(opt);
+    const headers = blind ? [blind.label, 'Last Scanned', opt.label || 'Value']
+      : ['Tracking ID', 'Name', 'Roll', 'Class', 'Version', 'Category', 'Last Scanned', ..._admCandScanDataExtraCols.map(k => _admAppFieldLabel(k)), opt.label || 'Value'];
     const csvRows = [headers];
     rows.forEach(a => {
+      if (blind) {
+        csvRows.push([_admCandBlindValue(a, blind.show), a.last_scanned_at ? new Date(a.last_scanned_at).toLocaleString() : '', _admCandScanValueForOption(opt, (a.scan_values || {})[opt.key], (a.scan_dates || {})[opt.key])]);
+        return;
+      }
       csvRows.push([
         a.tracking_id || a.token || '',
         a.name_english || '',
@@ -65709,6 +65797,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const { opt, rows } = _admCandScanDataComputeFilteredRows();
     if (!opt) return;
     if (!rows.length) { showToast('No rows to print', 'error'); return; }
+    const blind = _admCandBlind(opt);
     const extraThs = _admCandScanDataExtraCols.map(k => `<th>${_escHtml(_admAppFieldLabel(k))}</th>`).join('');
     const bodyRows = rows.map((a, idx) => {
       const extraTds = _admCandScanDataExtraCols.map(k => `<td>${_admAppFieldRender(k, a) || ''}</td>`).join('');
@@ -65725,12 +65814,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <td>${_escHtml(_admCandScanValueForOption(opt, (a.scan_values || {})[opt.key], (a.scan_dates || {})[opt.key]))}</td>
       </tr>`;
     }).join('');
+    const head = blind
+      ? `<th class="sl">SL</th><th>${_escHtml(blind.label)}</th><th>Last Scanned</th><th>${_escHtml(opt.label || 'Value')}</th>`
+      : `<th class="sl">SL</th><th>Tracking ID</th><th>Name</th><th>Roll</th><th>Class</th><th>Version</th><th>Category</th><th>Last Scanned</th>${extraThs}<th>${_escHtml(opt.label || 'Value')}</th>`;
+    const lines = !blind ? bodyRows : rows.map((a, idx) => `<tr><td class="sl">${idx + 1}</td><td>${_escHtml(_admCandBlindValue(a, blind.show))}</td><td>${a.last_scanned_at ? _escHtml(new Date(a.last_scanned_at).toLocaleString()) : ''}</td><td>${_escHtml(_admCandScanValueForOption(opt, (a.scan_values || {})[opt.key], (a.scan_dates || {})[opt.key]))}</td></tr>`).join('');
     const body = `
       <h1 style="font-size:16px;margin:0 0 2px">${_escHtml(opt.label || 'Scan Data')}</h1>
       <p style="font-size:10px;color:#6b7280;margin:0 0 10px">${rows.length} record${rows.length > 1 ? 's' : ''} — Printed ${new Date().toLocaleString()}</p>
-      <table><thead><tr>
-        <th class="sl">SL</th><th>Tracking ID</th><th>Name</th><th>Roll</th><th>Class</th><th>Version</th><th>Category</th><th>Last Scanned</th>${extraThs}<th>${_escHtml(opt.label || 'Value')}</th>
-      </tr></thead><tbody>${bodyRows}</tbody></table>`;
+      <table><thead><tr>${head}</tr></thead><tbody>${lines}</tbody></table>`;
     const css = `@page { size: A4 landscape; margin: 10mm; }
       body, table { font-family: Arial, sans-serif; font-size: 9pt; }
       table { width: 100%; border-collapse: collapse; }
@@ -65857,14 +65948,21 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <label class="text-[10px] uppercase text-slate-400 font-bold">${_escHtml(f.label)}${f.input_type === 'number' && Number.isFinite(f.max_marks) ? ` <span class="text-slate-300">(out of ${f.max_marks})</span>` : ''}</label>
         <input type="${f.input_type === 'text' ? 'text' : 'number'}" inputmode="${f.input_type === 'text' ? 'text' : 'decimal'}" enterkeyhint="done" ${f.input_type === 'number' && Number.isFinite(f.max_marks) ? `max="${f.max_marks}"` : ''} min="0" data-marks-key="${_escHtml(f.key)}" data-max-marks="${f.input_type === 'number' && Number.isFinite(f.max_marks) ? f.max_marks : ''}" value="${_escHtml(existing[f.key] ?? '')}" onkeydown="if(event.key==='Enter'||event.keyCode===13){event.preventDefault();_admCandSubmitMarksForm();}" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-bold mt-1">
       </div>`).join('');
-    host.innerHTML = `<div class="bg-white border border-slate-200 rounded-xl p-4">
-      <div class="flex items-center gap-3 mb-3">
+    const blind = _admCandBlind(opt);
+    const who = blind
+      ? `<div class="mb-3">
+        <p class="text-[10px] uppercase text-slate-400 font-bold">${_escHtml(blind.label)}</p>
+        <p class="font-black font-mono text-slate-800" style="font-size:30px;line-height:1.2;overflow-wrap:anywhere" data-blind-code>${_escHtml(candidate.blind_code || '— not recorded')}</p>
+      </div>`
+      : `<div class="flex items-center gap-3 mb-3">
         ${candidate.student_photo ? `<img src="${_escHtml(candidate.student_photo)}" style="width:48px;height:48px;object-fit:cover;border-radius:10px">` : ''}
         <div>
           <p class="font-black text-slate-800">${_escHtml(candidate.name_english || '—')}</p>
           <p class="text-xs text-slate-500">${_escHtml(candidate.class || '')} · <span class="font-mono text-blue-600">${_escHtml(candidate.token || candidate.tracking_id || '')}</span></p>
         </div>
-      </div>
+      </div>`;
+    host.innerHTML = `<div class="bg-white border border-slate-200 rounded-xl p-4">
+      ${who}
       ${fields.length ? fieldsHtml : '<p class="text-xs text-slate-400 mb-2">No fields defined yet — add some above.</p>'}
       <div class="flex gap-2 mt-2">
         <button onclick="_admCandSubmitMarksForm()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase">Submit</button>
@@ -65895,7 +65993,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (r.error) { showToast(r.error, 'error'); return; }
       showToast('Saved — ready for next scan', 'success');
       const app = _admAllApps.find(x => x.id === _admCandMarksCurrentCandidate.id);
-      if (app) app.scan_values = r.scan_values || {};
+      if (app) app.scan_values = _admCandBlind(opt) ? { ...app.scan_values, ...r.scan_values } : (r.scan_values || {});
       // Reopening the camera (inside _admCandCloseMarksForm, right below)
       // must never wait on this -- re-rendering the review table is
       // comparatively expensive on a large roster, and this fires after
@@ -65973,7 +66071,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // records/family/addresses, only the lookup+scope+result-card fields.
     const preNote = document.getElementById('admCandScanNote');
     if (preNote) preNote.textContent = 'Loading roster…';
-    await _admCandLoadScanRoster();
+    if (_admCandBlind(_admCandScanSelectedOption)) _admCandScanRoster = [];
+    else await _admCandLoadScanRoster();
     if (preNote) preNote.textContent = '';
     _admCandScanInputMode = mode;
     document.getElementById('admCandScanChooser')?.classList.add('hidden');
@@ -66191,6 +66290,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!opt) { if (note) note.textContent = 'Pick a scan option first.'; return; }
     if (opt.behavior === 'tag' && _admCandScanTagValue === null) { if (note) note.textContent = 'Lock a value first.'; return; }
     if (_admCandMarksFormOpen) return; // a form is already open awaiting submit/cancel -- ignore stray scans
+    if (_admCandBlind(opt)) {
+      if (note) note.textContent = 'Looking up…';
+      try {
+        const r = await _admCandFetch('lookupCandidateByToken', { circular_id: _admCandActiveCircularId, scope: _admCandScanScope, option_key: opt.key, code });
+        if (r.error) { if (note) note.textContent = r.error; return; }
+        if (note) note.textContent = '';
+        document.getElementById('admCandScanResult')?.classList.add('hidden');
+        _admCandOpenMarksForm(r.candidate);
+      } catch (e) { if (note) note.textContent = e.message || 'Lookup failed'; }
+      return;
+    }
     if (note) note.textContent = 'Looking up ' + code + '…';
     const { local, payload: codeOrIdPayload } = _admCandResolveLocalOrCode(code);
     // Resolved locally and out of scope -- reject instantly, no server
