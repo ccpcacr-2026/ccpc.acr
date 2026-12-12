@@ -143,6 +143,7 @@
         c.total.items.forEach(it => { const is = normStyle(it.style); if (Object.keys(is).length) it.style = is; else delete it.style; });
       }
     });
+    { const sw = Math.round(Number(out.serialW)); if (Number.isFinite(sw) && sw >= 24) out.serialW = Math.min(300, sw); else delete out.serialW; }
     out.style = normStyle(out.style);
     out.opts = (Array.isArray(out.opts) ? out.opts : []).filter(k => env.options.some(o => o.key === k));
     out.lines = (Array.isArray(out.lines) ? out.lines : []).filter(l => l && LINE_KINDS.some(([k]) => k === l.kind))
@@ -229,7 +230,9 @@
     const DEFAULT_W = c => (c.kind === 'value' ? 90 : c.kind === 'id' ? 150 : 110);
     const anyWidth = () => visCols().some(c => c.width);
     const widthOf = c => c.width || DEFAULT_W(c);
-    const RN_W = 42;
+    // The serial-number column (Sl no.) has its own width, 42 px unless set.
+    const rnW = () => S.cfg.serialW || 42;
+    const rnStyle = () => (S.cfg.serialW ? ` style="width:${S.cfg.serialW}px;min-width:${S.cfg.serialW}px;max-width:${S.cfg.serialW}px"` : '');
     // The pieces of a combined cell when any piece has its own look, else null.
     const runsOf = (row, col) => { if (col.kind !== 'total') return null; cell(row, col); return row.runs[col.id] || null; };
 
@@ -529,7 +532,7 @@
           return { text: show(v), num: numeric && !Number.isNaN(n) && String(v).trim() !== '' ? n : null, runs: runsOf(row, c) };
         }),
       }));
-      return { cols, rows, ...lineSets(), serial: S.cfg.serial, title: S.cfg.title, style: normStyle(S.cfg.style) };
+      return { cols, rows, ...lineSets(), serial: S.cfg.serial, serialW: S.cfg.serialW || 0, title: S.cfg.title, style: normStyle(S.cfg.style) };
     }
 
     // Every font in use, so the online ones can be loaded for the preview and the PDF.
@@ -658,6 +661,7 @@
           w = Math.max(w, ...v.split('\n').map(part => part.length + 2));
         }
         const k = c - (m.serial ? 1 : 0);
+        if (k < 0 && m.serialW) return { wch: Math.max(3, Math.round(m.serialW / 7)) };
         if (k >= 0 && m.cols[k] && m.cols[k].width) return { wch: Math.max(4, Math.round(m.cols[k].width / 7)) };   // a width set on the column wins (about 7 px per character)
         return { wch: Math.min(60, Math.round(w * (k >= 0 ? colSize[k] : 11) / 11)) };
       });
@@ -700,7 +704,7 @@
         <table>
           <thead>
             ${m.repeat.map(l => `<tr class="rep"><td colspan="${width}">${line(l)}</td></tr>`).join('')}
-            <tr class="cols">${m.serial ? '<th class="c">SL</th>' : ''}${m.cols.map(c => `<th${c.width ? ` style="width:${c.width}px"` : ''}>${esc(c.label)}</th>`).join('')}</tr>
+            <tr class="cols">${m.serial ? `<th class="c"${m.serialW ? ` style="width:${m.serialW}px"` : ''}>SL</th>` : ''}${m.cols.map(c => `<th${c.width ? ` style="width:${c.width}px"` : ''}>${esc(c.label)}</th>`).join('')}</tr>
           </thead>
           <tbody>${m.rows.map(r => `<tr>${m.serial ? `<td class="c">${r.serial}</td>` : ''}${r.cells.map((c, i) => `<td class="${numericCol[i] ? 'c' : ''}"${styleAttr(m.cols[i].style)}>${c.runs ? runsHtml(c.runs) : esc(c.text).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody>
         </table>`;
@@ -760,10 +764,10 @@
         }).join('') || '<p class="ms-empty">No rows match.</p>'}</div>`;
       }
       const fixed = anyWidth();
-      const colgroup = fixed ? `<colgroup><col style="width:${RN_W}px">${cols.map(c => `<col style="width:${widthOf(c)}px">`).join('')}</colgroup>` : '';
-      const tableW = fixed ? ` style="table-layout:fixed;min-width:0;width:${RN_W + cols.reduce((n, c) => n + widthOf(c), 0)}px"` : '';
-      return `<div class="ms-wrap"${styleAttr(S.cfg.style)}><table class="ms-grid${fixed ? ' ms-fx' : ''}"${tableW}>${colgroup}<thead><tr><th class="ms-corner"></th>${cols.map(colHeading).join('')}</tr></thead>
-        <tbody>${slice.map((row, i) => `<tr data-row="${row.id}"><th class="ms-rn"${env.history ? ` data-hist="${row.id}" title="Who entered what, and when"` : ''}>${start + i + 1}</th>${cols.map(c => {
+      const colgroup = fixed ? `<colgroup><col style="width:${rnW()}px">${cols.map(c => `<col style="width:${widthOf(c)}px">`).join('')}</colgroup>` : '';
+      const tableW = fixed ? ` style="table-layout:fixed;min-width:0;width:${rnW() + cols.reduce((n, c) => n + widthOf(c), 0)}px"` : '';
+      return `<div class="ms-wrap"${styleAttr(S.cfg.style)}><table class="ms-grid${fixed ? ' ms-fx' : ''}"${tableW}>${colgroup}<thead><tr><th class="ms-corner"${rnStyle()} title="Serial number · drag the right edge to resize">SL<span class="ms-rz" data-rz="__sl" title="Drag to resize"></span></th>${cols.map(colHeading).join('')}</tr></thead>
+        <tbody>${slice.map((row, i) => `<tr data-row="${row.id}"><th class="ms-rn"${rnStyle()}${env.history ? ` data-hist="${row.id}" title="Who entered what, and when"` : ''}>${start + i + 1}</th>${cols.map(c => {
           if (c.kind === 'value') return `<td class="ms-e ${c.type === 'number' ? 'num' : ''}">${inputFor(row, c)}</td>`;
           if (c.kind === 'id') return `<td class="${kindClass(c)}"${styleAttr(c.style)}>${esc(idVal(row, c.key))}</td>`;
           return `<td class="${kindClass(c)} ${c.kind === 'rank' || typeof cell(row, c) === 'number' ? 'num' : ''}" data-calc="${row.id}:${c.id}"${styleAttr(c.style)}>${cellHtml(row, c)}</td>`;
@@ -883,8 +887,9 @@
       return `<div class="ms-panel">
         ${env.options.length > 1 ? '' : `<p class="ms-h">Marks come from</p><div class="ms-chks">${optionList()}</div>`}
         <p class="ms-h">Columns, left to right</p>
+        ${S.mobile ? '' : `<div class="ms-crow"><span class="ms-badge">Serial</span><span class="ms-slname">Sl no. column</span><span class="ms-mv"><input type="number" class="ms-w" data-slw min="24" max="300" step="2" value="${S.cfg.serialW || ''}" placeholder="auto" title="Width of the Sl no. column in pixels. Empty = 42. You can also drag the right edge of the SL heading." aria-label="Sl no. column width in pixels"></span></div>`}
         <div class="ms-clist">${cols.map(row).join('') || '<p class="ms-hint">No columns yet.</p>'}</div>
-        ${cols.length && !S.mobile ? `<p class="ms-hint">Width: type pixels in the box on each column (empty = automatic) or drag the right edge of a column heading in the sheet. <button type="button" data-colwreset ${cols.some(x => x.width) ? '' : 'disabled'}>Reset all widths</button></p>` : ''}
+        ${cols.length && !S.mobile ? `<p class="ms-hint">Width: type pixels in the box on each column, including Sl no. (empty = automatic) or drag the right edge of a column heading in the sheet. <button type="button" data-colwreset ${cols.some(x => x.width) || S.cfg.serialW ? '' : 'disabled'}>Reset all widths</button></p>` : ''}
         <div class="ms-adds">
           <select data-addid><option value="">+ Identification column…</option>${idOptions(used)}</select>
           ${missing.length ? `<select data-addvalue><option value="">+ Marks column…</option>${missing.map(({ o, f }, k) => `<option value="${k}">${esc(f.label || f.key)}${S.cfg.opts.length > 1 ? ' · ' + esc(o.label) : ''}</option>`).join('')}</select>` : ''}
@@ -1165,7 +1170,7 @@
       if (d.addtotal !== undefined) { addTotal(); return; }
       if (d.addcombined !== undefined) { addCombined(); return; }
       if (d.colfmt) { S.fmt = S.fmt === 'col:' + d.colfmt ? '' : 'col:' + d.colfmt; drawPanel(); return; }
-      if (d.colwreset !== undefined) { S.cfg.cols.forEach(x => { delete x.width; }); changed({ panel: true, rows: false }); return; }
+      if (d.colwreset !== undefined) { S.cfg.cols.forEach(x => { delete x.width; }); delete S.cfg.serialW; changed({ panel: true, rows: false }); return; }
       if (d.colhide) { const c = colById(d.colhide); if (c) { c.hide = !c.hide; changed({ panel: true }); } return; }
       if (d.itemfmt !== undefined) { S.fmt = S.fmt === 'item:' + S.editing + ':' + d.itemfmt ? '' : 'item:' + S.editing + ':' + d.itemfmt; drawPanel(); return; }
       if (d.linefmt !== undefined) { S.fmt = S.fmt === 'line:' + d.linefmt ? '' : 'line:' + d.linefmt; drawPanel(); return; }
@@ -1260,6 +1265,12 @@
       if (d.search !== undefined) { S.cfg.search = t.value; clearTimeout(typing); typing = setTimeout(() => { S.page = 0; recompute(); drawGrid(); remember(); }, 160); return; }
       const live = fn => { fn(); clearTimeout(typing); typing = setTimeout(() => { remember(); S.rows.forEach(dropCalc); recompute(); drawGrid(); }, 200); };
       if (d.label) { const c = colById(d.label); if (c) { c.label = t.value; remember(); drawGrid(); } return; }
+      if (d.slw !== undefined) {
+        const n = Math.round(Number(t.value));
+        if (t.value !== '' && Number.isFinite(n) && n >= 24) S.cfg.serialW = Math.min(300, n); else delete S.cfg.serialW;
+        clearTimeout(typing); typing = setTimeout(() => { remember(); drawGrid(); }, 250);
+        return;
+      }
       if (d.colw) {
         const c = colById(d.colw);
         if (c) {
@@ -1282,6 +1293,25 @@
     host.addEventListener('pointerdown', e => {
       const h = e.target.closest && e.target.closest('.ms-rz');
       if (!h || !host.contains(h)) return;
+      if (h.dataset.rz === '__sl') {   // the Sl no. column
+        e.preventDefault(); e.stopPropagation();
+        const startX = e.clientX, startW = rnW();
+        const live = w => {
+          S.cfg.serialW = w;
+          const table = host.querySelector('table.ms-grid');
+          if (!table) return;
+          const cg = table.querySelector('colgroup col');
+          if (cg) cg.style.width = w + 'px';
+          if (anyWidth()) table.style.width = (w + visCols().reduce((n, x) => n + widthOf(x), 0)) + 'px';
+          table.querySelectorAll('.ms-corner, .ms-rn').forEach(el => { el.style.width = el.style.minWidth = el.style.maxWidth = w + 'px'; });
+          host.querySelectorAll('input.ms-w[data-slw]').forEach(i => { i.value = w; });
+        };
+        const move = ev => live(Math.max(24, Math.min(300, Math.round(startW + ev.clientX - startX))));
+        const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); remember(); if (S.panel === 'columns') drawPanel(); };
+        document.addEventListener('pointermove', move);
+        document.addEventListener('pointerup', up);
+        return;
+      }
       const col = colById(h.dataset.rz);
       if (!col) return;
       e.preventDefault(); e.stopPropagation();
@@ -1297,7 +1327,7 @@
         const cg = table.querySelectorAll('colgroup col');
         const at = cols.indexOf(col);
         if (cg[at + 1]) cg[at + 1].style.width = w + 'px';
-        table.style.width = (RN_W + cols.reduce((n, x) => n + widthOf(x), 0)) + 'px';
+        table.style.width = (rnW() + cols.reduce((n, x) => n + widthOf(x), 0)) + 'px';
         host.querySelectorAll('input.ms-w[data-colw="' + col.id + '"]').forEach(i => { i.value = w; });
       };
       const move = ev => live(Math.max(30, Math.min(800, Math.round(startW + ev.clientX - startX))));
@@ -1566,6 +1596,7 @@
   .ms-chk { display:inline-flex; align-items:center; gap:5px; font-weight:600; }
   .ms-inl { display:inline-flex; align-items:center; gap:6px; font-weight:600; flex-wrap:wrap; }
   .ms-adds { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .ms-slname { flex:1; font-size:12px; font-weight:700; }
   .ms-clist { display:flex; flex-direction:column; gap:4px; }
   .ms-opts { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; margin-bottom:8px; padding:6px 10px; background:#f8fafc; border:1px solid var(--ms-line); border-radius:8px; }
   .ms-opts .ms-h { margin:0; }
