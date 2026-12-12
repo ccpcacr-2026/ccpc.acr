@@ -1922,6 +1922,10 @@ export async function POST(req) {
     const clear = !!payload.clear;
     const mergeFormFields = payload.merge_form_fields !== false;
     let cleanValue = payload.value;
+    // Form fields to empty out one by one (the marks sheet clears a single mark
+    // without touching the others). Only used together with merge_form_fields.
+    const clearFields = (opt.behavior === 'form' && mergeFormFields && Array.isArray(payload.clear_fields))
+      ? [...new Set(payload.clear_fields.map(k => String(k)).filter(Boolean))].slice(0, 100) : [];
 
     if (!clear) {
       if (opt.behavior === 'form') {
@@ -1931,7 +1935,7 @@ export async function POST(req) {
         for (const [k, v] of Object.entries(obj)) {
           if (v !== undefined && v !== null && String(v).trim() !== '') cleaned[k] = String(v).trim();
         }
-        if (!Object.keys(cleaned).length) return NextResponse.json({ error: 'Enter at least one field value to update.' });
+        if (!Object.keys(cleaned).length && !clearFields.length) return NextResponse.json({ error: 'Enter at least one field value to update.' });
         for (const f of fields) {
           if (f.input_type !== 'number' || !Number.isFinite(f.max_marks)) continue;
           const raw = cleaned[f.key];
@@ -1980,6 +1984,7 @@ export async function POST(req) {
             ? priorValues[optionKey]
             : {};
           finalVal = { ...prevForm, ...cleanValue };
+          clearFields.forEach(k => { delete finalVal[k]; });
         } else {
           finalVal = cleanValue;
         }

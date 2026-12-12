@@ -1,0 +1,1164 @@
+// Marks sheet for the admission panel. Every value typed into a scan option's
+// fields becomes a column; chosen identification columns (custom ones too) and
+// total, join and rank columns sit beside them. The preview is an editable
+// sheet: a mark typed there is saved to the candidate. Exports to Excel, CSV and
+// PDF (the browser's print window) follow what the preview shows.
+//
+// The page that loads this file hands over a "bridge" (see open() below) with
+// the data and the few actions it needs, so nothing here reads app.js internals.
+(function () {
+  'use strict';
+
+  // ── Small helpers ─────────────────────────────────────────────────────────
+
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const uid = () => 'c' + Math.random().toString(36).slice(2, 8);
+  const BANGLA_DIGITS = '০১২৩৪৫৬৭৮৯';
+  const asciiDigits = v => String(v ?? '').replace(/[০-৯]/g, d => String(BANGLA_DIGITS.indexOf(d)));
+
+  // A number typed in English or Bangla digits, or NaN.
+  function toNum(v) {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+    const t = asciiDigits(v).trim().replace(/,/g, '');
+    return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN;
+  }
+  const round = (n, d) => {
+    const k = d === null || d === undefined || d === '' ? 6 : Math.max(0, Math.min(6, Number(d)));
+    return Math.round((n + Number.EPSILON) * 10 ** k) / 10 ** k;
+  };
+  const show = v => (typeof v === 'number' ? String(v) : String(v ?? ''));
+  const same = (a, b) => Math.abs(a - b) < 1e-9;
+
+  const KIND_LABEL = { id: 'Identification', value: 'Marks', total: 'Total', rank: 'Rank' };
+  const LINE_KINDS = [['header', 'Header'], ['subheader', 'Sub header'], ['text', 'Text']];
+  const OPS = [
+    ['contains', 'contains'], ['eq', 'is'], ['ne', 'is not'], ['gt', '>'], ['ge', '≥'], ['lt', '<'], ['le', '≤'],
+    ['empty', 'is empty'], ['filled', 'is not empty'],
+  ];
+
+  // ── The layout (what the user sets up) ────────────────────────────────────
+
+  function blankLayout() {
+    return {
+      v: 1, title: 'Marks sheet', opts: [], cols: [], sort: [], filters: [], search: '', scope: 'all',
+      lines: [], serial: true, orient: 'landscape', paper: 'A4', pageSize: 50,
+    };
+  }
+
+  // Keeps a saved layout usable when options, fields or columns were changed
+  // since it was saved.
+  function mend(cfg, env) {
+    const out = { ...blankLayout(), ...(cfg || {}) };
+    out.cols = (Array.isArray(out.cols) ? out.cols : []).filter(c => {
+      if (!c || !c.id || !c.kind) return false;
+      if (c.kind === 'value') {
+        const opt = env.options.find(o => o.key === c.opt);
+        const fieldDef = opt && opt.fields.find(f => f.key === c.field);
+        if (!fieldDef) return false;
+        c.type = fieldDef.input_type === 'number' ? 'number' : 'text';
+        c.max = Number.isFinite(fieldDef.max_marks) ? fieldDef.max_marks : null;
+        return true;
+      }
+      if (c.kind === 'id') return env.idColumns.some(x => x.key === c.key);
+      return c.kind === 'total' || c.kind === 'rank';
+    });
+    out.opts = (Array.isArray(out.opts) ? out.opts : []).filter(k => env.options.some(o => o.key === k));
+    out.lines = (Array.isArray(out.lines) ? out.lines : []).filter(l => l && LINE_KINDS.some(([k]) => k === l.kind))
+      .map(l => ({ id: l.id || uid(), kind: l.kind, text: String(l.text ?? ''), align: l.align || 'center', repeat: !!l.repeat }));
+    const ids = new Set(out.cols.map(c => c.id));
+    out.sort = (Array.isArray(out.sort) ? out.sort : []).filter(s => s && ids.has(s.col)).slice(0, 3);
+    out.filters = (Array.isArray(out.filters) ? out.filters : []).filter(f => f && ids.has(f.col));
+    return out;
+  }
+
+  function starterLayout(env) {
+    const cfg = blankLayout();
+    const first = env.options[0];
+    if (!first) return cfg;
+    cfg.opts = [first.key];
+    cfg.title = first.label || cfg.title;
+    ['tracking_id', 'name'].forEach(key => {
+      const col = env.idColumns.find(x => x.key === key);
+      if (col) cfg.cols.push({ id: uid(), kind: 'id', key, label: col.label });
+    });
+    first.fields.forEach(f => cfg.cols.push(valueCol(first, f)));
+    const numbers = cfg.cols.filter(c => c.kind === 'value' && c.type === 'number');
+    if (numbers.length > 1) {
+      cfg.cols.push({ id: uid(), kind: 'total', label: 'Total', total: { mode: 'sum', sum: numbers.map(c => c.id), items: [], sep: ' ', decimals: null, skipBlank: true } });
+    }
+    return mend(cfg, env);
+  }
+
+  function valueCol(opt, f) {
+    return {
+      id: uid(), kind: 'value', opt: opt.key, field: f.key, label: f.label || f.key,
+      type: f.input_type === 'number' ? 'number' : 'text', max: Number.isFinite(f.max_marks) ? f.max_marks : null,
+    };
+  }
+
+  // ── The sheet ─────────────────────────────────────────────────────────────
+
+  function createSheet(host, bridge, env) {
+    const S = {
+      cfg: starterLayout(env), rows: [], base: [], view: [], page: 0, panel: '', saving: 0, layouts: env.layouts || [], layoutId: '',
+      memoCols: new Map(), mobile: false, errors: new Map(),
+    };
+    const $ = sel => host.querySelector(sel);
+    const colById = id => S.cfg.cols.find(c => c.id === id);
+    const idVal = (row, key) => {
+      if (!(key in row.memo)) {
+        let reader = S.memoCols.get(key);
+        if (!reader) { reader = bridge.reader(key); S.memoCols.set(key, reader); }
+        let v = '';
+        try { v = reader(row.app); } catch (_) { v = ''; }
+        row.memo[key] = String(v ?? '').trim();
+      }
+      return row.memo[key];
+    };
+
+    // Rows are built once from the candidates; computed values are cached on them.
+    function buildRows() {
+      S.rows = env.apps().map(app => ({ id: app.id, app, memo: {}, calc: {}, rank: {}, hay: null }));
+      S.byId = new Map(S.rows.map(r => [String(r.id), r]));
+      S.memoCols = new Map();
+    }
+    const dropCalc = row => { row.calc = {}; row.hay = null; };
+
+    // ── Cell values ──
+
+    function cell(row, col) {
+      if (col.kind === 'id') return idVal(row, col.key);
+      if (col.kind === 'value') {
+        const v = ((row.app.scan_values || {})[col.opt] || {})[col.field];
+        return v === undefined || v === null ? '' : String(v);
+      }
+      if (col.kind === 'rank') return row.rank[col.id] ?? '';
+      if (col.id in row.calc) return row.calc[col.id];
+      row.calc[col.id] = ''; // a total that points at itself ends here
+      row.calc[col.id] = evalTotal(row, col);
+      return row.calc[col.id];
+    }
+
+    // A total: the sum of chosen columns, a text joined from columns, custom
+    // text and line breaks, or the joined text with the sum placed inside it.
+    function evalTotal(row, col) {
+      const t = col.total || {};
+      const mode = t.mode || 'sum';
+      let sum = '';
+      if (mode !== 'concat') {
+        let s = 0, n = 0;
+        (t.sum || []).forEach(id => {
+          const c = colById(id);
+          if (!c || c.kind === 'rank' || c.id === col.id) return;
+          const v = toNum(cell(row, c));
+          if (!Number.isNaN(v)) { s += v; n++; }
+        });
+        sum = n ? round(s, t.decimals) : '';
+      }
+      if (mode === 'sum') return sum;
+      const parts = [];
+      (t.items || []).forEach(it => {
+        if (it.kind === 'break') { parts.push({ v: '\n', brk: true }); return; }
+        let v = '';
+        if (it.kind === 'text') v = String(it.text ?? '');
+        else if (it.kind === 'sum') v = sum === '' ? '' : show(sum);
+        else {
+          const c = colById(it.col);
+          if (!c || c.id === col.id) return;
+          v = show(cell(row, c));
+        }
+        if (it.kind !== 'text' && !v.trim() && t.skipBlank !== false) return;
+        parts.push({ v, sep: it.sep !== undefined && it.sep !== null && it.sep !== '' ? String(it.sep).replace(/\\n/g, '\n') : String(t.sep ?? ' ').replace(/\\n/g, '\n') });
+      });
+      let out = '';
+      parts.forEach((p, i) => {
+        out += p.v;
+        const next = parts[i + 1];
+        if (next && !p.brk && !next.brk) out += p.sep;
+      });
+      return out;
+    }
+
+    // ── Filter, rank, search, sort ──
+
+    const hasValue = row => S.cfg.cols.some(c => c.kind === 'value' && cell(row, c) !== '');
+    const missesValue = row => S.cfg.cols.some(c => c.kind === 'value' && cell(row, c) === '');
+
+    function passes(row, f) {
+      const col = colById(f.col);
+      if (!col) return true;
+      const raw = String(cell(row, col) ?? '');
+      const want = String(f.val ?? '').trim();
+      if (f.op === 'empty') return raw.trim() === '';
+      if (f.op === 'filled') return raw.trim() !== '';
+      if (want === '') return true;
+      if (f.op === 'contains') return raw.toLowerCase().includes(want.toLowerCase());
+      const a = toNum(raw), b = toNum(want);
+      const numeric = !Number.isNaN(a) && !Number.isNaN(b);
+      const order = numeric ? (same(a, b) ? 0 : a < b ? -1 : 1) : raw.toLowerCase().localeCompare(want.toLowerCase(), undefined, { numeric: true });
+      switch (f.op) {
+        case 'eq': return order === 0;
+        case 'ne': return order !== 0;
+        case 'gt': return raw.trim() !== '' && order > 0;
+        case 'ge': return raw.trim() !== '' && order >= 0;
+        case 'lt': return raw.trim() !== '' && order < 0;
+        case 'le': return raw.trim() !== '' && order <= 0;
+        default: return true;
+      }
+    }
+
+    function computeRanks(rows) {
+      S.rows.forEach(r => { r.rank = {}; });
+      S.cfg.cols.filter(c => c.kind === 'rank').forEach(rc => {
+        const r = rc.rank || {};
+        const by = colById(r.by);
+        if (!by) return;
+        const within = r.within ? colById(r.within) : null;
+        const groups = new Map();
+        rows.forEach(row => {
+          const n = toNum(cell(row, by));
+          if (Number.isNaN(n)) return;
+          const key = within ? cell(row, within) : '';
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push({ row, n });
+        });
+        const high = r.dir !== 'asc';
+        groups.forEach(list => {
+          list.sort((x, y) => (high ? y.n - x.n : x.n - y.n));
+          let place = 0, dense = 0, last = null;
+          list.forEach((item, i) => {
+            if (last === null || !same(item.n, last)) { place = i + 1; dense += 1; last = item.n; }
+            item.row.rank[rc.id] = r.ties === 'dense' ? dense : r.ties === 'order' ? i + 1 : place;
+          });
+        });
+      });
+    }
+
+    function haystack(row) {
+      if (row.hay === null) {
+        const parts = [];
+        S.cfg.cols.forEach(c => { if (c.kind !== 'rank') parts.push(show(cell(row, c))); });
+        row.hay = parts.join('\u0001').toLowerCase();
+      }
+      return row.hay;
+    }
+
+    function compare(a, b, sorts) {
+      for (const s of sorts) {
+        const col = colById(s.col);
+        if (!col) continue;
+        const x = cell(a, col), y = cell(b, col);
+        const ex = String(x ?? '').trim() === '', ey = String(y ?? '').trim() === '';
+        if (ex || ey) { if (ex && ey) continue; return ex ? 1 : -1; } // blanks always last
+        const nx = toNum(x), ny = toNum(y);
+        let d = !Number.isNaN(nx) && !Number.isNaN(ny) ? nx - ny : String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' });
+        if (d === 0) continue;
+        return s.dir === 'desc' ? -d : d;
+      }
+      return 0;
+    }
+
+    function recompute() {
+      const cfg = S.cfg;
+      const rankIds = new Set(cfg.cols.filter(c => c.kind === 'rank').map(c => c.id));
+      const baseFilters = cfg.filters.filter(f => !rankIds.has(f.col));
+      const rankFilters = cfg.filters.filter(f => rankIds.has(f.col));
+      S.base = S.rows.filter(row => (cfg.scope === 'with' ? hasValue(row) : cfg.scope === 'missing' ? missesValue(row) : true)
+        && baseFilters.every(f => passes(row, f)));
+      computeRanks(S.base);
+      // Every word must appear somewhere in the row; "words in quotes" must appear together in one cell.
+      const words = [...cfg.search.toLowerCase().matchAll(/"([^"]+)"|(\S+)/g)].map(m => (m[1] || m[2]).trim()).filter(Boolean);
+      let view = S.base.filter(row => rankFilters.every(f => passes(row, f)) && (!words.length || words.every(w => haystack(row).includes(w))));
+      const sorts = cfg.sort.filter(s => colById(s.col));
+      if (sorts.length) view = view.slice().sort((a, b) => compare(a, b, sorts));
+      S.view = view;
+      const pages = Math.max(1, Math.ceil(view.length / pageSize()));
+      if (S.page >= pages) S.page = pages - 1;
+      if (S.page < 0) S.page = 0;
+    }
+    const pageSize = () => (S.cfg.pageSize > 0 ? S.cfg.pageSize : 1e9);
+
+    // After an edit the totals and ranks move but the rows stay where they are.
+    function refreshDerived() {
+      computeRanks(S.base);
+      patchCalcCells();
+    }
+
+    // ── Saving a mark ──
+
+    // Cells are saved one row at a time and in order, so two quick edits to the
+    // same candidate never overwrite each other on the server.
+    let queue = Promise.resolve();
+    function save(changes) {
+      // changes: [{ row, col, value }]
+      const bad = [];
+      const groups = new Map();
+      changes.forEach(ch => {
+        let v = String(ch.value ?? '').trim();
+        const col = ch.col;
+        if (col.type === 'number' && v !== '') {
+          const n = toNum(v);
+          if (Number.isNaN(n)) { bad.push({ ...ch, message: 'Type a number.' }); return; }
+          if (n < 0 || (col.max !== null && n > col.max)) { bad.push({ ...ch, message: `Must be between 0 and ${col.max ?? '…'}.` }); return; }
+          v = String(n);
+        }
+        if (cell(ch.row, col) === v) return;
+        const key = ch.row.id + '|' + col.opt;
+        if (!groups.has(key)) groups.set(key, { row: ch.row, opt: col.opt, set: {}, clear: [], cols: [] });
+        const g = groups.get(key);
+        if (v === '') g.clear.push(col.field); else g.set[col.field] = v;
+        g.cols.push(col);
+      });
+      bad.forEach(b => markCell(b.row.id, b.col.id, 'err', b.message));
+      if (!groups.size) return Promise.resolve(bad.length === 0);
+      const jobs = [...groups.values()];
+      jobs.forEach(g => g.cols.forEach(c => markCell(g.row.id, c.id, 'saving')));
+      S.saving += jobs.length;
+      setStatus();
+      const run = async () => {
+        for (const g of jobs) {
+          try {
+            await bridge.save({ id: g.row.id, option: g.opt, set: g.set, clear: g.clear });
+            const sv = { ...(g.row.app.scan_values || {}) };
+            const next = { ...(sv[g.opt] || {}), ...g.set };
+            g.clear.forEach(k => { delete next[k]; });
+            if (Object.keys(next).length) sv[g.opt] = next; else delete sv[g.opt];
+            g.row.app.scan_values = sv;
+            dropCalc(g.row);
+            g.cols.forEach(c => markCell(g.row.id, c.id, 'ok'));
+          } catch (e) {
+            g.cols.forEach(c => { setInput(g.row.id, c.id, cell(g.row, c)); markCell(g.row.id, c.id, 'err', e.message || 'Could not save'); });
+          }
+          S.saving -= 1;
+        }
+        refreshDerived();
+        setStatus();
+      };
+      const done = queue.then(run);
+      queue = done.catch(() => {});
+      return done.then(() => bad.length === 0);
+    }
+
+    function setInput(rowId, colId, value) {
+      const el = host.querySelector(`input[data-r="${rowId}"][data-c="${colId}"]`);
+      if (el) el.value = value;
+    }
+    function markCell(rowId, colId, state, message) {
+      const el = host.querySelector(`input[data-r="${rowId}"][data-c="${colId}"]`);
+      if (!el) return;
+      el.classList.remove('saving', 'err', 'ok');
+      el.classList.add(state);
+      el.title = message || '';
+      if (state === 'ok') setTimeout(() => el.classList.remove('ok'), 900);
+      if (state === 'err') bridge.toast(message || 'Could not save', 'error');
+    }
+    function setStatus() {
+      const el = $('[data-status]');
+      if (el) el.textContent = S.saving ? `Saving ${S.saving}…` : '';
+    }
+
+    // ── Page lines, export model ──
+
+    const tokens = text => String(text ?? '')
+      .replace(/\{circular\}/gi, bridge.circularName() || '')
+      .replace(/\{date\}/gi, new Date().toLocaleDateString('en-GB'))
+      .replace(/\{rows\}/gi, String(S.view.length))
+      .replace(/\{title\}/gi, S.cfg.title || '');
+
+    // Lines that are not repeated sit once above the table; repeated lines are
+    // the top of every page, followed by the column headings.
+    function lineSets() {
+      const lines = S.cfg.lines.filter(l => String(l.text).trim() !== '').map(l => ({ ...l, text: tokens(l.text) }));
+      return { once: lines.filter(l => !l.repeat), repeat: lines.filter(l => l.repeat) };
+    }
+
+    function model() {
+      const cols = S.cfg.cols;
+      const rows = S.view.map((row, i) => ({
+        serial: i + 1,
+        cells: cols.map(c => {
+          const v = cell(row, c);
+          const numeric = (c.kind === 'value' && c.type === 'number') || (c.kind === 'total' && typeof v === 'number') || c.kind === 'rank';
+          const n = numeric ? toNum(v) : NaN;
+          return { text: show(v), num: numeric && !Number.isNaN(n) && String(v).trim() !== '' ? n : null };
+        }),
+      }));
+      return { cols, rows, ...lineSets(), serial: S.cfg.serial, title: S.cfg.title };
+    }
+
+    // ── Exports ──
+
+    const fileStem = () => (String(S.cfg.title || 'marks_sheet').trim().replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '') || 'marks_sheet') + '_' + new Date().toISOString().slice(0, 10);
+
+    function download(name, type, data) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([data], { type }));
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    }
+
+    function exportCsv() {
+      const m = model();
+      if (!m.rows.length) { bridge.toast('No rows to export', 'error'); return; }
+      const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const out = [];
+      [...m.once, ...m.repeat].forEach(l => out.push(q(l.text)));
+      if (out.length) out.push('');
+      out.push([...(m.serial ? ['SL'] : []), ...m.cols.map(c => c.label)].map(q).join(','));
+      m.rows.forEach(r => out.push([...(m.serial ? [r.serial] : []), ...r.cells.map(c => (c.num !== null ? c.num : c.text))].map(q).join(',')));
+      download(fileStem() + '.csv', 'text/csv;charset=utf-8', '﻿' + out.join('\r\n'));
+    }
+
+    async function exportExcel() {
+      const m = model();
+      if (!m.rows.length) { bridge.toast('No rows to export', 'error'); return; }
+      try { await bridge.ensureXlsx(); } catch (e) { bridge.toast(e.message || 'Could not load the Excel writer', 'error'); return; }
+      const X = window.XLSX;
+      const width = m.cols.length + (m.serial ? 1 : 0);
+      const aoa = [], merges = [], styles = new Map();
+      const thin = { style: 'thin', color: { rgb: '94A3B8' } };
+      const box = { top: thin, bottom: thin, left: thin, right: thin };
+      const put = (r, c, s) => styles.set(r + ':' + c, s);
+      const addLine = l => {
+        const r = aoa.length;
+        aoa.push([l.text, ...Array(width - 1).fill('')]);
+        if (width > 1) merges.push({ s: { r, c: 0 }, e: { r, c: width - 1 } });
+        const size = l.kind === 'header' ? 16 : l.kind === 'subheader' ? 12 : 10;
+        put(r, 0, { font: { bold: l.kind !== 'text', sz: size }, alignment: { horizontal: l.align || 'center', vertical: 'center', wrapText: true } });
+        return r;
+      };
+      m.once.forEach(addLine);
+      const repeatFrom = aoa.length;
+      m.repeat.forEach(addLine);
+      const headRow = aoa.length;
+      aoa.push([...(m.serial ? ['SL'] : []), ...m.cols.map(c => c.label)]);
+      for (let c = 0; c < width; c++) put(headRow, c, { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '1E293B' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: box });
+      const first = aoa.length;
+      m.rows.forEach((r, i) => {
+        const row = aoa.length;
+        const values = [...(m.serial ? [r.serial] : []), ...r.cells.map(c => (c.num !== null ? c.num : c.text))];
+        aoa.push(values);
+        values.forEach((v, c) => {
+          const colIdx = c - (m.serial ? 1 : 0);
+          const numeric = typeof v === 'number';
+          put(row, c, { border: box, alignment: { vertical: 'top', wrapText: true, horizontal: numeric || (m.serial && c === 0) ? 'center' : 'left' }, fill: i % 2 ? { fgColor: { rgb: 'F8FAFC' } } : undefined, font: colIdx >= 0 && m.cols[colIdx].kind === 'total' ? { bold: true } : undefined });
+        });
+      });
+      const ws = X.utils.aoa_to_sheet(aoa);
+      styles.forEach((s, key) => {
+        const [r, c] = key.split(':').map(Number);
+        const ref = X.utils.encode_cell({ r, c });
+        if (!ws[ref]) ws[ref] = { t: 's', v: '' };
+        ws[ref].s = s;
+      });
+      ws['!merges'] = merges;
+      ws['!cols'] = Array.from({ length: width }, (_, c) => {
+        let w = 6;
+        for (let r = headRow; r < Math.min(aoa.length, headRow + 400); r++) {
+          const v = String(aoa[r][c] ?? '');
+          w = Math.max(w, ...v.split('\n').map(p => p.length + 2));
+        }
+        return { wch: Math.min(48, w) };
+      });
+      ws['!rows'] = aoa.map((row, r) => ({ hpt: r >= first ? Math.max(1, ...row.map(v => String(v ?? '').split('\n').length)) * 15 : r === headRow ? 22 : 20 }));
+      ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: headRow, c: 0 }, e: { r: aoa.length - 1, c: width - 1 } }) };
+      const book = X.utils.book_new();
+      const sheetName = (String(S.cfg.title || 'Marks').replace(/[\/\\?*\[\]:]/g, ' ').trim().slice(0, 31)) || 'Marks';
+      X.utils.book_append_sheet(book, ws, sheetName);
+      // The lines marked "repeat" and the column headings print at the top of every page.
+      book.Workbook = { Names: [{ Name: '_xlnm.Print_Titles', Ref: `'${sheetName.replace(/'/g, "''")}'!$${repeatFrom + 1}:$${headRow + 1}`, Sheet: 0 }] };
+      X.writeFile(book, fileStem() + '.xlsx');
+    }
+
+    function printPdf() {
+      const m = model();
+      if (!m.rows.length) { bridge.toast('No rows to print', 'error'); return; }
+      const line = l => `<div class="ln ${l.kind}" style="text-align:${esc(l.align || 'center')}">${esc(l.text).replace(/\n/g, '<br>')}</div>`;
+      const width = m.cols.length + (m.serial ? 1 : 0);
+      const numericCol = m.cols.map(c => c.kind === 'rank' || c.kind === 'total' || (c.kind === 'value' && c.type === 'number'));
+      const body = `
+        <div class="first">${m.once.map(line).join('')}</div>
+        <table>
+          <thead>
+            ${m.repeat.map(l => `<tr class="rep"><td colspan="${width}">${line(l)}</td></tr>`).join('')}
+            <tr class="cols">${m.serial ? '<th class="c">SL</th>' : ''}${m.cols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr>
+          </thead>
+          <tbody>${m.rows.map(r => `<tr>${m.serial ? `<td class="c">${r.serial}</td>` : ''}${r.cells.map((c, i) => `<td class="${numericCol[i] ? 'c' : ''}">${esc(c.text).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody>
+        </table>`;
+      const css = `@page { size: ${S.cfg.paper || 'A4'} ${S.cfg.orient === 'portrait' ? 'portrait' : 'landscape'}; margin: 10mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #64748b; } }
+        body { font-size: 9.5pt; }
+        table { width: 100%; border-collapse: collapse; }
+        thead { display: table-header-group; }
+        tr { break-inside: avoid; page-break-inside: avoid; }
+        th, td { border: 1px solid #94a3b8; padding: 3px 6px; vertical-align: top; text-align: left; }
+        td.c, th.c { text-align: center; }
+        th { background: #1e293b; color: #fff; font-size: 8.5pt; }
+        tr.rep td { border: 0; padding: 0; }
+        .ln { padding: 1px 0; white-space: normal; }
+        .ln.header { font-size: 15pt; font-weight: 800; }
+        .ln.subheader { font-size: 11.5pt; font-weight: 700; }
+        .ln.text { font-size: 9.5pt; }
+        .first { margin-bottom: 4px; }`;
+      bridge.print(m.title || 'Marks sheet', body, css);
+    }
+
+    // ── Drawing ───────────────────────────────────────────────────────────
+
+    const kindClass = c => 'ms-k-' + c.kind;
+    const rankIds = () => new Set(S.cfg.cols.filter(c => c.kind === 'rank').map(c => c.id));
+
+    function colHeading(c) {
+      const sort = S.cfg.sort.find(s => s.col === c.id);
+      return `<th class="${kindClass(c)}" data-sortcol="${c.id}" title="Click to sort">${esc(c.label)}${sort ? `<span class="ms-sortmark">${sort.dir === 'desc' ? '▼' : '▲'}</span>` : ''}${c.kind === 'value' && c.max !== null ? `<small>/${esc(c.max)}</small>` : ''}</th>`;
+    }
+
+    function inputFor(row, c, extra) {
+      const v = cell(row, c);
+      return `<input class="ms-in" data-r="${row.id}" data-c="${c.id}" value="${esc(v)}" ${c.type === 'number' ? 'inputmode="decimal"' : ''} autocomplete="off" spellcheck="false" ${extra || ''}>`;
+    }
+    const calcText = v => esc(show(v)).replace(/\n/g, '<br>');
+
+    function linesHtml() {
+      const { once, repeat } = lineSets();
+      const one = l => `<div class="ms-ln ${l.kind}" style="text-align:${esc(l.align || 'center')}">${calcText(l.text)}${l.repeat ? '<span class="ms-rep" title="Repeats on every page">↻</span>' : ''}</div>`;
+      const all = [...once, ...repeat];
+      return all.length ? `<div class="ms-lines">${all.map(one).join('')}</div>` : '';
+    }
+
+    function gridHtml() {
+      const cols = S.cfg.cols;
+      const start = S.page * pageSize();
+      const slice = S.view.slice(start, start + pageSize());
+      if (!cols.length) return '<p class="ms-empty">Open <b>Columns</b> and choose what to show.</p>';
+      if (S.mobile) {
+        return `<div class="ms-cards">${slice.map((row, i) => {
+          const ids = cols.filter(c => c.kind === 'id').map(c => `<div class="ms-cid"><span>${esc(c.label)}</span>${esc(idVal(row, c.key) || '—')}</div>`).join('');
+          const vals = cols.filter(c => c.kind === 'value').map(c => `<label class="ms-cv"><span>${esc(c.label)}${c.max !== null ? ` <small>/${esc(c.max)}</small>` : ''}</span>${inputFor(row, c)}</label>`).join('');
+          const calcs = cols.filter(c => c.kind === 'total' || c.kind === 'rank').map(c => `<div class="ms-cc"><span>${esc(c.label)}</span><b data-calc="${row.id}:${c.id}">${calcText(cell(row, c))}</b></div>`).join('');
+          return `<div class="ms-card"><div class="ms-card-head"><b>${start + i + 1}</b><div>${ids}</div></div>${vals ? `<div class="ms-cvals">${vals}</div>` : ''}${calcs ? `<div class="ms-ccalcs">${calcs}</div>` : ''}</div>`;
+        }).join('') || '<p class="ms-empty">No rows match.</p>'}</div>`;
+      }
+      return `<div class="ms-wrap"><table class="ms-grid"><thead><tr><th class="ms-corner"></th>${cols.map(colHeading).join('')}</tr></thead>
+        <tbody>${slice.map((row, i) => `<tr data-row="${row.id}"><th class="ms-rn">${start + i + 1}</th>${cols.map(c => {
+          if (c.kind === 'value') return `<td class="ms-e ${c.type === 'number' ? 'num' : ''}">${inputFor(row, c)}</td>`;
+          if (c.kind === 'id') return `<td class="${kindClass(c)}">${esc(idVal(row, c.key))}</td>`;
+          return `<td class="${kindClass(c)} ${c.kind === 'rank' || typeof cell(row, c) === 'number' ? 'num' : ''}" data-calc="${row.id}:${c.id}">${calcText(cell(row, c))}</td>`;
+        }).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length + 1}" class="ms-empty">No rows match.</td></tr>`}</tbody></table></div>`;
+    }
+
+    function pagerHtml() {
+      const total = S.view.length;
+      const pages = Math.max(1, Math.ceil(total / pageSize()));
+      const from = total ? S.page * pageSize() + 1 : 0;
+      const to = Math.min(total, (S.page + 1) * pageSize());
+      return `<div class="ms-pager"><span>${total ? `${from}–${to} of ${total}` : '0 rows'}${S.base.length !== S.rows.length ? ` <em>(${S.rows.length} candidates)</em>` : ''}</span>
+        <span class="ms-pg"><button type="button" data-act="prev" ${S.page <= 0 ? 'disabled' : ''}>‹ Prev</button><b>${S.page + 1} / ${pages}</b><button type="button" data-act="next" ${S.page >= pages - 1 ? 'disabled' : ''}>Next ›</button></span>
+        <label>Rows per page <select data-pagesize>${[25, 50, 100, 200, 0].map(n => `<option value="${n}" ${S.cfg.pageSize === n ? 'selected' : ''}>${n || 'All'}</option>`).join('')}</select></label></div>`;
+    }
+
+    // Replaces only the grid and the pager (typing in the toolbar keeps its focus).
+    function drawGrid() {
+      const g = $('[data-grid]');
+      if (g) g.innerHTML = linesHtml() + gridHtml();
+      host.querySelectorAll('[data-pagers], [data-pagers2]').forEach(p => { p.innerHTML = pagerHtml(); });
+      const c = $('[data-count]');
+      if (c) c.textContent = `${S.view.length} of ${S.rows.length}`;
+      const f = $('[data-filtercount]');
+      if (f) { const n = S.cfg.filters.length + (S.cfg.scope !== 'all' ? 1 : 0); f.textContent = n ? String(n) : ''; f.classList.toggle('on', !!n); }
+      host.querySelectorAll('[data-sortbtn]').forEach(b => b.classList.toggle('on', S.cfg.sort.length > 0));
+    }
+
+    function patchCalcCells() {
+      host.querySelectorAll('[data-calc]').forEach(el => {
+        const [rowId, colId] = el.dataset.calc.split(':');
+        const row = S.byId.get(rowId);
+        const col = colById(colId);
+        if (!row || !col) return;
+        el.innerHTML = calcText(cell(row, col));
+      });
+    }
+
+    // ── The panels above the sheet ──
+
+    const optionList = () => env.options.map(o => `<label class="ms-chk"><input type="checkbox" data-opt="${esc(o.key)}" ${S.cfg.opts.includes(o.key) ? 'checked' : ''}> ${esc(o.label)} <small>(${o.fields.length} field${o.fields.length === 1 ? '' : 's'})</small></label>`).join('') || '<p class="ms-hint">No scan option with fields (marks) exists in this circular yet.</p>';
+
+    function columnsPanel() {
+      const cols = S.cfg.cols;
+      const used = new Set(cols.filter(c => c.kind === 'id').map(c => c.key));
+      const haveValue = new Set(cols.filter(c => c.kind === 'value').map(c => c.opt + '|' + c.field));
+      const missing = env.options.filter(o => S.cfg.opts.includes(o.key)).flatMap(o => o.fields.filter(f => !haveValue.has(o.key + '|' + f.key)).map(f => ({ o, f })));
+      const row = (c, i) => `<div class="ms-crow ${kindClass(c)}" data-col="${c.id}">
+          <span class="ms-badge">${KIND_LABEL[c.kind]}</span>
+          <input data-label="${c.id}" value="${esc(c.label)}" aria-label="Column name">
+          <span class="ms-mv"><button type="button" data-colmove="${i}:-1" ${i === 0 ? 'disabled' : ''} title="Move left">↑</button><button type="button" data-colmove="${i}:1" ${i === cols.length - 1 ? 'disabled' : ''} title="Move right">↓</button>
+          ${c.kind === 'total' || c.kind === 'rank' ? `<button type="button" data-coledit="${c.id}" class="${S.editing === c.id ? 'on' : ''}">Set up</button>` : ''}
+          <button type="button" data-colremove="${c.id}" title="Remove" class="x">×</button></span>
+          ${S.editing === c.id ? (c.kind === 'total' ? totalEditor(c) : rankEditor(c)) : ''}
+        </div>`;
+      return `<div class="ms-panel">
+        <p class="ms-h">Marks come from</p><div class="ms-chks">${optionList()}</div>
+        <p class="ms-h">Columns, left to right</p>
+        <div class="ms-clist">${cols.map(row).join('') || '<p class="ms-hint">No columns yet.</p>'}</div>
+        <div class="ms-adds">
+          <select data-addid><option value="">+ Identification column…</option>${env.idColumns.filter(x => !used.has(x.key)).map(x => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join('')}</select>
+          ${missing.length ? `<select data-addvalue><option value="">+ Marks column…</option>${missing.map(({ o, f }, k) => `<option value="${k}">${esc(f.label || f.key)}${S.cfg.opts.length > 1 ? ' · ' + esc(o.label) : ''}</option>`).join('')}</select>` : ''}
+          <button type="button" data-addtotal>+ Total column</button>
+          <label class="ms-chk"><input type="checkbox" data-serial ${S.cfg.serial ? 'checked' : ''}> Serial number column in the exports</label>
+        </div></div>`;
+    }
+
+    const colChoices = (selected, { allowRank = false, none = '' } = {}) => `${none ? `<option value="">${esc(none)}</option>` : ''}${S.cfg.cols.filter(c => allowRank || c.kind !== 'rank').map(c => `<option value="${c.id}" ${selected === c.id ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}`;
+
+    function totalEditor(col) {
+      const t = col.total = col.total || { mode: 'sum', sum: [], items: [], sep: ' ', decimals: null, skipBlank: true };
+      const addable = S.cfg.cols.filter(c => c.id !== col.id && c.kind !== 'rank');
+      const itemRow = (it, i) => `<div class="ms-item" data-item="${i}">
+          <span class="ms-chip ${it.kind}">${it.kind === 'col' ? 'Column' : it.kind === 'text' ? 'Text' : it.kind === 'sum' ? 'Sum' : 'Line break'}</span>
+          ${it.kind === 'col' ? `<select data-itemcol="${i}">${colChoices(it.col)}</select>` : ''}
+          ${it.kind === 'text' ? `<input data-itemtext="${i}" value="${esc(it.text)}" placeholder="Words to show">` : ''}
+          ${it.kind === 'sum' ? '<span class="ms-hint">the total of the added columns</span>' : ''}
+          ${it.kind !== 'break' ? `<input class="ms-sep" data-itemsep="${i}" value="${esc(it.sep ?? '')}" placeholder="after: ${esc(String(t.sep ?? ' ').replace(/\n/g, '↵'))}" title="Separator after this item (blank = the default separator; \\n = new line)">` : ''}
+          <span class="ms-mv"><button type="button" data-itemmove="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑</button><button type="button" data-itemmove="${i}:1" ${i === t.items.length - 1 ? 'disabled' : ''}>↓</button><button type="button" data-itemremove="${i}" class="x">×</button></span></div>`;
+      return `<div class="ms-edit">
+        <div class="ms-modes" role="radiogroup" aria-label="How this column is made">
+          ${[['sum', 'Sum'], ['concat', 'Join text'], ['both', 'Sum + join']].map(([v, w]) => `<label><input type="radio" name="mode-${col.id}" data-mode="${v}" ${t.mode === v ? 'checked' : ''}><span>${w}</span></label>`).join('')}
+        </div>
+        ${t.mode !== 'concat' ? `<p class="ms-h">Add together</p><div class="ms-chks">${addable.map(c => `<label class="ms-chk"><input type="checkbox" data-sumcol="${c.id}" ${(t.sum || []).includes(c.id) ? 'checked' : ''}> ${esc(c.label)}</label>`).join('') || '<span class="ms-hint">No columns to add.</span>'}</div>` : ''}
+        ${t.mode !== 'sum' ? `<p class="ms-h">Join, in this order</p><div class="ms-items">${t.items.map(itemRow).join('') || '<p class="ms-hint">Add columns, text or line breaks below.</p>'}</div>
+          <div class="ms-adds"><button type="button" data-additem="col">+ Column</button><button type="button" data-additem="text">+ Text</button><button type="button" data-additem="break">+ Line break</button>${t.mode === 'both' ? '<button type="button" data-additem="sum">+ Sum</button>' : ''}
+            <label class="ms-inl">Separator <input class="ms-sep" data-sep value="${esc(String(t.sep ?? ' ').replace(/\n/g, '\\n'))}" placeholder="space"></label>
+            <label class="ms-chk"><input type="checkbox" data-skipblank ${t.skipBlank !== false ? 'checked' : ''}> Skip empty marks</label></div>` : ''}
+        ${t.mode !== 'concat' ? `<label class="ms-inl">Decimals <select data-decimals><option value="">As typed</option>${[0, 1, 2, 3].map(n => `<option value="${n}" ${String(t.decimals) === String(n) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
+      </div>`;
+    }
+
+    function rankEditor(col) {
+      const r = col.rank = col.rank || { by: '', dir: 'desc', ties: 'same', within: '' };
+      const idCols = S.cfg.cols.filter(c => c.kind === 'id');
+      return `<div class="ms-edit">
+        <label class="ms-inl">Rank by <select data-rankby>${colChoices(r.by, { none: 'Choose a column' })}</select></label>
+        <label class="ms-inl">Order <select data-rankdir><option value="desc" ${r.dir !== 'asc' ? 'selected' : ''}>Highest first</option><option value="asc" ${r.dir === 'asc' ? 'selected' : ''}>Lowest first</option></select></label>
+        <label class="ms-inl">Equal marks <select data-rankties><option value="same" ${r.ties === 'same' || !r.ties ? 'selected' : ''}>Same rank, then skip (1, 2, 2, 4)</option><option value="dense" ${r.ties === 'dense' ? 'selected' : ''}>Same rank, no skip (1, 2, 2, 3)</option><option value="order" ${r.ties === 'order' ? 'selected' : ''}>Different ranks, in sheet order</option></select></label>
+        <label class="ms-inl">Rank within each <select data-rankwithin><option value="">None (everyone together)</option>${idCols.map(c => `<option value="${c.id}" ${r.within === c.id ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>
+        <p class="ms-hint">Ranks are counted among the rows that pass the filters below. A search does not change them.</p></div>`;
+    }
+
+    function sortPanel() {
+      const sorts = S.cfg.sort;
+      const row = (s, i) => `<div class="ms-srow"><span>${i ? 'Then by' : 'Sort by'}</span><select data-sortcolsel="${i}">${colChoices(s.col, { allowRank: true })}</select>
+        <select data-sortdir="${i}"><option value="asc" ${s.dir !== 'desc' ? 'selected' : ''}>Smallest / A–Z first</option><option value="desc" ${s.dir === 'desc' ? 'selected' : ''}>Largest / Z–A first</option></select><button type="button" data-sortremove="${i}" class="x">×</button></div>`;
+      return `<div class="ms-panel">${sorts.map(row).join('') || '<p class="ms-hint">No sorting. Click a column heading, or add a sort here.</p>'}
+        <div class="ms-adds">${sorts.length < 3 ? '<button type="button" data-sortadd>+ Sort level</button>' : ''}${sorts.length ? '<button type="button" data-sortclear>Clear sorting</button>' : ''}<button type="button" data-resort title="Put the rows in order again after editing marks">Re-sort now</button></div></div>`;
+    }
+
+    function distinctFor(col) {
+      const seen = new Set();
+      for (const row of S.rows) {
+        const v = String(cell(row, col) ?? '');
+        if (v && v.length < 60) seen.add(v);
+        if (seen.size >= 200) break;
+      }
+      return [...seen].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    }
+
+    function filterPanel() {
+      const f = S.cfg.filters;
+      const row = (x, i) => {
+        const col = colById(x.col);
+        const list = col && col.kind === 'id' ? distinctFor(col) : [];
+        const noValue = x.op === 'empty' || x.op === 'filled';
+        return `<div class="ms-frow"><select data-fcol="${i}">${colChoices(x.col, { allowRank: true })}</select>
+          <select data-fop="${i}">${OPS.map(([v, w]) => `<option value="${v}" ${x.op === v ? 'selected' : ''}>${w}</option>`).join('')}</select>
+          ${noValue ? '' : `<input data-fval="${i}" value="${esc(x.val ?? '')}" list="ms-dl-${i}" placeholder="value">${list.length ? `<datalist id="ms-dl-${i}">${list.map(v => `<option value="${esc(v)}">`).join('')}</datalist>` : ''}`}
+          <button type="button" data-fremove="${i}" class="x">×</button></div>`;
+      };
+      return `<div class="ms-panel"><label class="ms-inl">Rows <select data-scope><option value="all" ${S.cfg.scope === 'all' ? 'selected' : ''}>All candidates</option><option value="with" ${S.cfg.scope === 'with' ? 'selected' : ''}>Only those with some marks</option><option value="missing" ${S.cfg.scope === 'missing' ? 'selected' : ''}>Only those missing a mark</option></select></label>
+        ${f.map(row).join('')}
+        <div class="ms-adds"><button type="button" data-fadd>+ Filter</button>${f.length ? '<button type="button" data-fclear>Clear filters</button>' : ''}</div></div>`;
+    }
+
+    function linesPanel() {
+      const L = S.cfg.lines;
+      const row = (l, i) => `<div class="ms-lrow" data-line="${i}">
+        <select data-lkind="${i}">${LINE_KINDS.map(([v, w]) => `<option value="${v}" ${l.kind === v ? 'selected' : ''}>${w}</option>`).join('')}</select>
+        <input data-ltext="${i}" value="${esc(l.text)}" placeholder="${l.kind === 'header' ? 'e.g. {circular}' : l.kind === 'subheader' ? 'e.g. Marks sheet · {date}' : 'Any line of text'}">
+        <select data-lalign="${i}"><option value="left" ${l.align === 'left' ? 'selected' : ''}>Left</option><option value="center" ${l.align === 'center' ? 'selected' : ''}>Centre</option><option value="right" ${l.align === 'right' ? 'selected' : ''}>Right</option></select>
+        <label class="ms-chk"><input type="checkbox" data-lrepeat="${i}" ${l.repeat ? 'checked' : ''}> Repeat on every page</label>
+        <span class="ms-mv"><button type="button" data-lmove="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑</button><button type="button" data-lmove="${i}:1" ${i === L.length - 1 ? 'disabled' : ''}>↓</button><button type="button" data-lremove="${i}" class="x">×</button></span></div>`;
+      return `<div class="ms-panel"><label class="ms-inl">Sheet name <input data-title value="${esc(S.cfg.title)}"></label>
+        ${L.map(row).join('') || '<p class="ms-hint">Add a header, a sub header or a line of text above the table.</p>'}
+        <div class="ms-adds"><button type="button" data-ladd="header">+ Header</button><button type="button" data-ladd="subheader">+ Sub header</button><button type="button" data-ladd="text">+ Text</button>
+          <label class="ms-inl">Paper <select data-paper>${['A4', 'A3', 'Legal', 'Letter'].map(p => `<option ${S.cfg.paper === p ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+          <label class="ms-inl"><select data-orient><option value="landscape" ${S.cfg.orient !== 'portrait' ? 'selected' : ''}>Landscape</option><option value="portrait" ${S.cfg.orient === 'portrait' ? 'selected' : ''}>Portrait</option></select></label></div>
+        <p class="ms-hint">Repeated lines are printed at the top of every page of the PDF and Excel sheet. Lines that are not repeated appear once, above them, on the first page. You can write {circular}, {date}, {rows} and {title} in a line.</p></div>`;
+    }
+
+    function savedPanel() {
+      return `<div class="ms-panel"><div class="ms-adds">
+        <select data-layouts><option value="">Saved layouts…</option>${S.layouts.map(l => `<option value="${esc(l.id)}" ${S.layoutId === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
+        <button type="button" data-layoutload ${S.layoutId ? '' : 'disabled'}>Open</button>
+        <button type="button" data-layoutsave>Save as…</button>
+        <button type="button" data-layoutupdate ${S.layoutId ? '' : 'disabled'}>Save changes</button>
+        <button type="button" data-layoutdelete ${S.layoutId ? '' : 'disabled'} class="x">Delete</button></div>
+        <p class="ms-hint">A saved layout keeps the columns, totals, rank, sorting, filters and page lines, and is shared with the other admins of this circular.</p></div>`;
+    }
+
+    function panelHtml() {
+      return { columns: columnsPanel, sort: sortPanel, filter: filterPanel, lines: linesPanel, saved: savedPanel }[S.panel]?.() || '';
+    }
+    function drawPanel() {
+      const p = $('[data-panel]');
+      if (p) p.innerHTML = panelHtml();
+      host.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === S.panel));
+    }
+
+    function drawAll() {
+      host.innerHTML = `<div class="ms">
+        <div class="ms-bar">
+          <input type="search" data-search value="${esc(S.cfg.search)}" placeholder="Search the sheet…" aria-label="Search" title='Every word must appear in the row. Put words in "quotes" to find them together in one cell.'>
+          <div class="ms-tabs">
+            <button type="button" data-tab="columns">Columns</button>
+            <button type="button" data-tab="sort" data-sortbtn>Sort</button>
+            <button type="button" data-tab="filter">Filter <span class="ms-n" data-filtercount></span></button>
+            <button type="button" data-addrank>Add rank</button>
+            <button type="button" data-tab="lines">Header &amp; text</button>
+            <button type="button" data-tab="saved">Layouts</button>
+            <button type="button" data-refresh title="Load the latest marks">↻</button>
+          </div>
+          <div class="ms-exp"><span class="ms-count" data-count></span><span class="ms-status" data-status></span>
+            <button type="button" data-export="xlsx">Excel</button><button type="button" data-export="csv">CSV</button><button type="button" data-export="pdf">PDF</button></div>
+        </div>
+        <div data-panel></div>
+        <div data-pagers class="ms-pagers"></div>
+        <div data-grid class="ms-gridbox"></div>
+        <div data-pagers2 class="ms-pagers"></div>
+      </div>`;
+      drawPanel();
+      drawGrid();
+    }
+
+    // ── Persisting the layout ──
+
+    let saveTimer = null;
+    const remember = () => {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => { try { bridge.remember(S.cfg); } catch (_) {} }, 400);
+    };
+    function changed({ panel = false, rows = true } = {}) {
+      remember();
+      if (rows) { S.rows.forEach(dropCalc); recompute(); }
+      if (panel) drawPanel();
+      drawGrid();
+    }
+
+    // ── Events ──
+
+    const num = v => parseInt(v, 10);
+    const move = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
+
+    host.addEventListener('click', async e => {
+      const t = e.target.closest('button, th[data-sortcol]');
+      if (!t || !host.contains(t)) return;
+      const d = t.dataset;
+      if (d.tab !== undefined) { S.panel = S.panel === d.tab ? '' : d.tab; if (S.panel !== 'columns') S.editing = null; drawPanel(); return; }
+      if (d.sortcol) {
+        const cur = S.cfg.sort[0];
+        S.cfg.sort = !cur || cur.col !== d.sortcol ? [{ col: d.sortcol, dir: 'asc' }] : cur.dir === 'asc' ? [{ col: d.sortcol, dir: 'desc' }] : [];
+        changed({ panel: S.panel === 'sort' });
+        return;
+      }
+      if (d.act === 'prev' || d.act === 'next') { S.page += d.act === 'next' ? 1 : -1; drawGrid(); $('[data-grid]')?.scrollIntoView?.({ block: 'start' }); return; }
+      if (d.refresh !== undefined) { await refresh(); return; }
+      if (d.export) { d.export === 'xlsx' ? exportExcel() : d.export === 'csv' ? exportCsv() : printPdf(); return; }
+      if (d.addrank !== undefined) { addRank(); return; }
+      // columns
+      if (d.colmove !== undefined) { const [i, dir] = d.colmove.split(':').map(Number); move(S.cfg.cols, i, dir); changed({ panel: true }); return; }
+      if (d.colremove) { S.cfg.cols = S.cfg.cols.filter(c => c.id !== d.colremove); S.cfg.sort = S.cfg.sort.filter(s => s.col !== d.colremove); S.cfg.filters = S.cfg.filters.filter(f => f.col !== d.colremove); changed({ panel: true }); return; }
+      if (d.coledit) { S.editing = S.editing === d.coledit ? null : d.coledit; drawPanel(); return; }
+      if (d.addtotal !== undefined) { addTotal(); return; }
+      if (d.additem) { const c = colById(S.editing); if (!c) return; const it = { kind: d.additem }; if (it.kind === 'col') it.col = (S.cfg.cols.find(x => x.kind === 'value') || {}).id || ''; if (it.kind === 'text') it.text = ''; c.total.items.push(it); changed({ panel: true }); return; }
+      if (d.itemmove !== undefined) { const c = colById(S.editing); const [i, dir] = d.itemmove.split(':').map(Number); move(c.total.items, i, dir); changed({ panel: true }); return; }
+      if (d.itemremove !== undefined) { const c = colById(S.editing); c.total.items.splice(num(d.itemremove), 1); changed({ panel: true }); return; }
+      // sort / filter
+      if (d.sortadd !== undefined) { const first = S.cfg.cols[0]; if (first) S.cfg.sort.push({ col: first.id, dir: 'asc' }); changed({ panel: true }); return; }
+      if (d.sortremove !== undefined) { S.cfg.sort.splice(num(d.sortremove), 1); changed({ panel: true }); return; }
+      if (d.sortclear !== undefined) { S.cfg.sort = []; changed({ panel: true }); return; }
+      if (d.resort !== undefined) { changed(); return; }
+      if (d.fadd !== undefined) { const first = S.cfg.cols[0]; if (first) S.cfg.filters.push({ col: first.id, op: 'contains', val: '' }); changed({ panel: true }); return; }
+      if (d.fremove !== undefined) { S.cfg.filters.splice(num(d.fremove), 1); changed({ panel: true }); return; }
+      if (d.fclear !== undefined) { S.cfg.filters = []; changed({ panel: true }); return; }
+      // lines
+      if (d.ladd) { S.cfg.lines.push({ id: uid(), kind: d.ladd, text: '', align: 'center', repeat: false }); changed({ panel: true, rows: false }); return; }
+      if (d.lmove !== undefined) { const [i, dir] = d.lmove.split(':').map(Number); move(S.cfg.lines, i, dir); changed({ panel: true, rows: false }); return; }
+      if (d.lremove !== undefined) { S.cfg.lines.splice(num(d.lremove), 1); changed({ panel: true, rows: false }); return; }
+      // layouts
+      if (d.layoutload !== undefined) { const l = S.layouts.find(x => x.id === S.layoutId); if (l) { S.cfg = mend(JSON.parse(JSON.stringify(l.cfg)), env); S.page = 0; S.editing = null; drawAll(); changed({ panel: true }); } return; }
+      if (d.layoutsave !== undefined) { await saveLayout(true); return; }
+      if (d.layoutupdate !== undefined) { await saveLayout(false); return; }
+      if (d.layoutdelete !== undefined) { await deleteLayout(); return; }
+    });
+
+    host.addEventListener('change', e => {
+      const t = e.target, d = t.dataset;
+      if (t.matches('input.ms-in')) { commitInput(t); return; }
+      if (d.pagesize !== undefined) { S.cfg.pageSize = num(t.value); S.page = 0; recompute(); drawGrid(); remember(); return; }
+      if (d.opt) { toggleOption(d.opt, t.checked); return; }
+      if (d.serial !== undefined) { S.cfg.serial = t.checked; changed({ rows: false }); return; }
+      if (d.addid !== undefined) { if (t.value) { const x = env.idColumns.find(c => c.key === t.value); S.cfg.cols.push({ id: uid(), kind: 'id', key: x.key, label: x.label }); changed({ panel: true }); } return; }
+      if (d.addvalue !== undefined) { addMissingValue(num(t.value)); return; }
+      if (d.sumcol) { const c = colById(S.editing); const set = new Set(c.total.sum || []); t.checked ? set.add(d.sumcol) : set.delete(d.sumcol); c.total.sum = [...set]; changed(); return; }
+      if (d.mode) { const c = colById(S.editing); c.total.mode = d.mode; if (d.mode !== 'concat' && !(c.total.sum || []).length) c.total.sum = S.cfg.cols.filter(x => x.kind === 'value' && x.type === 'number').map(x => x.id); if (d.mode !== 'both') c.total.items = c.total.items.filter(it => it.kind !== 'sum'); changed({ panel: true }); return; }
+      if (d.decimals !== undefined) { const c = colById(S.editing); c.total.decimals = t.value === '' ? null : num(t.value); changed(); return; }
+      if (d.skipblank !== undefined) { const c = colById(S.editing); c.total.skipBlank = t.checked; changed(); return; }
+      if (d.itemcol !== undefined) { const c = colById(S.editing); c.total.items[num(d.itemcol)].col = t.value; changed(); return; }
+      if (d.rankby !== undefined || d.rankdir !== undefined || d.rankties !== undefined || d.rankwithin !== undefined) {
+        const c = colById(S.editing); const r = c.rank;
+        if (d.rankby !== undefined) r.by = t.value; if (d.rankdir !== undefined) r.dir = t.value; if (d.rankties !== undefined) r.ties = t.value; if (d.rankwithin !== undefined) r.within = t.value;
+        changed(); return;
+      }
+      if (d.sortcolsel !== undefined) { S.cfg.sort[num(d.sortcolsel)].col = t.value; changed(); return; }
+      if (d.sortdir !== undefined) { S.cfg.sort[num(d.sortdir)].dir = t.value; changed(); return; }
+      if (d.scope !== undefined) { S.cfg.scope = t.value; changed(); return; }
+      if (d.fcol !== undefined) { S.cfg.filters[num(d.fcol)].col = t.value; changed({ panel: true }); return; }
+      if (d.fop !== undefined) { S.cfg.filters[num(d.fop)].op = t.value; changed({ panel: true }); return; }
+      if (d.lkind !== undefined) { S.cfg.lines[num(d.lkind)].kind = t.value; changed({ panel: true, rows: false }); return; }
+      if (d.lalign !== undefined) { S.cfg.lines[num(d.lalign)].align = t.value; changed({ rows: false }); return; }
+      if (d.lrepeat !== undefined) { S.cfg.lines[num(d.lrepeat)].repeat = t.checked; changed({ rows: false }); return; }
+      if (d.paper !== undefined) { S.cfg.paper = t.value; remember(); return; }
+      if (d.orient !== undefined) { S.cfg.orient = t.value; remember(); return; }
+      if (d.layouts !== undefined) { S.layoutId = t.value; drawPanel(); return; }
+    });
+
+    let typing = null;
+    host.addEventListener('input', e => {
+      const t = e.target, d = t.dataset;
+      if (t.matches('input.ms-in')) return;
+      if (d.search !== undefined) { S.cfg.search = t.value; clearTimeout(typing); typing = setTimeout(() => { S.page = 0; recompute(); drawGrid(); remember(); }, 160); return; }
+      const live = fn => { fn(); clearTimeout(typing); typing = setTimeout(() => { remember(); S.rows.forEach(dropCalc); recompute(); drawGrid(); }, 200); };
+      if (d.label) { const c = colById(d.label); if (c) { c.label = t.value; remember(); drawGrid(); } return; }
+      if (d.fval !== undefined) { live(() => { S.cfg.filters[num(d.fval)].val = t.value; }); return; }
+      if (d.itemtext !== undefined) { live(() => { colById(S.editing).total.items[num(d.itemtext)].text = t.value; }); return; }
+      if (d.itemsep !== undefined) { live(() => { colById(S.editing).total.items[num(d.itemsep)].sep = t.value; }); return; }
+      if (d.sep !== undefined) { live(() => { colById(S.editing).total.sep = t.value === '' ? ' ' : t.value; }); return; }
+      if (d.title !== undefined) { S.cfg.title = t.value; remember(); return; }
+      if (d.ltext !== undefined) { S.cfg.lines[num(d.ltext)].text = t.value; clearTimeout(typing); typing = setTimeout(() => { remember(); drawGrid(); }, 200); return; }
+    });
+
+    // Moving between cells like a spreadsheet.
+    function inputs() { return [...host.querySelectorAll('input.ms-in')]; }
+    function focusAt(rowId, colId, selectIt = true) {
+      const el = host.querySelector(`input.ms-in[data-r="${rowId}"][data-c="${colId}"]`);
+      if (el) { el.focus(); if (selectIt) el.select(); }
+      return !!el;
+    }
+    function neighbour(el, dRow, dCol) {
+      const cols = S.cfg.cols.filter(c => c.kind === 'value');
+      const ci = cols.findIndex(c => c.id === el.dataset.c);
+      const ri = S.view.findIndex(r => String(r.id) === el.dataset.r);
+      const nr = ri + dRow, nc = ci + dCol;
+      if (nr < 0 || nr >= S.view.length || nc < 0 || nc >= cols.length) return null;
+      return { row: S.view[nr], col: cols[nc] };
+    }
+    host.addEventListener('keydown', e => {
+      const t = e.target;
+      if (!t.matches || !t.matches('input.ms-in')) return;
+      let to = null;
+      if (e.key === 'Enter') { to = neighbour(t, e.shiftKey ? -1 : 1, 0); e.preventDefault(); }
+      else if (e.key === 'ArrowDown') { to = neighbour(t, 1, 0); e.preventDefault(); }
+      else if (e.key === 'ArrowUp') { to = neighbour(t, -1, 0); e.preventDefault(); }
+      else if (e.key === 'ArrowRight' && t.selectionStart === t.value.length && t.selectionEnd === t.value.length) { to = neighbour(t, 0, 1); e.preventDefault(); }
+      else if (e.key === 'ArrowLeft' && t.selectionStart === 0 && t.selectionEnd === 0) { to = neighbour(t, 0, -1); e.preventDefault(); }
+      else if (e.key === 'Escape') { const row = S.byId.get(t.dataset.r); t.value = cell(row, colById(t.dataset.c)); t.blur(); return; }
+      else return;
+      commitInput(t);
+      if (to) {
+        if (!focusAt(to.row.id, to.col.id)) { // the next row is on another page
+          const at = S.view.indexOf(to.row);
+          S.page = Math.floor(at / pageSize());
+          drawGrid();
+          focusAt(to.row.id, to.col.id);
+        }
+      }
+    });
+
+    // Pasting a block copied from Excel fills the marks columns from this cell.
+    host.addEventListener('paste', e => {
+      const t = e.target;
+      if (!t.matches || !t.matches('input.ms-in')) return;
+      const text = (e.clipboardData || window.clipboardData).getData('text');
+      if (!/[\t\n]/.test(text.replace(/[\r\n]+$/, ''))) return; // one value: let the browser paste it
+      e.preventDefault();
+      const lines = text.replace(/\r/g, '').replace(/\n+$/, '').split('\n').map(l => l.split('\t'));
+      const valueCols = S.cfg.cols.filter(c => c.kind === 'value');
+      const c0 = valueCols.findIndex(c => c.id === t.dataset.c);
+      const r0 = S.view.findIndex(r => String(r.id) === t.dataset.r);
+      if (c0 < 0 || r0 < 0) return;
+      const changes = [];
+      lines.forEach((cells, i) => cells.forEach((v, j) => {
+        const row = S.view[r0 + i], col = valueCols[c0 + j];
+        if (row && col) changes.push({ row, col, value: v });
+      }));
+      changes.forEach(ch => setInput(ch.row.id, ch.col.id, ch.value));
+      save(changes).then(() => bridge.toast(`Pasted ${changes.length} value${changes.length === 1 ? '' : 's'}`, 'success'));
+    });
+
+    function commitInput(el) {
+      const row = S.byId.get(el.dataset.r);
+      const col = colById(el.dataset.c);
+      if (!row || !col) return;
+      if (String(el.value).trim() === cell(row, col)) { el.classList.remove('err'); return; }
+      save([{ row, col, value: el.value }]);
+    }
+
+    // ── Changing the setup ──
+
+    function addTotal() {
+      const nums = S.cfg.cols.filter(c => c.kind === 'value' && c.type === 'number').map(c => c.id);
+      const col = { id: uid(), kind: 'total', label: 'Total', total: { mode: 'sum', sum: nums, items: [], sep: ' ', decimals: null, skipBlank: true } };
+      S.cfg.cols.push(col);
+      S.panel = 'columns';
+      S.editing = col.id;
+      changed({ panel: true });
+    }
+    function addRank() {
+      const existing = S.cfg.cols.find(c => c.kind === 'rank');
+      if (existing) { S.panel = 'columns'; S.editing = existing.id; drawPanel(); return; }
+      const totals = S.cfg.cols.filter(c => c.kind === 'total');
+      const by = (totals[totals.length - 1] || S.cfg.cols.find(c => c.kind === 'value' && c.type === 'number') || {}).id || '';
+      const col = { id: uid(), kind: 'rank', label: 'Rank', rank: { by, dir: 'desc', ties: 'same', within: '' } };
+      S.cfg.cols.push(col);
+      S.panel = 'columns';
+      S.editing = col.id;
+      changed({ panel: true });
+    }
+    function addMissingValue(k) {
+      const haveValue = new Set(S.cfg.cols.filter(c => c.kind === 'value').map(c => c.opt + '|' + c.field));
+      const missing = env.options.filter(o => S.cfg.opts.includes(o.key)).flatMap(o => o.fields.filter(f => !haveValue.has(o.key + '|' + f.key)).map(f => ({ o, f })));
+      const m = missing[k];
+      if (!m) return;
+      const at = S.cfg.cols.map(c => c.kind).lastIndexOf('value');
+      S.cfg.cols.splice(at + 1, 0, valueCol(m.o, m.f));
+      changed({ panel: true });
+    }
+    function toggleOption(key, on) {
+      const opt = env.options.find(o => o.key === key);
+      if (!opt) return;
+      if (on) {
+        if (!S.cfg.opts.includes(key)) S.cfg.opts.push(key);
+        const have = new Set(S.cfg.cols.filter(c => c.kind === 'value').map(c => c.opt + '|' + c.field));
+        const at = S.cfg.cols.map(c => c.kind).lastIndexOf('value');
+        const add = opt.fields.filter(f => !have.has(key + '|' + f.key)).map(f => valueCol(opt, f));
+        S.cfg.cols.splice(at + 1 || S.cfg.cols.length, 0, ...add);
+      } else {
+        S.cfg.opts = S.cfg.opts.filter(k => k !== key);
+        const gone = new Set(S.cfg.cols.filter(c => c.kind === 'value' && c.opt === key).map(c => c.id));
+        S.cfg.cols = S.cfg.cols.filter(c => !gone.has(c.id));
+        S.cfg.sort = S.cfg.sort.filter(s => !gone.has(s.col));
+        S.cfg.filters = S.cfg.filters.filter(f => !gone.has(f.col));
+      }
+      changed({ panel: true });
+    }
+
+    async function refresh() {
+      const btn = $('[data-refresh]');
+      if (btn) btn.disabled = true;
+      try {
+        await bridge.reload();
+        buildRows();
+        recompute();
+        drawGrid();
+        bridge.toast('Marks refreshed', 'success');
+      } catch (e) { bridge.toast(e.message || 'Could not refresh', 'error'); }
+      if (btn) btn.disabled = false;
+    }
+
+    async function persistLayouts() {
+      await bridge.saveLayouts(S.layouts);
+    }
+    async function saveLayout(asNew) {
+      let layout = asNew ? null : S.layouts.find(l => l.id === S.layoutId);
+      if (asNew) {
+        const name = (await bridge.ask('Name for this layout', S.cfg.title || '')) || '';
+        if (!name.trim()) return;
+        layout = { id: uid(), name: name.trim().slice(0, 80) };
+        S.layouts.push(layout);
+        S.layoutId = layout.id;
+      }
+      if (!layout) return;
+      layout.cfg = JSON.parse(JSON.stringify({ ...S.cfg, search: '', page: undefined }));
+      layout.updated = new Date().toISOString();
+      try { await persistLayouts(); bridge.toast('Layout saved', 'success'); } catch (e) { bridge.toast(e.message || 'Could not save the layout', 'error'); }
+      drawPanel();
+    }
+    async function deleteLayout() {
+      const at = S.layouts.findIndex(l => l.id === S.layoutId);
+      if (at < 0) return;
+      if (!(await bridge.confirm(`Delete the layout "${S.layouts[at].name}"?`))) return;
+      S.layouts.splice(at, 1);
+      S.layoutId = '';
+      try { await persistLayouts(); bridge.toast('Layout deleted', 'success'); } catch (e) { bridge.toast(e.message || 'Could not delete', 'error'); }
+      drawPanel();
+    }
+
+    // ── Start ──
+
+    const wide = window.matchMedia ? window.matchMedia('(max-width: 767px)') : { matches: false, addEventListener() {} };
+    const onSize = () => { const m = !!wide.matches; if (m !== S.mobile) { S.mobile = m; drawGrid(); } };
+    S.mobile = !!wide.matches;
+    if (wide.addEventListener) wide.addEventListener('change', onSize);
+
+    const saved = bridge.recall();
+    if (saved) S.cfg = mend(saved, env);
+    buildRows();
+    recompute();
+    drawAll();
+
+    return {
+      state: S, cell, recompute, model, evalTotal, save, exportCsv, exportExcel, printPdf, drawAll,
+      setConfig(cfg) { S.cfg = mend(cfg, env); recompute(); drawAll(); },
+      destroy() { if (wide.removeEventListener) wide.removeEventListener('change', onSize); host.innerHTML = ''; },
+    };
+  }
+
+  // ── Style ─────────────────────────────────────────────────────────────────
+
+  const CSS = `
+  .ms { --ms-line:#cbd5e1; --ms-head:#f1f5f9; --ms-ink:#0f172a; --ms-mute:#64748b; --ms-green:#217346; --ms-bad:#dc2626; font:13px/1.35 -apple-system,Segoe UI,Roboto,Arial,sans-serif; color:var(--ms-ink); }
+  .ms * { box-sizing:border-box; }
+  .ms button, .ms select, .ms input { font:inherit; color:inherit; }
+  .ms-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+  .ms-bar > input[type=search] { flex:1 1 180px; min-width:140px; max-width:280px; padding:7px 10px; border:1px solid var(--ms-line); border-radius:8px; background:#fff; }
+  .ms-tabs { display:flex; flex-wrap:wrap; gap:6px; }
+  .ms button { padding:6px 10px; border:1px solid var(--ms-line); border-radius:8px; background:#fff; cursor:pointer; font-weight:700; font-size:12px; }
+  .ms button:hover:not(:disabled) { background:#f8fafc; }
+  .ms button:disabled { opacity:.4; cursor:default; }
+  .ms button.on, .ms button[aria-pressed=true] { background:#1e293b; color:#fff; border-color:#1e293b; }
+  .ms button.x { color:var(--ms-bad); }
+  .ms-n { display:none; min-width:16px; padding:0 4px; border-radius:9px; background:#1e293b; color:#fff; font-size:10px; text-align:center; }
+  .ms-n.on { display:inline-block; }
+  .ms-tabs .on .ms-n { background:#fff; color:#1e293b; }
+  .ms-exp { margin-left:auto; display:flex; gap:6px; align-items:center; }
+  .ms-exp button { background:var(--ms-green); border-color:var(--ms-green); color:#fff; }
+  .ms-exp button:hover:not(:disabled) { background:#1a5c38; }
+  .ms-count { color:var(--ms-mute); font-weight:700; }
+  .ms-status { color:#b45309; font-weight:700; min-width:60px; }
+  .ms-panel { border:1px solid var(--ms-line); border-radius:10px; background:#f8fafc; padding:10px; margin-bottom:8px; display:flex; flex-direction:column; gap:8px; }
+  .ms-h { margin:2px 0 0; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.08em; color:var(--ms-mute); }
+  .ms-hint { margin:0; color:var(--ms-mute); font-size:12px; }
+  .ms select, .ms-panel input:not([type=checkbox]):not([type=radio]) { padding:6px 8px; border:1px solid var(--ms-line); border-radius:8px; background:#fff; min-width:0; }
+  .ms-chks { display:flex; flex-wrap:wrap; gap:6px 14px; }
+  .ms-chk { display:inline-flex; align-items:center; gap:5px; font-weight:600; }
+  .ms-inl { display:inline-flex; align-items:center; gap:6px; font-weight:600; flex-wrap:wrap; }
+  .ms-adds { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .ms-clist { display:flex; flex-direction:column; gap:4px; }
+  .ms-crow { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:5px 6px; background:#fff; border:1px solid #e2e8f0; border-radius:8px; }
+  .ms-crow > input { flex:1 1 140px; }
+  .ms-badge { min-width:88px; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--ms-mute); }
+  .ms-mv { display:inline-flex; gap:4px; margin-left:auto; }
+  .ms-mv button { padding:3px 8px; }
+  .ms-edit { flex-basis:100%; display:flex; flex-direction:column; gap:8px; padding:8px; margin-top:2px; background:#f1f5f9; border-radius:8px; }
+  .ms-modes { display:flex; gap:0; }
+  .ms-modes label { cursor:pointer; }
+  .ms-modes input { position:absolute; opacity:0; pointer-events:none; }
+  .ms-modes span { display:inline-block; padding:6px 12px; border:1px solid var(--ms-line); background:#fff; font-weight:700; }
+  .ms-modes label:first-child span { border-radius:8px 0 0 8px; } .ms-modes label:last-child span { border-radius:0 8px 8px 0; }
+  .ms-modes input:checked + span { background:#1e293b; color:#fff; border-color:#1e293b; }
+  .ms-modes input:focus-visible + span { outline:2px solid #2563eb; outline-offset:1px; }
+  .ms-items { display:flex; flex-direction:column; gap:4px; }
+  .ms-item { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:4px 6px; background:#fff; border:1px solid #e2e8f0; border-radius:8px; }
+  .ms-chip { font-size:10px; font-weight:800; text-transform:uppercase; padding:2px 7px; border-radius:9px; background:#e2e8f0; }
+  .ms-chip.col { background:#dbeafe; } .ms-chip.text { background:#fef3c7; } .ms-chip.sum { background:#dcfce7; }
+  .ms-sep { width:96px; }
+  .ms-srow, .ms-frow, .ms-lrow { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .ms-lrow input[data-ltext] { flex:1 1 220px; }
+  .ms-pagers { margin:6px 0; }
+  .ms-pager { display:flex; flex-wrap:wrap; gap:10px; align-items:center; color:var(--ms-mute); font-weight:700; }
+  .ms-pager em { font-weight:500; }
+  .ms-pg { display:inline-flex; gap:6px; align-items:center; margin-left:auto; color:var(--ms-ink); }
+  .ms-gridbox { min-width:0; }
+  .ms-lines { padding:10px 6px 6px; display:flex; flex-direction:column; gap:2px; background:#fff; border:1px solid var(--ms-line); border-bottom:0; border-radius:8px 8px 0 0; }
+  .ms-ln.header { font-size:18px; font-weight:800; } .ms-ln.subheader { font-size:14px; font-weight:700; } .ms-ln.text { font-size:12.5px; }
+  .ms-rep { margin-left:6px; color:var(--ms-mute); font-size:11px; }
+  .ms-wrap { overflow:auto; max-height:72vh; border:1px solid var(--ms-line); border-radius:8px; background:#fff; }
+  .ms-lines + .ms-wrap { border-radius:0 0 8px 8px; }
+  table.ms-grid { border-collapse:separate; border-spacing:0; width:max-content; min-width:100%; font-variant-numeric:tabular-nums; }
+  .ms-grid th, .ms-grid td { border-right:1px solid var(--ms-line); border-bottom:1px solid var(--ms-line); padding:0 8px; height:30px; white-space:pre-line; vertical-align:middle; text-align:left; }
+  .ms-grid thead th { position:sticky; top:0; z-index:2; background:var(--ms-head); font-weight:800; cursor:pointer; user-select:none; white-space:nowrap; }
+  .ms-grid thead th small { color:var(--ms-mute); font-weight:600; margin-left:3px; }
+  .ms-sortmark { margin-left:5px; font-size:9px; color:var(--ms-green); }
+  .ms-corner, .ms-rn { position:sticky; left:0; z-index:3; background:var(--ms-head); width:42px; min-width:42px; text-align:center !important; color:var(--ms-mute); font-weight:700; padding:0 4px !important; cursor:default !important; }
+  .ms-grid thead .ms-corner { z-index:4; }
+  .ms-sl { text-align:center !important; color:var(--ms-mute); width:42px; }
+  .ms-grid td.num, .ms-grid td.ms-k-rank, .ms-grid td.ms-k-total { text-align:right; }
+  .ms-grid td.ms-k-id { background:#fff; }
+  .ms-grid td.ms-k-total, .ms-grid td.ms-k-rank { background:#f8fafc; font-weight:800; }
+  .ms-grid thead th.ms-k-total, .ms-grid thead th.ms-k-rank { background:#e2e8f0; }
+  .ms-grid thead th.ms-k-value { background:#dcfce7; }
+  .ms-grid td.ms-e { padding:0; min-width:78px; }
+  .ms-grid tbody tr:hover td { background-color:#f8fafc; }
+  .ms-in { width:100%; height:29px; border:0; border-radius:0; padding:0 8px; background:transparent; outline:0; font-variant-numeric:tabular-nums; }
+  .ms-grid td.num .ms-in { text-align:right; }
+  .ms-in:focus { outline:2px solid var(--ms-green); outline-offset:-2px; background:#fff; }
+  .ms-in.saving { background:#fef3c7; } .ms-in.ok { background:#dcfce7; } .ms-in.err { background:#fee2e2; color:#7f1d1d; }
+  .ms-empty { padding:24px; text-align:center; color:var(--ms-mute); }
+  .ms-cards { display:flex; flex-direction:column; gap:10px; }
+  .ms-card { border:1px solid var(--ms-line); border-radius:12px; background:#fff; padding:10px; display:flex; flex-direction:column; gap:8px; }
+  .ms-card-head { display:flex; gap:10px; align-items:flex-start; }
+  .ms-card-head > b { min-width:26px; height:26px; border-radius:13px; background:#1e293b; color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:11px; }
+  .ms-cid { font-weight:700; word-break:break-word; } .ms-cid span { display:block; font-size:9.5px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--ms-mute); }
+  .ms-cvals { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
+  .ms-cv span { display:block; font-size:10.5px; font-weight:800; color:var(--ms-mute); margin-bottom:2px; }
+  .ms-cv .ms-in { border:1px solid var(--ms-line); border-radius:8px; height:40px; font-size:16px; background:#fff; }
+  .ms-ccalcs { display:flex; flex-wrap:wrap; gap:6px; }
+  .ms-cc { padding:4px 10px; border-radius:8px; background:#f1f5f9; } .ms-cc span { font-size:10px; font-weight:800; text-transform:uppercase; color:var(--ms-mute); margin-right:6px; } .ms-cc b { white-space:pre-line; }
+  @media (max-width:767px) {
+    .ms-bar > input[type=search] { max-width:none; flex-basis:100%; }
+    .ms-exp { margin-left:0; width:100%; }
+    .ms-exp button { flex:1; }
+    .ms-lines { border-bottom:1px solid var(--ms-line); border-radius:8px; margin-bottom:10px; }
+    .ms-badge { order:1; }
+    .ms-mv { order:2; margin-left:auto; }
+    .ms-crow > input { order:3; flex-basis:100%; }
+    .ms-edit { order:4; }
+    .ms select, .ms-panel input:not([type=checkbox]):not([type=radio]) { max-width:100%; flex:1 1 100%; }
+    .ms-sep { width:100%; }
+    .ms-pg { margin-left:0; }
+  }`;
+
+  function ensureStyle() {
+    if (document.getElementById('admMarksStyle')) return;
+    const el = document.createElement('style');
+    el.id = 'admMarksStyle';
+    el.textContent = CSS;
+    document.head.appendChild(el);
+  }
+
+  // ── Entry point ───────────────────────────────────────────────────────────
+
+  // bridge: {
+  //   load() -> Promise<{ apps, options: [{ key, label, fields: [{ key, label, input_type, max_marks }] }], idColumns: [{ key, label }], layouts }>
+  //   reload() -> Promise (refreshes apps), reader(key) -> candidate => text,
+  //   save({ id, option, set, clear }) -> Promise, saveLayouts(list) -> Promise,
+  //   remember(cfg), recall() -> cfg|null, circularName(), toast(text, type),
+  //   ensureXlsx() -> Promise, print(title, bodyHtml, css), ask(text, value) -> Promise<string>, confirm(text) -> Promise<boolean> }
+  async function open(host, bridge) {
+    ensureStyle();
+    // A fresh container each time, so a reopened sheet never keeps the old one's listeners.
+    host.innerHTML = '<p style="padding:24px;color:#64748b">Loading the marks…</p>';
+    const data = await bridge.load();
+    const box = document.createElement('div');
+    host.innerHTML = '';
+    host.appendChild(box);
+    const env = {
+      options: (data.options || []).map(o => ({ key: o.key, label: o.label || o.key, fields: (o.fields || []).map(f => ({ key: f.key, label: f.label, input_type: f.input_type, max_marks: f.max_marks })) })).filter(o => o.fields.length),
+      idColumns: data.idColumns || [],
+      layouts: data.layouts || [],
+      apps: () => bridge.apps(),
+    };
+    return createSheet(box, bridge, env);
+  }
+
+  window.ADM_MARKS = { open, _t: { toNum, round, mend, blankLayout, starterLayout } };
+})();

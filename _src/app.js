@@ -51007,6 +51007,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <button class="adm-ftab shrink-0" data-id="adm-cand-rooms" onclick="_admShowTopTab('adm-cand-rooms',this)">Rooms</button>
         <button class="adm-ftab shrink-0" data-id="adm-cand-alloc" onclick="_admShowTopTab('adm-cand-alloc',this)">Seat Allocation</button>
         <button class="adm-ftab shrink-0" data-id="adm-cand-scan" onclick="_admShowTopTab('adm-cand-scan',this)">Scan</button>
+        <button class="adm-ftab shrink-0" data-id="adm-cand-marks" onclick="_admShowTopTab('adm-cand-marks',this)">Marks Sheet</button>
         <button class="adm-ftab shrink-0" data-id="adm-cand-setup" onclick="_admShowTopTab('adm-cand-setup',this)">Circular Setup</button>
         <button class="adm-ftab shrink-0" data-id="settings" onclick="_admOpenSettings()">Settings</button>
       </div>
@@ -56203,6 +56204,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     document.querySelector('#adm-top-tabs .adm-ftab[data-id="dashboard"]')?.classList.toggle('hidden', !_admModuleCan('dashboard', 'view'));
     document.querySelector('#adm-top-tabs .adm-ftab[data-id="applist"]')?.classList.toggle('hidden', !_admModuleCan('applications', 'view'));
     document.querySelector('#adm-top-tabs .adm-ftab[data-id="settings"]')?.classList.toggle('hidden', !_admModuleCan('admin_settings', 'view'));
+    document.querySelector('#adm-top-tabs .adm-ftab[data-id="adm-cand-marks"]')?.classList.toggle('hidden', !(_admModuleCan('applications', 'view') && _admCandCan('scan', 'view')));
     // Per-row edit controls (status change, delete) and the bulk-action bar
     // are edit-only -- a view-only Applications grant can open/browse
     // records but not change or remove them. Server already enforces this
@@ -56300,6 +56302,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (id === 'adm-cand-rooms') _admCandLoadRooms();
     else if (id === 'adm-cand-alloc') { _admSpInit(); _admCandLoadAutoAllocRules(); }
     else if (id === 'adm-cand-scan') { _admCandPopulateFilterDropdowns(); _admCandLoadScanOptions(); }
+    else if (id === 'adm-cand-marks') _admMarksOpen();
     else if (id === 'adm-cand-import') { _admCandLoadFormFieldsForMapping(); _admCandLoadTemplates().then(_admCandLoadVortibdPanel); }
   }
   // Inner sub-tab bar for the "Circular Setup" outer tab: Template Setup/
@@ -56658,6 +56661,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </div>
           <p id="admCandVortibdPhotoSyncStatus" class="text-xs text-slate-500 mt-1"></p>
         </div>
+      </div>
+
+      <div id="adm-cand-marks" class="hidden">
+        <div id="admMarksHost" class="bg-white rounded-2xl shadow-sm border border-slate-100 p-3 md:p-4"></div>
       </div>
 
       <div id="adm-cand-scan" class="hidden">
@@ -65587,6 +65594,101 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _admCandScanStop();
       await _admCandLoadScanOptions();
     } catch (e) { showToast(e.message || 'Failed', 'error'); }
+  }
+  // ── Marks sheet: the values of a scan option's fields as columns, in an
+  // editable preview with totals, rank, sorting, filters and Excel/CSV/PDF
+  // export. The sheet itself is public/js/adm-marks.js; this is the bridge it
+  // is given, so it never reaches into this file. ──
+  function _admMarksLoadScript() {
+    if (window.ADM_MARKS) return Promise.resolve();
+    const appScript = document.querySelector('script[src^="/app.js"]');
+    const version = (appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now();
+    return new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = '/js/adm-marks.js?v=' + version;
+      sc.onload = resolve;
+      sc.onerror = () => { sc.remove(); reject(new Error('Could not load the marks sheet. Check your connection and try again.')); };
+      document.head.appendChild(sc);
+    });
+  }
+  // A candidate's value for one column, as plain text (what the Applications table shows, without the markup).
+  function _admMarksReader(key) {
+    if (key.startsWith('custom_merge:')) {
+      const def = (_admCustomMergedCols || []).find(c => 'custom_merge:' + c.id === key);
+      if (!def) return () => '';
+      const byHeader = {};
+      _ccpcCsvColumnsFromRows(_admAllApps || [], _admCandFormFieldDefs).filter(c => !c.isCustomMerged).forEach(c => { byHeader[c.header] = c; });
+      return a => _ccpcEvalCustomCol(def, a, byHeader);
+    }
+    const field = _admAppFieldCatalog().find(x => x.key === key);
+    if (!field) return () => '';
+    return a => _gfCsvPlainText(field.render(a)).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  }
+  function _admMarksBridge() {
+    const cid = _admCandActiveCircularId;
+    const storeKey = 'admMarksSheet:' + cid;
+    const loadApps = async () => {
+      const res = await _admAdminFetch('listApplications', { circular_id: cid });
+      if (res.error) throw new Error(res.error);
+      _admAllApps = res.applications || [];
+      _admAppsFingerprint = _admComputeAppsFingerprint();
+    };
+    return {
+      async load() {
+        const [opts, , settings] = await Promise.all([
+          _admCandFetch('listScanOptions', { circular_id: cid }),
+          loadApps(),
+          _admAdminFetch('getSettings', {}).catch(() => null),
+        ]);
+        const saved = (settings && settings.settings) || {};
+        if (Array.isArray(saved.custom_merged_columns)) _admCustomMergedCols = saved.custom_merged_columns;
+        if (!_admCandFormFieldDefs.length) await _admCandLoadFormFieldsForMapping().catch(() => {});
+        const layouts = saved.marks_sheet_layouts && saved.marks_sheet_layouts[cid];
+        return {
+          options: (opts.options || []).filter(o => o.behavior === 'form').map(o => ({ key: o.key, label: o.label, fields: (o.config && o.config.fields) || [] })),
+          idColumns: _admAppFieldCatalog().filter(f => !/^(scanval|scantime):/.test(f.key) && f.key !== 'scan_values').map(f => ({ key: f.key, label: f.label })),
+          layouts: Array.isArray(layouts) ? layouts : [],
+        };
+      },
+      reload: loadApps,
+      apps: () => _admAllApps,
+      reader: _admMarksReader,
+      async save({ id, option, set, clear }) {
+        const res = await _admCandFetch('bulkUpdateScanOptionValue', { circular_id: cid, option_key: option, ids: [id], value: set, merge_form_fields: true, clear_fields: clear });
+        if (res.error) throw new Error(res.error);
+        if (res.failed) throw new Error('Could not save that value. Try again.');
+      },
+      async saveLayouts(list) {
+        const cur = await _admAdminFetch('getSettings', {});
+        const all = Object.assign({}, (cur && cur.settings && cur.settings.marks_sheet_layouts) || {});
+        all[cid] = list;
+        const res = await _admAdminFetch('saveSettings', { key: 'marks_sheet_layouts', value: all });
+        if (res && res.error) throw new Error(res.error);
+      },
+      remember(cfg) { try { localStorage.setItem(storeKey, JSON.stringify(cfg)); } catch (e) {} },
+      recall() { try { return JSON.parse(localStorage.getItem(storeKey) || 'null'); } catch (e) { return null; } },
+      circularName() {
+        const c = _admCandCirculars.find(x => x.id === cid);
+        return (c && c.name) || ((_admCandMyAccess.circulars || {})[cid] || {}).name || '';
+      },
+      toast: (text, type) => showToast(text, type === 'error' ? 'error' : 'success'),
+      ensureXlsx: _prEnsureStyledXLSX,
+      print: (title, body, css) => _gfOpenPrintWindow(title, body, css),
+      ask: (text, value) => Promise.resolve(prompt(text, value || '')),
+      confirm: text => new Promise(resolve => showConfirm(text, () => resolve(true))),
+    };
+  }
+  async function _admMarksOpen() {
+    if (!_admCandRequireCircular()) return;
+    const host = document.getElementById('admMarksHost');
+    if (!host) return;
+    host.innerHTML = '<p class="text-sm text-slate-400 p-6">Loading…</p>';
+    try {
+      await _admMarksLoadScript();
+      await window.ADM_MARKS.open(host, _admMarksBridge());
+    } catch (e) {
+      host.innerHTML = `<p class="p-6 text-sm font-bold text-red-600">${_escHtml(e.message || 'Could not open the marks sheet.')}</p>`;
+    }
   }
   // Review table for whichever Scan Option is currently selected -- shows
   // every applicant (not just the ones already scanned, so the admin can
