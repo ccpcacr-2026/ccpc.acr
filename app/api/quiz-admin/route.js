@@ -937,6 +937,7 @@ const actions = {
     const reviewing = payload.scope === 'review' && user.reviews.quiz.size > 0;
     const rights = { can_see_all: user.seesAll, can_review: user.reviews.quiz.size > 0 };
     let path = 'quizzes?select=id,title,quiz_type,subject,chapter,topics,class_dates,audience,question_count,total_marks,draw_count,opens_at,closes_at,timer_mode,time_limit_min,max_attempts,score_policy,rank_by,theme,status,archived,results_released,result_visibility,created_by,created_by_name,published_at,updated_at';
+    path += '&kind=eq.quiz';   // duels (Challenge) are played on hidden quizzes
     if (reviewing) path += `&status=neq.draft&created_by=neq.${enc(user.id)}`;
     else if (!everyone) path += `&created_by=eq.${enc(user.id)}`;
     if (!payload.show_archived) path += '&archived=eq.false';

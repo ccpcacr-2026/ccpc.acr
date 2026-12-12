@@ -638,6 +638,7 @@ let allStaffCache = [];
     lesson_plan:   () => loadLessonPlanView(),
     question_bank: () => loadQuestionBankView(),
     quizzes:       () => loadQuizzesView(),
+    challenges:    () => loadChallengesView(),
     study_reviews: () => loadStudentReviewsView(),
     flashcards: () => loadFlashcardsView(),
     xp_board:      () => loadXpBoardView(),
@@ -5668,7 +5669,7 @@ let allStaffCache = [];
       sc.onerror = () => { sc.remove(); reject(new Error('Could not load the quiz tools — check your connection and retry.')); };
       document.head.appendChild(sc);
     });
-    _qzAssetsPromise = Promise.all(['qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'qz-dupes', 'qz-quiz', 'qz-results', 'qz-study', 'qz-cardimport', 'qz-notebook', 'qz-paths'].map(load))
+    _qzAssetsPromise = Promise.all(['qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'qz-dupes', 'qz-quiz', 'qz-results', 'qz-study', 'qz-cardimport', 'qz-notebook', 'qz-paths', 'qz-challenge'].map(load))
       .catch(err => { _qzAssetsPromise = null; throw err; });
     return _qzAssetsPromise;
   }
@@ -5693,6 +5694,10 @@ let allStaffCache = [];
 
   function loadQuizzesView() {
     _openQuizPage('quizzes', 'nav-quizzes', 'Quizzes', 'gamepad-2', c => window.QZ.quiz.mount(c));
+  }
+
+  function loadChallengesView() {
+    _openQuizPage('challenges', 'nav-challenges', 'Challenges', 'swords', c => window.QZ.challenge.mount(c));
   }
 
   function loadStudentReviewsView() {
@@ -68051,6 +68056,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'lesson_plan',      label: 'My Lesson Plan',     navId: 'nav-lesson-plan' },
     { key: 'question_bank',    label: 'Question Bank',      navId: 'nav-question-bank' },
     { key: 'quizzes',          label: 'Quizzes',            navId: 'nav-quizzes' },
+    { key: 'challenges',       label: 'Challenges',         navId: 'nav-challenges' },
     { key: 'study_reviews',    label: 'Study Material',     navId: 'nav-study-reviews' },
     { key: 'flashcards',       label: 'Flashcards',         navId: 'nav-flashcards' },
     { key: 'xp_board',         label: 'XP & Leaderboard',   navId: 'nav-xp-board' },
@@ -68113,6 +68119,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     lesson_plan:   ['Teacher'],
     question_bank: ['Teacher','Class Teacher','VP','Cord','Principal'],
     quizzes:       ['Teacher','Class Teacher','VP','Cord','Principal'],
+    challenges:    ['Teacher','Class Teacher','VP','Cord','Principal'],
     study_reviews: ['Teacher','Class Teacher','VP','Cord','Principal'],
     flashcards:    ['Teacher','Class Teacher','VP','Cord','Principal'],
     xp_board:      ALL_ROLES,
