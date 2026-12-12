@@ -138,6 +138,7 @@
       const st = normStyle(c.style);
       if (Object.keys(st).length) c.style = st; else delete c.style;
       if (c.hide) c.hide = true; else delete c.hide;
+      const w = Math.round(Number(c.width)); if (Number.isFinite(w) && w >= 30) c.width = Math.min(800, w); else delete c.width;
       if (c.kind === 'total' && c.total && Array.isArray(c.total.items)) {
         c.total.items.forEach(it => { const is = normStyle(it.style); if (Object.keys(is).length) it.style = is; else delete it.style; });
       }
@@ -223,6 +224,12 @@
     }
     const dropCalc = row => { row.calc = {}; row.runs = {}; row.hay = null; };
     const visCols = () => S.cfg.cols.filter(c => !c.hide);
+    // Column widths (pixels). Nothing set = automatic; once any column has a width the
+    // grid uses a fixed layout and the others get a sensible default.
+    const DEFAULT_W = c => (c.kind === 'value' ? 90 : c.kind === 'id' ? 150 : 110);
+    const anyWidth = () => visCols().some(c => c.width);
+    const widthOf = c => c.width || DEFAULT_W(c);
+    const RN_W = 42;
     // The pieces of a combined cell when any piece has its own look, else null.
     const runsOf = (row, col) => { if (col.kind !== 'total') return null; cell(row, col); return row.runs[col.id] || null; };
 
@@ -651,6 +658,7 @@
           w = Math.max(w, ...v.split('\n').map(part => part.length + 2));
         }
         const k = c - (m.serial ? 1 : 0);
+        if (k >= 0 && m.cols[k] && m.cols[k].width) return { wch: Math.max(4, Math.round(m.cols[k].width / 7)) };   // a width set on the column wins (about 7 px per character)
         return { wch: Math.min(60, Math.round(w * (k >= 0 ? colSize[k] : 11) / 11)) };
       });
       ws['!rows'] = plain.map((row, r) => ({ hpt: r >= first ? Math.max(1, ...row.map(v => String(v ?? '').split('\n').length)) * Math.max(15, sizes[r] * 1.35) : r === headRow ? 22 : Math.max(20, sizes[r] * 1.5) }));
@@ -692,7 +700,7 @@
         <table>
           <thead>
             ${m.repeat.map(l => `<tr class="rep"><td colspan="${width}">${line(l)}</td></tr>`).join('')}
-            <tr class="cols">${m.serial ? '<th class="c">SL</th>' : ''}${m.cols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr>
+            <tr class="cols">${m.serial ? '<th class="c">SL</th>' : ''}${m.cols.map(c => `<th${c.width ? ` style="width:${c.width}px"` : ''}>${esc(c.label)}</th>`).join('')}</tr>
           </thead>
           <tbody>${m.rows.map(r => `<tr>${m.serial ? `<td class="c">${r.serial}</td>` : ''}${r.cells.map((c, i) => `<td class="${numericCol[i] ? 'c' : ''}"${styleAttr(m.cols[i].style)}>${c.runs ? runsHtml(c.runs) : esc(c.text).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody>
         </table>`;
@@ -720,7 +728,7 @@
 
     function colHeading(c) {
       const sort = S.cfg.sort.find(s => s.col === c.id);
-      return `<th class="${kindClass(c)}" data-sortcol="${c.id}" title="Click to sort">${esc(c.label)}${sort ? `<span class="ms-sortmark">${sort.dir === 'desc' ? '▼' : '▲'}</span>` : ''}${c.kind === 'value' && c.max !== null ? `<small>/${esc(c.max)}</small>` : ''}</th>`;
+      return `<th class="${kindClass(c)}" data-sortcol="${c.id}" title="Click to sort · drag the right edge to resize">${esc(c.label)}${sort ? `<span class="ms-sortmark">${sort.dir === 'desc' ? '▼' : '▲'}</span>` : ''}${c.kind === 'value' && c.max !== null ? `<small>/${esc(c.max)}</small>` : ''}<span class="ms-rz" data-rz="${c.id}" title="Drag to resize"></span></th>`;
     }
 
     function inputFor(row, c, extra) {
@@ -751,7 +759,10 @@
           return `<div class="ms-card"><div class="ms-card-head"><b>${start + i + 1}</b><div>${ids}</div>${env.history ? `<button type="button" class="ms-hbtn" data-hist="${row.id}">History</button>` : ''}</div>${vals ? `<div class="ms-cvals">${vals}</div>` : ''}${calcs ? `<div class="ms-ccalcs">${calcs}</div>` : ''}</div>`;
         }).join('') || '<p class="ms-empty">No rows match.</p>'}</div>`;
       }
-      return `<div class="ms-wrap"${styleAttr(S.cfg.style)}><table class="ms-grid"><thead><tr><th class="ms-corner"></th>${cols.map(colHeading).join('')}</tr></thead>
+      const fixed = anyWidth();
+      const colgroup = fixed ? `<colgroup><col style="width:${RN_W}px">${cols.map(c => `<col style="width:${widthOf(c)}px">`).join('')}</colgroup>` : '';
+      const tableW = fixed ? ` style="table-layout:fixed;min-width:0;width:${RN_W + cols.reduce((n, c) => n + widthOf(c), 0)}px"` : '';
+      return `<div class="ms-wrap"${styleAttr(S.cfg.style)}><table class="ms-grid${fixed ? ' ms-fx' : ''}"${tableW}>${colgroup}<thead><tr><th class="ms-corner"></th>${cols.map(colHeading).join('')}</tr></thead>
         <tbody>${slice.map((row, i) => `<tr data-row="${row.id}"><th class="ms-rn"${env.history ? ` data-hist="${row.id}" title="Who entered what, and when"` : ''}>${start + i + 1}</th>${cols.map(c => {
           if (c.kind === 'value') return `<td class="ms-e ${c.type === 'number' ? 'num' : ''}">${inputFor(row, c)}</td>`;
           if (c.kind === 'id') return `<td class="${kindClass(c)}"${styleAttr(c.style)}>${esc(idVal(row, c.key))}</td>`;
@@ -860,6 +871,7 @@
           <input data-label="${c.id}" value="${esc(c.label)}" aria-label="Column name">
           <span class="ms-mv"><button type="button" data-colmove="${i}:-1" ${i === 0 ? 'disabled' : ''} title="Move left">↑</button><button type="button" data-colmove="${i}:1" ${i === cols.length - 1 ? 'disabled' : ''} title="Move right">↓</button>
           ${c.kind === 'total' || c.kind === 'rank' ? `<button type="button" data-coledit="${c.id}" class="${S.editing === c.id ? 'on' : ''}">Set up</button>` : ''}
+          ${S.mobile ? '' : `<input type="number" class="ms-w" data-colw="${c.id}" min="30" max="800" step="5" value="${c.width || ''}" placeholder="auto" title="Column width in pixels. Empty = automatic. You can also drag the right edge of the column heading." aria-label="Column width in pixels">`}
           <button type="button" data-colfmt="${c.id}" class="${S.fmt === 'col:' + c.id ? 'on' : ''}" title="Font, size, bold, italic, underline and colour for this column">Format</button>
           <button type="button" data-colhide="${c.id}" class="${c.hide ? 'on' : ''}" title="Hide from the sheet and the exports; the column can still be used inside a combined column, sort, filter and search">${c.hide ? 'Show' : 'Hide'}</button>
           <button type="button" data-colremove="${c.id}" title="Remove" class="x">×</button></span>
@@ -870,6 +882,7 @@
         ${env.options.length > 1 ? '' : `<p class="ms-h">Marks come from</p><div class="ms-chks">${optionList()}</div>`}
         <p class="ms-h">Columns, left to right</p>
         <div class="ms-clist">${cols.map(row).join('') || '<p class="ms-hint">No columns yet.</p>'}</div>
+        ${cols.length && !S.mobile ? `<p class="ms-hint">Width: type pixels in the box on each column (empty = automatic) or drag the right edge of a column heading in the sheet. <button type="button" data-colwreset ${cols.some(x => x.width) ? '' : 'disabled'}>Reset all widths</button></p>` : ''}
         <div class="ms-adds">
           <select data-addid><option value="">+ Identification column…</option>${idOptions(used)}</select>
           ${missing.length ? `<select data-addvalue><option value="">+ Marks column…</option>${missing.map(({ o, f }, k) => `<option value="${k}">${esc(f.label || f.key)}${S.cfg.opts.length > 1 ? ' · ' + esc(o.label) : ''}</option>`).join('')}</select>` : ''}
@@ -990,24 +1003,30 @@
         <p class="ms-hint">Repeated lines are printed at the top of every page of the PDF and Excel sheet. Lines that are not repeated appear once, above them, on the first page. You can write {circular}, {date}, {rows} and {title} in a line. {filters} prints the filters that are on (Class: Six · Status: Pending), and {filter:Class} prints just the chosen values of one filter, so a sheet filtered to one class can carry its name in the header.</p></div>`;
     }
 
-    function savedPanel() {
+    // The layout picker sits at the very top of the sheet (above the search and tabs):
+    // choosing a layout opens it straight away, and the last layout opened is loaded
+    // again the next time the sheet is opened.
+    function layoutBarHtml() {
       const open = S.layouts.find(l => l.id === S.openId);
-      return `<div class="ms-panel"><div class="ms-adds">
-        <select data-layouts><option value="">Saved layouts…</option>${S.layouts.map(l => `<option value="${esc(l.id)}" ${S.layoutId === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
-        <button type="button" data-layoutload ${S.layoutId ? '' : 'disabled'}>Open</button>
+      return `<span class="ms-h">Layout</span>
+        <select data-layouts aria-label="Saved layouts"><option value="">${S.layouts.length ? 'No layout (working copy)' : 'No saved layouts yet'}</option>${S.layouts.map(l => `<option value="${esc(l.id)}" ${S.openId === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
         <button type="button" data-layoutsave>Save as…</button>
-        <button type="button" data-layoutupdate ${S.layoutId ? '' : 'disabled'}>Save changes</button>
-        <button type="button" data-layoutdelete ${S.layoutId ? '' : 'disabled'} class="x">Delete</button></div>
-        ${open ? `<label class="ms-chk"><input type="checkbox" data-layoutauto ${open.auto ? 'checked' : ''}> Auto-save every change to “${esc(open.name)}”</label> <span class="ms-status" data-autonote></span>` : '<p class="ms-hint">Open or save a layout to switch on auto-save for it.</p>'}
-        <p class="ms-hint">A saved layout keeps the columns, totals, rank, sorting, filters (including the quick filters) and page lines, and is shared with the other admins of this circular. With Auto-save ticked, changes are written to the layout as you make them (the search words are not kept).</p></div>`;
+        <button type="button" data-layoutupdate ${open ? '' : 'disabled'}>Save changes</button>
+        <button type="button" data-layoutdelete ${open ? '' : 'disabled'} class="x">Delete</button>
+        ${open ? `<label class="ms-chk"><input type="checkbox" data-layoutauto ${open.auto ? 'checked' : ''}> Auto-save every change</label> <span class="ms-status" data-autonote></span>` : ''}`;
+    }
+    function drawLayoutBar() {
+      const el = $('[data-layoutbar]');
+      if (el) el.innerHTML = layoutBarHtml();
     }
 
     function panelHtml() {
-      return { columns: columnsPanel, sort: sortPanel, filter: filterPanel, lines: linesPanel, saved: savedPanel }[S.panel]?.() || '';
+      return { columns: columnsPanel, sort: sortPanel, filter: filterPanel, lines: linesPanel }[S.panel]?.() || '';
     }
     function drawPanel() {
       const p = $('[data-panel]');
       if (p) p.innerHTML = panelHtml();
+      drawLayoutBar();
       host.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === S.panel));
     }
 
@@ -1020,6 +1039,7 @@
 
     function drawAll() {
       host.innerHTML = `<div class="ms">
+        <div class="ms-layoutbar" data-layoutbar title="A saved layout keeps the columns, totals, rank, sorting, filters (including the quick filters) and page lines, and is shared with the other admins of this circular. With Auto-save ticked, every change is written to the layout."></div>
         <div class="ms-bar">
           <input type="search" data-search value="${esc(S.cfg.search)}" placeholder="Search the sheet…" aria-label="Search" title='Every word must appear in the row. Put words in "quotes" to find them together in one cell.'>
           <div class="ms-tabs">
@@ -1028,7 +1048,6 @@
             <button type="button" data-tab="filter">Filter <span class="ms-n" data-filtercount></span></button>
             <button type="button" data-addrank>Add rank</button>
             <button type="button" data-tab="lines">Header &amp; text</button>
-            <button type="button" data-tab="saved">Layouts</button>
             <button type="button" data-refresh title="Load the latest marks">↻</button>
           </div>
           <div class="ms-exp"><span class="ms-count" data-count></span><span class="ms-status" data-status></span>
@@ -1104,6 +1123,7 @@
     const move = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
 
     host.addEventListener('click', async e => {
+      if (e.target.closest('.ms-rz')) return;   // finishing a resize drag is not a click on the heading
       const t = e.target.closest('button, th[data-sortcol], th[data-hist]');
       if (!t || !host.contains(t)) return;
       const d = t.dataset;
@@ -1127,6 +1147,7 @@
       if (d.addtotal !== undefined) { addTotal(); return; }
       if (d.addcombined !== undefined) { addCombined(); return; }
       if (d.colfmt) { S.fmt = S.fmt === 'col:' + d.colfmt ? '' : 'col:' + d.colfmt; drawPanel(); return; }
+      if (d.colwreset !== undefined) { S.cfg.cols.forEach(x => { delete x.width; }); changed({ panel: true, rows: false }); return; }
       if (d.colhide) { const c = colById(d.colhide); if (c) { c.hide = !c.hide; changed({ panel: true }); } return; }
       if (d.itemfmt !== undefined) { S.fmt = S.fmt === 'item:' + S.editing + ':' + d.itemfmt ? '' : 'item:' + S.editing + ':' + d.itemfmt; drawPanel(); return; }
       if (d.linefmt !== undefined) { S.fmt = S.fmt === 'line:' + d.linefmt ? '' : 'line:' + d.linefmt; drawPanel(); return; }
@@ -1165,7 +1186,6 @@
       if (d.lmove !== undefined) { const [i, dir] = d.lmove.split(':').map(Number); move(S.cfg.lines, i, dir); changed({ panel: true, rows: false }); return; }
       if (d.lremove !== undefined) { S.cfg.lines.splice(num(d.lremove), 1); changed({ panel: true, rows: false }); return; }
       // layouts
-      if (d.layoutload !== undefined) { const l = S.layouts.find(x => x.id === S.layoutId); if (l) { S.cfg = mend(JSON.parse(JSON.stringify(l.cfg)), env); S.openId = l.id; S.page = 0; S.editing = null; drawAll(); changed({ panel: true }); } return; }
       if (d.layoutsave !== undefined) { await saveLayout(true); return; }
       if (d.layoutupdate !== undefined) { await saveLayout(false); return; }
       if (d.layoutdelete !== undefined) { await deleteLayout(); return; }
@@ -1208,7 +1228,11 @@
       if (d.lrepeat !== undefined) { S.cfg.lines[num(d.lrepeat)].repeat = t.checked; changed({ rows: false }); return; }
       if (d.paper !== undefined) { S.cfg.paper = t.value; remember(); return; }
       if (d.orient !== undefined) { S.cfg.orient = t.value; remember(); return; }
-      if (d.layouts !== undefined) { S.layoutId = t.value; drawPanel(); return; }
+      if (d.layouts !== undefined) {
+        const l = S.layouts.find(x => x.id === t.value);
+        if (l) { openLayout(l); } else { S.layoutId = ''; S.openId = ''; rememberLast(); drawLayoutBar(); }
+        return;
+      }
     });
 
     let typing = null;
@@ -1218,6 +1242,15 @@
       if (d.search !== undefined) { S.cfg.search = t.value; clearTimeout(typing); typing = setTimeout(() => { S.page = 0; recompute(); drawGrid(); remember(); }, 160); return; }
       const live = fn => { fn(); clearTimeout(typing); typing = setTimeout(() => { remember(); S.rows.forEach(dropCalc); recompute(); drawGrid(); }, 200); };
       if (d.label) { const c = colById(d.label); if (c) { c.label = t.value; remember(); drawGrid(); } return; }
+      if (d.colw) {
+        const c = colById(d.colw);
+        if (c) {
+          const n = Math.round(Number(t.value));
+          if (t.value !== '' && Number.isFinite(n) && n >= 30) c.width = Math.min(800, n); else delete c.width;
+          clearTimeout(typing); typing = setTimeout(() => { remember(); drawGrid(); }, 250);
+        }
+        return;
+      }
       if (d.qin !== undefined) { live(() => { setQuick(d.qin, t.value); S.page = 0; }); return; }
       if (d.fval !== undefined) { live(() => { S.cfg.filters[num(d.fval)].val = t.value; }); return; }
       if (d.itemtext !== undefined) { live(() => { colById(S.editing).total.items[num(d.itemtext)].text = t.value; }); return; }
@@ -1225,6 +1258,34 @@
       if (d.sep !== undefined) { live(() => { colById(S.editing).total.sep = t.value === '' ? ' ' : t.value; }); return; }
       if (d.title !== undefined) { S.cfg.title = t.value; remember(); return; }
       if (d.ltext !== undefined) { S.cfg.lines[num(d.ltext)].text = t.value; clearTimeout(typing); typing = setTimeout(() => { remember(); drawGrid(); }, 200); return; }
+    });
+
+    // Drag the right edge of a column heading to resize it (desktop; phones show cards).
+    host.addEventListener('pointerdown', e => {
+      const h = e.target.closest && e.target.closest('.ms-rz');
+      if (!h || !host.contains(h)) return;
+      const col = colById(h.dataset.rz);
+      if (!col) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!anyWidth()) {   // first resize: pin every column at its current width so the others do not jump
+        host.querySelectorAll('th[data-sortcol]').forEach(th => { const c = colById(th.dataset.sortcol); if (c) c.width = Math.max(30, Math.min(800, Math.round(th.getBoundingClientRect().width))); });
+        drawGrid();
+      }
+      const startX = e.clientX, startW = widthOf(col);
+      const live = w => {
+        col.width = w;
+        const cols = visCols(), table = host.querySelector('table.ms-grid');
+        if (!table) return;
+        const cg = table.querySelectorAll('colgroup col');
+        const at = cols.indexOf(col);
+        if (cg[at + 1]) cg[at + 1].style.width = w + 'px';
+        table.style.width = (RN_W + cols.reduce((n, x) => n + widthOf(x), 0)) + 'px';
+        host.querySelectorAll('input.ms-w[data-colw="' + col.id + '"]').forEach(i => { i.value = w; });
+      };
+      const move = ev => live(Math.max(30, Math.min(800, Math.round(startW + ev.clientX - startX))));
+      const up = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); remember(); if (S.panel === 'columns') drawPanel(); };
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
     });
 
     // Moving between cells like a spreadsheet.
@@ -1356,6 +1417,16 @@
       if (btn) btn.disabled = false;
     }
 
+    // Remember which layout is open on this device, so it loads again next time.
+    const rememberLast = () => { try { if (bridge.rememberOpen) bridge.rememberOpen(S.openId || ''); } catch (_) {} };
+    function openLayout(l) {
+      S.cfg = mend(JSON.parse(JSON.stringify(l.cfg)), env);
+      S.openId = S.layoutId = l.id;
+      S.page = 0; S.editing = null;
+      rememberLast();
+      drawAll();
+      changed({ panel: true });
+    }
     const layoutCfg = () => JSON.parse(JSON.stringify({ ...S.cfg, search: '', page: undefined }));
 
     // A layout with "Auto-save" ticked keeps itself up to date: every change to
@@ -1400,7 +1471,8 @@
         S.layoutId = layout.id;
       }
       if (!layout) return;
-      S.openId = layout.id;
+      S.openId = S.layoutId = layout.id;
+      rememberLast();
       layout.cfg = layoutCfg();
       layout.updated = new Date().toISOString();
       try { await persistLayouts(); bridge.toast('Layout saved', 'success'); } catch (e) { bridge.toast(e.message || 'Could not save the layout', 'error'); }
@@ -1413,6 +1485,7 @@
       if (S.openId === S.layouts[at].id) S.openId = '';
       S.layouts.splice(at, 1);
       S.layoutId = '';
+      rememberLast();
       try { await persistLayouts(); bridge.toast('Layout deleted', 'success'); } catch (e) { bridge.toast(e.message || 'Could not delete', 'error'); }
       drawPanel();
     }
@@ -1420,12 +1493,18 @@
     // ── Start ──
 
     const wide = window.matchMedia ? window.matchMedia('(max-width: 767px)') : { matches: false, addEventListener() {} };
-    const onSize = () => { const m = !!wide.matches; if (m !== S.mobile) { S.mobile = m; drawGrid(); } };
+    const onSize = () => { const m = !!wide.matches; if (m !== S.mobile) { S.mobile = m; drawGrid(); if (S.panel === 'columns') drawPanel(); } };
     S.mobile = !!wide.matches;
     if (wide.addEventListener) wide.addEventListener('change', onSize);
 
+    // Start on the layout that was open last time (or, with none remembered on this
+    // device, the newest saved layout); otherwise the remembered working copy.
     const saved = bridge.recall();
-    if (saved) S.cfg = mend(saved, env);
+    let lastId = '';
+    try { lastId = (bridge.recallOpen && bridge.recallOpen()) || ''; } catch (_) {}
+    const startLayout = S.layouts.find(l => l.id === lastId) || (!saved && S.layouts.length ? S.layouts[S.layouts.length - 1] : null);
+    if (startLayout) { S.cfg = mend(JSON.parse(JSON.stringify(startLayout.cfg)), env); S.openId = S.layoutId = startLayout.id; }
+    else if (saved) S.cfg = mend(saved, env);
     buildRows();
     recompute();
     drawAll();
@@ -1443,6 +1522,8 @@
   .ms { --ms-line:#cbd5e1; --ms-head:#f1f5f9; --ms-ink:#0f172a; --ms-mute:#64748b; --ms-green:#217346; --ms-bad:#dc2626; font:13px/1.35 -apple-system,Segoe UI,Roboto,Arial,sans-serif; color:var(--ms-ink); }
   .ms * { box-sizing:border-box; }
   .ms button, .ms select, .ms input { font:inherit; color:inherit; }
+  .ms-layoutbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; padding:6px 8px; background:#f8fafc; border:1px solid var(--ms-line); border-radius:10px; }
+  .ms-layoutbar > select { flex:1 1 160px; min-width:130px; max-width:320px; padding:6px 8px; border:1px solid var(--ms-line); border-radius:8px; background:#fff; }
   .ms-bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
   .ms-bar > input[type=search] { flex:1 1 180px; min-width:140px; max-width:280px; padding:7px 10px; border:1px solid var(--ms-line); border-radius:8px; background:#fff; }
   .ms-tabs { display:flex; flex-wrap:wrap; gap:6px; }
@@ -1522,6 +1603,12 @@
   .ms-grid thead th.ms-k-total, .ms-grid thead th.ms-k-rank { background:#e2e8f0; }
   .ms-grid thead th.ms-k-value { background:#dcfce7; }
   .ms-grid td.ms-e { padding:0; min-width:78px; }
+  .ms-grid.ms-fx td.ms-e { min-width:0; }
+  .ms-grid.ms-fx thead th { overflow:hidden; text-overflow:ellipsis; }
+  .ms-grid.ms-fx td { overflow:hidden; text-overflow:ellipsis; overflow-wrap:anywhere; }
+  .ms-rz { position:absolute; top:0; right:0; width:7px; height:100%; cursor:col-resize; touch-action:none; }
+  .ms-rz:hover { background:rgba(33,115,70,.35); }
+  .ms-crow input.ms-w { width:74px; }
   .ms-grid tbody tr:hover td { background-color:#f8fafc; }
   .ms-fmt { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
   .ms-fmt select { max-width:190px; } .ms-fmt input[type=number] { width:96px; }

@@ -65840,6 +65840,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       },
       remember(cfg) { try { localStorage.setItem(storeKey, JSON.stringify(cfg)); } catch (e) {} },
       recall() { try { return JSON.parse(localStorage.getItem(storeKey) || 'null'); } catch (e) { return null; } },
+      // the layout that was open last, per device
+      rememberOpen(id) { try { if (id) localStorage.setItem(storeKey + ':open', id); else localStorage.removeItem(storeKey + ':open'); } catch (e) {} },
+      recallOpen() { try { return localStorage.getItem(storeKey + ':open') || ''; } catch (e) { return ''; } },
       circularName() {
         const c = _admCandCirculars.find(x => x.id === cid);
         return (c && c.name) || ((_admCandMyAccess.circulars || {})[cid] || {}).name || '';
