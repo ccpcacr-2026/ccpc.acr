@@ -2227,6 +2227,14 @@ let allStaffCache = [];
     // Form submission
     form.onsubmit = (e) => {
       e.preventDefault();
+      // The sections below (family, siblings, children, languages, travel, education...)
+      // load in the background after the form opens. Saving before they have loaded
+      // would replace the saved rows with the empty form, so wait for them.
+      if (!window._profSectionsReady) {
+        showToast('Your saved details are still loading — please wait a few seconds and press Save again.', 'error');
+        if (!window._profSectionsLoading) _profLoadSections(data.teacher_id, 0);
+        return;
+      }
       showLoading(true);
       const fd = new FormData(form);
       const payload = {};
@@ -2260,12 +2268,27 @@ let allStaffCache = [];
 
     // Background: load all child tables in one query after the profile form is visible
     const _tid = data.teacher_id;
-    if (_tid) {
-      google.script.run
-        .withSuccessHandler(d => { if (d) _fillProfileSections(d); })
-        .withFailureHandler(() => {})
-        .getMyProfileSections(_tid);
-    }
+    window._profSectionsReady = false;
+    window._profSectionsLoading = false;
+    if (_tid) _profLoadSections(_tid, 0);
+  }
+  // Loads the child tables for the profile form, retrying a few times. Until it succeeds
+  // the form refuses to save (see form.onsubmit) so nothing saved can be overwritten.
+  function _profLoadSections(tid, attempt) {
+    window._profSectionsLoading = true;
+    google.script.run
+      .withSuccessHandler(d => {
+        window._profSectionsLoading = false;
+        if (!d || d.error) { _profSectionsFailed(tid, attempt); return; }
+        _fillProfileSections(d);
+        window._profSectionsReady = true;
+      })
+      .withFailureHandler(() => { window._profSectionsLoading = false; _profSectionsFailed(tid, attempt); })
+      .getMyProfileSections(tid);
+  }
+  function _profSectionsFailed(tid, attempt) {
+    if (attempt < 3) { setTimeout(() => _profLoadSections(tid, attempt + 1), 1500 * (attempt + 1)); return; }
+    showToast('Could not load your saved profile details. Saving is disabled so nothing is lost — refresh the page and try again.', 'error');
   }
 
   // --- Profile Tab Switcher ---

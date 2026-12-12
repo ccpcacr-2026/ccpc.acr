@@ -1526,7 +1526,10 @@ const handlers = {
       'children_info(*)', 'education_records(*)'
     ].join(',');
     const res = await supabaseRequest(`users_profile?select=${sel}&teacher_id=eq.${teacherId}`);
-    return (Array.isArray(res) && res.length > 0) ? res[0] : {};
+    // A failed query must not look like "no saved details": the form would then save
+    // empty sections over the real ones. Report it so the client keeps saving locked.
+    if (!Array.isArray(res)) return { error: (res && (res.error || res.details)) ? String(res.error || res.details) : 'Could not load profile sections' };
+    return res.length > 0 ? res[0] : {};
   },
 
   // ── COLLEAGUE PROFILE VIEWER (Users Directory card click) ───────────────────
