@@ -784,6 +784,7 @@
     function drawGrid() {
       const g = $('[data-grid]');
       loadWebFonts([...usedFonts()]);
+      const restore = keepScroll();
       if (g) g.innerHTML = linesHtml() + gridHtml();
       host.querySelectorAll('[data-pagers], [data-pagers2]').forEach(p => { p.innerHTML = pagerHtml(); });
       const c = $('[data-count]');
@@ -791,6 +792,7 @@
       const f = $('[data-filtercount]');
       if (f) { const n = S.cfg.filters.length + (S.cfg.scope !== 'all' ? 1 : 0) + quickCount(S.cfg.quick); f.textContent = n ? String(n) : ''; f.classList.toggle('on', !!n); }
       host.querySelectorAll('[data-sortbtn]').forEach(b => b.classList.toggle('on', S.cfg.sort.length > 0));
+      restore();
     }
 
     function patchCalcCells() {
@@ -1023,11 +1025,27 @@
     function panelHtml() {
       return { columns: columnsPanel, sort: sortPanel, filter: filterPanel, lines: linesPanel }[S.panel]?.() || '';
     }
+    // Redrawing the panel or the grid replaces its HTML, which used to send every scroller
+    // back to the top (the page, the quick-filter list, the sheet itself). This notes each
+    // scroll position first and puts it back after the redraw.
+    function keepScroll() {
+      const outer = [];
+      for (let n = host; n; n = n.parentElement) if (n.scrollTop || n.scrollLeft) outer.push([n, n.scrollTop, n.scrollLeft]);
+      const wy = window.scrollY, wx = window.scrollX;
+      const inner = ['.ms-quick', '.ms-panel', '.ms-wrap'].map(sel => { const e = host.querySelector(sel); return e ? [sel, e.scrollTop, e.scrollLeft] : null; }).filter(Boolean);
+      return () => {
+        outer.forEach(([n, t, l]) => { n.scrollTop = t; n.scrollLeft = l; });
+        if (window.scrollY !== wy || window.scrollX !== wx) window.scrollTo(wx, wy);
+        inner.forEach(([sel, t, l]) => { const e = host.querySelector(sel); if (e) { e.scrollTop = t; e.scrollLeft = l; } });
+      };
+    }
     function drawPanel() {
       const p = $('[data-panel]');
+      const restore = keepScroll();
       if (p) p.innerHTML = panelHtml();
       drawLayoutBar();
       host.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === S.panel));
+      restore();
     }
 
     // Which scan options' fields are in the sheet, always in view (not only in Columns).
