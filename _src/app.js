@@ -65354,6 +65354,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _admCandScanShowMode(key) {
     _admCandScanStop();
     _admCandScanMode = key;
+    _admCandOptUnlockedId = null;
     _admCandScanSelectedOption = _admCandScanOptions.find(o => o.key === key) || null;
     _admCandScanTagValue = null;
     document.getElementById('admCandScanOptionCreateBox')?.classList.add('hidden');
@@ -65465,6 +65466,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (res.error) { showToast(res.error, 'error'); return; }
       _diaryCloseSimpleModal();
       showToast('Scan option updated', 'success');
+      _admCandOptUnlockedId = null;
       await _admCandLoadScanOptions();
     } catch (e) { showToast(e.message || 'Failed', 'error'); }
   }
@@ -65480,6 +65482,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // behavior: 'status' needs no extra UI (a scan marks it instantly);
   // 'tag' shows the value-picker + Lock & Start step; 'form' shows the
   // admin's field-management box (Add/Remove Field, admin-only).
+  let _admCandOptUnlockedId = null;
+  function _admCandOptLock(unlock) {
+    const opt = _admCandScanSelectedOption;
+    _admCandOptUnlockedId = unlock && opt ? opt.id : null;
+    _admCandRenderScanOptionPanel();
+  }
   function _admCandRenderScanOptionPanel() {
     const panel = document.getElementById('admCandScanOptionPanel');
     if (!panel) return;
@@ -65487,8 +65495,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const isAdmin = _admCandMyAccess.is_full_admin;
     if (!opt || (opt.behavior === 'status' && !isAdmin)) { panel.classList.add('hidden'); panel.innerHTML = ''; return; }
     panel.classList.remove('hidden');
-    const deleteBtn = isAdmin ? `<button onclick="_admCandScanOptionEditOpen(${opt.id})" class="px-3 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-[10px] font-black uppercase whitespace-nowrap">Edit</button>
-      <button onclick="_admCandScanOptionDelete(${opt.id})" class="px-3 py-1.5 border border-red-200 text-red-500 rounded-lg text-[10px] font-black uppercase whitespace-nowrap">Delete this option</button>` : '';
+    // Edit / delete stay locked until the admin unlocks them for this option.
+    const unlocked = _admCandOptUnlockedId === opt.id;
+    const deleteBtn = !isAdmin ? '' : unlocked
+      ? `<button onclick="_admCandScanOptionEditOpen(${opt.id})" class="px-3 py-1.5 border border-slate-200 text-slate-600 rounded-lg text-[10px] font-black uppercase whitespace-nowrap">Edit</button>
+      <button onclick="_admCandScanOptionDelete(${opt.id})" class="px-3 py-1.5 border border-red-200 text-red-500 rounded-lg text-[10px] font-black uppercase whitespace-nowrap">Delete this option</button>
+      <button onclick="_admCandOptLock(false)" class="px-3 py-1.5 bg-amber-100 border border-amber-300 text-amber-800 rounded-lg text-[10px] font-black uppercase whitespace-nowrap" data-opt-lock>🔓 Lock</button>`
+      : `<button onclick="_admCandOptLock(true)" class="px-3 py-1.5 border border-slate-200 text-slate-500 rounded-lg text-[10px] font-black uppercase whitespace-nowrap" data-opt-lock title="Unlock to edit or delete this option and its fields">🔒 Unlock edit / delete</button>`;
     if (opt.behavior === 'status') {
       panel.innerHTML = `<div class="flex items-center justify-between flex-wrap gap-2"><p class="text-[10px] uppercase text-slate-400 font-bold">${_escHtml(opt.label)} — scans mark it done instantly</p>${deleteBtn}</div>`;
       return;
@@ -65527,7 +65540,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <button onclick="_admCandFormFieldAdd()" class="px-3 py-1.5 bg-blue-600 text-white rounded-lg text-[10px] font-black uppercase">Add Field</button>
       </div>` : ''}
       <div class="flex flex-wrap gap-1.5">
-        ${fields.map(f => `<span class="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 rounded-full text-[10px] font-bold text-slate-700">${_escHtml(f.label)} <span class="text-slate-400 uppercase">${f.input_type === 'text' ? 'Text' : 'Number'}${f.input_type === 'number' && Number.isFinite(f.max_marks) ? ' / ' + f.max_marks : ''}</span> ${isAdmin ? `<button onclick='_admCandFormFieldRemove(${JSON.stringify(f.key)})' class="text-red-500 ml-1">×</button>` : ''}</span>`).join('') || `<span class="text-xs text-slate-400">${isAdmin ? 'No fields yet — add one above.' : 'No fields defined yet.'}</span>`}
+        ${fields.map(f => `<span class="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 rounded-full text-[10px] font-bold text-slate-700">${_escHtml(f.label)} <span class="text-slate-400 uppercase">${f.input_type === 'text' ? 'Text' : 'Number'}${f.input_type === 'number' && Number.isFinite(f.max_marks) ? ' / ' + f.max_marks : ''}</span> ${isAdmin && unlocked ? `<button onclick='_admCandFormFieldRemove(${JSON.stringify(f.key)})' class="text-red-500 ml-1" title="Delete this field">×</button>` : ''}</span>`).join('') || `<span class="text-xs text-slate-400">${isAdmin ? 'No fields yet — add one above.' : 'No fields defined yet.'}</span>`}
       </div>
       <p class="text-[10px] text-slate-400 mt-2">After each scan, ${_admCandBlind(opt) ? 'only the <b>' + _escHtml(_admCandBlind(opt).label) + '</b>' : "the candidate's short info"} and these fields appear for entry — submitting saves them and automatically returns to scanning for the next candidate.</p>
       ${_admCandFixedPanelHtml(opt, fields)}
