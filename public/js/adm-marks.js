@@ -40,7 +40,7 @@
 
   function blankLayout() {
     return {
-      v: 1, title: 'Marks sheet', opts: [], cols: [], sort: [], filters: [], search: '', scope: 'all',
+      v: 1, title: 'Marks sheet', opts: [], cols: [], sort: [], filters: [], search: '', scope: 'all', quick: {},
       lines: [], serial: true, orient: 'landscape', paper: 'A4', pageSize: 50,
     };
   }
@@ -68,8 +68,23 @@
     const ids = new Set(out.cols.map(c => c.id));
     out.sort = (Array.isArray(out.sort) ? out.sort : []).filter(s => s && ids.has(s.col)).slice(0, 3);
     out.filters = (Array.isArray(out.filters) ? out.filters : []).filter(f => f && ids.has(f.col));
+    out.quick = cleanQuick(out.quick);
     return out;
   }
+
+  // The quick filters (the same pills, ranges and boxes as the Applications panel):
+  // {dimKey: [values]} for pills, {key: 'text'} for ranges / min / max / contains.
+  function cleanQuick(q) {
+    const out = {};
+    if (!q || typeof q !== 'object') return out;
+    Object.keys(q).slice(0, 200).forEach(k => {
+      const v = q[k];
+      if (Array.isArray(v)) { const list = [...new Set(v.map(String))].slice(0, 500); if (list.length) out[k] = list; }
+      else if (v !== undefined && v !== null && String(v) !== '') out[k] = String(v).slice(0, 200);
+    });
+    return out;
+  }
+  const quickCount = q => Object.keys(q || {}).reduce((n, k) => n + (Array.isArray(q[k]) ? q[k].length : (q[k] ? 1 : 0)), 0);
 
   function starterLayout(env) {
     const cfg = blankLayout();
@@ -103,7 +118,7 @@
 
   function createSheet(host, bridge, env) {
     const S = {
-      cfg: starterLayout(env), rows: [], base: [], view: [], page: 0, panel: '', saving: 0, layouts: env.layouts || [], layoutId: '',
+      cfg: starterLayout(env), rows: [], base: [], view: [], page: 0, panel: '', saving: 0, layouts: env.layouts || [], layoutId: '', openId: '',
       memoCols: new Map(), mobile: false, errors: new Map(),
     };
     const $ = sel => host.querySelector(sel);
@@ -266,7 +281,9 @@
       const rankIds = new Set(cfg.cols.filter(c => c.kind === 'rank').map(c => c.id));
       const baseFilters = cfg.filters.filter(f => !rankIds.has(f.col));
       const rankFilters = cfg.filters.filter(f => rankIds.has(f.col));
-      S.base = S.rows.filter(row => (cfg.scope === 'with' ? hasValue(row) : cfg.scope === 'missing' ? missesValue(row) : true)
+      const quickPass = env.quickFilter && quickCount(cfg.quick) ? env.quickFilter(cfg.quick) : null;
+      S.base = S.rows.filter(row => (!quickPass || quickPass(row.app))
+        && (cfg.scope === 'with' ? hasValue(row) : cfg.scope === 'missing' ? missesValue(row) : true)
         && baseFilters.every(f => passes(row, f)));
       computeRanks(S.base);
       // Every word must appear somewhere in the row; "words in quotes" must appear together in one cell.
@@ -569,7 +586,7 @@
       const c = $('[data-count]');
       if (c) c.textContent = `${S.view.length} of ${S.rows.length}`;
       const f = $('[data-filtercount]');
-      if (f) { const n = S.cfg.filters.length + (S.cfg.scope !== 'all' ? 1 : 0); f.textContent = n ? String(n) : ''; f.classList.toggle('on', !!n); }
+      if (f) { const n = S.cfg.filters.length + (S.cfg.scope !== 'all' ? 1 : 0) + quickCount(S.cfg.quick); f.textContent = n ? String(n) : ''; f.classList.toggle('on', !!n); }
       host.querySelectorAll('[data-sortbtn]').forEach(b => b.classList.toggle('on', S.cfg.sort.length > 0));
     }
 
@@ -666,6 +683,26 @@
       return [...seen].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     }
 
+    // The Applications panel's filters, for the same candidates: pills for class,
+    // category, version, status, source and every scan option; "scanned between"
+    // dates; and min / max (or contains) for every marks field.
+    function quickSection() {
+      const info = env.dims ? env.dims() : null;
+      if (!info) return '';
+      const q = S.cfg.quick || {};
+      const pill = (k, v, label) => `<button type="button" data-qdim="${esc(k)}" data-qval="${esc(v)}" class="ms-pill ${(q[k] || []).includes(v) ? 'on' : ''}">${esc(label)}</button>`;
+      const dates = (label, from, to) => `<div class="ms-qd"><p class="ms-h">${esc(label)}</p><div class="ms-qrow">
+          <input type="date" data-qin="${esc(from)}" value="${esc(q[from] || '')}" aria-label="${esc(label)} from"><span>to</span>
+          <input type="date" data-qin="${esc(to)}" value="${esc(q[to] || '')}" aria-label="${esc(label)} to"></div></div>`;
+      const dimsHtml = info.dims.map(d => `<div class="ms-qd"><p class="ms-h">${esc(d.label)}</p><div class="ms-pills">${d.values.map(x => pill(d.key, x.v, x.label)).join('')}</div></div>`).join('');
+      const formsHtml = info.forms.map(f => `<div class="ms-qd"><p class="ms-h">${esc(f.label)}</p><div class="ms-qrow">${f.number
+        ? `<input type="number" data-qin="${esc(f.key)}:min" value="${esc(q[f.key + ':min'] || '')}" placeholder="Min" aria-label="${esc(f.label)} minimum"><span>–</span><input type="number" data-qin="${esc(f.key)}:max" value="${esc(q[f.key + ':max'] || '')}" placeholder="Max" aria-label="${esc(f.label)} maximum">`
+        : `<input type="text" data-qin="${esc(f.key)}:contains" value="${esc(q[f.key + ':contains'] || '')}" placeholder="Contains…" aria-label="${esc(f.label)} contains">`}</div></div>`).join('');
+      return `<p class="ms-h">Quick filters <span class="ms-hint">(same as the Applications panel)</span></p>
+        <div class="ms-quick">${dimsHtml}${dates('Scanned between (any option)', 'scanFrom', 'scanTo')}${info.scans.map(x => dates(x.label + ' — scanned between', x.key + ':from', x.key + ':to')).join('')}${formsHtml}</div>
+        ${quickCount(q) ? '<div class="ms-adds"><button type="button" data-qclear>Clear quick filters</button></div>' : ''}`;
+    }
+
     function filterPanel() {
       const f = S.cfg.filters;
       const row = (x, i) => {
@@ -677,7 +714,7 @@
           ${noValue ? '' : `<input data-fval="${i}" value="${esc(x.val ?? '')}" list="ms-dl-${i}" placeholder="value">${list.length ? `<datalist id="ms-dl-${i}">${list.map(v => `<option value="${esc(v)}">`).join('')}</datalist>` : ''}`}
           <button type="button" data-fremove="${i}" class="x">×</button></div>`;
       };
-      return `<div class="ms-panel"><label class="ms-inl">Rows <select data-scope><option value="all" ${S.cfg.scope === 'all' ? 'selected' : ''}>All candidates</option><option value="with" ${S.cfg.scope === 'with' ? 'selected' : ''}>Only those with some marks</option><option value="missing" ${S.cfg.scope === 'missing' ? 'selected' : ''}>Only those missing a mark</option></select></label>
+      return `<div class="ms-panel">${quickSection()}<p class="ms-h">More filters</p><label class="ms-inl">Rows <select data-scope><option value="all" ${S.cfg.scope === 'all' ? 'selected' : ''}>All candidates</option><option value="with" ${S.cfg.scope === 'with' ? 'selected' : ''}>Only those with some marks</option><option value="missing" ${S.cfg.scope === 'missing' ? 'selected' : ''}>Only those missing a mark</option></select></label>
         ${f.map(row).join('')}
         <div class="ms-adds"><button type="button" data-fadd>+ Filter</button>${f.length ? '<button type="button" data-fclear>Clear filters</button>' : ''}</div></div>`;
     }
@@ -699,13 +736,15 @@
     }
 
     function savedPanel() {
+      const open = S.layouts.find(l => l.id === S.openId);
       return `<div class="ms-panel"><div class="ms-adds">
         <select data-layouts><option value="">Saved layouts…</option>${S.layouts.map(l => `<option value="${esc(l.id)}" ${S.layoutId === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
         <button type="button" data-layoutload ${S.layoutId ? '' : 'disabled'}>Open</button>
         <button type="button" data-layoutsave>Save as…</button>
         <button type="button" data-layoutupdate ${S.layoutId ? '' : 'disabled'}>Save changes</button>
         <button type="button" data-layoutdelete ${S.layoutId ? '' : 'disabled'} class="x">Delete</button></div>
-        <p class="ms-hint">A saved layout keeps the columns, totals, rank, sorting, filters and page lines, and is shared with the other admins of this circular.</p></div>`;
+        ${open ? `<label class="ms-chk"><input type="checkbox" data-layoutauto ${open.auto ? 'checked' : ''}> Auto-save every change to “${esc(open.name)}”</label> <span class="ms-status" data-autonote></span>` : '<p class="ms-hint">Open or save a layout to switch on auto-save for it.</p>'}
+        <p class="ms-hint">A saved layout keeps the columns, totals, rank, sorting, filters (including the quick filters) and page lines, and is shared with the other admins of this circular. With Auto-save ticked, changes are written to the layout as you make them (the search words are not kept).</p></div>`;
     }
 
     function panelHtml() {
@@ -756,7 +795,7 @@
     let saveTimer = null;
     const remember = () => {
       clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => { try { bridge.remember(S.cfg); } catch (_) {} }, 400);
+      saveTimer = setTimeout(() => { try { bridge.remember(S.cfg); } catch (_) {} autoSave(); }, 400);
     };
     function changed({ panel = false, rows = true } = {}) {
       remember();
@@ -766,6 +805,10 @@
     }
 
     // ── Events ──
+
+    function setQuick(key, value) {
+      if (value === '' || value === undefined || value === null) delete S.cfg.quick[key]; else S.cfg.quick[key] = String(value);
+    }
 
     const num = v => parseInt(v, 10);
     const move = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
@@ -798,6 +841,16 @@
       if (d.sortremove !== undefined) { S.cfg.sort.splice(num(d.sortremove), 1); changed({ panel: true }); return; }
       if (d.sortclear !== undefined) { S.cfg.sort = []; changed({ panel: true }); return; }
       if (d.resort !== undefined) { changed(); return; }
+      if (d.qdim !== undefined) {
+        const list = (S.cfg.quick[d.qdim] = Array.isArray(S.cfg.quick[d.qdim]) ? S.cfg.quick[d.qdim] : []);
+        const at = list.indexOf(d.qval);
+        if (at >= 0) list.splice(at, 1); else list.push(d.qval);
+        if (!list.length) delete S.cfg.quick[d.qdim];
+        S.page = 0;
+        changed({ panel: true });
+        return;
+      }
+      if (d.qclear !== undefined) { S.cfg.quick = {}; S.page = 0; changed({ panel: true }); return; }
       if (d.fadd !== undefined) { const first = S.cfg.cols[0]; if (first) S.cfg.filters.push({ col: first.id, op: 'contains', val: '' }); changed({ panel: true }); return; }
       if (d.fremove !== undefined) { S.cfg.filters.splice(num(d.fremove), 1); changed({ panel: true }); return; }
       if (d.fclear !== undefined) { S.cfg.filters = []; changed({ panel: true }); return; }
@@ -806,7 +859,7 @@
       if (d.lmove !== undefined) { const [i, dir] = d.lmove.split(':').map(Number); move(S.cfg.lines, i, dir); changed({ panel: true, rows: false }); return; }
       if (d.lremove !== undefined) { S.cfg.lines.splice(num(d.lremove), 1); changed({ panel: true, rows: false }); return; }
       // layouts
-      if (d.layoutload !== undefined) { const l = S.layouts.find(x => x.id === S.layoutId); if (l) { S.cfg = mend(JSON.parse(JSON.stringify(l.cfg)), env); S.page = 0; S.editing = null; drawAll(); changed({ panel: true }); } return; }
+      if (d.layoutload !== undefined) { const l = S.layouts.find(x => x.id === S.layoutId); if (l) { S.cfg = mend(JSON.parse(JSON.stringify(l.cfg)), env); S.openId = l.id; S.page = 0; S.editing = null; drawAll(); changed({ panel: true }); } return; }
       if (d.layoutsave !== undefined) { await saveLayout(true); return; }
       if (d.layoutupdate !== undefined) { await saveLayout(false); return; }
       if (d.layoutdelete !== undefined) { await deleteLayout(); return; }
@@ -833,6 +886,8 @@
       if (d.sortcolsel !== undefined) { S.cfg.sort[num(d.sortcolsel)].col = t.value; changed(); return; }
       if (d.sortdir !== undefined) { S.cfg.sort[num(d.sortdir)].dir = t.value; changed(); return; }
       if (d.scope !== undefined) { S.cfg.scope = t.value; changed(); return; }
+      if (d.qin !== undefined) { setQuick(d.qin, t.value); S.page = 0; changed({ panel: true }); return; }
+      if (d.layoutauto !== undefined) { setAuto(t.checked); return; }
       if (d.fcol !== undefined) { S.cfg.filters[num(d.fcol)].col = t.value; changed({ panel: true }); return; }
       if (d.fop !== undefined) { S.cfg.filters[num(d.fop)].op = t.value; changed({ panel: true }); return; }
       if (d.lkind !== undefined) { S.cfg.lines[num(d.lkind)].kind = t.value; changed({ panel: true, rows: false }); return; }
@@ -850,6 +905,7 @@
       if (d.search !== undefined) { S.cfg.search = t.value; clearTimeout(typing); typing = setTimeout(() => { S.page = 0; recompute(); drawGrid(); remember(); }, 160); return; }
       const live = fn => { fn(); clearTimeout(typing); typing = setTimeout(() => { remember(); S.rows.forEach(dropCalc); recompute(); drawGrid(); }, 200); };
       if (d.label) { const c = colById(d.label); if (c) { c.label = t.value; remember(); drawGrid(); } return; }
+      if (d.qin !== undefined) { live(() => { setQuick(d.qin, t.value); S.page = 0; }); return; }
       if (d.fval !== undefined) { live(() => { S.cfg.filters[num(d.fval)].val = t.value; }); return; }
       if (d.itemtext !== undefined) { live(() => { colById(S.editing).total.items[num(d.itemtext)].text = t.value; }); return; }
       if (d.itemsep !== undefined) { live(() => { colById(S.editing).total.items[num(d.itemsep)].sep = t.value; }); return; }
@@ -987,6 +1043,37 @@
       if (btn) btn.disabled = false;
     }
 
+    const layoutCfg = () => JSON.parse(JSON.stringify({ ...S.cfg, search: '', page: undefined }));
+
+    // A layout with "Auto-save" ticked keeps itself up to date: every change to
+    // the columns, totals, rank, sorting, filters, lines and paper is written to it.
+    let autoChain = Promise.resolve();
+    function autoSave() {
+      const layout = S.layouts.find(l => l.id === S.openId);
+      if (!layout || !layout.auto) return;
+      const cfg = layoutCfg();
+      if (JSON.stringify(cfg) === JSON.stringify(layout.cfg)) return;
+      layout.cfg = cfg;
+      layout.updated = new Date().toISOString();
+      setAutoNote('Saving the layout…');
+      autoChain = autoChain.then(() => persistLayouts()).then(
+        () => setAutoNote('Layout saved automatically'),
+        e => { setAutoNote(''); bridge.toast((e && e.message) || 'Could not auto-save the layout', 'error'); });
+    }
+    function setAutoNote(text) {
+      const el = $('[data-autonote]');
+      if (el) el.textContent = text;
+    }
+    async function setAuto(on) {
+      const layout = S.layouts.find(l => l.id === S.openId);
+      if (!layout) return;
+      layout.auto = !!on;
+      if (on) { layout.cfg = layoutCfg(); layout.updated = new Date().toISOString(); }
+      try { await persistLayouts(); bridge.toast(on ? 'Auto-save is on for this layout' : 'Auto-save is off', 'success'); }
+      catch (e) { layout.auto = !on; bridge.toast((e && e.message) || 'Could not change auto-save', 'error'); }
+      drawPanel();
+    }
+
     async function persistLayouts() {
       await bridge.saveLayouts(S.layouts);
     }
@@ -1000,7 +1087,8 @@
         S.layoutId = layout.id;
       }
       if (!layout) return;
-      layout.cfg = JSON.parse(JSON.stringify({ ...S.cfg, search: '', page: undefined }));
+      S.openId = layout.id;
+      layout.cfg = layoutCfg();
       layout.updated = new Date().toISOString();
       try { await persistLayouts(); bridge.toast('Layout saved', 'success'); } catch (e) { bridge.toast(e.message || 'Could not save the layout', 'error'); }
       drawPanel();
@@ -1009,6 +1097,7 @@
       const at = S.layouts.findIndex(l => l.id === S.layoutId);
       if (at < 0) return;
       if (!(await bridge.confirm(`Delete the layout "${S.layouts[at].name}"?`))) return;
+      if (S.openId === S.layouts[at].id) S.openId = '';
       S.layouts.splice(at, 1);
       S.layoutId = '';
       try { await persistLayouts(); bridge.toast('Layout deleted', 'success'); } catch (e) { bridge.toast(e.message || 'Could not delete', 'error'); }
@@ -1068,6 +1157,14 @@
   .ms-clist { display:flex; flex-direction:column; gap:4px; }
   .ms-opts { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; margin-bottom:8px; padding:6px 10px; background:#f8fafc; border:1px solid var(--ms-line); border-radius:8px; }
   .ms-opts .ms-h { margin:0; }
+  .ms-quick { display:flex; flex-direction:column; gap:8px; max-height:48vh; overflow:auto; padding:8px; margin:4px 0 6px; background:#fff; border:1px solid var(--ms-line); border-radius:8px; }
+  .ms-qd .ms-h { margin:0 0 4px; }
+  .ms-h .ms-hint { text-transform:none; letter-spacing:0; font-weight:600; }
+  .ms-pills { display:flex; flex-wrap:wrap; gap:5px; }
+  .ms-pill { padding:4px 10px; border:1px solid #cbd5e1; border-radius:999px; background:#fff; color:#475569; font-size:10px; font-weight:800; text-transform:uppercase; cursor:pointer; }
+  .ms-pill.on { background:#1e293b; border-color:#1e293b; color:#fff; }
+  .ms-qrow { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .ms-qrow input { padding:5px 8px; border:1px solid #cbd5e1; border-radius:8px; max-width:150px; }
   .ms-crow { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:5px 6px; background:#fff; border:1px solid #e2e8f0; border-radius:8px; }
   .ms-crow > input { flex:1 1 140px; }
   .ms-badge { min-width:88px; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--ms-mute); }
@@ -1171,9 +1268,11 @@
       idColumns: data.idColumns || [],
       layouts: data.layouts || [],
       apps: () => bridge.apps(),
+      dims: bridge.filterDims ? () => bridge.filterDims() : null,
+      quickFilter: bridge.quickFilter ? q => bridge.quickFilter(q) : null,
     };
     return createSheet(box, bridge, env);
   }
 
-  window.ADM_MARKS = { open, _t: { toNum, round, mend, blankLayout, starterLayout } };
+  window.ADM_MARKS = { open, _t: { toNum, round, mend, blankLayout, starterLayout, cleanQuick } };
 })();

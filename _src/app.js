@@ -65641,6 +65641,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           _admAdminFetch('getSettings', {}).catch(() => null),
         ]);
         const saved = (settings && settings.settings) || {};
+        // the filters below read the same scan options the Scan tab keeps
+        _admCandScanOptions = opts.options || [];
         if (Array.isArray(saved.custom_merged_columns)) _admCustomMergedCols = saved.custom_merged_columns;
         if (!_admCandFormFieldDefs.length) await _admCandLoadFormFieldsForMapping().catch(() => {});
         const layouts = saved.marks_sheet_layouts && saved.marks_sheet_layouts[cid];
@@ -65652,6 +65654,26 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       },
       reload: loadApps,
       apps: () => _admAllApps,
+      // The Applications panel's own filters (class / category / version / status /
+      // source / every scan option / scanned-between dates / marks-field min-max),
+      // so the sheet filters exactly the way that panel does.
+      filterDims() {
+        return {
+          dims: _admFilterDims().filter(d => d.values.length).map(d => ({ key: d.key, label: d.label, values: d.values.map(v => ({ v: String(v), label: _admFilterValueLabel(v) })) })),
+          forms: _admFormFieldFilterDims().map(({ optKey, optLabel, field }) => ({ key: `formf:${optKey}:${field.key}`, label: `${optLabel} — ${field.label}`, number: field.input_type === 'number' })),
+          scans: (_admCandScanOptions || []).map(o => ({ key: 'scanOpt:' + o.key, label: o.label })),
+        };
+      },
+      quickFilter(quick) {
+        const st = { class: new Set(), category: new Set(), version: new Set(), status: new Set(), source: new Set(), scanFrom: '', scanTo: '' };
+        Object.keys(quick || {}).forEach(k => {
+          const v = quick[k];
+          if (Array.isArray(v)) st[k] = new Set(v);
+          else if (v) st[k] = String(v);
+        });
+        const active = _admActiveFormFieldDims(st);
+        return a => _admMatchesFilterState(a, st, active);
+      },
       reader: _admMarksReader,
       async save({ id, option, set, clear }) {
         const res = await _admCandFetch('bulkUpdateScanOptionValue', { circular_id: cid, option_key: option, ids: [id], value: set, merge_form_fields: true, clear_fields: clear });
