@@ -517,7 +517,7 @@ let allStaffCache = [];
   function _genericCloseModal(el) {
     if (!el || !el.isConnected) return;
     if (el.id === 'main-sidebar') { closeMobileSidebar(); return; }
-    if (el.id === 'admCandScanCameraOverlay') { _admCandScanStop(); return; }
+    if (el.id === 'scanCamOverlay') { _scanCamClose(true); return; }
     // Just re-hide it (app.html's global .hidden{display:none!important}
     // covers every modal variant, including the ones normally toggled via
     // a "flex" class rather than "hidden") — deliberately never el.remove()
@@ -8969,7 +8969,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
 
   function _qrFabChooseDiary() {
-    if (_diaryQrIsInShell()) _diaryQrScanStart();
+    if (_scanCamAvailable()) _diaryQrScanStart();
     else _diaryQrOpenManualPrompt();
   }
 
@@ -8986,42 +8986,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }, 400);
   }
 
-  // ── Diary-specific native scan consumer (own requestId namespace) ─────────
-  let _diaryQrReqSeq = 0;
-  let _diaryQrPending = null;
-  let _diaryQrListenerBound = false;
-
+  // ── Diary student scan ─────────
   function _diaryQrIsInShell() { try { return window.parent && window.parent !== window; } catch (e) { return false; } }
 
-  function _diaryQrEnsureListener() {
-    if (_diaryQrListenerBound) return;
-    _diaryQrListenerBound = true;
-    window.addEventListener('message', ev => {
-      const data = ev.data;
-      if (!data || typeof data.type !== 'string' || data.requestId !== _diaryQrPending) return;
-      if (data.type === 'ccpc-qrscan-result') {
-        _diaryQrPending = null;
-        _diaryQrHandleScannedValue(String(data.value || '').trim());
-      } else if (data.type === 'ccpc-qrscan-error') {
-        _diaryQrPending = null;
-        const messages = { unavailable: 'Native QR scanner not available — try Manual Entry.', denied: 'Camera permission denied — enable it in system settings.', failed: 'Scan failed — try again.', module_unavailable: 'Couldn’t set up the scanner (needs internet + Google Play Services the first time) — check your connection and try again.' };
-        showToast(messages[data.error] || 'Scan failed', 'error');
-      }
-    });
-  }
-
+  // The camera is the shared in-page barcode / QR scanner: it closes itself after one read.
   function _diaryQrScanStart() {
-    _diaryQrEnsureListener();
-    const requestId = 'diaryqr' + (++_diaryQrReqSeq);
-    _diaryQrPending = requestId;
-    window.parent.postMessage({ type: 'ccpc-qrscan-start', requestId }, '*');
+    _scanCamOpen({ once: true, title: 'Scan the student ID card', onCode: v => _diaryQrHandleScannedValue(v) });
   }
 
-  function _diaryQrScanStop() {
-    if (!_diaryQrPending) return;
-    window.parent.postMessage({ type: 'ccpc-qrscan-stop', requestId: _diaryQrPending }, '*');
-    _diaryQrPending = null;
-  }
+  function _diaryQrScanStop() { _scanCamClose(false); }
 
   function _diaryQrCloseScanner() {
     _diaryQrScanStop();
@@ -54196,15 +54169,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
       <div id="adm-set-scan" class="hidden space-y-4">
         <div class="${box}">
-          <p class="text-xs font-black text-slate-700 uppercase tracking-widest mb-1">Scan an admit card / application QR</p>
-          <p class="text-xs text-slate-400 mb-3">Point the camera at a printed QR code (it encodes the application's tracking or index number) to pull up that applicant and change their status on the spot.</p>
+          <p class="text-xs font-black text-slate-700 uppercase tracking-widest mb-1">Scan an admit card / application barcode or QR</p>
+          <p class="text-xs text-slate-400 mb-3">Point the camera at a printed barcode or QR code (it encodes the application's tracking or index number) to pull up that applicant and change their status on the spot.</p>
           <div class="flex gap-3 items-center mb-3">
             <button id="adm-scan-start-btn" onclick="_admStartScan()" class="px-4 py-2.5 bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-black transition-all">Start camera</button>
             <button id="adm-scan-stop-btn" onclick="_admStopScan()" class="hidden px-4 py-2.5 border border-slate-200 text-slate-600 rounded-xl text-[10px] font-black uppercase tracking-widest">Stop camera</button>
             <span id="adm-scan-note" class="text-xs text-slate-400"></span>
           </div>
-          <video id="adm-scan-video" class="hidden rounded-xl bg-black" playsinline muted style="width:100%;max-width:360px"></video>
-          <canvas id="adm-scan-canvas" class="hidden"></canvas>
+          <div id="adm-scan-box"></div>
         </div>
         <div id="adm-scan-result" class="hidden ${box}"></div>
         <div class="${box}">
@@ -55557,21 +55529,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     } catch (e) { if (note) note.textContent = e.message || 'Failed'; }
   }
 
-  // ── Scan (QR check-in) — jsQR loaded from a CDN only when this tab is used;
-  // camera + decode loop can't be exercised without a real browser+camera,
-  // so this mirrors ccpc-admission's implementation structurally but was only
-  // syntax/build-checked here, not click-tested. ──────────────────────────
-  let _admScanStream = null, _admScanTimer = null, _admScanBusy = false;
+  // ── Scan (admit card / application check-in) — uses the shared camera scanner (_scanCamOpen). ──
+  let _admScanBusy = false;
   let _admScanLog = [];
-  function _admEnsureJsQR() {
-    if (window.jsQR) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-      const s = document.createElement('script');
-      s.src = 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js';
-      s.onload = resolve; s.onerror = () => reject(new Error('Could not load the QR scanner — check your connection.'));
-      document.head.appendChild(s);
-    });
-  }
   // Shared by both camera-scan flows -- a short synthesized beep (Web Audio
   // API, no audio file/asset needed) played the instant a QR is physically
   // decoded, independent of whatever the app then does with that code
@@ -55625,110 +55585,20 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       return await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
     }
   }
-  // Shared by both camera-scan flows -- sizes the decode canvas to the
-  // video's OWN aspect ratio (capped for decode speed) instead of a fixed
-  // 400x300, which squished/distorted every non-4:3 camera feed into that
-  // box and broke the QR's square module grid -- the real cause of a
-  // hazy-looking preview and failed detection on widescreen camera streams.
-  function _admSizeScanCanvas(canvas, video) {
-    const vw = video.videoWidth, vh = video.videoHeight;
-    if (!vw || !vh) return;
-    const maxDim = 640;
-    const scale = Math.min(1, maxDim / Math.max(vw, vh));
-    const w = Math.round(vw * scale), h = Math.round(vh * scale);
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  }
-  // ── Native-overlay QR scan (Android shell only) -- relays through the
-  // shell's own top-level getUserMedia+jsQR overlay (android-shell/index.html
-  // 's ccpc-qrscan-* protocol), the SAME mechanism already proven reliable
-  // for the Candidates/Diary/ID-card scan flows after three rounds of
-  // on-device debugging (see that file's own comment). Added here because
-  // the in-iframe web camera path below -- even after the resolution/canvas
-  // fixes above -- still showed unreliable autofocus/detection on at least
-  // one real device; the shell's own top-level overlay sidesteps both the
-  // cross-origin iframe's camera-permission-policy quirks and whatever was
-  // limiting this iframe's own getUserMedia stream. Falls back to the plain
-  // in-page jsQR path below only when there's no parent shell to relay to
-  // (e.g. testing this tab directly in a desktop browser tab).
-  let _admNativeScanReqSeq = 0;
-  let _admNativeScanPending = null;
-  let _admNativeScanListenerBound = false;
-  let _admScanInputMode = null; // 'native' | 'web' | null
-  function _admIsInShell() { try { return !!(window.parent && window.parent !== window); } catch (e) { return false; } }
-  function _admNativeScanEnsureListener() {
-    if (_admNativeScanListenerBound) return;
-    _admNativeScanListenerBound = true;
-    window.addEventListener('message', ev => {
-      const data = ev.data;
-      if (!data || typeof data.type !== 'string' || data.requestId !== _admNativeScanPending) return;
-      const note = document.getElementById('adm-scan-note');
-      if (data.type === 'ccpc-qrscan-result') {
-        _admNativeScanPending = null;
-        _admScanBusy = true;
-        _admHandleScannedCode(String(data.value || '').trim()).then(() => {
-          if (_admScanInputMode === 'native') _admNativeScanStart();
-        });
-      } else if (data.type === 'ccpc-qrscan-error') {
-        _admNativeScanPending = null;
-        if (data.error === 'cancelled') { _admStopScan(); return; }
-        const messages = { unavailable: 'Camera unavailable on this device.', denied: 'Camera permission denied — enable it in system settings.' };
-        if (note) note.textContent = (messages[data.error] || 'Scan failed') + ' — keep scanning.';
-        if (_admScanInputMode === 'native') _admNativeScanStart();
-      }
-    });
-  }
-  function _admNativeScanStart() {
-    _admNativeScanEnsureListener();
-    _admScanInputMode = 'native';
-    const requestId = 'admscan' + (++_admNativeScanReqSeq);
-    _admNativeScanPending = requestId;
+  // The camera is the shared in-page barcode / QR scanner (_scanCamOpen), shown in the box on this page.
+  async function _admStartScan() {
     document.getElementById('adm-scan-start-btn')?.classList.add('hidden');
     document.getElementById('adm-scan-stop-btn')?.classList.remove('hidden');
-    const note = document.getElementById('adm-scan-note'); if (note) note.textContent = 'Opening camera…';
-    window.parent.postMessage({ type: 'ccpc-qrscan-start', requestId }, '*');
-  }
-  function _admNativeScanStop() {
-    if (_admNativeScanPending) window.parent.postMessage({ type: 'ccpc-qrscan-stop', requestId: _admNativeScanPending }, '*');
-    _admNativeScanPending = null;
-  }
-  async function _admStartScan() {
-    if (_admIsInShell()) { _admNativeScanStart(); return; }
-    _admScanInputMode = 'web';
-    const note = document.getElementById('adm-scan-note');
-    if (note) note.textContent = 'Loading scanner…';
-    try { await _admEnsureJsQR(); } catch (e) { if (note) note.textContent = e.message; return; }
-    try {
-      _admScanStream = await _admOpenScanCamera();
-    } catch (e) {
-      _admShowCameraPermissionError(note, e, '_admStartScan');
+    if (!_scanCamAvailable(true)) {
+      _admStopScan();
+      const note = document.getElementById('adm-scan-note');
+      if (note) note.textContent = 'This browser cannot open a camera.';
       return;
     }
-    const video = document.getElementById('adm-scan-video');
-    video.srcObject = _admScanStream;
-    video.classList.remove('hidden');
-    await video.play();
-    document.getElementById('adm-scan-start-btn').classList.add('hidden');
-    document.getElementById('adm-scan-stop-btn').classList.remove('hidden');
-    if (note) note.textContent = 'Point the camera at a QR code…';
-    const canvas = document.getElementById('adm-scan-canvas');
-    _admSizeScanCanvas(canvas, video);
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    _admScanTimer = setInterval(() => {
-      if (_admScanBusy || !video.videoWidth) return;
-      _admSizeScanCanvas(canvas, video);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const code = window.jsQR(img.data, img.width, img.height);
-      if (code && code.data) { _admScanBusy = true; _admHandleScannedCode(code.data.trim()); }
-    }, 150);
+    await _scanCamOpen({ host: document.getElementById('adm-scan-box'), noteId: 'adm-scan-note', onCode: code => _admHandleScannedCode(code) });
   }
   function _admStopScan() {
-    _admNativeScanStop();
-    _admScanInputMode = null;
-    if (_admScanTimer) { clearInterval(_admScanTimer); _admScanTimer = null; }
-    if (_admScanStream) { _admScanStream.getTracks().forEach(t => t.stop()); _admScanStream = null; }
-    const video = document.getElementById('adm-scan-video');
-    if (video) { video.pause(); video.srcObject = null; video.classList.add('hidden'); }
+    _scanCamClose(false);
     document.getElementById('adm-scan-start-btn')?.classList.remove('hidden');
     document.getElementById('adm-scan-stop-btn')?.classList.add('hidden');
     const note = document.getElementById('adm-scan-note'); if (note) note.textContent = '';
@@ -55872,7 +55742,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _admCandSessions = [], _admCandActiveSessionId = null;
   let _admCandEditingRoomId = null;
   let _admCandRoomExcelHeaders = [], _admCandRoomExcelRows = [];
-  let _admCandScanStream = null, _admCandScanTimer = null, _admCandScanBusy = false;
+  let _admCandScanStream = null, _admCandScanBusy = false;
   // Part 10: fully dynamic Scan Options -- _admCandScanMode now holds the
   // selected option's plain `key` (no more fixed 'submission'/'attendance'/
   // 'tags'/'marks' strings); _admCandScanSelectedOption is that option's
@@ -56790,14 +56660,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <button type="button" onclick="_admCandScanChangeScope()" class="text-[10px] font-black uppercase text-slate-400 hover:text-slate-600 shrink-0">Change Scope</button>
           </div>
           <div id="admCandScanChooser" class="flex flex-col sm:flex-row gap-2 mb-3">
-            <button id="admCandScanCameraBtn" onclick="_admCandScanChooseInput('camera')" class="flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-3 sm:py-2.5 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest"><i data-lucide="camera" class="h-3.5 w-3.5"></i> Open Camera</button>
-            <button id="admCandScanBarcodeBtn" onclick="_admCandScanChooseInput('barcode')" class="hidden flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-3 sm:py-2.5 bg-indigo-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest"><i data-lucide="scan-line" class="h-3.5 w-3.5"></i> Scan Barcode</button>
+            <button id="admCandScanBarcodeBtn" onclick="_admCandScanChooseInput('barcode')" class="hidden flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-3 sm:py-2.5 bg-indigo-600 text-white rounded-xl text-[10px] font-black uppercase tracking-widest"><i data-lucide="scan-line" class="h-3.5 w-3.5"></i> Scan Barcode / QR</button>
             <button onclick="_admCandScanChooseInput('manual')" class="flex items-center justify-center gap-1.5 w-full sm:w-auto px-4 py-3 sm:py-2.5 border border-slate-200 text-slate-600 rounded-xl text-[10px] font-black uppercase tracking-widest"><i data-lucide="keyboard" class="h-3.5 w-3.5"></i> Manual</button>
-          </div>
-          <div id="admCandScanCameraOverlay" class="hidden" style="position:fixed;top:0;right:0;bottom:0;left:0;width:100%;height:100%;z-index:9000;background:#000;">
-            <video id="admCandScanVideo" class="hidden" style="width:100%;height:100%;object-fit:cover;" muted playsinline></video>
-            <canvas id="admCandScanCanvas" class="hidden"></canvas>
-            <button onclick="_admCandScanStop()" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 16px);left:16px;" class="flex items-center gap-1.5 px-3 py-2 bg-black/55 text-white rounded-lg text-[10px] font-black uppercase backdrop-blur-sm"><i data-lucide="x" class="h-3.5 w-3.5"></i> Close</button>
           </div>
           <div id="admCandScanBarcodeBox" class="hidden mb-3">
             <button type="button" onclick="_admCandScanStop()" class="flex items-center gap-1.5 px-3 py-2 mb-2 border border-slate-200 text-slate-600 rounded-lg text-[10px] font-black uppercase"><i data-lucide="arrow-left" class="h-3.5 w-3.5"></i> Stop camera</button>
@@ -56896,30 +56760,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // three are referenced purely by id everywhere (JS and CSS), never by
     // DOM position, and this runs once per _admCandRenderSections() call
     // (circular switches don't re-render this skeleton).
-    ['admCandScanCameraOverlay', 'admCandScanNote', 'admCandScanResult'].forEach(id => {
+    ['admCandScanNote', 'admCandScanResult'].forEach(id => {
       const el = document.getElementById(id);
       if (el && el.parentElement !== document.body) document.body.appendChild(el);
     });
-    // The web <video>+jsQR camera path above has been unreliable on-device
-    // (full-screen rendering bugs that persisted across several WebView
-    // workarounds). Inside the Android shell, offer a genuine native scan
-    // instead (_admCandNativeScanStart, via the shell's postMessage relay --
-    // same shape as the NFC relay); the old 'camera' mode/code stays intact,
-    // just unused, rather than ripped out. A plain desktop/laptop browser
-    // has no such native plugin AND no handheld camera worth scanning with,
-    // so there it's manual entry only -- hide the button entirely rather
-    // than offer a mode that can't work.
-    // Scan Barcode runs in this page, so it also works in a phone browser
+    // Scan Barcode / QR runs in this page (barcodes and QR codes alike), so it also works in a phone browser.
+    // A plain desktop/laptop browser has no handheld camera worth scanning with, so there it is manual entry only.
     document.getElementById('admCandScanBarcodeBtn')?.classList.toggle('hidden', !_admCandHasBarcodeCamera());
-    const cameraBtn = document.getElementById('admCandScanCameraBtn');
-    if (cameraBtn) {
-      if (_admCandIsInShell()) {
-        cameraBtn.innerHTML = '<i data-lucide="camera" class="h-3.5 w-3.5"></i> Scan QR';
-        cameraBtn.onclick = () => _admCandScanChooseInput('native');
-      } else {
-        cameraBtn.classList.add('hidden');
-      }
-    }
     lucide.createIcons();
   }
 
@@ -65367,7 +65214,6 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // field set filled in after each scan). The camera-loop implementation
   // below is shared/behavior-agnostic, the same way _admStartScan/
   // _admStopScan already work for Part 1's application-lookup Scan tab. ──
-  function _admCandEnsureJsQR() { return _admEnsureJsQR(); }
   // True only when this page is running inside the Android shell's iframe
   // (android-shell/index.html embeds this exact deployment as #frame-teacher)
   // -- same reasoning/precedent as the NFC relay: no handshake needed, a
@@ -66293,17 +66139,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // Shown after a 'form'-behavior scan resolves (a plain lookup, not a write
   // -- see _admCandResolveScan) instead of the usual status-line result.
   // Camera decoding is paused (not stopped -- see the _admCandMarksFormOpen
-  // check in _admCandScanStart's loop) while this is open, and resumes
+  // check in _admCandBarcodeStart's loop) while this is open, and resumes
   // automatically on Submit/Cancel with no re-tap needed.
   function _admCandOpenMarksForm(candidate) {
     const opt = _admCandScanSelectedOption;
     if (!opt) return;
     _admCandMarksFormOpen = true;
     _admCandMarksCurrentCandidate = candidate;
-    // Release the camera for the duration of this popup (not just pause
-    // decoding) -- _admCandCloseMarksForm below reopens it automatically on
-    // Submit/Cancel. No-op if scanning via Manual (nothing to pause).
-    if (_admCandScanInputMode === 'camera') _admCandScanPauseForPopup();
     const host = document.getElementById('admCandScanResult');
     if (!host) return;
     host.classList.remove('hidden');
@@ -66390,14 +66232,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admCandMarksCurrentCandidate = null;
     document.getElementById('admCandScanResult')?.classList.add('hidden');
     _admCandScanBusy = false;
-    // Camera mode: _admCandScanPauseForPopup fully released the stream when
-    // this popup opened, so reopen it fresh for the next candidate -- no
-    // re-tap of "Open Camera" needed. Native mode: start the next one-shot
-    // scan the same way. Manual mode never paused anything -- just refocus
-    // so the next scan/type goes straight into the field.
-    if (_admCandScanInputMode === 'camera') _admCandScanStart();
-    else if (_admCandScanInputMode === 'native') _admCandNativeScanStart();
-    else if (_admCandScanInputMode === 'manual') document.getElementById('admCandScanManualCode')?.focus();
+    // The barcode camera keeps running behind the popup (see _admCandBarcodeStart), so nothing to restart.
+    // Manual mode never paused anything -- just refocus so the next scan/type goes straight into the field.
+    if (_admCandScanInputMode === 'manual') document.getElementById('admCandScanManualCode')?.focus();
   }
   function _admCandScanLockTag() {
     const opt = _admCandScanSelectedOption;
@@ -66457,67 +66294,20 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (preNote) preNote.textContent = '';
     _admCandScanInputMode = mode;
     document.getElementById('admCandScanChooser')?.classList.add('hidden');
-    const overlay = document.getElementById('admCandScanCameraOverlay');
-    if (overlay) {
-      overlay.classList.toggle('hidden', mode !== 'camera');
-      // Belt-and-braces alongside the reparent-to-<body> fix above: some
-      // WebView builds also mis-resolve width:100%/height:100% against the
-      // wrong containing block even once truly fixed -- pinning to real
-      // viewport pixels sidesteps that regardless of the root cause.
-      if (mode === 'camera') { overlay.style.width = window.innerWidth + 'px'; overlay.style.height = window.innerHeight + 'px'; }
-    }
     document.getElementById('admCandScanManualBox')?.classList.toggle('hidden', mode !== 'manual');
     document.getElementById('admCandScanBarcodeBox')?.classList.toggle('hidden', mode !== 'barcode');
     if (mode === 'barcode') _admCandBarcodeStart();
-    else if (mode === 'camera') _admCandScanStart();
-    else if (mode === 'native') _admCandNativeScanStart();
     else document.getElementById('admCandScanManualCode')?.focus();
-  }
-  async function _admCandScanStart() {
-    if (!_admCandRequireCircular()) return;
-    const note = document.getElementById('admCandScanNote');
-    if (note) note.textContent = 'Loading scanner…';
-    try { await _admCandEnsureJsQR(); } catch (e) { if (note) note.textContent = e.message; return; }
-    try {
-      _admCandScanStream = await _admOpenScanCamera();
-    } catch (e) {
-      _admShowCameraPermissionError(note, e, '_admCandScanStart');
-      return;
-    }
-    const video = document.getElementById('admCandScanVideo');
-    video.srcObject = _admCandScanStream;
-    video.classList.remove('hidden');
-    await video.play();
-    if (note) note.textContent = 'Point the camera at a QR code…';
-    const canvas = document.getElementById('admCandScanCanvas');
-    _admSizeScanCanvas(canvas, video);
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    _admCandScanTimer = setInterval(() => {
-      // Marks Entry pauses decoding (not the camera/stream itself) while its
-      // form is open, so Submit/Cancel resumes scanning instantly with no
-      // re-tap of "Open Camera" needed -- see _admCandCloseMarksForm.
-      if (_admCandScanBusy || _admCandMarksFormOpen || !video.videoWidth) return;
-      _admSizeScanCanvas(canvas, video);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const code = window.jsQR(img.data, img.width, img.height);
-      if (code && code.data) { _admPlayScanBeep(); _admCandScanBusy = true; _admCandHandleScannedCode(code.data.trim()); }
-    }, 150);
   }
   // Also doubles as "back to chooser" (called by both boxes' Back button, and
   // by _admCandScanLockTag/_admCandScanShowMode to reset cleanly) -- safe to
   // call even when nothing is running.
   function _admCandScanStop() {
-    if (_admCandScanTimer) { clearInterval(_admCandScanTimer); _admCandScanTimer = null; }
     if (_admCandScanStream) { _admCandScanStream.getTracks().forEach(t => t.stop()); _admCandScanStream = null; }
-    const video = document.getElementById('admCandScanVideo');
-    if (video) { video.pause(); video.srcObject = null; video.classList.add('hidden'); }
-    _admCandNativeScanStop();
     _admCandScanInputMode = null;
     _admCandMarksFormOpen = false;
     _admCandMarksCurrentCandidate = null;
     document.getElementById('admCandScanResult')?.classList.add('hidden');
-    document.getElementById('admCandScanCameraOverlay')?.classList.add('hidden');
     document.getElementById('admCandScanManualBox')?.classList.add('hidden');
     _admCandBarcodeRun++;
     const barcodeVideo = document.getElementById('admCandScanBarcodeVideo');
@@ -66529,7 +66319,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // A plain desktop/laptop browser never gets a camera option at all (see
     // _admCandRenderSections) -- skip the chooser click entirely and drop
     // straight into Manual, which is then the one and only way to scan.
-    if (!_admCandIsInShell() && !_admCandHasBarcodeCamera()) _admCandScanChooseInput('manual');
+    if (!_admCandHasBarcodeCamera()) _admCandScanChooseInput('manual');
   }
   // ── Barcode camera: reads barcodes and QR codes inside this page ──
   let _admCandBarcodeRun = 0;
@@ -66545,6 +66335,89 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       s.onload = resolve; s.onerror = () => reject(new Error('Could not load the barcode reader — check your connection.'));
       document.head.appendChild(s);
     });
+  }
+  // ── Shared camera scanner: barcodes (Code 128 / Code 39) and QR codes, read inside this page ──
+  // Used by every Scan section (Diary, ID card, Admission). With `host` it draws the video inside
+  // that element (the caller has its own Stop button); without, it covers the screen with a Close
+  // button. `once` closes it after the first read; otherwise it keeps scanning, waits for onCode()
+  // (which may return a promise) and ignores the same code for two seconds. onClose runs only when
+  // the person closes it themselves.
+  let _scanCamRun = 0, _scanCamStream = null, _scanCamEl = null, _scanCamLast = null;
+  // Handheld devices only by default (a desktop is better served by a USB scanner or typing); any camera at all when anyCamera is true.
+  function _scanCamAvailable(anyCamera) { return anyCamera ? !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) : _admCandHasBarcodeCamera(); }
+  function _scanCamClose(byPerson) {
+    _scanCamRun++;
+    if (_scanCamStream) { _scanCamStream.getTracks().forEach(t => t.stop()); _scanCamStream = null; }
+    const el = _scanCamEl; _scanCamEl = null;
+    if (el) el.remove();
+    const last = _scanCamLast;
+    if (byPerson && last && last.onClose) { try { last.onClose(); } catch (e) {} }
+  }
+  function _scanCamRetry() { if (_scanCamLast) _scanCamOpen(_scanCamLast); }
+  async function _scanCamOpen(opts) {
+    _scanCamClose(false);
+    _scanCamLast = opts;
+    const run = ++_scanCamRun;
+    const inline = !!opts.host;
+    const wrap = document.createElement('div');
+    let note;
+    if (inline) {
+      wrap.innerHTML = '<video muted playsinline style="width:100%;max-width:520px;height:240px;object-fit:cover;border-radius:12px;background:#000"></video>';
+      opts.host.innerHTML = '';
+      opts.host.appendChild(wrap);
+      note = opts.noteId ? document.getElementById(opts.noteId) : null;
+    } else {
+      wrap.id = 'scanCamOverlay';
+      wrap.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;z-index:9600;background:#000;';
+      wrap.innerHTML = `<video muted playsinline style="width:100%;height:100%;object-fit:cover"></video>
+        <button type="button" data-scancam-close style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 16px);left:16px;" class="flex items-center gap-1.5 px-3 py-2 bg-black/55 text-white rounded-lg text-[10px] font-black uppercase">✕ Close</button>
+        ${opts.title ? `<p style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 22px);left:96px;right:16px;margin:0;color:#fff;font-size:12px;font-weight:800;text-shadow:0 1px 3px #000">${_escHtml(opts.title)}</p>` : ''}
+        <p data-scancam-note style="position:absolute;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);margin:0;color:#fff;background:rgba(0,0,0,.7);padding:10px 14px;border-radius:10px;text-align:center;font-size:12px;font-weight:700"></p>`;
+      document.body.appendChild(wrap);
+      wrap.querySelector('[data-scancam-close]').addEventListener('click', () => _scanCamClose(true));
+      note = wrap.querySelector('[data-scancam-note]');
+    }
+    _scanCamEl = wrap;
+    const video = wrap.querySelector('video');
+    const say = t => { if (note) note.textContent = t; };
+    say('Opening camera…');
+    try { await _admEnsureBarcodeReader(); } catch (e) { say(e.message); return; }
+    if (run !== _scanCamRun) return;
+    let stream;
+    try { stream = await _admOpenScanCamera(); } catch (e) { _admShowCameraPermissionError(note, e, '_scanCamRetry'); return; }
+    if (run !== _scanCamRun) { stream.getTracks().forEach(t => t.stop()); return; }
+    _scanCamStream = stream;
+    video.srcObject = stream;
+    try { await video.play(); } catch (e) {}
+    say('Point the camera at the barcode or QR code…');
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    let last = '', seenAt = 0, busy = false;
+    while (run === _scanCamRun) {
+      await new Promise(resolve => setTimeout(resolve, 200));
+      if (run !== _scanCamRun) break;
+      if (inline && !video.offsetParent) { _scanCamClose(false); break; }   // the page was left
+      if (!video.videoWidth) continue;
+      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      let found;
+      try {
+        found = await window.ZXingWASM.readBarcodes(ctx.getImageData(0, 0, canvas.width, canvas.height), { formats: ['Code128', 'Code39', 'QRCode'], tryHarder: true, tryRotate: true, maxNumberOfSymbols: 4 });
+      } catch (e) { say('The barcode reader could not start — check your connection.'); break; }
+      const hit = found.find(f => f.text && f.format !== 'QRCode') || found.find(f => f.text);
+      if (!hit || run !== _scanCamRun) continue;
+      const value = hit.text.trim(), now = Date.now();
+      if (busy) { if (value === last) seenAt = now; continue; }
+      if (value === last && now - seenAt < 2000) { seenAt = now; continue; }
+      last = value; seenAt = now;
+      _admPlayScanBeep();
+      if (opts.once) { _scanCamClose(false); opts.onCode(value); return; }
+      busy = true;
+      try { await opts.onCode(value); } catch (e) {}
+      busy = false; seenAt = Date.now();
+    }
   }
   async function _admCandBarcodeStart() {
     if (!_admCandRequireCircular()) return;
@@ -66592,68 +66465,6 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _admCandScanBusy = false;
       seenAt = Date.now();
     }
-  }
-  // ── Native QR scan (Android shell only) -- relays through the shell's
-  // postMessage bridge (android-shell/index.html), same shape as the NFC
-  // relay: one pending request at a time, matched by requestId. Each scan
-  // is a one-shot native Activity (BarcodeScanner.scan()), not a continuous
-  // stream, so _admCandHandleScannedCode below re-triggers this itself for
-  // the next candidate when the current scan behavior calls for it.
-  let _admCandNativeScanReqSeq = 0;
-  let _admCandNativeScanPending = null;
-  let _admCandNativeScanListenerBound = false;
-  function _admCandNativeScanEnsureListener() {
-    if (_admCandNativeScanListenerBound) return;
-    _admCandNativeScanListenerBound = true;
-    window.addEventListener('message', ev => {
-      const data = ev.data;
-      if (!data || typeof data.type !== 'string' || data.requestId !== _admCandNativeScanPending) return;
-      if (data.type === 'ccpc-qrscan-result') {
-        _admCandNativeScanPending = null;
-        _admCandHandleScannedCode(String(data.value || '').trim());
-      } else if (data.type === 'ccpc-qrscan-error') {
-        _admCandNativeScanPending = null;
-        const messages = { unavailable: 'Native QR scanner not available on this device — use Manual.', denied: 'Camera permission denied — enable it in system settings.', failed: 'Scan failed — try again.', module_unavailable: 'Couldn’t set up the scanner (needs internet + Google Play Services the first time) — check your connection and try again.' };
-        const msg = messages[data.error];
-        _admCandScanStop(); // back to chooser -- note set AFTER, since _admCandScanStop clears it
-        if (msg) { const note = document.getElementById('admCandScanNote'); if (note) note.textContent = msg; }
-      }
-    });
-  }
-  function _admCandNativeScanStart() {
-    _admCandNativeScanEnsureListener();
-    const requestId = 'qr' + (++_admCandNativeScanReqSeq);
-    _admCandNativeScanPending = requestId;
-    const note = document.getElementById('admCandScanNote'); if (note) note.textContent = 'Opening camera…';
-    window.parent.postMessage({ type: 'ccpc-qrscan-start', requestId }, '*');
-  }
-  function _admCandNativeScanStop() {
-    if (!_admCandNativeScanPending) return;
-    window.parent.postMessage({ type: 'ccpc-qrscan-stop', requestId: _admCandNativeScanPending }, '*');
-    _admCandNativeScanPending = null;
-  }
-  // Lighter than _admCandScanStop: releases the camera hardware (stops the
-  // stream, hides the full-screen box) for the duration of a 'form'-behavior
-  // option's marks-entry popup, WITHOUT resetting the input mode or sending
-  // the admin back to the Open Camera/Manual chooser -- _admCandCloseMarksForm
-  // calls _admCandScanStart() again right after to reopen it automatically.
-  function _admCandScanPauseForPopup() {
-    if (_admCandScanTimer) { clearInterval(_admCandScanTimer); _admCandScanTimer = null; }
-    if (_admCandScanStream) { _admCandScanStream.getTracks().forEach(t => t.stop()); _admCandScanStream = null; }
-    const video = document.getElementById('admCandScanVideo');
-    if (video) { video.pause(); video.srcObject = null; video.classList.add('hidden'); }
-    document.getElementById('admCandScanCameraOverlay')?.classList.add('hidden');
-  }
-  async function _admCandHandleScannedCode(code) {
-    await _admCandResolveScan(code);
-    setTimeout(() => { _admCandScanBusy = false; }, 1000);
-    // Native scans are one-shot (a separate native Activity per scan, unlike
-    // the continuous web-camera decode loop above) -- re-trigger it so
-    // 'status'/'tag' behaviors still scan one-after-another with no re-tap.
-    // Skipped when a 'form'-behavior popup just opened instead (no write
-    // yet) -- _admCandCloseMarksForm reopens scanning itself once that's
-    // submitted/cancelled.
-    if (_admCandScanInputMode === 'native' && !_admCandMarksFormOpen) _admCandNativeScanStart();
   }
   function _admCandScanManualLookup() {
     if (!_admCandRequireCircular()) return;
@@ -67883,7 +67694,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (_idCardState === 'scanning') {
       body.innerHTML = `<div class="bg-white border border-slate-100 rounded-2xl p-8 text-center">
         <div class="animate-pulse text-blue-500 mb-3"><i data-lucide="scan" class="h-10 w-10 mx-auto"></i></div>
-        <p class="text-xs font-black text-slate-700 mb-1">Point the camera at the card's QR code…</p>
+        <p class="text-xs font-black text-slate-700 mb-1">Point the camera at the card's QR code or barcode…</p>
         <button onclick="_idCardCancelScan()" class="mt-4 px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-500 hover:bg-slate-200">Cancel</button>
       </div>`;
     } else if (_idCardState === 'student_shown' && _idCardCurrentStudent) {
@@ -67998,45 +67809,23 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }).bindNfcToStudent(myId, { student_id: student.student_id, nfc_uid: uid });
   }
 
-  // ── Native QR consumer (own requestId namespace, mirrors _diaryQr*) ────────
-  let _idCardQrReqSeq = 0;
-  let _idCardQrPending = null;
-  let _idCardQrListenerBound = false;
-
+  // ── ID card QR / barcode scan ────────
   function _idCardInShell() { try { return window.parent && window.parent !== window; } catch (e) { return false; } }
 
-  function _idCardQrEnsureListener() {
-    if (_idCardQrListenerBound) return;
-    _idCardQrListenerBound = true;
-    window.addEventListener('message', ev => {
-      const data = ev.data;
-      if (!data || typeof data.type !== 'string' || data.requestId !== _idCardQrPending) return;
-      if (data.type === 'ccpc-qrscan-result') {
-        _idCardQrPending = null;
-        _idCardHandleScannedCode(String(data.value || '').trim());
-      } else if (data.type === 'ccpc-qrscan-error') {
-        _idCardQrPending = null;
-        const messages = { unavailable: 'Native QR scanner not available — try Manual Entry.', denied: 'Camera permission denied — enable it in system settings.', failed: 'Scan failed — try again.', module_unavailable: 'Couldn’t set up the scanner (needs internet + Google Play Services the first time) — check your connection and try again.' };
-        if (messages[data.error]) showToast(messages[data.error], 'error');
-        _idCardState = 'idle'; _idCardRenderScanTab();
-      }
+  // The QR / barcode camera is the shared in-page scanner (_scanCamOpen); it closes itself after one card.
+  function _idCardQrScanStart() {
+    if (!_scanCamAvailable()) { _idCardManualPrompt(); return; }
+    _idCardState = 'scanning';
+    _idCardRenderScanTab();
+    _scanCamOpen({
+      once: true,
+      title: "Scan the card's code",
+      onCode: v => _idCardHandleScannedCode(v),
+      onClose: () => { if (_idCardState === 'scanning') { _idCardState = 'idle'; _idCardRenderScanTab(); } },
     });
   }
 
-  function _idCardQrScanStart() {
-    _idCardQrEnsureListener();
-    _idCardState = 'scanning';
-    _idCardRenderScanTab();
-    const requestId = 'idcardqr' + (++_idCardQrReqSeq);
-    _idCardQrPending = requestId;
-    window.parent.postMessage({ type: 'ccpc-qrscan-start', requestId }, '*');
-  }
-
-  function _idCardQrScanStop() {
-    if (!_idCardQrPending) return;
-    window.parent.postMessage({ type: 'ccpc-qrscan-stop', requestId: _idCardQrPending }, '*');
-    _idCardQrPending = null;
-  }
+  function _idCardQrScanStop() { _scanCamClose(false); }
 
   // ── Native NFC consumer (own requestId namespace, mirrors _diaryNfc*) ──────
   let _idCardNfcReqSeq = 0;
