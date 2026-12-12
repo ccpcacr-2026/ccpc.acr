@@ -65661,7 +65661,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         const d = Array.isArray(list) && list.length ? new Date(list[list.length - 1]) : null;
         if (!d || Number.isNaN(d.getTime())) return '';
         const z = n => String(n).padStart(2, '0');
-        return `${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`;
+        // year-first so sorting this column as text is chronological
+        return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
       };
     }
     if (key === 'age' || key === 'age_ym') {
