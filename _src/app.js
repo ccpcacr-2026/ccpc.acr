@@ -51617,6 +51617,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admFilterPanelOnChange(panelKey);
     if (panelKey === 'app') _admLoadStats();
   }
+  // Typing in a scan-field filter box filters the list after a short pause, instead of
+  // waiting for the box to lose focus (which some phones never report).
+  let _admFormFilterTimer = null;
+  function _admFormFilterTyped(panelKey, key, val) {
+    clearTimeout(_admFormFilterTimer);
+    _admFormFilterTimer = setTimeout(() => _admSetScanDateFilter(panelKey, key, val), 250);
+  }
   function _admSetScanDateFilter(panelKey, key, val) {
     _admFilterPanelState(panelKey)[key] = val || '';
     _admFilterPanelOnChange(panelKey);
@@ -51645,7 +51652,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _admActiveFormFieldDims(st) {
     return _admFormFieldFilterDims().filter(({ optKey, field }) => {
       const base = `formf:${optKey}:${field.key}`;
-      return field.input_type === 'number' ? (st[base + ':min'] || st[base + ':max']) : st[base + ':contains'];
+      const picked = st[base + ':in'] && st[base + ':in'].size;
+      return picked || (field.input_type === 'number' ? (st[base + ':min'] || st[base + ':max']) : st[base + ':contains']);
     });
   }
   // Shared predicate for the class/category/version/status/source/opt:/
@@ -51695,6 +51703,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const raw = (a.scan_values || {})[optKey];
       const fieldVal = raw ? raw[field.key] : undefined;
       const base = `formf:${optKey}:${field.key}`;
+      // exact picked values (the pills): match any of them
+      const picked = st[base + ':in'];
+      if (picked && picked.size && !picked.has(String(fieldVal ?? '').trim())) return false;
       if (field.input_type === 'number') {
         const min = st[base + ':min'], max = st[base + ':max'];
         const num = (fieldVal === undefined || fieldVal === null || fieldVal === '') ? null : Number(fieldVal);
@@ -51707,6 +51718,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }
     return true;
   }
+  // A JS string argument for an inline handler written inside a DOUBLE-quoted HTML attribute:
+  // plain JSON.stringify puts raw " in the attribute and cuts the handler off (a syntax
+  // error on every click), so the quotes are escaped as &quot;.
+  const _admJsArg = v => JSON.stringify(v).replace(/"/g, '&quot;');
   function _admRenderFilterPanel(panelKey) {
     panelKey = panelKey || 'app';
     const host = document.getElementById(_admFilterPanelHostId(panelKey));
@@ -51716,10 +51731,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const scanRangeHtml = `<div class="mb-3 last:mb-0">
         <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Scanned Between (any option)</p>
         <div class="flex items-center gap-2">
-          <input type="date" data-filter-key="scanFrom" value="${_escHtml(st.scanFrom || '')}" oninput="_admSetScanDateFilter(${JSON.stringify(panelKey)}, 'scanFrom', this.value)" onchange="_admSetScanDateFilter(${JSON.stringify(panelKey)}, 'scanFrom', this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+          <input type="date" data-filter-key="scanFrom" value="${_escHtml(st.scanFrom || '')}" oninput="_admSetScanDateFilter(${_admJsArg(panelKey)}, 'scanFrom', this.value)" onchange="_admSetScanDateFilter(${_admJsArg(panelKey)}, 'scanFrom', this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
           <span class="text-slate-300 text-xs">to</span>
-          <input type="date" data-filter-key="scanTo" value="${_escHtml(st.scanTo || '')}" oninput="_admSetScanDateFilter(${JSON.stringify(panelKey)}, 'scanTo', this.value)" onchange="_admSetScanDateFilter(${JSON.stringify(panelKey)}, 'scanTo', this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
-          <button type="button" onclick="_admApplyFilters(${JSON.stringify(panelKey)})" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase tracking-wide hover:bg-indigo-700">Apply</button>
+          <input type="date" data-filter-key="scanTo" value="${_escHtml(st.scanTo || '')}" oninput="_admSetScanDateFilter(${_admJsArg(panelKey)}, 'scanTo', this.value)" onchange="_admSetScanDateFilter(${_admJsArg(panelKey)}, 'scanTo', this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+          <button type="button" onclick="_admApplyFilters(${_admJsArg(panelKey)})" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase tracking-wide hover:bg-indigo-700">Apply</button>
         </div>
       </div>`;
     // One date-range row PER Scan Option (e.g. "Marks Entry -- Scanned
@@ -51732,25 +51747,48 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       return `<div class="mb-3 last:mb-0">
         <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">${_escHtml(opt.label)} — Scanned Between</p>
         <div class="flex items-center gap-2">
-          <input type="date" data-filter-key="${_escHtml(fromKey)}" value="${_escHtml(st[fromKey] || '')}" oninput="_admSetScanDateFilter(${JSON.stringify(panelKey)}, ${JSON.stringify(fromKey)}, this.value)" onchange="_admSetScanDateFilter(${JSON.stringify(panelKey)}, ${JSON.stringify(fromKey)}, this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+          <input type="date" data-filter-key="${_escHtml(fromKey)}" value="${_escHtml(st[fromKey] || '')}" oninput="_admSetScanDateFilter(${_admJsArg(panelKey)}, ${_admJsArg(fromKey)}, this.value)" onchange="_admSetScanDateFilter(${_admJsArg(panelKey)}, ${_admJsArg(fromKey)}, this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
           <span class="text-slate-300 text-xs">to</span>
-          <input type="date" data-filter-key="${_escHtml(toKey)}" value="${_escHtml(st[toKey] || '')}" oninput="_admSetScanDateFilter(${JSON.stringify(panelKey)}, ${JSON.stringify(toKey)}, this.value)" onchange="_admSetScanDateFilter(${JSON.stringify(panelKey)}, ${JSON.stringify(toKey)}, this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
-          <button type="button" onclick="_admApplyFilters(${JSON.stringify(panelKey)})" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase tracking-wide hover:bg-indigo-700">Apply</button>
+          <input type="date" data-filter-key="${_escHtml(toKey)}" value="${_escHtml(st[toKey] || '')}" oninput="_admSetScanDateFilter(${_admJsArg(panelKey)}, ${_admJsArg(toKey)}, this.value)" onchange="_admSetScanDateFilter(${_admJsArg(panelKey)}, ${_admJsArg(toKey)}, this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+          <button type="button" onclick="_admApplyFilters(${_admJsArg(panelKey)})" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase tracking-wide hover:bg-indigo-700">Apply</button>
         </div>
       </div>`;
     }).join('');
-    const formFieldsHtml = _admFormFieldFilterDims().map(({ optKey, optLabel, field }) => {
+    const pk = _admJsArg(panelKey);
+    const applyBtn = `<button type="button" onclick="_admApplyFilters(${pk})" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase tracking-wide hover:bg-indigo-700">Apply</button>`;
+    // Distinct saved values per scan field, so a value (e.g. Board 6) is one click.
+    // Skipped for fields with too many different values (marks 0-100) -- use the boxes.
+    const formDims = _admFormFieldFilterDims();
+    const distinctByField = {};
+    formDims.forEach(({ optKey, field }) => { distinctByField[`${optKey}:${field.key}`] = new Set(); });
+    _admAllApps.forEach(a => {
+      const sv = a.scan_values || {};
+      formDims.forEach(({ optKey, field }) => {
+        const raw = sv[optKey]; const v = raw && typeof raw === 'object' ? raw[field.key] : undefined;
+        if (v === undefined || v === null || String(v).trim() === '') return;
+        const set = distinctByField[`${optKey}:${field.key}`];
+        if (set.size <= 40) set.add(String(v).trim());
+      });
+    });
+    const formFieldsHtml = formDims.map(({ optKey, optLabel, field }) => {
       const base = `formf:${optKey}:${field.key}`;
+      const ek = k => JSON.stringify(k).replace(/"/g, '&quot;');
       const control = field.input_type === 'number'
         ? `<div class="flex items-center gap-2">
-            <input type="number" placeholder="Min" data-filter-key="${_escHtml(base)}:min" value="${_escHtml(st[base + ':min'] || '')}" onchange="_admSetScanDateFilter(${JSON.stringify(panelKey)}, '${base}:min', this.value)" class="w-20 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+            <input type="number" placeholder="Min" data-filter-key="${_escHtml(base)}:min" value="${_escHtml(st[base + ':min'] || '')}" oninput="_admFormFilterTyped(${pk}, ${ek(base + ':min')}, this.value)" onchange="_admSetScanDateFilter(${pk}, ${ek(base + ':min')}, this.value)" class="w-20 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
             <span class="text-slate-300 text-xs">–</span>
-            <input type="number" placeholder="Max" data-filter-key="${_escHtml(base)}:max" value="${_escHtml(st[base + ':max'] || '')}" onchange="_admSetScanDateFilter(${JSON.stringify(panelKey)}, '${base}:max', this.value)" class="w-20 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+            <input type="number" placeholder="Max" data-filter-key="${_escHtml(base)}:max" value="${_escHtml(st[base + ':max'] || '')}" oninput="_admFormFilterTyped(${pk}, ${ek(base + ':max')}, this.value)" onchange="_admSetScanDateFilter(${pk}, ${ek(base + ':max')}, this.value)" class="w-20 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+            ${applyBtn}
           </div>`
-        : `<input type="text" placeholder="Contains…" data-filter-key="${_escHtml(base)}:contains" value="${_escHtml(st[base + ':contains'] || '')}" onchange="_admSetScanDateFilter(${JSON.stringify(panelKey)}, '${base}:contains', this.value)" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">`;
+        : `<div class="flex items-center gap-2"><input type="text" placeholder="Contains…" data-filter-key="${_escHtml(base)}:contains" value="${_escHtml(st[base + ':contains'] || '')}" oninput="_admFormFilterTyped(${pk}, ${ek(base + ':contains')}, this.value)" onchange="_admSetScanDateFilter(${pk}, ${ek(base + ':contains')}, this.value)" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">${applyBtn}</div>`;
+      const vals = [...distinctByField[`${optKey}:${field.key}`]];
+      const pillSel = st[base + ':in'] || new Set();
+      const pills = vals.length && vals.length <= 40
+        ? `<div class="flex flex-wrap gap-1.5 mb-2">${vals.sort((x, y) => x.localeCompare(y, undefined, { numeric: true })).map(v => `<button type="button" onclick="toggleAdmFilter(${pk}, ${ek(base + ':in')}, ${ek(v)})" class="px-2.5 py-1 rounded-full font-black text-[10px] ${pillSel.has(v) ? 'bg-slate-800 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-100'}">${_escHtml(v)}</button>`).join('')}</div>`
+        : '';
       return `<div class="mb-3 last:mb-0">
         <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">${_escHtml(optLabel)} — ${_escHtml(field.label)}</p>
-        ${control}
+        ${pills}${control}
       </div>`;
     }).join('');
     host.innerHTML = dims.map(d => {
@@ -51758,12 +51796,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       return `<div class="mb-3 last:mb-0">
         <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">${_escHtml(d.label)}</p>
         <div class="flex flex-wrap gap-1.5">
-          ${d.values.map(v => `<button type="button" onclick='toggleAdmFilter(${JSON.stringify(panelKey)}, ${JSON.stringify(d.key)}, ${JSON.stringify(v)})' class="px-2.5 py-1 rounded-full font-black text-[10px] uppercase ${sel.has(v) ? 'bg-slate-800 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-100'}">${_escHtml(_admFilterValueLabel(v))}</button>`).join('')}
+          ${d.values.map(v => `<button type="button" onclick='toggleAdmFilter(${_admJsArg(panelKey)}, ${JSON.stringify(d.key)}, ${JSON.stringify(v)})' class="px-2.5 py-1 rounded-full font-black text-[10px] uppercase ${sel.has(v) ? 'bg-slate-800 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-100'}">${_escHtml(_admFilterValueLabel(v))}</button>`).join('')}
         </div>
       </div>`;
     }).join('') + scanRangeHtml + scanOptionRangeHtml + formFieldsHtml + (_admFilterActiveCount(panelKey) ? `
       <div class="flex items-center gap-3 flex-wrap">
-        <button type="button" onclick="clearAdmFilters(${JSON.stringify(panelKey)})" class="text-[10px] font-black text-red-600 uppercase hover:underline">Clear all filters</button>
+        <button type="button" onclick="clearAdmFilters(${_admJsArg(panelKey)})" class="text-[10px] font-black text-red-600 uppercase hover:underline">Clear all filters</button>
         ${panelKey === 'app' ? `<button type="button" onclick="_admCreateCustomCountFromFilters()" class="text-[10px] font-black text-blue-600 uppercase hover:underline">Use as Custom Count</button>` : ''}
       </div>` : '');
     _admUpdateFilterBadge(panelKey);
@@ -53204,6 +53242,19 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     });
     return (a.__searchHay = parts.join(' ').toLowerCase());
   }
+  // Saved scan values (marks fields, tags, remarks...) change on every scan, so they are
+  // added at search time rather than kept in the cached haystack above.
+  function _admAppScanHaystack(a) {
+    const sv = a.scan_values;
+    if (!sv || typeof sv !== 'object') return '';
+    const out = [];
+    Object.keys(sv).forEach(k => {
+      const v = sv[k];
+      if (v && typeof v === 'object') Object.keys(v).forEach(f => { const x = v[f]; if (typeof x === 'string' || typeof x === 'number') out.push(x); });
+      else if (typeof v === 'string' || typeof v === 'number') out.push(v);
+    });
+    return out.join(' ').toLowerCase();
+  }
   let _admSearchQuery = '';
   // Wraps the active search term in <mark> wherever it appears in a cell's
   // already-escaped render output -- splits on tags so the match is only
@@ -53224,7 +53275,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // computed once here, not per row, so an idle filter panel costs nothing.
     const activeFormFieldDims = _admActiveFormFieldDims(st);
     let filtered = _admAllApps.filter(a =>
-      (!q || _admAppSearchHaystack(a).includes(q)) && _admMatchesFilterState(a, st, activeFormFieldDims)
+      (!q || _admAppSearchHaystack(a).includes(q) || _admAppScanHaystack(a).includes(q)) && _admMatchesFilterState(a, st, activeFormFieldDims)
     );
     filtered = _admSortApps(filtered, sortBy);
     _admTablePage = 0;
