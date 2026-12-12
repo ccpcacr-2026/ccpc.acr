@@ -29,7 +29,79 @@
   const show = v => (typeof v === 'number' ? String(v) : String(v ?? ''));
   const same = (a, b) => Math.abs(a - b) < 1e-9;
 
+  // ── Text formatting: font, size, bold, italic, underline, colour ──────────
+  // A style is {font, size (pt), bold, italic, underline, color: '#rrggbb'}; anything
+  // missing is inherited. Every style is re-checked where it is used, so a layout
+  // shared between admins can never carry anything but these six settings.
+  const FONTS = [
+    ['', 'Default'],
+    ['Arial', 'Arial'], ['Calibri', 'Calibri'], ['Cambria', 'Cambria'], ['Times New Roman', 'Times New Roman'], ['Georgia', 'Georgia'],
+    ['Verdana', 'Verdana'], ['Tahoma', 'Tahoma'], ['Trebuchet MS', 'Trebuchet MS'], ['Segoe UI', 'Segoe UI'], ['Courier New', 'Courier New'],
+    ['Nirmala UI', 'Nirmala UI (Bangla)'], ['Vrinda', 'Vrinda (Bangla)'], ['Kalpurush', 'Kalpurush (Bangla)'], ['SolaimanLipi', 'SolaimanLipi (Bangla)'],
+    ['Nikosh', 'Nikosh (Bangla)'], ['Siyam Rupali', 'Siyam Rupali (Bangla)'],
+    ['Noto Sans Bengali', 'Noto Sans Bengali (online)'], ['Noto Serif Bengali', 'Noto Serif Bengali (online)'],
+    ['Hind Siliguri', 'Hind Siliguri (online)'], ['Anek Bangla', 'Anek Bangla (online)'],
+  ];
+  const FONT_SET = new Set(FONTS.map(f => f[0]).filter(Boolean));
+  const WEB_FONTS = {
+    'Noto Sans Bengali': 'Noto+Sans+Bengali:wght@400;700', 'Noto Serif Bengali': 'Noto+Serif+Bengali:wght@400;700',
+    'Hind Siliguri': 'Hind+Siliguri:wght@400;700', 'Anek Bangla': 'Anek+Bangla:wght@400;700',
+  };
+  const SERIF = new Set(['Cambria', 'Times New Roman', 'Georgia', 'Noto Serif Bengali']);
+  const fontStack = name => `'${name}', ${name === 'Courier New' ? 'monospace' : SERIF.has(name) ? 'serif' : 'sans-serif'}`;
+  const webFontUrl = name => WEB_FONTS[name] ? `https://fonts.googleapis.com/css2?family=${WEB_FONTS[name]}&display=swap` : '';
+  function normStyle(st) {
+    const out = {};
+    if (!st || typeof st !== 'object') return out;
+    if (FONT_SET.has(st.font)) out.font = st.font;
+    const sz = Number(st.size);
+    if (st.size !== '' && st.size !== null && Number.isFinite(sz) && sz >= 6 && sz <= 72) out.size = Math.round(sz * 2) / 2;
+    if (st.bold === true) out.bold = true;
+    if (st.italic === true) out.italic = true;
+    if (st.underline === true) out.underline = true;
+    if (typeof st.color === 'string' && /^#[0-9a-f]{6}$/i.test(st.color)) out.color = st.color.toLowerCase();
+    return out;
+  }
+  const hasStyle = st => Object.keys(normStyle(st)).length > 0;
+  const mergeStyle = (...list) => Object.assign({}, ...list.map(normStyle));
+  const cssOf = st => {
+    const s = normStyle(st);
+    return [s.font ? `font-family:${fontStack(s.font)}` : '', s.size ? `font-size:${s.size}pt` : '', s.bold ? 'font-weight:700' : '', s.italic ? 'font-style:italic' : '',
+      s.underline ? 'text-decoration:underline' : '', s.color ? `color:${s.color}` : ''].filter(Boolean).join(';');
+  };
+  const styleAttr = st => { const css = cssOf(st); return css ? ` style="${esc(css)}"` : ''; };
+  // Pieces of a combined cell, each with its own look.
+  const runsHtml = runs => runs.map(r => {
+    const css = cssOf(r.style);
+    const t = esc(r.text).replace(/\n/g, '<br>');
+    return css ? `<span style="${esc(css)}">${t}</span>` : t;
+  }).join('');
+  const escXml = v => String(v ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const loadedFonts = new Set();
+  function loadWebFonts(names) {
+    names.forEach(n => {
+      const url = webFontUrl(n);
+      if (!url || loadedFonts.has(n)) return;
+      loadedFonts.add(n);
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = url;
+      document.head.appendChild(link);
+    });
+  }
+  function loadScriptOnce(src, test) {
+    if (test()) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = src;
+      sc.onload = resolve;
+      sc.onerror = () => reject(new Error('Could not load a helper. Check your connection and try again.'));
+      document.head.appendChild(sc);
+    });
+  }
+
   const KIND_LABEL = { id: 'Identification', value: 'Marks', total: 'Total', rank: 'Rank' };
+  const kindLabel = c => (c.kind === 'total' && c.total && c.total.mode === 'concat' ? 'Combined' : KIND_LABEL[c.kind]);
   const LINE_KINDS = [['header', 'Header'], ['subheader', 'Sub header'], ['text', 'Text']];
   const OPS = [
     ['contains', 'contains'], ['eq', 'is'], ['ne', 'is not'], ['gt', '>'], ['ge', '≥'], ['lt', '<'], ['le', '≤'],
@@ -40,7 +112,7 @@
 
   function blankLayout() {
     return {
-      v: 1, title: 'Marks sheet', opts: [], cols: [], sort: [], filters: [], search: '', scope: 'all', quick: {},
+      v: 1, title: 'Marks sheet', opts: [], cols: [], sort: [], filters: [], search: '', scope: 'all', quick: {}, style: {},
       lines: [], serial: true, orient: 'landscape', paper: 'A4', pageSize: 50,
     };
   }
@@ -62,9 +134,18 @@
       if (c.kind === 'id') return env.idColumns.some(x => x.key === c.key);
       return c.kind === 'total' || c.kind === 'rank';
     });
+    out.cols.forEach(c => {
+      const st = normStyle(c.style);
+      if (Object.keys(st).length) c.style = st; else delete c.style;
+      if (c.hide) c.hide = true; else delete c.hide;
+      if (c.kind === 'total' && c.total && Array.isArray(c.total.items)) {
+        c.total.items.forEach(it => { const is = normStyle(it.style); if (Object.keys(is).length) it.style = is; else delete it.style; });
+      }
+    });
+    out.style = normStyle(out.style);
     out.opts = (Array.isArray(out.opts) ? out.opts : []).filter(k => env.options.some(o => o.key === k));
     out.lines = (Array.isArray(out.lines) ? out.lines : []).filter(l => l && LINE_KINDS.some(([k]) => k === l.kind))
-      .map(l => ({ id: l.id || uid(), kind: l.kind, text: String(l.text ?? ''), align: l.align || 'center', repeat: !!l.repeat }));
+      .map(l => { const o = { id: l.id || uid(), kind: l.kind, text: String(l.text ?? ''), align: l.align || 'center', repeat: !!l.repeat }; const st = normStyle(l.style); if (Object.keys(st).length) o.style = st; return o; });
     const ids = new Set(out.cols.map(c => c.id));
     out.sort = (Array.isArray(out.sort) ? out.sort : []).filter(s => s && ids.has(s.col)).slice(0, 3);
     out.filters = (Array.isArray(out.filters) ? out.filters : []).filter(f => f && ids.has(f.col));
@@ -119,7 +200,7 @@
   function createSheet(host, bridge, env) {
     const S = {
       cfg: starterLayout(env), rows: [], base: [], view: [], page: 0, panel: '', saving: 0, layouts: env.layouts || [], layoutId: '', openId: '',
-      memoCols: new Map(), mobile: false, errors: new Map(),
+      memoCols: new Map(), mobile: false, errors: new Map(), fmt: '',
     };
     const $ = sel => host.querySelector(sel);
     const colById = id => S.cfg.cols.find(c => c.id === id);
@@ -136,11 +217,14 @@
 
     // Rows are built once from the candidates; computed values are cached on them.
     function buildRows() {
-      S.rows = env.apps().map(app => ({ id: app.id, app, memo: {}, calc: {}, rank: {}, hay: null }));
+      S.rows = env.apps().map(app => ({ id: app.id, app, memo: {}, calc: {}, runs: {}, rank: {}, hay: null }));
       S.byId = new Map(S.rows.map(r => [String(r.id), r]));
       S.memoCols = new Map();
     }
-    const dropCalc = row => { row.calc = {}; row.hay = null; };
+    const dropCalc = row => { row.calc = {}; row.runs = {}; row.hay = null; };
+    const visCols = () => S.cfg.cols.filter(c => !c.hide);
+    // The pieces of a combined cell when any piece has its own look, else null.
+    const runsOf = (row, col) => { if (col.kind !== 'total') return null; cell(row, col); return row.runs[col.id] || null; };
 
     // ── Cell values ──
 
@@ -159,6 +243,8 @@
 
     // A total: the sum of chosen columns, a text joined from columns, custom
     // text and line breaks, or the joined text with the sum placed inside it.
+    // "\\n" is a new line and the word none is no separator at all.
+    const sepText = v => (String(v).trim().toLowerCase() === 'none' ? '' : String(v).replace(/\\n/g, '\n'));
     function evalTotal(row, col) {
       const t = col.total || {};
       const mode = t.mode || 'sum';
@@ -175,6 +261,7 @@
       }
       if (mode === 'sum') return sum;
       const parts = [];
+      row.runs[col.id] = null;
       (t.items || []).forEach(it => {
         if (it.kind === 'break') { parts.push({ v: '\n', brk: true }); return; }
         let v = '';
@@ -186,14 +273,18 @@
           v = show(cell(row, c));
         }
         if (it.kind !== 'text' && !v.trim() && t.skipBlank !== false) return;
-        parts.push({ v, sep: it.sep !== undefined && it.sep !== null && it.sep !== '' ? String(it.sep).replace(/\\n/g, '\n') : String(t.sep ?? ' ').replace(/\\n/g, '\n') });
+        parts.push({ v, style: it.style, sep: sepText(it.sep !== undefined && it.sep !== null && it.sep !== '' ? it.sep : (t.sep ?? ' ')) });
       });
-      let out = '';
+      let out = '', rich = false;
+      const runs = [];
       parts.forEach((p, i) => {
         out += p.v;
+        if (p.v !== '') runs.push({ text: p.v, style: p.style });
+        if (hasStyle(p.style)) rich = true;
         const next = parts[i + 1];
-        if (next && !p.brk && !next.brk) out += p.sep;
+        if (next && !p.brk && !next.brk) { out += p.sep; if (p.sep) runs.push({ text: p.sep }); }
       });
+      if (rich) row.runs[col.id] = runs;
       return out;
     }
 
@@ -421,17 +512,27 @@
     }
 
     function model() {
-      const cols = S.cfg.cols;
+      const cols = visCols();
       const rows = S.view.map((row, i) => ({
         serial: i + 1,
         cells: cols.map(c => {
           const v = cell(row, c);
           const numeric = (c.kind === 'value' && c.type === 'number') || (c.kind === 'total' && typeof v === 'number') || c.kind === 'rank';
           const n = numeric ? toNum(v) : NaN;
-          return { text: show(v), num: numeric && !Number.isNaN(n) && String(v).trim() !== '' ? n : null };
+          return { text: show(v), num: numeric && !Number.isNaN(n) && String(v).trim() !== '' ? n : null, runs: runsOf(row, c) };
         }),
       }));
-      return { cols, rows, ...lineSets(), serial: S.cfg.serial, title: S.cfg.title };
+      return { cols, rows, ...lineSets(), serial: S.cfg.serial, title: S.cfg.title, style: normStyle(S.cfg.style) };
+    }
+
+    // Every font in use, so the online ones can be loaded for the preview and the PDF.
+    function usedFonts() {
+      const set = new Set();
+      const add = st => { const f = normStyle(st).font; if (f) set.add(f); };
+      add(S.cfg.style);
+      S.cfg.cols.forEach(c => { add(c.style); if (c.total) (c.total.items || []).forEach(it => add(it.style)); });
+      S.cfg.lines.forEach(l => add(l.style));
+      return set;
     }
 
     // ── Exports ──
@@ -459,97 +560,157 @@
       download(fileStem() + '.csv', 'text/csv;charset=utf-8', '﻿' + out.join('\r\n'));
     }
 
+    const xlFont = st => {
+      const t = normStyle(st), f = {};
+      if (t.font) f.name = t.font;
+      if (t.size) f.sz = t.size;
+      if (t.bold) f.bold = true;
+      if (t.italic) f.italic = true;
+      if (t.underline) f.underline = true;
+      if (t.color) f.color = { rgb: t.color.slice(1).toUpperCase() };
+      return f;
+    };
+    const JSZIP_URL = 'https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js';
+    const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    // The pieces of a combined cell, written the way Excel keeps rich text. A run
+    // that has no properties would fall back to Calibri 11, so each carries its full look.
+    const runsXml = (runs, base) => runs.map(r => {
+      const t = mergeStyle(base, r.style);
+      const pr = `<rFont val="${escXml(t.font || 'Calibri')}"/>${t.bold ? '<b/>' : ''}${t.italic ? '<i/>' : ''}${t.underline ? '<u/>' : ''}<sz val="${t.size || 11}"/>${t.color ? `<color rgb="FF${t.color.slice(1).toUpperCase()}"/>` : ''}`;
+      return `<r><rPr>${pr}</rPr><t xml:space="preserve">${escXml(r.text)}</t></r>`;
+    }).join('');
+
     async function exportExcel() {
       const m = model();
       if (!m.rows.length) { bridge.toast('No rows to export', 'error'); return; }
       try { await bridge.ensureXlsx(); } catch (e) { bridge.toast(e.message || 'Could not load the Excel writer', 'error'); return; }
+      let zipOk = false;
+      if (m.rows.some(r => r.cells.some(c => c.runs))) {
+        try { await loadScriptOnce(JSZIP_URL, () => window.JSZip); zipOk = true; }
+        catch (e) { bridge.toast('The look of the pieces inside combined cells could not be added to the Excel file. The text is there.', 'error'); }
+      }
       const X = window.XLSX;
       const width = m.cols.length + (m.serial ? 1 : 0);
-      const aoa = [], merges = [], styles = new Map();
+      const aoa = [], plain = [], sizes = [], merges = [], styles = new Map(), rich = [];
       const thin = { style: 'thin', color: { rgb: '94A3B8' } };
       const box = { top: thin, bottom: thin, left: thin, right: thin };
-      const put = (r, c, s) => styles.set(r + ':' + c, s);
+      const put = (r, c, st) => styles.set(r + ':' + c, st);
+      const push = (values, texts, size) => { aoa.push(values); plain.push(texts || values); sizes.push(size || 11); };
       const addLine = l => {
         const r = aoa.length;
-        aoa.push([l.text, ...Array(width - 1).fill('')]);
+        const kindSize = l.kind === 'header' ? 16 : l.kind === 'subheader' ? 12 : 10;
+        const look = mergeStyle({ font: m.style.font, size: kindSize, bold: l.kind !== 'text' }, l.style);
+        push([l.text, ...Array(width - 1).fill('')], null, look.size || kindSize);
         if (width > 1) merges.push({ s: { r, c: 0 }, e: { r, c: width - 1 } });
-        const size = l.kind === 'header' ? 16 : l.kind === 'subheader' ? 12 : 10;
-        put(r, 0, { font: { bold: l.kind !== 'text', sz: size }, alignment: { horizontal: l.align || 'center', vertical: 'center', wrapText: true } });
+        put(r, 0, { font: xlFont(look), alignment: { horizontal: l.align || 'center', vertical: 'center', wrapText: true } });
         return r;
       };
       m.once.forEach(addLine);
       const repeatFrom = aoa.length;
       m.repeat.forEach(addLine);
       const headRow = aoa.length;
-      aoa.push([...(m.serial ? ['SL'] : []), ...m.cols.map(c => c.label)]);
-      for (let c = 0; c < width; c++) put(headRow, c, { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '1E293B' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: box });
+      push([...(m.serial ? ['SL'] : []), ...m.cols.map(c => c.label)], null, m.style.size || 11);
+      for (let c = 0; c < width; c++) put(headRow, c, { font: { ...xlFont({ font: m.style.font, size: m.style.size }), bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: '1E293B' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: box });
       const first = aoa.length;
+      const colLook = m.cols.map(c => mergeStyle(m.style, c.style));
+      const colSize = m.cols.map((c, i) => Math.max(colLook[i].size || 11, ...((c.total && c.total.items) || []).map(it => normStyle(it.style).size || 0)));
       m.rows.forEach((r, i) => {
         const row = aoa.length;
-        const values = [...(m.serial ? [r.serial] : []), ...r.cells.map(c => (c.num !== null ? c.num : c.text))];
-        aoa.push(values);
+        const values = [], texts = [];
+        if (m.serial) { values.push(r.serial); texts.push(r.serial); }
+        r.cells.forEach((cellData, k) => {
+          const text = cellData.num !== null ? cellData.num : cellData.text;
+          texts.push(text);
+          if (cellData.runs && zipOk) { values.push(`__RICH_${rich.length}__`); rich.push({ runs: cellData.runs, base: colLook[k] }); }
+          else values.push(text);
+        });
+        let rowSize = 11;
+        r.cells.forEach((cellData, k) => { rowSize = Math.max(rowSize, colSize[k]); });
+        push(values, texts, rowSize);
         values.forEach((v, c) => {
-          const colIdx = c - (m.serial ? 1 : 0);
-          const numeric = typeof v === 'number';
-          put(row, c, { border: box, alignment: { vertical: 'top', wrapText: true, horizontal: numeric || (m.serial && c === 0) ? 'center' : 'left' }, fill: i % 2 ? { fgColor: { rgb: 'F8FAFC' } } : undefined, font: colIdx >= 0 && m.cols[colIdx].kind === 'total' ? { bold: true } : undefined });
+          const k = c - (m.serial ? 1 : 0);
+          const numeric = typeof texts[c] === 'number';
+          const col = k >= 0 ? m.cols[k] : null;
+          const font = xlFont(k >= 0 ? colLook[k] : { font: m.style.font, size: m.style.size });
+          if (col && col.kind === 'total' && col.total && col.total.mode !== 'concat' && !font.bold) font.bold = true;
+          put(row, c, { border: box, alignment: { vertical: 'top', wrapText: true, horizontal: numeric || (m.serial && c === 0) ? 'center' : 'left' }, fill: i % 2 ? { fgColor: { rgb: 'F8FAFC' } } : undefined, font: Object.keys(font).length ? font : undefined });
         });
       });
       const ws = X.utils.aoa_to_sheet(aoa);
-      styles.forEach((s, key) => {
+      styles.forEach((st, key) => {
         const [r, c] = key.split(':').map(Number);
         const ref = X.utils.encode_cell({ r, c });
         if (!ws[ref]) ws[ref] = { t: 's', v: '' };
-        ws[ref].s = s;
+        ws[ref].s = st;
       });
       ws['!merges'] = merges;
       ws['!cols'] = Array.from({ length: width }, (_, c) => {
         let w = 6;
-        for (let r = headRow; r < Math.min(aoa.length, headRow + 400); r++) {
-          const v = String(aoa[r][c] ?? '');
-          w = Math.max(w, ...v.split('\n').map(p => p.length + 2));
+        for (let r = headRow; r < Math.min(plain.length, headRow + 400); r++) {
+          const v = String(plain[r][c] ?? '');
+          w = Math.max(w, ...v.split('\n').map(part => part.length + 2));
         }
-        return { wch: Math.min(48, w) };
+        const k = c - (m.serial ? 1 : 0);
+        return { wch: Math.min(60, Math.round(w * (k >= 0 ? colSize[k] : 11) / 11)) };
       });
-      ws['!rows'] = aoa.map((row, r) => ({ hpt: r >= first ? Math.max(1, ...row.map(v => String(v ?? '').split('\n').length)) * 15 : r === headRow ? 22 : 20 }));
+      ws['!rows'] = plain.map((row, r) => ({ hpt: r >= first ? Math.max(1, ...row.map(v => String(v ?? '').split('\n').length)) * Math.max(15, sizes[r] * 1.35) : r === headRow ? 22 : Math.max(20, sizes[r] * 1.5) }));
       ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: headRow, c: 0 }, e: { r: aoa.length - 1, c: width - 1 } }) };
       const book = X.utils.book_new();
       const sheetName = (String(S.cfg.title || 'Marks').replace(/[\/\\?*\[\]:]/g, ' ').trim().slice(0, 31)) || 'Marks';
       X.utils.book_append_sheet(book, ws, sheetName);
       // The lines marked "repeat" and the column headings print at the top of every page.
       book.Workbook = { Names: [{ Name: '_xlnm.Print_Titles', Ref: `'${sheetName.replace(/'/g, "''")}'!$${repeatFrom + 1}:$${headRow + 1}`, Sheet: 0 }] };
-      X.writeFile(book, fileStem() + '.xlsx');
+      if (!rich.length) { X.writeFile(book, fileStem() + '.xlsx'); return; }
+      try {
+        const out = X.write(book, { bookType: 'xlsx', type: 'array', bookSST: true });
+        const zip = await window.JSZip.loadAsync(out);
+        let sst = await zip.file('xl/sharedStrings.xml').async('string');
+        sst = sst.replace(/<si><t[^>]*>__RICH_(\d+)__<\/t><\/si>/g, (all, n) => (rich[Number(n)] ? `<si>${runsXml(rich[Number(n)].runs, rich[Number(n)].base)}</si>` : all));
+        zip.file('xl/sharedStrings.xml', sst);
+        const blob = await zip.generateAsync({ type: 'blob', mimeType: XLSX_MIME });
+        download(fileStem() + '.xlsx', XLSX_MIME, blob);
+      } catch (e) {
+        bridge.toast('Could not add the look of the combined cells (' + ((e && e.message) || 'error') + '). Exporting plain text.', 'error');
+        const plainBook = X.utils.book_new();
+        aoa.forEach((row, r) => row.forEach((v, c) => { if (typeof v === 'string' && /^__RICH_\d+__$/.test(v)) { const ref = X.utils.encode_cell({ r, c }); ws[ref].v = String(plain[r][c] ?? ''); } }));
+        X.utils.book_append_sheet(plainBook, ws, sheetName);
+        plainBook.Workbook = book.Workbook;
+        X.writeFile(plainBook, fileStem() + '.xlsx');
+      }
     }
 
     function printPdf() {
       const m = model();
       if (!m.rows.length) { bridge.toast('No rows to print', 'error'); return; }
-      const line = l => `<div class="ln ${l.kind}" style="text-align:${esc(l.align || 'center')}">${esc(l.text).replace(/\n/g, '<br>')}</div>`;
+      const line = l => `<div class="ln ${l.kind}" style="text-align:${esc(l.align || 'center')};${esc(cssOf(l.style))}">${esc(l.text).replace(/\n/g, '<br>')}</div>`;
       const width = m.cols.length + (m.serial ? 1 : 0);
-      const numericCol = m.cols.map(c => c.kind === 'rank' || c.kind === 'total' || (c.kind === 'value' && c.type === 'number'));
-      const body = `
+      const numericCol = m.cols.map(c => c.kind === 'rank' || (c.kind === 'total' && c.total && c.total.mode !== 'concat') || (c.kind === 'value' && c.type === 'number'));
+      const fonts = [...usedFonts()];
+      const links = fonts.filter(webFontUrl).map(f => `<link rel="stylesheet" href="${webFontUrl(f)}">`).join('');
+      const body = `${links}
         <div class="first">${m.once.map(line).join('')}</div>
         <table>
           <thead>
             ${m.repeat.map(l => `<tr class="rep"><td colspan="${width}">${line(l)}</td></tr>`).join('')}
             <tr class="cols">${m.serial ? '<th class="c">SL</th>' : ''}${m.cols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr>
           </thead>
-          <tbody>${m.rows.map(r => `<tr>${m.serial ? `<td class="c">${r.serial}</td>` : ''}${r.cells.map((c, i) => `<td class="${numericCol[i] ? 'c' : ''}">${esc(c.text).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody>
+          <tbody>${m.rows.map(r => `<tr>${m.serial ? `<td class="c">${r.serial}</td>` : ''}${r.cells.map((c, i) => `<td class="${numericCol[i] ? 'c' : ''}"${styleAttr(m.cols[i].style)}>${c.runs ? runsHtml(c.runs) : esc(c.text).replace(/\n/g, '<br>')}</td>`).join('')}</tr>`).join('')}</tbody>
         </table>`;
       const css = `@page { size: ${S.cfg.paper || 'A4'} ${S.cfg.orient === 'portrait' ? 'portrait' : 'landscape'}; margin: 10mm; @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #64748b; } }
-        body { font-size: 9.5pt; }
+        body { font-size: 9.5pt; ${cssOf(m.style)} }
         table { width: 100%; border-collapse: collapse; }
         thead { display: table-header-group; }
         tr { break-inside: avoid; page-break-inside: avoid; }
         th, td { border: 1px solid #94a3b8; padding: 3px 6px; vertical-align: top; text-align: left; }
         td.c, th.c { text-align: center; }
-        th { background: #1e293b; color: #fff; font-size: 8.5pt; }
+        th { background: #1e293b; color: #fff; font-size: .9em; }
         tr.rep td { border: 0; padding: 0; }
         .ln { padding: 1px 0; white-space: normal; }
         .ln.header { font-size: 15pt; font-weight: 800; }
         .ln.subheader { font-size: 11.5pt; font-weight: 700; }
         .ln.text { font-size: 9.5pt; }
         .first { margin-bottom: 4px; }`;
-      bridge.print(m.title || 'Marks sheet', body, css);
+      bridge.print(m.title || 'Marks sheet', body, css, { fonts });
     }
 
     // ── Drawing ───────────────────────────────────────────────────────────
@@ -564,35 +725,37 @@
 
     function inputFor(row, c, extra) {
       const v = cell(row, c);
-      return `<input class="ms-in" data-r="${row.id}" data-c="${c.id}" value="${esc(v)}" ${c.type === 'number' ? 'inputmode="decimal"' : ''} autocomplete="off" spellcheck="false" ${extra || ''}>`;
+      return `<input class="ms-in" data-r="${row.id}" data-c="${c.id}" value="${esc(v)}" ${c.type === 'number' ? 'inputmode="decimal"' : ''} autocomplete="off" spellcheck="false"${styleAttr(c.style)} ${extra || ''}>`;
     }
     const calcText = v => esc(show(v)).replace(/\n/g, '<br>');
+    // What a total / combined / rank cell shows: the pieces with their own look, or the text.
+    const cellHtml = (row, c) => { const runs = runsOf(row, c); return runs ? runsHtml(runs) : calcText(cell(row, c)); };
 
     function linesHtml() {
       const { once, repeat } = lineSets();
-      const one = l => `<div class="ms-ln ${l.kind}" style="text-align:${esc(l.align || 'center')}">${calcText(l.text)}${l.repeat ? '<span class="ms-rep" title="Repeats on every page">↻</span>' : ''}</div>`;
+      const one = l => `<div class="ms-ln ${l.kind}" style="text-align:${esc(l.align || 'center')};${esc(cssOf(l.style))}">${calcText(l.text)}${l.repeat ? '<span class="ms-rep" title="Repeats on every page">↻</span>' : ''}</div>`;
       const all = [...once, ...repeat];
-      return all.length ? `<div class="ms-lines">${all.map(one).join('')}</div>` : '';
+      return all.length ? `<div class="ms-lines"${styleAttr(S.cfg.style)}>${all.map(one).join('')}</div>` : '';
     }
 
     function gridHtml() {
-      const cols = S.cfg.cols;
+      const cols = visCols();
       const start = S.page * pageSize();
       const slice = S.view.slice(start, start + pageSize());
       if (!cols.length) return '<p class="ms-empty">Open <b>Columns</b> and choose what to show.</p>';
       if (S.mobile) {
-        return `<div class="ms-cards">${slice.map((row, i) => {
-          const ids = cols.filter(c => c.kind === 'id').map(c => `<div class="ms-cid"><span>${esc(c.label)}</span>${esc(idVal(row, c.key) || '—')}</div>`).join('');
+        return `<div class="ms-cards"${styleAttr(S.cfg.style)}>${slice.map((row, i) => {
+          const ids = cols.filter(c => c.kind === 'id').map(c => `<div class="ms-cid"><span>${esc(c.label)}</span><em class="ms-cidv"${styleAttr(c.style)}>${esc(idVal(row, c.key) || '—')}</em></div>`).join('');
           const vals = cols.filter(c => c.kind === 'value').map(c => `<label class="ms-cv"><span>${esc(c.label)}${c.max !== null ? ` <small>/${esc(c.max)}</small>` : ''}</span>${inputFor(row, c)}</label>`).join('');
-          const calcs = cols.filter(c => c.kind === 'total' || c.kind === 'rank').map(c => `<div class="ms-cc"><span>${esc(c.label)}</span><b data-calc="${row.id}:${c.id}">${calcText(cell(row, c))}</b></div>`).join('');
+          const calcs = cols.filter(c => c.kind === 'total' || c.kind === 'rank').map(c => `<div class="ms-cc"><span>${esc(c.label)}</span><b data-calc="${row.id}:${c.id}"${styleAttr(c.style)}>${cellHtml(row, c)}</b></div>`).join('');
           return `<div class="ms-card"><div class="ms-card-head"><b>${start + i + 1}</b><div>${ids}</div></div>${vals ? `<div class="ms-cvals">${vals}</div>` : ''}${calcs ? `<div class="ms-ccalcs">${calcs}</div>` : ''}</div>`;
         }).join('') || '<p class="ms-empty">No rows match.</p>'}</div>`;
       }
-      return `<div class="ms-wrap"><table class="ms-grid"><thead><tr><th class="ms-corner"></th>${cols.map(colHeading).join('')}</tr></thead>
+      return `<div class="ms-wrap"${styleAttr(S.cfg.style)}><table class="ms-grid"><thead><tr><th class="ms-corner"></th>${cols.map(colHeading).join('')}</tr></thead>
         <tbody>${slice.map((row, i) => `<tr data-row="${row.id}"><th class="ms-rn">${start + i + 1}</th>${cols.map(c => {
           if (c.kind === 'value') return `<td class="ms-e ${c.type === 'number' ? 'num' : ''}">${inputFor(row, c)}</td>`;
-          if (c.kind === 'id') return `<td class="${kindClass(c)}">${esc(idVal(row, c.key))}</td>`;
-          return `<td class="${kindClass(c)} ${c.kind === 'rank' || typeof cell(row, c) === 'number' ? 'num' : ''}" data-calc="${row.id}:${c.id}">${calcText(cell(row, c))}</td>`;
+          if (c.kind === 'id') return `<td class="${kindClass(c)}"${styleAttr(c.style)}>${esc(idVal(row, c.key))}</td>`;
+          return `<td class="${kindClass(c)} ${c.kind === 'rank' || typeof cell(row, c) === 'number' ? 'num' : ''}" data-calc="${row.id}:${c.id}"${styleAttr(c.style)}>${cellHtml(row, c)}</td>`;
         }).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length + 1}" class="ms-empty">No rows match.</td></tr>`}</tbody></table></div>`;
     }
 
@@ -609,6 +772,7 @@
     // Replaces only the grid and the pager (typing in the toolbar keeps its focus).
     function drawGrid() {
       const g = $('[data-grid]');
+      loadWebFonts([...usedFonts()]);
       if (g) g.innerHTML = linesHtml() + gridHtml();
       host.querySelectorAll('[data-pagers], [data-pagers2]').forEach(p => { p.innerHTML = pagerHtml(); });
       const c = $('[data-count]');
@@ -624,7 +788,7 @@
         const row = S.byId.get(rowId);
         const col = colById(colId);
         if (!row || !col) return;
-        el.innerHTML = calcText(cell(row, col));
+        el.innerHTML = cellHtml(row, col);
       });
     }
 
@@ -632,17 +796,74 @@
 
     const optionList = () => env.options.map(o => `<label class="ms-chk"><input type="checkbox" data-opt="${esc(o.key)}" ${S.cfg.opts.includes(o.key) ? 'checked' : ''}> ${esc(o.label)} <small>(${o.fields.length} field${o.fields.length === 1 ? '' : 's'})</small></label>`).join('') || '<p class="ms-hint">No scan option with fields (marks) exists in this circular yet.</p>';
 
+    // The identification choices, in the groups the page gives them.
+    function idOptions(used) {
+      const groups = [];
+      env.idColumns.filter(x => !used.has(x.key)).forEach(x => {
+        const name = x.group || '';
+        let g = groups.find(y => y.name === name);
+        if (!g) { g = { name, items: [] }; groups.push(g); }
+        g.items.push(x);
+      });
+      const opt = x => `<option value="${esc(x.key)}">${esc(x.label)}</option>`;
+      return groups.map(g => (g.name ? `<optgroup label="${esc(g.name)}">${g.items.map(opt).join('')}</optgroup>` : g.items.map(opt).join(''))).join('');
+    }
+
+    // ── Looks: font, size, bold, italic, underline, colour ──
+    function styleHolder(target) {
+      const [kind, a, b] = String(target || '').split(':');
+      if (kind === 'sheet') return S.cfg;
+      if (kind === 'col') return colById(a);
+      if (kind === 'line') return S.cfg.lines[parseInt(a, 10)];
+      if (kind === 'item') { const c = colById(a); return c && c.total && c.total.items[parseInt(b, 10)]; }
+      return null;
+    }
+    function styleEditor(target, { basic = false } = {}) {
+      const h = styleHolder(target);
+      if (!h) return '';
+      const st = normStyle(h.style);
+      const tog = (prop, label, title) => `<button type="button" class="ms-tg ${st[prop] ? 'on' : ''}" data-sttoggle="${prop}" aria-pressed="${!!st[prop]}" title="${title}">${label}</button>`;
+      return `<div class="ms-fmt" data-fmt="${esc(target)}">
+        <select data-stfont aria-label="Font">${FONTS.map(([v, w]) => `<option value="${esc(v)}" ${(st.font || '') === v ? 'selected' : ''}>${esc(w)}</option>`).join('')}</select>
+        <input type="number" data-stsize min="6" max="72" step="0.5" value="${st.size ?? ''}" placeholder="Size (pt)" aria-label="Size in points">
+        ${basic ? '' : `${tog('bold', '<b>B</b>', 'Bold')}${tog('italic', '<i>I</i>', 'Italic')}${tog('underline', '<u>U</u>', 'Underline')}
+        <input type="color" data-stcolor value="${st.color || '#000000'}" aria-label="Colour" title="Colour">${st.color ? '<button type="button" data-stnocolor>No colour</button>' : ''}`}
+        <button type="button" data-streset>Reset</button></div>`;
+    }
+    function setStyle(target, prop, value) {
+      const h = styleHolder(target);
+      if (!h) return;
+      const st = { ...(h.style || {}) };
+      if (value === '' || value === false || value === null || value === undefined) delete st[prop]; else st[prop] = value;
+      const clean = normStyle(st);
+      if (Object.keys(clean).length) h.style = clean; else delete h.style;
+      changed({ panel: true });
+    }
+    function addCombined() {
+      const ids = S.cfg.cols.filter(c => c.kind === 'id').slice(0, 2);
+      const items = [];
+      ids.forEach((c, i) => { if (i) items.push({ kind: 'break' }); items.push({ kind: 'col', col: c.id }); });
+      const col = { id: uid(), kind: 'total', label: 'Combined', total: { mode: 'concat', sum: [], items, sep: ' ', decimals: null, skipBlank: true } };
+      S.cfg.cols.push(col);
+      S.editing = col.id;
+      S.panel = 'columns';
+      changed({ panel: true });
+    }
+
     function columnsPanel() {
       const cols = S.cfg.cols;
       const used = new Set(cols.filter(c => c.kind === 'id').map(c => c.key));
       const haveValue = new Set(cols.filter(c => c.kind === 'value').map(c => c.opt + '|' + c.field));
       const missing = env.options.filter(o => S.cfg.opts.includes(o.key)).flatMap(o => o.fields.filter(f => !haveValue.has(o.key + '|' + f.key)).map(f => ({ o, f })));
       const row = (c, i) => `<div class="ms-crow ${kindClass(c)}" data-col="${c.id}">
-          <span class="ms-badge">${KIND_LABEL[c.kind]}</span>
+          <span class="ms-badge">${kindLabel(c)}${c.hide ? ' · hidden' : ''}</span>
           <input data-label="${c.id}" value="${esc(c.label)}" aria-label="Column name">
           <span class="ms-mv"><button type="button" data-colmove="${i}:-1" ${i === 0 ? 'disabled' : ''} title="Move left">↑</button><button type="button" data-colmove="${i}:1" ${i === cols.length - 1 ? 'disabled' : ''} title="Move right">↓</button>
           ${c.kind === 'total' || c.kind === 'rank' ? `<button type="button" data-coledit="${c.id}" class="${S.editing === c.id ? 'on' : ''}">Set up</button>` : ''}
+          <button type="button" data-colfmt="${c.id}" class="${S.fmt === 'col:' + c.id ? 'on' : ''}" title="Font, size, bold, italic, underline and colour for this column">Format</button>
+          <button type="button" data-colhide="${c.id}" class="${c.hide ? 'on' : ''}" title="Hide from the sheet and the exports; the column can still be used inside a combined column, sort, filter and search">${c.hide ? 'Show' : 'Hide'}</button>
           <button type="button" data-colremove="${c.id}" title="Remove" class="x">×</button></span>
+          ${S.fmt === 'col:' + c.id ? `<div class="ms-edit">${styleEditor('col:' + c.id)}</div>` : ''}
           ${S.editing === c.id ? (c.kind === 'total' ? totalEditor(c) : rankEditor(c)) : ''}
         </div>`;
       return `<div class="ms-panel">
@@ -650,9 +871,10 @@
         <p class="ms-h">Columns, left to right</p>
         <div class="ms-clist">${cols.map(row).join('') || '<p class="ms-hint">No columns yet.</p>'}</div>
         <div class="ms-adds">
-          <select data-addid><option value="">+ Identification column…</option>${env.idColumns.filter(x => !used.has(x.key)).map(x => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join('')}</select>
+          <select data-addid><option value="">+ Identification column…</option>${idOptions(used)}</select>
           ${missing.length ? `<select data-addvalue><option value="">+ Marks column…</option>${missing.map(({ o, f }, k) => `<option value="${k}">${esc(f.label || f.key)}${S.cfg.opts.length > 1 ? ' · ' + esc(o.label) : ''}</option>`).join('')}</select>` : ''}
           <button type="button" data-addtotal>+ Total column</button>
+          <button type="button" data-addcombined title="Put several columns and your own text in one column, with separators, line breaks and a look for each part">+ Combined column</button>
           <label class="ms-chk"><input type="checkbox" data-serial ${S.cfg.serial ? 'checked' : ''}> Serial number column in the exports</label>
         </div></div>`;
     }
@@ -667,16 +889,17 @@
           ${it.kind === 'col' ? `<select data-itemcol="${i}">${colChoices(it.col)}</select>` : ''}
           ${it.kind === 'text' ? `<input data-itemtext="${i}" value="${esc(it.text)}" placeholder="Words to show">` : ''}
           ${it.kind === 'sum' ? '<span class="ms-hint">the total of the added columns</span>' : ''}
-          ${it.kind !== 'break' ? `<input class="ms-sep" data-itemsep="${i}" value="${esc(it.sep ?? '')}" placeholder="after: ${esc(String(t.sep ?? ' ').replace(/\n/g, '↵'))}" title="Separator after this item (blank = the default separator; \\n = new line)">` : ''}
-          <span class="ms-mv"><button type="button" data-itemmove="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑</button><button type="button" data-itemmove="${i}:1" ${i === t.items.length - 1 ? 'disabled' : ''}>↓</button><button type="button" data-itemremove="${i}" class="x">×</button></span></div>`;
+          ${it.kind !== 'break' ? `<input class="ms-sep" data-itemsep="${i}" value="${esc(it.sep ?? '')}" placeholder="after: ${esc(String(t.sep ?? ' ').replace(/\n/g, '↵'))}" title="Separator after this item (blank = the default separator; \\n = new line; none = nothing)">` : ''}
+          <span class="ms-mv">${it.kind !== 'break' ? `<button type="button" data-itemfmt="${i}" class="${S.fmt === 'item:' + col.id + ':' + i ? 'on' : ''}" title="Font, size, bold, italic, underline and colour for this part">Format</button>` : ''}<button type="button" data-itemmove="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑</button><button type="button" data-itemmove="${i}:1" ${i === t.items.length - 1 ? 'disabled' : ''}>↓</button><button type="button" data-itemremove="${i}" class="x">×</button></span>
+          ${S.fmt === 'item:' + col.id + ':' + i ? `<div class="ms-edit">${styleEditor('item:' + col.id + ':' + i)}</div>` : ''}</div>`;
       return `<div class="ms-edit">
         <div class="ms-modes" role="radiogroup" aria-label="How this column is made">
           ${[['sum', 'Sum'], ['concat', 'Join text'], ['both', 'Sum + join']].map(([v, w]) => `<label><input type="radio" name="mode-${col.id}" data-mode="${v}" ${t.mode === v ? 'checked' : ''}><span>${w}</span></label>`).join('')}
         </div>
         ${t.mode !== 'concat' ? `<p class="ms-h">Add together</p><div class="ms-chks">${addable.map(c => `<label class="ms-chk"><input type="checkbox" data-sumcol="${c.id}" ${(t.sum || []).includes(c.id) ? 'checked' : ''}> ${esc(c.label)}</label>`).join('') || '<span class="ms-hint">No columns to add.</span>'}</div>` : ''}
-        ${t.mode !== 'sum' ? `<p class="ms-h">Join, in this order</p><div class="ms-items">${t.items.map(itemRow).join('') || '<p class="ms-hint">Add columns, text or line breaks below.</p>'}</div>
+        ${t.mode !== 'sum' ? `<p class="ms-h">Join, in this order <span class="ms-hint">(each part can have its own font, size, bold, italic, underline and colour)</span></p><div class="ms-items">${t.items.map(itemRow).join('') || '<p class="ms-hint">Add columns, text or line breaks below.</p>'}</div>
           <div class="ms-adds"><button type="button" data-additem="col">+ Column</button><button type="button" data-additem="text">+ Text</button><button type="button" data-additem="break">+ Line break</button>${t.mode === 'both' ? '<button type="button" data-additem="sum">+ Sum</button>' : ''}
-            <label class="ms-inl">Separator <input class="ms-sep" data-sep value="${esc(String(t.sep ?? ' ').replace(/\n/g, '\\n'))}" placeholder="space"></label>
+            <label class="ms-inl">Separator <input class="ms-sep" data-sep value="${esc(String(t.sep ?? ' ').replace(/\n/g, '\\n'))}" placeholder="space" title="Between the parts. Blank = a space; \\n = a new line; none = nothing"></label>
             <label class="ms-chk"><input type="checkbox" data-skipblank ${t.skipBlank !== false ? 'checked' : ''}> Skip empty marks</label></div>` : ''}
         ${t.mode !== 'concat' ? `<label class="ms-inl">Decimals <select data-decimals><option value="">As typed</option>${[0, 1, 2, 3].map(n => `<option value="${n}" ${String(t.decimals) === String(n) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
       </div>`;
@@ -754,12 +977,16 @@
         <input data-ltext="${i}" value="${esc(l.text)}" placeholder="${l.kind === 'header' ? 'e.g. {circular}' : l.kind === 'subheader' ? 'e.g. Marks sheet · {date}' : 'Any line of text'}">
         <select data-lalign="${i}"><option value="left" ${l.align === 'left' ? 'selected' : ''}>Left</option><option value="center" ${l.align === 'center' ? 'selected' : ''}>Centre</option><option value="right" ${l.align === 'right' ? 'selected' : ''}>Right</option></select>
         <label class="ms-chk"><input type="checkbox" data-lrepeat="${i}" ${l.repeat ? 'checked' : ''}> Repeat on every page</label>
-        <span class="ms-mv"><button type="button" data-lmove="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑</button><button type="button" data-lmove="${i}:1" ${i === L.length - 1 ? 'disabled' : ''}>↓</button><button type="button" data-lremove="${i}" class="x">×</button></span></div>`;
+        <button type="button" data-linefmt="${i}" class="${S.fmt === 'line:' + i ? 'on' : ''}" title="Font, size, bold, italic, underline and colour for this line">Format</button>
+        <span class="ms-mv"><button type="button" data-lmove="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑</button><button type="button" data-lmove="${i}:1" ${i === L.length - 1 ? 'disabled' : ''}>↓</button><button type="button" data-lremove="${i}" class="x">×</button></span>
+        ${S.fmt === 'line:' + i ? `<div class="ms-edit">${styleEditor('line:' + i)}</div>` : ''}</div>`;
       return `<div class="ms-panel"><label class="ms-inl">Sheet name <input data-title value="${esc(S.cfg.title)}"></label>
         ${L.map(row).join('') || '<p class="ms-hint">Add a header, a sub header or a line of text above the table.</p>'}
         <div class="ms-adds"><button type="button" data-ladd="header">+ Header</button><button type="button" data-ladd="subheader">+ Sub header</button><button type="button" data-ladd="text">+ Text</button><button type="button" data-ladd="filters" title="Adds a line that prints the filters that are on">+ Selected filters</button>
           <label class="ms-inl">Paper <select data-paper>${['A4', 'A3', 'Legal', 'Letter'].map(p => `<option ${S.cfg.paper === p ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
           <label class="ms-inl"><select data-orient><option value="landscape" ${S.cfg.orient !== 'portrait' ? 'selected' : ''}>Landscape</option><option value="portrait" ${S.cfg.orient === 'portrait' ? 'selected' : ''}>Portrait</option></select></label></div>
+        <p class="ms-h">Sheet font</p><div class="ms-edit">${styleEditor('sheet', { basic: true })}</div>
+        <p class="ms-hint">The sheet font and size are used in the preview, the PDF and the Excel file. A computer can only show fonts that are installed on it; the fonts marked "online" are loaded for the preview and the PDF while you are connected, but Excel needs them installed too.</p>
         <p class="ms-hint">Repeated lines are printed at the top of every page of the PDF and Excel sheet. Lines that are not repeated appear once, above them, on the first page. You can write {circular}, {date}, {rows} and {title} in a line. {filters} prints the filters that are on (Class: Six · Status: Pending), and {filter:Class} prints just the chosen values of one filter, so a sheet filtered to one class can carry its name in the header.</p></div>`;
     }
 
@@ -861,7 +1088,21 @@
       if (d.colremove) { S.cfg.cols = S.cfg.cols.filter(c => c.id !== d.colremove); S.cfg.sort = S.cfg.sort.filter(s => s.col !== d.colremove); S.cfg.filters = S.cfg.filters.filter(f => f.col !== d.colremove); changed({ panel: true }); return; }
       if (d.coledit) { S.editing = S.editing === d.coledit ? null : d.coledit; drawPanel(); return; }
       if (d.addtotal !== undefined) { addTotal(); return; }
-      if (d.additem) { const c = colById(S.editing); if (!c) return; const it = { kind: d.additem }; if (it.kind === 'col') it.col = (S.cfg.cols.find(x => x.kind === 'value') || {}).id || ''; if (it.kind === 'text') it.text = ''; c.total.items.push(it); changed({ panel: true }); return; }
+      if (d.addcombined !== undefined) { addCombined(); return; }
+      if (d.colfmt) { S.fmt = S.fmt === 'col:' + d.colfmt ? '' : 'col:' + d.colfmt; drawPanel(); return; }
+      if (d.colhide) { const c = colById(d.colhide); if (c) { c.hide = !c.hide; changed({ panel: true }); } return; }
+      if (d.itemfmt !== undefined) { S.fmt = S.fmt === 'item:' + S.editing + ':' + d.itemfmt ? '' : 'item:' + S.editing + ':' + d.itemfmt; drawPanel(); return; }
+      if (d.linefmt !== undefined) { S.fmt = S.fmt === 'line:' + d.linefmt ? '' : 'line:' + d.linefmt; drawPanel(); return; }
+      if (d.sttoggle || d.streset !== undefined || d.stnocolor !== undefined) {
+        const target = t.closest('.ms-fmt')?.dataset.fmt;
+        const h = styleHolder(target);
+        if (!h) return;
+        if (d.sttoggle) { setStyle(target, d.sttoggle, !normStyle(h.style)[d.sttoggle]); return; }
+        if (d.stnocolor !== undefined) { setStyle(target, 'color', ''); return; }
+        delete h.style; changed({ panel: true });
+        return;
+      }
+      if (d.additem) { const c = colById(S.editing); if (!c) return; const it = { kind: d.additem }; if (it.kind === 'col') it.col = (S.cfg.cols.find(x => x.kind === 'id') || S.cfg.cols.find(x => x.kind === 'value') || {}).id || ''; if (it.kind === 'text') it.text = ''; c.total.items.push(it); changed({ panel: true }); return; }
       if (d.itemmove !== undefined) { const c = colById(S.editing); const [i, dir] = d.itemmove.split(':').map(Number); move(c.total.items, i, dir); changed({ panel: true }); return; }
       if (d.itemremove !== undefined) { const c = colById(S.editing); c.total.items.splice(num(d.itemremove), 1); changed({ panel: true }); return; }
       // sort / filter
@@ -901,6 +1142,13 @@
       if (d.serial !== undefined) { S.cfg.serial = t.checked; changed({ rows: false }); return; }
       if (d.addid !== undefined) { if (t.value) { const x = env.idColumns.find(c => c.key === t.value); S.cfg.cols.push({ id: uid(), kind: 'id', key: x.key, label: x.label }); changed({ panel: true }); } return; }
       if (d.addvalue !== undefined) { addMissingValue(num(t.value)); return; }
+      if (d.stfont !== undefined || d.stsize !== undefined || d.stcolor !== undefined) {
+        const target = t.closest('.ms-fmt')?.dataset.fmt;
+        if (d.stfont !== undefined) setStyle(target, 'font', t.value);
+        else if (d.stsize !== undefined) setStyle(target, 'size', t.value === '' ? '' : Number(t.value));
+        else setStyle(target, 'color', t.value);
+        return;
+      }
       if (d.sumcol) { const c = colById(S.editing); const set = new Set(c.total.sum || []); t.checked ? set.add(d.sumcol) : set.delete(d.sumcol); c.total.sum = [...set]; changed(); return; }
       if (d.mode) { const c = colById(S.editing); c.total.mode = d.mode; if (d.mode !== 'concat' && !(c.total.sum || []).length) c.total.sum = S.cfg.cols.filter(x => x.kind === 'value' && x.type === 'number').map(x => x.id); if (d.mode !== 'both') c.total.items = c.total.items.filter(it => it.kind !== 'sum'); changed({ panel: true }); return; }
       if (d.decimals !== undefined) { const c = colById(S.editing); c.total.decimals = t.value === '' ? null : num(t.value); changed(); return; }
@@ -1238,7 +1486,13 @@
   .ms-grid thead th.ms-k-value { background:#dcfce7; }
   .ms-grid td.ms-e { padding:0; min-width:78px; }
   .ms-grid tbody tr:hover td { background-color:#f8fafc; }
-  .ms-in { width:100%; height:29px; border:0; border-radius:0; padding:0 8px; background:transparent; outline:0; font-variant-numeric:tabular-nums; }
+  .ms-fmt { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .ms-fmt select { max-width:190px; } .ms-fmt input[type=number] { width:96px; }
+  .ms-fmt input[type=color] { width:38px; height:30px; padding:1px; border:1px solid #cbd5e1; border-radius:6px; background:#fff; }
+  .ms-tg { min-width:32px; padding:4px 8px; }
+  .ms-tg.on, .ms-crow button.on, .ms-lrow button.on, .ms-item button.on { background:#1e293b; border-color:#1e293b; color:#fff; }
+  .ms-cidv { font-style:normal; }
+  .ms-in { font:inherit; width:100%; height:29px; border:0; border-radius:0; padding:0 8px; background:transparent; outline:0; font-variant-numeric:tabular-nums; }
   .ms-grid td.num .ms-in { text-align:right; }
   .ms-in:focus { outline:2px solid var(--ms-green); outline-offset:-2px; background:#fff; }
   .ms-in.saving { background:#fef3c7; } .ms-in.ok { background:#dcfce7; } .ms-in.err { background:#fee2e2; color:#7f1d1d; }

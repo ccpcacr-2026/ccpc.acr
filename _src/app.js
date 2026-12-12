@@ -40500,7 +40500,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admCustomColResetCondDraft();
     _admCustomColRenderModal('');
   }
-  function _gfOpenPrintWindow(title, bodyHtml, pageCss) {
+  function _gfOpenPrintWindow(title, bodyHtml, pageCss, opts) {
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${_escHtml(title)}</title><style>
       * { box-sizing: border-box; }
       body { font-family: -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 0; color: #111827; }
@@ -40538,7 +40538,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     win.document.open();
     win.document.write(html);
     win.document.close();
-    setTimeout(() => { try { win.focus(); win.print(); } catch (e) {} }, 300);
+    const go = () => { try { win.focus(); win.print(); } catch (e) {} };
+    // A caller that uses online fonts passes their names, so the print dialog opens once they are in.
+    const fonts = opts && Array.isArray(opts.fonts) ? opts.fonts : [];
+    if (fonts.length && win.document.fonts && win.document.fonts.load) {
+      Promise.race([Promise.all(fonts.map(f => win.document.fonts.load(`12px "${f}"`).catch(() => null))), new Promise(r => setTimeout(r, 3500))]).then(() => setTimeout(go, 200));
+    } else setTimeout(go, 300);
   }
   // Institution letterhead, centered, same shape and copy as the judge's
   // own page's own print (app/judge/[code]/route.js's printSheet) -- used
@@ -65620,9 +65625,38 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _ccpcCsvColumnsFromRows(_admAllApps || [], _admCandFormFieldDefs).filter(c => !c.isCustomMerged).forEach(c => { byHeader[c.header] = c; });
       return a => _ccpcEvalCustomCol(def, a, byHeader);
     }
+    if (key.startsWith('raw:')) {
+      const header = key.slice(4);
+      const col = _ccpcCsvColumnsFromRows(_admAllApps || [], _admCandFormFieldDefs).find(c => !c.isCustomMerged && c.header === header);
+      if (!col) return () => '';
+      return a => { const v = col.get(a); return v !== null && typeof v === 'object' ? '' : _ccpcPlainCell(v, col.isPhone); };
+    }
+    if (key === 'age' || key === 'age_ym') {
+      return a => {
+        const m = String(a.date_of_birth || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/) || (() => { const t = String(a.date_of_birth || '').match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/); return t ? [0, t[3], t[2], t[1]] : null; })();
+        if (!m) return '';
+        const now = new Date();
+        let months = (now.getFullYear() - Number(m[1])) * 12 + (now.getMonth() + 1 - Number(m[2]));
+        if (now.getDate() < Number(m[3])) months -= 1;
+        if (months < 0) return '';
+        return key === 'age' ? String(Math.floor(months / 12)) : `${Math.floor(months / 12)} y ${months % 12} m`;
+      };
+    }
     const field = _admAppFieldCatalog().find(x => x.key === key);
     if (!field) return () => '';
     return a => _gfCsvPlainText(field.render(a)).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  }
+  // Every column the candidate has, one value each (name in English and in Bangla
+  // apart, class, category, mobile, date of birth, every imported field...), plus age.
+  const ADM_MARKS_RAW_LABELS = { name_english: 'Name (English)', name_bangla: 'Name (Bangla)', date_of_birth: 'Date of Birth', class: 'Class', category: 'Category', version: 'Version', session: 'Session', mobile: 'Mobile', status: 'Status', gender: 'Gender', blood_group: 'Blood Group', index_id: 'Index ID', tracking_id: 'Tracking ID', token: 'Token', external_key: 'External Key', seat_no: 'Seat No', room_name: 'Room Name', building: 'Building', room_seat: 'Room / Seat' };
+  const ADM_MARKS_RAW_SKIP = /photo|password|^id$|circular_id|created_at|updated_at|room_id|allocation_run_id|^academic_records$|^siblings$|submission_|attendance_/i;
+  function _admMarksIdColumns() {
+    const base = _admAppFieldCatalog().filter(f => !/^(scanval|scantime):/.test(f.key) && f.key !== 'scan_values').map(f => ({ key: f.key, label: f.label, group: 'Panel columns' }));
+    const raw = _ccpcCsvColumnsFromRows(_admAllApps || [], _admCandFormFieldDefs)
+      .filter(c => !c.isCustomMerged && !ADM_MARKS_RAW_SKIP.test(c.header))
+      .map(c => ({ key: 'raw:' + c.header, label: ADM_MARKS_RAW_LABELS[c.header] || (/^[a-z0-9_]+$/.test(c.header) ? _admHumanizeFieldKey(c.header) : c.header), group: 'Single fields' }))
+      .sort((x, y) => x.label.localeCompare(y.label));
+    return base.concat(raw, [{ key: 'age', label: 'Age (years, today)', group: 'Calculated' }, { key: 'age_ym', label: 'Age (years and months, today)', group: 'Calculated' }]);
   }
   function _admMarksBridge() {
     const cid = _admCandActiveCircularId;
@@ -65648,7 +65682,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         const layouts = saved.marks_sheet_layouts && saved.marks_sheet_layouts[cid];
         return {
           options: (opts.options || []).filter(o => o.behavior === 'form').map(o => ({ key: o.key, label: o.label, fields: (o.config && o.config.fields) || [] })),
-          idColumns: _admAppFieldCatalog().filter(f => !/^(scanval|scantime):/.test(f.key) && f.key !== 'scan_values').map(f => ({ key: f.key, label: f.label })),
+          idColumns: _admMarksIdColumns(),
           layouts: Array.isArray(layouts) ? layouts : [],
         };
       },
@@ -65695,7 +65729,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       },
       toast: (text, type) => showToast(text, type === 'error' ? 'error' : 'success'),
       ensureXlsx: _prEnsureStyledXLSX,
-      print: (title, body, css) => _gfOpenPrintWindow(title, body, css),
+      print: (title, body, css, opts) => _gfOpenPrintWindow(title, body, css, opts),
       ask: (text, value) => Promise.resolve(prompt(text, value || '')),
       confirm: text => new Promise(resolve => showConfirm(text, () => resolve(true))),
     };
