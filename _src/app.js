@@ -65530,6 +65530,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         ${fields.map(f => `<span class="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 rounded-full text-[10px] font-bold text-slate-700">${_escHtml(f.label)} <span class="text-slate-400 uppercase">${f.input_type === 'text' ? 'Text' : 'Number'}${f.input_type === 'number' && Number.isFinite(f.max_marks) ? ' / ' + f.max_marks : ''}</span> ${isAdmin ? `<button onclick='_admCandFormFieldRemove(${JSON.stringify(f.key)})' class="text-red-500 ml-1">×</button>` : ''}</span>`).join('') || `<span class="text-xs text-slate-400">${isAdmin ? 'No fields yet — add one above.' : 'No fields defined yet.'}</span>`}
       </div>
       <p class="text-[10px] text-slate-400 mt-2">After each scan, ${_admCandBlind(opt) ? 'only the <b>' + _escHtml(_admCandBlind(opt).label) + '</b>' : "the candidate's short info"} and these fields appear for entry — submitting saves them and automatically returns to scanning for the next candidate.</p>
+      ${_admCandFixedPanelHtml(opt, fields)}
       ${isAdmin ? _admCandBlindSettingHtml(opt) : ''}`;
     // the column list needs the circular's form fields
     if (isAdmin && !_admCandFormFieldDefs.length && !_admCandBlindFieldsAsked) {
@@ -66077,6 +66078,69 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admCandScanDataRenderColsPanel();
     _admCandRenderScanDataTable();
   }
+  // "Fixed for every scan": values an examiner sets once on this device (e.g.
+  // Board = 6) that are added to every following scan of this option, so only
+  // the remaining fields are typed. Kept in localStorage per circular+option.
+  function _admCandFixedKey(opt) { return 'admScanFixed:' + (_admCandActiveCircularId || '') + ':' + (opt ? opt.key : ''); }
+  function _admCandFixedRead(opt) {
+    try { const o = JSON.parse(localStorage.getItem(_admCandFixedKey(opt)) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
+  }
+  // Only values for fields that still exist and are not empty.
+  function _admCandFixedGet(opt) {
+    const saved = _admCandFixedRead(opt), out = {};
+    ((opt && opt.config && opt.config.fields) || []).forEach(f => {
+      const v = saved[f.key];
+      if (v !== undefined && v !== null && String(v).trim() !== '') out[f.key] = String(v).trim();
+    });
+    return out;
+  }
+  function _admCandFixedSummary(opt) {
+    const fixed = _admCandFixedGet(opt);
+    const fields = (opt && opt.config && opt.config.fields) || [];
+    return fields.filter(f => fixed[f.key] !== undefined).map(f => f.label + ' = ' + fixed[f.key]).join(', ');
+  }
+  function _admCandFixedPanelHtml(opt, fields) {
+    if (!fields.length) return '';
+    const fixed = _admCandFixedGet(opt);
+    const summary = _admCandFixedSummary(opt);
+    const rows = fields.map(f => `<div class="flex items-center gap-2">
+        <label class="text-[10px] font-bold text-slate-600 w-28 truncate" title="${_escHtml(f.label)}">${_escHtml(f.label)}</label>
+        <input type="${f.input_type === 'text' ? 'text' : 'number'}" inputmode="${f.input_type === 'text' ? 'text' : 'decimal'}" min="0" ${f.input_type === 'number' && Number.isFinite(f.max_marks) ? `max="${f.max_marks}"` : ''} value="${_escHtml(fixed[f.key] ?? '')}" placeholder="not fixed" oninput='_admCandFixedSet(${JSON.stringify(f.key)}, this)' class="flex-1 min-w-0 px-2 py-1.5 bg-white border border-amber-200 rounded-lg text-xs font-bold">
+      </div>`).join('');
+    return `<div id="admCandFixedBox" class="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl">
+      <div class="flex items-center justify-between gap-2 mb-1">
+        <p class="text-[10px] uppercase text-amber-700 font-black">Fixed for every scan <span class="normal-case font-bold text-amber-600">(this device)</span></p>
+        <button onclick="_admCandFixedClear()" class="px-2 py-1 border border-amber-300 text-amber-700 rounded-lg text-[10px] font-black uppercase bg-white">Clear</button>
+      </div>
+      <p class="text-[10px] text-amber-700 mb-2">Type a value for a field (e.g. Board = 6) and it is added to every scan below; those fields are then hidden from the entry box, so only the other fields are typed. Leave a field empty to type it each time.</p>
+      <div class="space-y-1.5">${rows}</div>
+      <p id="admCandFixedNote" class="text-[10px] font-bold text-emerald-700 mt-2">${summary ? 'Active: ' + _escHtml(summary) : 'Nothing fixed — all fields are typed on every scan.'}</p>
+    </div>`;
+  }
+  function _admCandFixedSet(fieldKey, el) {
+    const opt = _admCandScanSelectedOption;
+    if (!opt) return;
+    const v = String(el.value || '').trim();
+    const f = ((opt.config && opt.config.fields) || []).find(x => x.key === fieldKey);
+    const max = f && f.input_type === 'number' && Number.isFinite(f.max_marks) ? f.max_marks : null;
+    const bad = f && f.input_type === 'number' && v !== '' && (!Number.isFinite(Number(v)) || Number(v) < 0 || (max !== null && Number(v) > max));
+    el.style.borderColor = bad ? '#ef4444' : '';
+    const saved = _admCandFixedRead(opt);
+    if (bad || v === '') delete saved[fieldKey]; else saved[fieldKey] = v;
+    try { localStorage.setItem(_admCandFixedKey(opt), JSON.stringify(saved)); } catch (e) {}
+    const note = document.getElementById('admCandFixedNote');
+    if (note) {
+      const s = _admCandFixedSummary(opt);
+      note.textContent = bad ? (max !== null ? `${f.label} must be between 0 and ${max}` : `${f.label} must be a number`) : (s ? 'Active: ' + s : 'Nothing fixed — all fields are typed on every scan.');
+      note.style.color = bad ? '#dc2626' : '';
+    }
+  }
+  function _admCandFixedClear() {
+    const opt = _admCandScanSelectedOption;
+    if (!opt) return;
+    try { localStorage.removeItem(_admCandFixedKey(opt)); } catch (e) {}
+    _admCandRenderScanOptionPanel();
+  }
   function _admCandFormFieldTypeChanged() {
     const isNumber = document.getElementById('admCandFormFieldType')?.value === 'number';
     const maxInput = document.getElementById('admCandFormFieldMax');
@@ -66125,7 +66189,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!host) return;
     host.classList.remove('hidden');
     const existing = (candidate.scan_values || {})[opt.key] || {};
-    const fields = (opt.config && opt.config.fields) || [];
+    const allFields = (opt.config && opt.config.fields) || [];
+    const fixedNow = _admCandFixedGet(opt);
+    // Fixed fields are not typed; they are added on submit (_admCandSubmitMarksForm).
+    const fields = allFields.filter(f => fixedNow[f.key] === undefined);
+    const fixedBanner = Object.keys(fixedNow).length
+      ? `<p class="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mb-2" data-fixed-banner>Fixed: ${_escHtml(_admCandFixedSummary(opt))}</p>` : '';
     const fieldsHtml = fields.map(f => `
       <div class="mb-2">
         <label class="text-[10px] uppercase text-slate-400 font-bold">${_escHtml(f.label)}${f.input_type === 'number' && Number.isFinite(f.max_marks) ? ` <span class="text-slate-300">(out of ${f.max_marks})</span>` : ''}</label>
@@ -66146,7 +66215,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       </div>`;
     host.innerHTML = `<div class="bg-white border border-slate-200 rounded-xl p-4">
       ${who}
-      ${fields.length ? fieldsHtml : '<p class="text-xs text-slate-400 mb-2">No fields defined yet — add some above.</p>'}
+      ${fixedBanner}
+      ${fields.length ? fieldsHtml : (allFields.length ? '<p class="text-xs text-slate-400 mb-2">Every field is fixed on this device — Submit saves the fixed values.</p>' : '<p class="text-xs text-slate-400 mb-2">No fields defined yet — add some above.</p>')}
       <div class="flex gap-2 mt-2">
         <button onclick="_admCandSubmitMarksForm()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase">Submit</button>
         <button onclick="_admCandCancelMarksForm()" class="px-4 py-2.5 border border-slate-200 text-slate-600 rounded-xl text-[10px] font-black uppercase">Cancel</button>
@@ -66171,6 +66241,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (!overMax && v !== '' && Number.isFinite(max) && (parseFloat(v) > max || parseFloat(v) < 0)) overMax = { label: el.closest('div')?.querySelector('label')?.textContent || 'Field', max };
     });
     if (overMax) { showToast(`${overMax.label.replace(/\s*\(out of.*$/, '')} can't exceed ${overMax.max}`, 'error'); return; }
+    // Fixed-for-every-scan values (set in the option panel) go in with what was typed.
+    const fixedVals = _admCandFixedGet(opt);
+    ((opt.config && opt.config.fields) || []).forEach(f => {
+      if (fixedVals[f.key] === undefined) return;
+      const n = parseFloat(fixedVals[f.key]);
+      if (f.input_type === 'number' && Number.isFinite(f.max_marks) && (!(n >= 0) || n > f.max_marks)) { overMax = { label: f.label, max: f.max_marks }; return; }
+      value[f.key] = fixedVals[f.key];
+    });
+    if (overMax) { showToast(`Fixed value for ${overMax.label} can't exceed ${overMax.max}`, 'error'); return; }
     try {
       const r = await _admCandFetch('saveScanOptionValue', { candidate_id: _admCandMarksCurrentCandidate.id, option_key: opt.key, value });
       if (r.error) { showToast(r.error, 'error'); return; }
