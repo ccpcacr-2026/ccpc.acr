@@ -262,6 +262,25 @@ async function _getCommitteePerms(userId, circularId) {
   const rows = await sbAdmission(`circular_committee_members?circular_id=eq.${circularId}&user_id=eq.${encodeURIComponent(userId)}&select=permissions`);
   return (Array.isArray(rows) && rows[0] && rows[0].permissions) || null;
 }
+// The name saved next to a scan / marks entry: who typed it, as it was then.
+// Looked up once per user and kept for ten minutes (a name changes rarely).
+const _scanUserNames = new Map();
+async function _scanUserName(userId) {
+  if (!userId) return '';
+  const hit = _scanUserNames.get(userId);
+  if (hit && Date.now() - hit.at < 600000) return hit.name;
+  let name = '';
+  try {
+    const res = await fetch(`${SB_URL}/rest/v1/users_profile?teacher_id=eq.${encodeURIComponent(userId)}&select=full_name&limit=1`, {
+      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Accept-Profile': 'teacher_staff' },
+    });
+    const rows = res.ok ? await res.json() : [];
+    name = (Array.isArray(rows) && rows[0] && rows[0].full_name) || '';
+  } catch (e) { name = ''; }
+  name = String(name || userId);
+  _scanUserNames.set(userId, { name, at: Date.now() });
+  return name;
+}
 function _tabOk(isFullAdmin, perms, tab, level) {
   if (isFullAdmin) return true;
   const have = (perms && perms.tabs && perms.tabs[tab]) || 'none';
@@ -1815,10 +1834,11 @@ export async function POST(req) {
     if (res?.error) return NextResponse.json({ error: res.error });
     return NextResponse.json({ success: true, fields });
   }
-  async function _applyScanValue(candidateId, optionKey, value) {
+  async function _applyScanValue(candidateId, optionKey, value, userId) {
     const now = new Date().toISOString();
-    await sbAdmission('scan_option_history', 'POST', { candidate_id: candidateId, option_key: optionKey, value });
-    const rows = await sbAdmission(`admission_applications?id=eq.${candidateId}&select=scan_values,scan_dates`);
+    const byName = await _scanUserName(userId);
+    await sbAdmission('scan_option_history', 'POST', { candidate_id: candidateId, option_key: optionKey, value, entered_by: userId || null, entered_by_name: byName || null });
+    const rows = await sbAdmission(`admission_applications?id=eq.${candidateId}&select=scan_values,scan_dates,scan_by`);
     const row = (Array.isArray(rows) && rows[0]) || {};
     const current = row.scan_values || {};
     const scan_values = { ...current, [optionKey]: value };
@@ -1834,7 +1854,9 @@ export async function POST(req) {
     // last_scanned_at is a flat timestamp column, stamped on every scan
     // regardless of behavior so the Applications tab can sort/filter by
     // "most recently scanned" uniformly across all options at once.
-    await sbAdmission(`admission_applications?id=eq.${candidateId}`, 'PATCH', { scan_values, scan_dates, last_scanned_at: now, updated_at: now });
+    // who entered the current value of each option, and when
+    const scan_by = { ...(row.scan_by && typeof row.scan_by === 'object' ? row.scan_by : {}), [optionKey]: { id: userId || null, name: byName || '', at: now } };
+    await sbAdmission(`admission_applications?id=eq.${candidateId}`, 'PATCH', { scan_values, scan_dates, scan_by, last_scanned_at: now, updated_at: now });
     return { scan_values, scan_dates };
   }
   // The scan-triggered write, for 'status' and 'tag' behaviors (an
@@ -1861,7 +1883,7 @@ export async function POST(req) {
     if (!candidate) return NextResponse.json({ error: `No candidate matches "${payload.code}".` });
     if (!scopeMatches(candidate, payload.scope)) return NextResponse.json({ error: 'This candidate is outside the selected scope.', out_of_scope: true, candidate });
     const value = payload.value !== undefined ? payload.value : { done: true, scanned_at: new Date().toISOString() };
-    const { scan_values, scan_dates } = await _applyScanValue(candidate.id, optionKey, value);
+    const { scan_values, scan_dates } = await _applyScanValue(candidate.id, optionKey, value, user_id);
     return NextResponse.json({ success: true, candidate: { ...candidate, scan_values, scan_dates } });
   }
   // The 'form'-behavior submit path (candidate already resolved via a prior
@@ -1894,7 +1916,7 @@ export async function POST(req) {
         return NextResponse.json({ error: `${f.label} must be between 0 and ${f.max_marks}.` });
       }
     }
-    const { scan_values, scan_dates } = await _applyScanValue(candidateId, optionKey, payload.value);
+    const { scan_values, scan_dates } = await _applyScanValue(candidateId, optionKey, payload.value, user_id);
     if (blind) return NextResponse.json({ success: true, scan_values: { [optionKey]: scan_values[optionKey] }, scan_dates: { [optionKey]: scan_dates[optionKey] } });
     return NextResponse.json({ success: true, scan_values, scan_dates });
   }
@@ -1956,25 +1978,28 @@ export async function POST(req) {
 
     const existingRows = [];
     for (const part of chunk(ids, 150)) {
-      const rows = await sbAdmission(`admission_applications?circular_id=eq.${circularId}&id=in.(${part.join(',')})&select=id,scan_values,scan_dates`);
+      const rows = await sbAdmission(`admission_applications?circular_id=eq.${circularId}&id=in.(${part.join(',')})&select=id,scan_values,scan_dates,scan_by`);
       if (rows?.error) return NextResponse.json({ error: rows.error });
       if (Array.isArray(rows)) existingRows.push(...rows);
     }
     if (!existingRows.length) return NextResponse.json({ error: 'No matching applicants found in this circular.' });
 
     const now = new Date().toISOString();
+    const byName = await _scanUserName(user_id);
     const historyRows = [];
     const patches = existingRows.map(row => {
       const priorValues = (row.scan_values && typeof row.scan_values === 'object') ? row.scan_values : {};
       const priorDates = (row.scan_dates && typeof row.scan_dates === 'object') ? row.scan_dates : {};
       const scan_values = { ...priorValues };
       const scan_dates = { ...priorDates };
+      const scan_by = { ...((row.scan_by && typeof row.scan_by === 'object') ? row.scan_by : {}) };
       let patchBody;
       if (clear) {
         delete scan_values[optionKey];
         delete scan_dates[optionKey];
-        patchBody = { scan_values, scan_dates, updated_at: now };
-        historyRows.push({ candidate_id: row.id, option_key: optionKey, value: null });
+        delete scan_by[optionKey];
+        patchBody = { scan_values, scan_dates, scan_by, updated_at: now };
+        historyRows.push({ candidate_id: row.id, option_key: optionKey, value: null, entered_by: user_id || null, entered_by_name: byName || null });
       } else {
         let finalVal;
         if (opt.behavior === 'status') {
@@ -1991,8 +2016,9 @@ export async function POST(req) {
         scan_values[optionKey] = finalVal;
         const priorForKey = Array.isArray(priorDates[optionKey]) ? priorDates[optionKey] : [];
         scan_dates[optionKey] = [...priorForKey, now];
-        patchBody = { scan_values, scan_dates, last_scanned_at: now, updated_at: now };
-        historyRows.push({ candidate_id: row.id, option_key: optionKey, value: finalVal });
+        scan_by[optionKey] = { id: user_id || null, name: byName || '', at: now };
+        patchBody = { scan_values, scan_dates, scan_by, last_scanned_at: now, updated_at: now };
+        historyRows.push({ candidate_id: row.id, option_key: optionKey, value: finalVal, entered_by: user_id || null, entered_by_name: byName || null });
       }
       return { id: row.id, body: patchBody };
     });

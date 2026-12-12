@@ -748,11 +748,11 @@
           const ids = cols.filter(c => c.kind === 'id').map(c => `<div class="ms-cid"><span>${esc(c.label)}</span><em class="ms-cidv"${styleAttr(c.style)}>${esc(idVal(row, c.key) || '—')}</em></div>`).join('');
           const vals = cols.filter(c => c.kind === 'value').map(c => `<label class="ms-cv"><span>${esc(c.label)}${c.max !== null ? ` <small>/${esc(c.max)}</small>` : ''}</span>${inputFor(row, c)}</label>`).join('');
           const calcs = cols.filter(c => c.kind === 'total' || c.kind === 'rank').map(c => `<div class="ms-cc"><span>${esc(c.label)}</span><b data-calc="${row.id}:${c.id}"${styleAttr(c.style)}>${cellHtml(row, c)}</b></div>`).join('');
-          return `<div class="ms-card"><div class="ms-card-head"><b>${start + i + 1}</b><div>${ids}</div></div>${vals ? `<div class="ms-cvals">${vals}</div>` : ''}${calcs ? `<div class="ms-ccalcs">${calcs}</div>` : ''}</div>`;
+          return `<div class="ms-card"><div class="ms-card-head"><b>${start + i + 1}</b><div>${ids}</div>${env.history ? `<button type="button" class="ms-hbtn" data-hist="${row.id}">History</button>` : ''}</div>${vals ? `<div class="ms-cvals">${vals}</div>` : ''}${calcs ? `<div class="ms-ccalcs">${calcs}</div>` : ''}</div>`;
         }).join('') || '<p class="ms-empty">No rows match.</p>'}</div>`;
       }
       return `<div class="ms-wrap"${styleAttr(S.cfg.style)}><table class="ms-grid"><thead><tr><th class="ms-corner"></th>${cols.map(colHeading).join('')}</tr></thead>
-        <tbody>${slice.map((row, i) => `<tr data-row="${row.id}"><th class="ms-rn">${start + i + 1}</th>${cols.map(c => {
+        <tbody>${slice.map((row, i) => `<tr data-row="${row.id}"><th class="ms-rn"${env.history ? ` data-hist="${row.id}" title="Who entered what, and when"` : ''}>${start + i + 1}</th>${cols.map(c => {
           if (c.kind === 'value') return `<td class="ms-e ${c.type === 'number' ? 'num' : ''}">${inputFor(row, c)}</td>`;
           if (c.kind === 'id') return `<td class="${kindClass(c)}"${styleAttr(c.style)}>${esc(idVal(row, c.key))}</td>`;
           return `<td class="${kindClass(c)} ${c.kind === 'rank' || typeof cell(row, c) === 'number' ? 'num' : ''}" data-calc="${row.id}:${c.id}"${styleAttr(c.style)}>${cellHtml(row, c)}</td>`;
@@ -1059,6 +1059,41 @@
       drawGrid();
     }
 
+    // ── Who entered what ──
+
+    const stamp = iso => { const d = new Date(iso); if (Number.isNaN(d.getTime())) return ''; const z = n => String(n).padStart(2, '0'); return `${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`; };
+    const valueText = (opt, v) => {
+      if (v === null || v === undefined) return 'emptied';
+      if (typeof v !== 'object') return String(v);
+      const parts = (opt ? opt.fields : []).filter(f => v[f.key] !== undefined && v[f.key] !== '').map(f => `${f.label} ${v[f.key]}`);
+      return parts.join(' · ') || 'no values';
+    };
+    function closeHistory() { const m = $('[data-histmodal]'); if (m) m.remove(); }
+    async function openHistory(rowId) {
+      const row = S.byId.get(String(rowId));
+      if (!row || !env.history) return;
+      closeHistory();
+      const box = document.createElement('div');
+      box.className = 'ms-modal';
+      box.setAttribute('data-histmodal', '');
+      const who = row.app.name_english || row.app.tracking_id || row.app.token || '#' + row.id;
+      const shell = body => `<div class="ms-modalbox" role="dialog" aria-modal="true" aria-label="History"><div class="ms-modalhead"><b>${esc(who)} — history</b><button type="button" data-histclose>Close</button></div><div class="ms-modalbody">${body}</div></div>`;
+      box.innerHTML = shell('<p class="ms-hint">Loading…</p>');
+      box.addEventListener('click', ev => { if (ev.target === box) closeHistory(); });
+      host.querySelector('.ms').appendChild(box);
+      try {
+        const opts = env.options.filter(o => S.cfg.opts.includes(o.key));
+        const lists = await Promise.all(opts.map(o => env.history(row.id, o.key).then(list => ({ o, list }))));
+        const html = lists.map(({ o, list }) => `<p class="ms-h">${esc(o.label)}</p>` + (list.length
+          ? list.map(h => `<div class="ms-he"><span>${esc(stamp(h.scanned_at))}</span> <b>${esc(h.entered_by_name || h.entered_by || 'Unknown')}</b><div>${esc(valueText(o, h.value))}</div></div>`).join('')
+          : '<p class="ms-hint">Nothing entered yet.</p>')).join('');
+        if (box.isConnected) box.innerHTML = shell(html + '<p class="ms-hint">Newest first. Entries made before who-entered-it was recorded show Unknown. The last 50 entries of each option are listed.</p>');
+      } catch (e) {
+        if (box.isConnected) box.innerHTML = shell(`<p class="ms-hint">${esc((e && e.message) || 'Could not load the history.')}</p>`);
+      }
+    }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && host.isConnected) closeHistory(); });
+
     // ── Events ──
 
     function setQuick(key, value) {
@@ -1069,9 +1104,11 @@
     const move = (arr, i, d) => { const j = i + d; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; };
 
     host.addEventListener('click', async e => {
-      const t = e.target.closest('button, th[data-sortcol]');
+      const t = e.target.closest('button, th[data-sortcol], th[data-hist]');
       if (!t || !host.contains(t)) return;
       const d = t.dataset;
+      if (d.hist !== undefined) { openHistory(d.hist); return; }
+      if (d.histclose !== undefined) { closeHistory(); return; }
       if (d.tab !== undefined) { S.panel = S.panel === d.tab ? '' : d.tab; if (S.panel !== 'columns') S.editing = null; drawPanel(); return; }
       if (d.sortcol) {
         const cur = S.cfg.sort[0];
@@ -1492,6 +1529,13 @@
   .ms-tg { min-width:32px; padding:4px 8px; }
   .ms-tg.on, .ms-crow button.on, .ms-lrow button.on, .ms-item button.on { background:#1e293b; border-color:#1e293b; color:#fff; }
   .ms-cidv { font-style:normal; }
+  .ms-rn[data-hist] { cursor:pointer; text-decoration:underline dotted; }
+  .ms-hbtn { margin-left:auto; padding:3px 8px; }
+  .ms-modal { position:fixed; inset:0; z-index:60; background:rgba(15,23,42,.45); display:flex; align-items:center; justify-content:center; padding:12px; }
+  .ms-modalbox { background:#fff; border-radius:12px; width:min(640px,100%); max-height:86vh; display:flex; flex-direction:column; box-shadow:0 20px 50px rgba(0,0,0,.3); }
+  .ms-modalhead { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--ms-line); }
+  .ms-modalbody { padding:8px 14px 14px; overflow:auto; }
+  .ms-he { padding:6px 0; border-bottom:1px solid #f1f5f9; font-size:13px; } .ms-he span { color:var(--ms-mute); font-size:12px; } .ms-he div { margin-top:2px; }
   .ms-in { font:inherit; width:100%; height:29px; border:0; border-radius:0; padding:0 8px; background:transparent; outline:0; font-variant-numeric:tabular-nums; }
   .ms-grid td.num .ms-in { text-align:right; }
   .ms-in:focus { outline:2px solid var(--ms-green); outline-offset:-2px; background:#fff; }
@@ -1550,6 +1594,7 @@
       idColumns: data.idColumns || [],
       layouts: data.layouts || [],
       apps: () => bridge.apps(),
+      history: bridge.history ? (id, option) => bridge.history({ id, option }) : null,
       dims: bridge.filterDims ? () => bridge.filterDims() : null,
       quickFilter: bridge.quickFilter ? q => bridge.quickFilter(q) : null,
     };

@@ -65645,6 +65645,25 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (!col) return () => '';
       return a => { const v = col.get(a); return v !== null && typeof v === 'object' ? '' : _ccpcPlainCell(v, col.isPhone); };
     }
+    if (key.startsWith('scanby:')) {
+      const k = key.slice(7);
+      return a => {
+        const by = (a.scan_by || {})[k];
+        if (by) return String(by.name || by.id || '');
+        const v = (a.scan_values || {})[k];
+        return v && (typeof v !== 'object' || Object.keys(v).length) ? 'Unknown (before tracking)' : '';
+      };
+    }
+    if (key.startsWith('scanat:')) {
+      const k = key.slice(7);
+      return a => {
+        const list = (a.scan_dates || {})[k];
+        const d = Array.isArray(list) && list.length ? new Date(list[list.length - 1]) : null;
+        if (!d || Number.isNaN(d.getTime())) return '';
+        const z = n => String(n).padStart(2, '0');
+        return `${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()} ${z(d.getHours())}:${z(d.getMinutes())}`;
+      };
+    }
     if (key === 'age' || key === 'age_ym') {
       return a => {
         const m = String(a.date_of_birth || '').match(/^(\d{4})-(\d{1,2})-(\d{1,2})/) || (() => { const t = String(a.date_of_birth || '').match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/); return t ? [0, t[3], t[2], t[1]] : null; })();
@@ -65670,7 +65689,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       .filter(c => !c.isCustomMerged && !ADM_MARKS_RAW_SKIP.test(c.header))
       .map(c => ({ key: 'raw:' + c.header, label: ADM_MARKS_RAW_LABELS[c.header] || (/^[a-z0-9_]+$/.test(c.header) ? _admHumanizeFieldKey(c.header) : c.header), group: 'Single fields' }))
       .sort((x, y) => x.label.localeCompare(y.label));
-    return base.concat(raw, [{ key: 'age', label: 'Age (years, today)', group: 'Calculated' }, { key: 'age_ym', label: 'Age (years and months, today)', group: 'Calculated' }]);
+    const entry = (_admCandScanOptions || []).filter(o => o && o.behavior === 'form').flatMap(o => [
+      { key: 'scanby:' + o.key, label: `${o.label} — entered by`, group: 'Entry' },
+      { key: 'scanat:' + o.key, label: `${o.label} — entered at`, group: 'Entry' },
+    ]);
+    return base.concat(raw, entry, [{ key: 'age', label: 'Age (years, today)', group: 'Calculated' }, { key: 'age_ym', label: 'Age (years and months, today)', group: 'Calculated' }]);
   }
   function _admMarksBridge() {
     const cid = _admCandActiveCircularId;
@@ -65727,6 +65750,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         const res = await _admCandFetch('bulkUpdateScanOptionValue', { circular_id: cid, option_key: option, ids: [id], value: set, merge_form_fields: true, clear_fields: clear });
         if (res.error) throw new Error(res.error);
         if (res.failed) throw new Error('Could not save that value. Try again.');
+      },
+      async history({ id, option }) {
+        const res = await _admCandFetch('getScanOptionHistory', { candidate_id: id, option_key: option });
+        if (res.error) throw new Error(res.error);
+        return Array.isArray(res.history) ? res.history : [];
       },
       async saveLayouts(list) {
         const cur = await _admAdminFetch('getSettings', {});
