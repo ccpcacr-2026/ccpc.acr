@@ -73,7 +73,10 @@
 
   function starterLayout(env) {
     const cfg = blankLayout();
-    const first = env.options[0];
+    // The option with the most fields is the marks sheet people mean (a 3-subject
+    // marks option beats a one-field Viva or Remarks option); ties keep the order.
+    const score = o => o.fields.filter(f => f.input_type === 'number').length * 100 + o.fields.length;
+    const first = env.options.reduce((best, o) => (!best || score(o) > score(best) ? o : best), null);
     if (!first) return cfg;
     cfg.opts = [first.key];
     cfg.title = first.label || cfg.title;
@@ -598,7 +601,7 @@
           ${S.editing === c.id ? (c.kind === 'total' ? totalEditor(c) : rankEditor(c)) : ''}
         </div>`;
       return `<div class="ms-panel">
-        <p class="ms-h">Marks come from</p><div class="ms-chks">${optionList()}</div>
+        ${env.options.length > 1 ? '' : `<p class="ms-h">Marks come from</p><div class="ms-chks">${optionList()}</div>`}
         <p class="ms-h">Columns, left to right</p>
         <div class="ms-clist">${cols.map(row).join('') || '<p class="ms-hint">No columns yet.</p>'}</div>
         <div class="ms-adds">
@@ -714,6 +717,13 @@
       host.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === S.panel));
     }
 
+    // Which scan options' fields are in the sheet, always in view (not only in Columns).
+    function drawOptBar() {
+      const bar = $('[data-optbar]');
+      if (!bar) return;
+      bar.innerHTML = env.options.length > 1 ? `<div class="ms-opts"><span class="ms-h">Marks from</span>${optionList()}</div>` : '';
+    }
+
     function drawAll() {
       host.innerHTML = `<div class="ms">
         <div class="ms-bar">
@@ -730,11 +740,13 @@
           <div class="ms-exp"><span class="ms-count" data-count></span><span class="ms-status" data-status></span>
             <button type="button" data-export="xlsx">Excel</button><button type="button" data-export="csv">CSV</button><button type="button" data-export="pdf">PDF</button></div>
         </div>
+        <div data-optbar></div>
         <div data-panel></div>
         <div data-pagers class="ms-pagers"></div>
         <div data-grid class="ms-gridbox"></div>
         <div data-pagers2 class="ms-pagers"></div>
       </div>`;
+      drawOptBar();
       drawPanel();
       drawGrid();
     }
@@ -959,6 +971,7 @@
         S.cfg.filters = S.cfg.filters.filter(f => !gone.has(f.col));
       }
       changed({ panel: true });
+      drawOptBar();
     }
 
     async function refresh() {
@@ -1053,6 +1066,8 @@
   .ms-inl { display:inline-flex; align-items:center; gap:6px; font-weight:600; flex-wrap:wrap; }
   .ms-adds { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   .ms-clist { display:flex; flex-direction:column; gap:4px; }
+  .ms-opts { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; margin-bottom:8px; padding:6px 10px; background:#f8fafc; border:1px solid var(--ms-line); border-radius:8px; }
+  .ms-opts .ms-h { margin:0; }
   .ms-crow { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:5px 6px; background:#fff; border:1px solid #e2e8f0; border-radius:8px; }
   .ms-crow > input { flex:1 1 140px; }
   .ms-badge { min-width:88px; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--ms-mute); }
