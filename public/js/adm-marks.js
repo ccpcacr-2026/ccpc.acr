@@ -379,7 +379,35 @@
 
     // ── Page lines, export model ──
 
+    // The filters that are on, as [{label, text}] ("Class" → "Six, Seven"), for the
+    // {filters} and {filter:Class} words in a page line.
+    function filterItems() {
+      const q = S.cfg.quick || {}, info = env.dims ? env.dims() : null;
+      const items = [];
+      const dimLabel = k => { const d = info && info.dims.find(x => x.key === k); return d ? d.label : k; };
+      const valLabel = (k, v) => { const d = info && info.dims.find(x => x.key === k); const x = d && d.values.find(y => y.v === v); return x ? x.label : v; };
+      Object.keys(q).forEach(k => { if (Array.isArray(q[k])) items.push({ label: dimLabel(k), text: q[k].map(v => valLabel(k, v)).join(', ') }); });
+      const range = (label, from, to) => { if (from || to) items.push({ label, text: from && to ? `${from} to ${to}` : from ? `from ${from}` : `up to ${to}` }); };
+      range('Scanned', q.scanFrom, q.scanTo);
+      ((info && info.scans) || []).forEach(x => range(x.label + ' scanned', q[x.key + ':from'], q[x.key + ':to']));
+      ((info && info.forms) || []).forEach(f => {
+        if (f.number) range(f.label, q[f.key + ':min'], q[f.key + ':max']);
+        else if (q[f.key + ':contains']) items.push({ label: f.label, text: 'contains ' + q[f.key + ':contains'] });
+      });
+      S.cfg.filters.forEach(f => {
+        const col = colById(f.col);
+        if (!col) return;
+        const op = (OPS.find(o => o[0] === f.op) || [, f.op])[1];
+        items.push({ label: col.label, text: f.op === 'empty' || f.op === 'filled' ? op : `${op} ${f.val ?? ''}`.trim() });
+      });
+      if (S.cfg.scope === 'with') items.push({ label: 'Rows', text: 'only candidates with marks' });
+      if (S.cfg.scope === 'missing') items.push({ label: 'Rows', text: 'only candidates missing a mark' });
+      return items;
+    }
+
     const tokens = text => String(text ?? '')
+      .replace(/\{filters\}/gi, () => filterItems().map(i => `${i.label}: ${i.text}`).join(' · '))
+      .replace(/\{filter:([^}]+)\}/gi, (_, name) => filterItems().filter(i => i.label.toLowerCase() === name.trim().toLowerCase()).map(i => i.text).join(', '))
       .replace(/\{circular\}/gi, bridge.circularName() || '')
       .replace(/\{date\}/gi, new Date().toLocaleDateString('en-GB'))
       .replace(/\{rows\}/gi, String(S.view.length))
@@ -729,10 +757,10 @@
         <span class="ms-mv"><button type="button" data-lmove="${i}:-1" ${i === 0 ? 'disabled' : ''}>↑</button><button type="button" data-lmove="${i}:1" ${i === L.length - 1 ? 'disabled' : ''}>↓</button><button type="button" data-lremove="${i}" class="x">×</button></span></div>`;
       return `<div class="ms-panel"><label class="ms-inl">Sheet name <input data-title value="${esc(S.cfg.title)}"></label>
         ${L.map(row).join('') || '<p class="ms-hint">Add a header, a sub header or a line of text above the table.</p>'}
-        <div class="ms-adds"><button type="button" data-ladd="header">+ Header</button><button type="button" data-ladd="subheader">+ Sub header</button><button type="button" data-ladd="text">+ Text</button>
+        <div class="ms-adds"><button type="button" data-ladd="header">+ Header</button><button type="button" data-ladd="subheader">+ Sub header</button><button type="button" data-ladd="text">+ Text</button><button type="button" data-ladd="filters" title="Adds a line that prints the filters that are on">+ Selected filters</button>
           <label class="ms-inl">Paper <select data-paper>${['A4', 'A3', 'Legal', 'Letter'].map(p => `<option ${S.cfg.paper === p ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
           <label class="ms-inl"><select data-orient><option value="landscape" ${S.cfg.orient !== 'portrait' ? 'selected' : ''}>Landscape</option><option value="portrait" ${S.cfg.orient === 'portrait' ? 'selected' : ''}>Portrait</option></select></label></div>
-        <p class="ms-hint">Repeated lines are printed at the top of every page of the PDF and Excel sheet. Lines that are not repeated appear once, above them, on the first page. You can write {circular}, {date}, {rows} and {title} in a line.</p></div>`;
+        <p class="ms-hint">Repeated lines are printed at the top of every page of the PDF and Excel sheet. Lines that are not repeated appear once, above them, on the first page. You can write {circular}, {date}, {rows} and {title} in a line. {filters} prints the filters that are on (Class: Six · Status: Pending), and {filter:Class} prints just the chosen values of one filter, so a sheet filtered to one class can carry its name in the header.</p></div>`;
     }
 
     function savedPanel() {
@@ -855,7 +883,7 @@
       if (d.fremove !== undefined) { S.cfg.filters.splice(num(d.fremove), 1); changed({ panel: true }); return; }
       if (d.fclear !== undefined) { S.cfg.filters = []; changed({ panel: true }); return; }
       // lines
-      if (d.ladd) { S.cfg.lines.push({ id: uid(), kind: d.ladd, text: '', align: 'center', repeat: false }); changed({ panel: true, rows: false }); return; }
+      if (d.ladd) { S.cfg.lines.push(d.ladd === 'filters' ? { id: uid(), kind: 'subheader', text: '{filters}', align: 'center', repeat: false } : { id: uid(), kind: d.ladd, text: '', align: 'center', repeat: false }); changed({ panel: true, rows: false }); return; }
       if (d.lmove !== undefined) { const [i, dir] = d.lmove.split(':').map(Number); move(S.cfg.lines, i, dir); changed({ panel: true, rows: false }); return; }
       if (d.lremove !== undefined) { S.cfg.lines.splice(num(d.lremove), 1); changed({ panel: true, rows: false }); return; }
       // layouts
