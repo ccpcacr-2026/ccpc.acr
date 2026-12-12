@@ -65565,6 +65565,16 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (!col) return () => '';
       return a => { const v = col.get(a); return v !== null && typeof v === 'object' ? '' : _ccpcPlainCell(v, col.isPhone); };
     }
+    if (key.startsWith('scanopt:')) {
+      const k = key.slice(8);
+      const opt = (_admCandScanOptions || []).find(o => o.key === k);
+      return a => {
+        const v = (a.scan_values || {})[k];
+        if (v === undefined || v === null || v === '') return '';
+        if (opt && opt.behavior === 'status') return v.done ? 'Done' : 'Pending';
+        return v === true ? 'Yes' : (typeof v === 'object' ? '' : String(v));
+      };
+    }
     if (key.startsWith('scanby:')) {
       const k = key.slice(7);
       return a => {
@@ -65610,11 +65620,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       .filter(c => !c.isCustomMerged && !ADM_MARKS_RAW_SKIP.test(c.header))
       .map(c => ({ key: 'raw:' + c.header, label: ADM_MARKS_RAW_LABELS[c.header] || (/^[a-z0-9_]+$/.test(c.header) ? _admHumanizeFieldKey(c.header) : c.header), group: 'Single fields' }))
       .sort((x, y) => x.label.localeCompare(y.label));
-    const entry = (_admCandScanOptions || []).filter(o => o && o.behavior === 'form').flatMap(o => [
+    // Every scan option other than a marks form (a category / tag, a done-or-pending status...) gives
+    // one column holding what was scanned in, as text (a marks form's own fields are the marks columns).
+    const scanned = (_admCandScanOptions || []).filter(o => o && o.behavior !== 'form')
+      .map(o => ({ key: 'scanopt:' + o.key, label: o.label, group: 'Scan options' }));
+    const entry = (_admCandScanOptions || []).filter(o => o).flatMap(o => [
       { key: 'scanby:' + o.key, label: `${o.label} — entered by`, group: 'Entry' },
       { key: 'scanat:' + o.key, label: `${o.label} — entered at`, group: 'Entry' },
     ]);
-    return base.concat(raw, entry, [{ key: 'age', label: 'Age (years, today)', group: 'Calculated' }, { key: 'age_ym', label: 'Age (years and months, today)', group: 'Calculated' }]);
+    return base.concat(raw, scanned, entry, [{ key: 'age', label: 'Age (years, today)', group: 'Calculated' }, { key: 'age_ym', label: 'Age (years and months, today)', group: 'Calculated' }]);
   }
   function _admMarksBridge() {
     const cid = _admCandActiveCircularId;
