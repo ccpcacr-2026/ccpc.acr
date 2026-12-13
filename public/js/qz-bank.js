@@ -231,7 +231,9 @@
   function cardHtml(q) {
     const selected = S.selected.has(q.id);
     const own = q.mine
-      ? (q.is_shared ? '<span class="qz-chip bg-emerald-50 text-emerald-700">Shared</span>' : '<span class="qz-chip bg-slate-100 text-slate-500">Private</span>')
+      ? (q.is_shared ? '<span class="qz-chip bg-emerald-50 text-emerald-700" title="Every teacher can find and copy it">Shared with all teachers</span>'
+        : (q.shared_with || []).length ? `<span class="qz-chip bg-sky-50 text-sky-700" title="Only the teachers you chose can find and copy it">Shared with ${q.shared_with.length} teacher${q.shared_with.length === 1 ? '' : 's'}</span>`
+        : '<span class="qz-chip bg-slate-100 text-slate-500">Private</span>')
       : `<span class="qz-chip bg-violet-50 text-violet-700">by ${esc(q.created_by_name)}</span>`;
     const from = q.contributed_by ? `<span class="qz-chip bg-amber-50 text-amber-800">Student: ${esc(q.contributed_by)}</span>` : '';
     const button = (act, icon, label, cls) => `<button type="button" data-act="${act}" data-id="${q.id}" class="qz-btn ${cls || 'qz-btn-plain'} !min-h-[36px]">${QZ.icon(icon, 'h-3.5 w-3.5')} ${label}</button>`;
@@ -252,7 +254,8 @@
         <div class="flex flex-wrap justify-end gap-1.5 mt-3">
           ${button('preview', 'smartphone', 'Preview')}
           ${q.mine ? `
-            ${button('share', q.is_shared ? 'lock' : 'globe', q.is_shared ? 'Stop sharing' : 'Share')}
+            ${button('share', 'users', 'Share…')}
+            ${q.is_shared || (q.shared_with || []).length ? button('make-private', 'lock', 'Make private') : ''}
             ${button('duplicate', 'copy', 'Duplicate')}
             ${button('edit', 'pencil', 'Edit', 'qz-btn-primary')}` : `
             ${S.scope !== 'review' || q.is_shared ? button('copy', 'copy-plus', 'Copy to my bank', q.may_edit ? '' : 'qz-btn-primary') : ''}
@@ -312,7 +315,7 @@
     const items = [];
     if (QZ.quiz) items.push(['quiz-new', 'play', 'Create quiz', 'qz-btn-fun'], ['quiz-add', 'list-plus', 'Add to a draft quiz']);
     items.push(['to-set', 'bookmark', 'Save to a set'], ['word', 'file-text', 'Export Word'], ['excel', 'sheet', 'Export Excel']);
-    if (mine) items.push(['share-on', 'globe', 'Share'], ['share-off', 'lock', 'Stop sharing'], ['retag', 'tags', 'Change tags']);
+    if (mine) items.push(['share', 'users', 'Share…'], ['make-private', 'lock', 'Make private'], ['retag', 'tags', 'Change tags']);
     if (others) items.push(['copy-selected', 'copy-plus', 'Copy to my bank']);
     if (mine || isAdmin() || rows.some(r => r && r.may_archive)) items.push([archivedOnly ? 'restore-selected' : 'archive-selected', archivedOnly ? 'archive-restore' : 'archive', archivedOnly ? 'Restore' : 'Archive']);
     return items.map(([act, icon, label, cls]) => `<button type="button" data-act="${act}" class="qz-btn ${cls || 'qz-btn-plain'}">${QZ.icon(icon, 'h-3.5 w-3.5')} ${label}</button>`).join('');
@@ -603,7 +606,81 @@
     }
   }
   const plural = n => `${n} question${n === 1 ? '' : 's'}`;
-  const setShared = (ids, shared) => change('set_bank_sharing', { ids, shared }, n => (shared ? `${plural(n)} shared.` : `${plural(n)} now private.`));
+  const makePrivate = ids => change('set_bank_sharing', { ids, audience: 'private' }, n => `${plural(n)} now private.`);
+
+  // Who may use my questions: only me, named teachers, or every teacher.
+  let shareTargets = null;
+  async function openShare(ids) {
+    if (!ids.length) return;
+    let info;
+    try {
+      if (!shareTargets) shareTargets = (await QZ.api('list_share_targets')).teachers;
+      info = (await QZ.api('get_bank_shares', { ids })).questions;
+    } catch (err) { QZ.fail(err); return; }
+    if (!info.length) { QZ.toast('Only your own questions can be shared.', 'info'); return; }
+    const union = new Set(info.flatMap(r => r.teachers));
+    let audience = info.every(r => r.is_shared) ? 'public' : union.size ? 'teachers' : 'private';
+    const chosen = new Set(union);
+    let term = '';
+    const choice = (value, icon, title, hint) => `
+      <label class="flex items-start gap-3 rounded-2xl border-2 p-3 cursor-pointer min-h-[56px] ${audience === value ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200'}" data-choice="${value}">
+        <input type="radio" name="qzAudience" value="${value}" ${audience === value ? 'checked' : ''} class="mt-1 w-5 h-5 accent-indigo-600">
+        <span class="min-w-0"><span class="flex items-center gap-1.5 font-extrabold text-slate-800 text-sm">${QZ.icon(icon, 'h-4 w-4')} ${title}</span><span class="block text-xs font-semibold text-slate-500">${hint}</span></span>
+      </label>`;
+    const modal = QZ.modal({
+      id: 'qzShareModal',
+      title: `Share ${plural(info.length)}`,
+      size: 'md',
+      html: `
+        <div class="space-y-2" role="radiogroup" aria-label="Who can use these questions" data-choices></div>
+        <div data-pick class="mt-3 hidden">
+          <input type="search" class="qz-input" data-find placeholder="Find a teacher…" aria-label="Find a teacher">
+          <div class="flex flex-wrap items-center gap-2 mt-2">
+            <span class="text-xs font-black text-slate-500 grow" data-count></span>
+            <button type="button" class="qz-btn qz-btn-plain !min-h-[36px]" data-all>Select shown</button>
+            <button type="button" class="qz-btn qz-btn-plain !min-h-[36px]" data-none>Clear</button>
+          </div>
+          <ul class="mt-2 max-h-[38vh] overflow-y-auto rounded-2xl border border-slate-200 divide-y divide-slate-100" data-list></ul>
+        </div>
+        <p class="mt-3 text-[11px] font-semibold text-slate-500">A Bangla / English pair is shared together. Others cannot see a shared question while it is in a running exam.</p>`,
+      footer: '<button type="button" class="qz-btn qz-btn-plain" data-x>Cancel</button><button type="button" class="qz-btn qz-btn-primary" data-save>Save</button>',
+    });
+    const $ = sel => modal.body.querySelector(sel);
+    const drawChoices = () => {
+      $('[data-choices]').innerHTML = choice('private', 'lock', 'Only me', 'Nobody else can see them.')
+        + choice('teachers', 'users', 'Specific teachers', 'Choose who may find and copy them.')
+        + choice('public', 'globe', 'All teachers', 'Every teacher can find and copy them.');
+      $('[data-pick]').classList.toggle('hidden', audience !== 'teachers');
+      QZ.icons();
+    };
+    const shown = () => shareTargets.filter(t => !term || QZ.norm(`${t.name} ${t.id}`).includes(QZ.norm(term)));
+    const drawList = () => {
+      const list = shown();
+      $('[data-count]').textContent = `${chosen.size} chosen`;
+      $('[data-list]').innerHTML = list.length ? list.map(t => `
+        <li><label class="flex items-center gap-3 px-3 min-h-[48px] cursor-pointer">
+          <input type="checkbox" data-teacher="${esc(t.id)}" ${chosen.has(t.id) ? 'checked' : ''} class="w-5 h-5 accent-indigo-600">
+          <span class="min-w-0 grow"><span class="block text-sm font-bold text-slate-800 truncate">${esc(t.name)}</span><span class="block text-[11px] font-semibold text-slate-400">ID ${esc(t.id)}</span></span>
+        </label></li>`).join('') : '<li class="p-4 text-center text-xs font-bold text-slate-400">No teacher matches.</li>';
+    };
+    drawChoices(); drawList();
+    modal.body.addEventListener('change', e => {
+      if (e.target.name === 'qzAudience') { audience = e.target.value; drawChoices(); drawList(); }
+      else if (e.target.matches('[data-teacher]')) { e.target.checked ? chosen.add(e.target.dataset.teacher) : chosen.delete(e.target.dataset.teacher); $('[data-count]').textContent = `${chosen.size} chosen`; }
+    });
+    modal.body.addEventListener('input', e => { if (e.target.matches('[data-find]')) { term = e.target.value; drawList(); } });
+    modal.body.addEventListener('click', e => {
+      if (e.target.closest('[data-all]')) { shown().forEach(t => chosen.add(t.id)); drawList(); }
+      if (e.target.closest('[data-none]')) { chosen.clear(); drawList(); }
+    });
+    modal.el.querySelector('[data-save]').addEventListener('click', e => QZ.busy(e.currentTarget, async () => {
+      if (audience === 'teachers' && !chosen.size) { QZ.toast('Choose at least one teacher, or pick "Only me".', 'error'); return; }
+      const names = audience === 'teachers' ? chosen.size : 0;
+      const ok = await change('set_bank_sharing', { ids, audience, teachers: [...chosen] }, n => (audience === 'public' ? `${plural(n)} shared with all teachers.`
+        : audience === 'teachers' ? `${plural(n)} shared with ${names} teacher${names === 1 ? '' : 's'}.` : `${plural(n)} now private.`));
+      if (ok) modal.close();
+    }));
+  }
   const copyToMine = ids => change('copy_to_my_bank', { ids }, n => `${plural(n)} copied to your bank.`);
   async function archive(ids, archived) {
     if (archived && !(await QZ.confirm(`Archive ${plural(ids.length)}? They stay in quizzes that already use them.`))) return;
@@ -895,7 +972,8 @@
       case 'flip': S.flip.set(id, button.dataset.v); return renderList();
       case 'edit': return editQuestion(row);
       case 'duplicate': return duplicateQuestion(row);
-      case 'share': return setShared([id], !row.is_shared);
+      case 'share': return openShare(id ? [id] : ids);
+      case 'make-private': return makePrivate(id ? [id] : ids);
       case 'copy': return copyToMine([id]);
       case 'archive': return archive([id], !row.archived);
       case 'select-all': S.allIds.slice(0, 1000).forEach(x => S.selected.add(x)); return syncSelection();
@@ -920,8 +998,6 @@
             QZ.fail(err);
           }
         });
-      case 'share-on': return setShared(ids, true);
-      case 'share-off': return setShared(ids, false);
       case 'retag': return openRetag(ids);
       case 'copy-selected': return copyToMine(ids);
       case 'archive-selected': return archive(ids, true);

@@ -157,6 +157,27 @@ async function twinMaps() {
   return { rows, of };
 }
 
+// Questions shared with named teachers (public.qbank_shares). Everyone-sharing
+// stays the is_shared flag; a row also counts as shared with a viewer who is listed here.
+async function shareMaps() {
+  const rows = await sbAll('public', 'qbank_shares?select=question_id,teacher_id&order=question_id.asc,teacher_id.asc');
+  const by = new Map();
+  rows.forEach(r => {
+    if (!by.has(r.question_id)) by.set(r.question_id, []);
+    by.get(r.question_id).push(String(r.teacher_id));
+  });
+  return by;
+}
+// Puts `shared_with` (teacher ids) on each row; the output only shows it to the owner.
+async function attachShares(rows) {
+  const list = (Array.isArray(rows) ? rows : [rows]).filter(Boolean);
+  if (!list.length) return rows;
+  const by = await shareMaps();
+  list.forEach(r => { r.shared_with = by.get(r.id) || []; });
+  return rows;
+}
+const sharedToMe = async user => (await sbAll('public', `qbank_shares?teacher_id=eq.${enc(user.id)}&select=question_id&order=question_id.asc`)).map(r => r.question_id);
+
 // What a quiz question stores about its translation, or null when the twin is
 // missing, cannot be used by this person, or no longer lines up.
 function altFor(base, twin) {
@@ -336,7 +357,7 @@ async function syncToBank(list, user, bankById, { shareOwn = false } = {}) {
 }
 
 const bankRowsFor = async ids => new Map((ids.length
-  ? await sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&select=*`) : []).map(r => [r.id, r]));
+  ? await attachShares(await sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&select=*`)) : []).map(r => [r.id, r]));
 
 // ── Saved sets ──────────────────────────────────────────────────────────────
 
@@ -620,7 +641,7 @@ async function reviewedFilter(user) {
 const bankRights = (row, user) => {
   const mine = row.created_by === user.id;
   const theirs = reviewsClass(user, row.class_name);
-  return { mine, may_edit: mine || theirs, may_archive: mine || user.isAdmin || theirs };
+  return { mine, may_edit: mine || theirs, may_archive: mine || user.isAdmin || theirs, shared_with: mine ? row.shared_with : undefined };
 };
 
 const tallyTags = rows => {
@@ -638,7 +659,10 @@ const actions = {
     const scope = bankScope(payload, user);
     let path = `qbank_questions?archived=eq.false&select=id,${TAG_LEVELS.join(',')}`;
     if (scope === 'mine') path += `&created_by=eq.${enc(user.id)}`;
-    if (scope === 'shared') path += `&is_shared=eq.true&created_by=neq.${enc(user.id)}`;
+    if (scope === 'shared') {
+      const mineIds = await sharedToMe(user);
+      path += mineIds.length ? `&or=(is_shared.eq.true,id.in.(${mineIds.join(',')}))&created_by=neq.${enc(user.id)}` : `&is_shared=eq.true&created_by=neq.${enc(user.id)}`;
+    }
     if (scope === 'review') path += `&${await reviewedFilter(user)}`;
     let rows = await sbAll('teacher_staff', `${path}&order=id.asc`);
     if (scope === 'shared') {
@@ -678,7 +702,7 @@ const actions = {
     if (wantVersion) params.push(`version=eq.${enc(wantVersion)}`);
     if (!(scope === 'mine' && payload.include_archived)) params.push('archived=eq.false');
     if (scope === 'mine') params.push(`created_by=eq.${enc(user.id)}`);
-    if (scope === 'shared') params.push('is_shared=eq.true', `created_by=neq.${enc(user.id)}`);
+    if (scope === 'shared') params.push(`created_by=neq.${enc(user.id)}`);
     if (scope === 'review') params.push(await reviewedFilter(user));
     const term = String(payload.search || '').trim().slice(0, 100);
     if (term) {
@@ -688,8 +712,17 @@ const actions = {
     const locks = await currentLocks();
     if (scope === 'shared' && locks.size) params.push(`id=not.in.(${[...locks.keys()].join(',')})`);
 
-    const light = await sbAll('teacher_staff',
-      `qbank_questions?${params.join('&')}&select=id${payload.has_picture ? ',image,options' : ''}&order=updated_at.desc,id.desc`);
+    const pull = extra => sbAll('teacher_staff',
+      `qbank_questions?${[...params, ...extra].join('&')}&select=id,updated_at${payload.has_picture ? ',image,options' : ''}&order=updated_at.desc,id.desc`);
+    let light;
+    if (scope === 'shared') {
+      // shared with everyone, plus the ones shared with me by name
+      const mineIds = await sharedToMe(user);
+      const [open, named] = await Promise.all([pull(['is_shared=eq.true']), mineIds.length ? pull([`id=in.(${mineIds.join(',')})`]) : []]);
+      const seen = new Set(open.map(r => r.id));
+      light = [...open, ...named.filter(r => !seen.has(r.id))]
+        .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)) || b.id - a.id);
+    } else light = await pull([]);
     const twins = await twinMaps();
     const matching = (payload.has_picture ? light.filter(r => r.image || (r.options || []).some(o => o.image)) : light).map(r => r.id);
     // The quiz picker shows a question and its translation once (the older one).
@@ -697,13 +730,13 @@ const actions = {
     const onePer = payload.one_per_pair || payload.pair_view;
     const ids = !onePer ? matching : matching.filter(id => !(twins.of.has(id) && here.has(twins.of.get(id)) && twins.of.get(id) < id));
     const pageIds = ids.slice(page * size, (page + 1) * size);
-    const rows = pageIds.length ? await sb('teacher_staff', `qbank_questions?id=in.(${pageIds.join(',')})&select=*`) : [];
+    const rows = pageIds.length ? await attachShares(await sb('teacher_staff', `qbank_questions?id=in.(${pageIds.join(',')})&select=*`)) : [];
     const byId = new Map(rows.map(r => [r.id, r]));
     // The bank list shows each pair as one card, with the twin's own wording along.
     const twinRows = new Map();
     if (payload.pair_view) {
       const want = [...new Set(pageIds.map(id => twins.of.get(id)).filter(id => id && !byId.has(id)))];
-      (want.length ? await sb('teacher_staff', `qbank_questions?id=in.(${want.join(',')})&select=*`) : []).forEach(r => twinRows.set(r.id, r));
+      (want.length ? await attachShares(await sb('teacher_staff', `qbank_questions?id=in.(${want.join(',')})&select=*`)) : []).forEach(r => twinRows.set(r.id, r));
     }
     const twinOf = r => {
       const t = byId.get(twins.of.get(r.id)) || twinRows.get(twins.of.get(r.id));
@@ -732,7 +765,7 @@ const actions = {
     const ids = cleanIds(payload.ids);
     if (!ids.length) return { questions: [] };
     const [rows, locks] = await Promise.all([
-      sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&select=*`),
+      sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&select=*`).then(attachShares),
       currentLocks(),
     ]);
     const byId = new Map(rows.map(r => [r.id, r]));
@@ -746,7 +779,7 @@ const actions = {
       const wanted = [...new Set(questions.map(q => twins.of.get(q.id)).filter(Boolean))];
       const have = new Map(questions.map(q => [q.id, q]));
       const more = wanted.filter(id => !have.has(id));
-      const rows2 = more.length ? await sb('teacher_staff', `qbank_questions?id=in.(${more.join(',')})&select=*`) : [];
+      const rows2 = more.length ? await attachShares(await sb('teacher_staff', `qbank_questions?id=in.(${more.join(',')})&select=*`)) : [];
       rows2.forEach(r => have.set(r.id, r));
       questions.forEach(q => {
         const twin = have.get(twins.of.get(q.id));
@@ -767,9 +800,12 @@ const actions = {
     let path = 'qbank_questions?archived=eq.false&select=id,class_name,subject,chapter,topic,type,text,image,media,options,correct,marks,is_shared,created_by,created_by_name,used_count,created_at';
     // "shared" here means my own and everyone's shared ones together
     if (scope === 'mine') path += `&created_by=eq.${enc(user.id)}`;
-    if (scope === 'shared') path += `&or=(created_by.eq.${enc(user.id)},is_shared.eq.true)`;
+    if (scope === 'shared') {
+      const mineIds = await sharedToMe(user);
+      path += `&or=(created_by.eq.${enc(user.id)},is_shared.eq.true${mineIds.length ? `,id.in.(${mineIds.join(',')})` : ''})`;
+    }
     if (scope === 'review') path += `&${await reviewedFilter(user)}`;
-    const [rows, locks] = await Promise.all([sbAll('teacher_staff', `${path}&order=id.asc`), currentLocks()]);
+    const [rows, locks] = await Promise.all([sbAll('teacher_staff', `${path}&order=id.asc`).then(attachShares), currentLocks()]);
     const visible = scope === 'shared' ? rows.filter(r => ['own', 'shared'].includes(Q.bankVisibility(r, user.id, locks))) : rows;
     return { questions: visible.map(({ created_by, ...r }) => ({ ...r, ...bankRights({ ...r, created_by }, user) })) };
   },
@@ -818,13 +854,56 @@ const actions = {
     return { questions: saved, twin };
   },
 
+  // Who may use my questions: "public" (all teachers), "private" (only me) or
+  // "teachers" (only the named ones). A pair is always shared as one.
   async set_bank_sharing(payload, user) {
     const ids = await withTwinIds(cleanIds(payload.ids));
     if (!ids.length) throw new HttpError('Select some questions first.');
+    const audience = payload.audience || (payload.shared ? 'public' : 'private');
+    if (!['public', 'private', 'teachers'].includes(audience)) throw new HttpError('Choose who may use these questions.');
+    let teachers = [];
+    if (audience === 'teachers') {
+      const want = [...new Set((Array.isArray(payload.teachers) ? payload.teachers : []).map(String))].filter(t => t && t !== String(user.id)).slice(0, 300);
+      if (!want.length) throw new HttpError('Choose at least one teacher.');
+      const known = await sbAll('teacher_staff', 'app_users?select=user_id&order=user_id.asc');
+      const ok = new Set(known.map(r => String(r.user_id)));
+      teachers = want.filter(t => ok.has(t));
+      if (!teachers.length) throw new HttpError('Those teachers could not be found.');
+    }
     const rows = await sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&created_by=eq.${enc(user.id)}`, {
-      method: 'PATCH', body: { is_shared: !!payload.shared, updated_at: nowIso() },
+      method: 'PATCH', body: { is_shared: audience === 'public', updated_at: nowIso() },
     });
-    return { updated: rows.length, skipped: ids.length - rows.length };
+    const mine = rows.map(r => r.id);
+    if (mine.length) {
+      await sb('public', `qbank_shares?question_id=in.(${mine.join(',')})`, { method: 'DELETE' });
+      if (audience === 'teachers') {
+        await sb('public', 'qbank_shares', { method: 'POST', body: mine.flatMap(id => teachers.map(t => ({ question_id: id, teacher_id: t, shared_by: String(user.id) }))) });
+      }
+    }
+    return { updated: rows.length, skipped: ids.length - rows.length, audience, teachers: teachers.length };
+  },
+
+  // The other teachers a question can be shared with, for the picker.
+  async list_share_targets(payload, user) {
+    const [accounts, profiles] = await Promise.all([
+      sbAll('teacher_staff', 'app_users?select=user_id,role,email&order=user_id.asc'),
+      sbAll('teacher_staff', 'users_profile?select=teacher_id,full_name&order=teacher_id.asc'),
+    ]);
+    const names = new Map(profiles.map(p => [String(p.teacher_id), p.full_name]));
+    const teachers = accounts
+      .filter(a => String(a.user_id) !== String(user.id) && String(a.role || '').trim())
+      .map(a => ({ id: String(a.user_id), name: names.get(String(a.user_id)) || a.email || String(a.user_id) }))
+      .sort((x, y) => String(x.name).localeCompare(String(y.name)));
+    return { teachers };
+  },
+
+  // Who my chosen questions are shared with now (to fill in the sharing window).
+  async get_bank_shares(payload, user) {
+    const ids = cleanIds(payload.ids);
+    if (!ids.length) return { questions: [] };
+    const rows = await sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&created_by=eq.${enc(user.id)}&select=id,is_shared`);
+    const by = await shareMaps();
+    return { questions: rows.map(r => ({ id: r.id, is_shared: !!r.is_shared, teachers: by.get(r.id) || [] })) };
   },
 
   async retag_bank_questions(payload, user) {
@@ -847,7 +926,7 @@ const actions = {
   async copy_to_my_bank(payload, user) {
     const ids = await withTwinIds(cleanIds(payload.ids));
     const [rows, locks] = await Promise.all([
-      ids.length ? sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&select=*`) : [],
+      ids.length ? sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&select=*`).then(attachShares) : [],
       currentLocks(),
     ]);
     const copies = rows.filter(r => Q.bankVisibility(r, user.id, locks) === 'shared').map(r => ({
@@ -1237,7 +1316,7 @@ const actions = {
     // New and edited questions go to the teacher's bank. Editing someone
     // else's question makes the editor's own copy.
     const bankIds = cleanIds(snapshot.map(q => q.bank_id));
-    const bankRows = bankIds.length ? await sb('teacher_staff', `qbank_questions?id=in.(${bankIds.join(',')})&select=*`) : [];
+    const bankRows = bankIds.length ? await attachShares(await sb('teacher_staff', `qbank_questions?id=in.(${bankIds.join(',')})&select=*`)) : [];
     const bankById = new Map(bankRows.map(r => [r.id, r]));
     const previousBank = new Set((existing?.bank_ids || []).map(Number));
     const locks = await currentLocks();
