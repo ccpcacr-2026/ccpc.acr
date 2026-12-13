@@ -57,3 +57,7 @@ insert into public.ai_settings (key, value) values
 on conflict (key) do nothing;
 
 notify pgrst, 'reload schema';
+
+-- Added with the floating chat: what page the person was on (view, title, visible control names), plus the last few chat turns.
+alter table public.ai_jobs add column if not exists context text;
+notify pgrst, 'reload schema';

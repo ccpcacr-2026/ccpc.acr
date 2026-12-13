@@ -97,6 +97,7 @@ async function requireWorker(request) {
 
 const clip = (v, n) => String(v ?? '').slice(0, n);
 const jobFields = 'id,created_at,requester,engine,mode,prompt,repos,status,progress,result,error,branch,changes,started_at,finished_at,cancel_requested';
+const CONTEXT_MAX = 4000;
 
 async function workerState() {
   const hb = await setting('worker_heartbeat');
@@ -129,7 +130,8 @@ const PANEL = {
     const today = await sb(`ai_jobs?requester=eq.${enc(user)}&created_at=gte.${enc(since)}&select=id`);
     if (today.length >= limit) throw new HttpError(`Daily limit of ${limit} requests reached. Try again tomorrow.`, 429);
 
-    const [job] = await sb('ai_jobs', { method: 'POST', body: { requester: user, mode, prompt, repos } });
+    const context = clip(p.context, CONTEXT_MAX).trim() || null;
+    const [job] = await sb('ai_jobs', { method: 'POST', body: { requester: user, mode, prompt, repos, context } });
     await logEvent(job.id, user, 'created', `${mode} · ${repos.join('+')}`);
     return { job, worker: await workerState() };
   },
@@ -170,7 +172,7 @@ const WORKER = {
     });
     if (!won.length) return { job: null };
     await logEvent(next.id, 'worker', 'claimed', clip(p.host, 60));
-    return { job: { id: won[0].id, mode: won[0].mode, prompt: won[0].prompt, repos: won[0].repos } };
+    return { job: { id: won[0].id, mode: won[0].mode, prompt: won[0].prompt, repos: won[0].repos, context: won[0].context || '' } };
   },
 
   async update(p) {
@@ -224,6 +226,15 @@ export async function POST(request) {
       fails.delete(key);
       await logEvent(null, userId, 'login', null);
       return NextResponse.json({ result: 'success', token: makeToken(userId), hours: SESSION_HOURS });
+    }
+
+    // Should this browser show the floating chat button? Same rule as sign-in, without the password.
+    if (action === 'eligible') {
+      const userId = clip(payload.user_id, 40).trim();
+      const allowed = userId ? (await allowedUsers()).includes(userId) : false;
+      const [row] = allowed ? await sb(`app_users?user_id=eq.${enc(userId)}&select=role`, { schema: 'teacher_staff' }) : [];
+      const isAdmin = String(row?.role || '').split(',').map(r => r.trim()).includes('Admin');
+      return NextResponse.json({ result: 'success', eligible: !!(allowed && isAdmin) });
     }
 
     if (Object.prototype.hasOwnProperty.call(WORKER, action)) {

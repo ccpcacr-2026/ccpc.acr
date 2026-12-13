@@ -810,6 +810,7 @@ let allStaffCache = [];
   }
 
   function updateSidebarForRole(activeRole) {
+    setTimeout(_initAiWidget, 0);
     const allRoles   = window.USER_ROLES || [activeRole];
 
     // Per-module visibility — admin-configurable via the System > Module
@@ -5797,27 +5798,32 @@ let allStaffCache = [];
     _openQuizPage('quizzes', 'nav-quizzes', 'Quizzes', 'gamepad-2', c => window.QZ.quiz.mount(c));
   }
 
-  // AI assistant (owner only; the server also checks who may use it). Its own small script, loaded when opened.
-  function loadAiAgentView() {
-    if (!_hasModuleAccess('ai_agent')) { showToast('Not available in current role', 'error'); return; }
-    _setViewHash('ai_agent');
-    setActiveNavLink('nav-ai-agent');
-    setContentHeader('AI Assistant', 'bot');
-    const container = document.getElementById('view-container');
-    if (!container) return;
-    container.innerHTML = '<div class="py-16 text-center text-xs font-black uppercase tracking-widest text-slate-400">Loading…</div>';
-    const placeholder = container.firstElementChild;
+  // AI assistant (owner only; the server also checks who may use it). A floating chat button on every page,
+  // loaded from its own script after sign-in. The side-menu link just opens the chat window.
+  let _aiWidgetState = 0; // 0 = not asked yet, 1 = loading, 2 = ready, 3 = not for this account
+  function _loadAiWidgetScript() {
+    if (window.AIW) return Promise.resolve();
     const appScript = document.querySelector('script[src^="/app.js"]');
     const version = (appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now();
-    const ready = window.AIP ? Promise.resolve() : new Promise((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const sc = document.createElement('script');
-      sc.src = '/js/ai-panel.js?v=' + version;
+      sc.src = '/js/ai-widget.js?v=' + version;
       sc.onload = resolve;
-      sc.onerror = () => { sc.remove(); reject(new Error('Could not load the AI panel. Check your connection and retry.')); };
+      sc.onerror = () => { sc.remove(); reject(new Error('Could not load the AI assistant. Check your connection and retry.')); };
       document.head.appendChild(sc);
     });
-    ready.then(() => { if (placeholder.isConnected) window.AIP.mount(container); })
-      .catch(err => { if (placeholder.isConnected) container.innerHTML = '<div class="py-16 text-center text-sm font-bold text-red-600">' + _escHtml(err.message) + '</div>'; });
+  }
+  function _initAiWidget() {
+    if (_aiWidgetState !== 0 || !window.APP_USER || !window.APP_USER.user_id) return;
+    _aiWidgetState = 1;
+    fetch('/api/ai-agent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'eligible', payload: { user_id: String(window.APP_USER.user_id) } }) })
+      .then(r => r.json())
+      .then(b => { if (b && b.eligible) return _loadAiWidgetScript().then(() => { window.AIW.start(); _aiWidgetState = 2; }); _aiWidgetState = 3; })
+      .catch(() => { _aiWidgetState = 0; });
+  }
+  function loadAiAgentView() {
+    if (!_hasModuleAccess('ai_agent')) { showToast('Not available in current role', 'error'); return; }
+    _loadAiWidgetScript().then(() => window.AIW.open()).catch(err => showToast(err.message, 'error'));
   }
 
   function loadChallengesView() {
