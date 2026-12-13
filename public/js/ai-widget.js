@@ -77,6 +77,7 @@
   @media (max-width:639px){
     #aiw-win{right:0;left:0;top:0;bottom:0;width:100%;max-width:none;height:100dvh;border-radius:0;border:0}
     #aiw-btn{bottom:.9rem;right:.9rem}
+    #aiw-in{font-size:16px}
   }`;
 
   const ICON = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/></svg>';
@@ -212,7 +213,11 @@
 
   async function send() {
     const text = input.value.trim();
-    if (text.length < 3 || sending) return;
+    if (sending) return;
+    if (text.length < 3) {   // say so instead of doing nothing
+      const keep = input.placeholder; input.placeholder = 'Type a few words first…'; input.focus();
+      setTimeout(() => { input.placeholder = keep; }, 1800); return;
+    }
     sending = true; win.querySelector('#aiw-send').disabled = true;
     try {
       await call('create_job', { prompt: text, mode, model: modelPick || defaults[mode], repos: scope, context: pageContext() });
@@ -259,7 +264,7 @@
     if (!token()) showLogin(''); else { win.querySelector('#aiw-login') && win.querySelector('#aiw-login').remove(); win.querySelector('#aiw-main').style.display = 'flex'; refresh(); setTimeout(() => input.focus(), 50); }
     render();
   }
-  const close = () => win.classList.remove('open');
+  const close = () => { win.classList.remove('open'); win.style.height = win.style.top = win.style.bottom = ''; };
 
   function build() {
     const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
@@ -282,7 +287,21 @@
     btn.onclick = () => (win.classList.contains('open') ? close() : open());
     win.querySelector('#aiw-x').onclick = close;
     win.querySelector('#aiw-new').onclick = () => { startAfter = jobs.reduce((m, j) => Math.max(m, j.id), startAfter); jobs = []; render(); };   // fresh chat; past requests stay on the server
-    win.querySelector('#aiw-send').onclick = send;
+    const sendBtn = win.querySelector('#aiw-send');
+    sendBtn.onclick = send;
+    // Tapping Send must not pull focus off the text box: on a phone that closes the keyboard,
+    // the layout jumps, and the tap lands on the wrong thing so nothing is sent.
+    sendBtn.addEventListener('mousedown', e => e.preventDefault());
+    sendBtn.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') e.preventDefault(); });
+    // keep the chat (and its Send row) inside the part of the screen the keyboard leaves free
+    const vv = window.visualViewport;
+    if (vv) {
+      const fit = () => {
+        if (window.innerWidth < 640 && win.classList.contains('open')) { win.style.height = vv.height + 'px'; win.style.top = vv.offsetTop + 'px'; win.style.bottom = 'auto'; }
+        else { win.style.height = ''; win.style.top = ''; win.style.bottom = ''; }
+      };
+      vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); win.addEventListener('focusin', () => setTimeout(fit, 50));
+    }
     win.querySelectorAll('[data-mode]').forEach(m => m.onclick = () => { mode = m.dataset.mode; modelPick = null; applyMode(); render(); });
     win.querySelector('#aiw-model').onchange = e => { modelPick = e.target.value; };
     applyMode(); fillModels();
