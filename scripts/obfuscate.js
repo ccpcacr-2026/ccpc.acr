@@ -14,7 +14,7 @@ const RESERVED = [
   'closeConfirmModal','closeDetailsModal','closeEditRoleModal','closeMobileSidebar',
   'closeModal','closeRecordsModal','closeResetPassModal','confirmChangeMyPass',
   'confirmEditRole','confirmResetPassword','launchDashboard','loadDefaultView','loadMyCommittees',
-  'loadInventoryView','loadInventoryAdminView','loadMyClassView','loadSystemView','logout','openChangeMyPassModal','openMobileSidebar','openMyProfile','switchToStudentPortal',
+  'loadInventoryView','loadInventoryAdminView','loadMyClassView','loadSystemView','logout','toggleMobileAccountMenu','openChangeMyPassModal','openMobileSidebar','openMyProfile','switchToStudentPortal',
   'saveDeviceClassAssignment','openMyClassAttendanceReport','generateMyClassAttendanceReport','exportMyClassAttendanceReportCsv','_mcaSetMode','saveAbsentFeeSetting','loadTodaysAttendance',
   'openMyStudentsAttendance','_openMyStudentStatusPicker','_setMyStudentStatus','_revertMyStudentStatus',
   '_toggleMyStudentPresence','_markAllMyStudentsPresent','_setMyStudentsFilter','_filterMyStudentsSearch',

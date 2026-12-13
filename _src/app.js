@@ -478,6 +478,37 @@ let allStaffCache = [];
     document.body.classList.remove('sb-open');
   }
 
+  // Phone: the round account picture in the top bar opens a small menu with
+  // Change password and Log out, so they never depend on opening the side menu.
+  function closeMobileAccountMenu() {
+    document.getElementById('mobileAccountMenu')?.remove();
+    document.getElementById('mobileAccountBack')?.remove();
+    document.getElementById('mobileAccountBtn')?.setAttribute('aria-expanded', 'false');
+  }
+  function toggleMobileAccountMenu() {
+    if (document.getElementById('mobileAccountMenu')) { closeMobileAccountMenu(); return; }
+    closeMobileSidebar();
+    const text = id => (document.getElementById(id) && document.getElementById(id).textContent || '').trim();
+    const back = document.createElement('div');
+    back.id = 'mobileAccountBack';
+    back.style.cssText = 'position:fixed;inset:0;z-index:9998;background:rgba(2,6,23,.45)';
+    back.addEventListener('click', closeMobileAccountMenu);
+    const menu = document.createElement('div');
+    menu.id = 'mobileAccountMenu';
+    menu.setAttribute('role', 'menu');
+    menu.style.cssText = 'position:fixed;top:46px;right:8px;z-index:9999;width:min(300px,calc(100vw - 16px));border-radius:18px;background:#fff;color:#0f172a;box-shadow:0 24px 48px -12px rgba(0,0,0,.55);padding:12px;font-family:inherit';
+    const row = (id, label, color, bg) => '<button type="button" id="' + id + '" role="menuitem" style="display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin-top:8px;border:0;border-radius:14px;font-size:13px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:' + color + ';background:' + bg + '">' + label + '</button>';
+    menu.innerHTML = '<p style="margin:0;font-size:14px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escHtml(text('side-user-name') || 'My account') + '</p>'
+      + '<p style="margin:2px 0 0;font-size:11px;font-weight:700;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escHtml(text('side-user-meta')) + '</p>'
+      + row('mobileAccountPass', 'Change password', '#4338ca', '#eef2ff')
+      + row('mobileAccountOut', 'Log out', '#b91c1c', '#fef2f2');
+    document.body.appendChild(back);
+    document.body.appendChild(menu);
+    document.getElementById('mobileAccountBtn')?.setAttribute('aria-expanded', 'true');
+    document.getElementById('mobileAccountPass').addEventListener('click', () => { closeMobileAccountMenu(); openChangeMyPassModal(); });
+    document.getElementById('mobileAccountOut').addEventListener('click', () => { closeMobileAccountMenu(); logout(); });
+  }
+
   function toggleSidebar() {
     const sidebar = document.getElementById('main-sidebar');
     if (!sidebar) return;
