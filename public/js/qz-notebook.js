@@ -65,7 +65,8 @@
     const shared = { ...v };
     BOTH.forEach(([k]) => delete shared[k]);
     return BOTH.filter(([k]) => isBlock(v[k]) && DIRECT[kind](v[k]))
-      .map(([k, version]) => ({ start: item.start, value: { ...shared, ...v[k], version: v[k].version || version } }));
+      // both halves carry one pair code, so the bank links them as a pair
+      .map(([k, version]) => ({ start: item.start, value: { pair: `nb${item.start}`, ...shared, ...v[k], version: v[k].version || version } }));
   }
   const ITEM_KEY = { questions: /"question"\s*:/gi, cards: /"front"\s*:/gi };
 
@@ -193,6 +194,7 @@
     const cells = {
       ...tagsOf(o),
       type: words(first(o, 'type', 'Type')),
+      pair: words(first(o, 'pair')),
       text: words(first(o, 'question', 'Question', 'text')),
       img: link(first(o, 'image', 'image_link', 'question_image', 'picture')),
       marks: words(first(o, 'marks', 'mark')),

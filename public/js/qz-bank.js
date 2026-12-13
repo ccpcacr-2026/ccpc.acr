@@ -652,6 +652,47 @@
 
   // `into` is given by the quiz editor: { defaults, add(questions) }. Without it
   // the questions are saved to the bank.
+  // Rows that share a Pair code are one question in two languages.
+  const pairKey = q => String(q.pair || '').trim();
+  const rightSpots = q => q.options.map((o, i) => (q.correct.includes(o.id) ? i : -1)).filter(i => i >= 0).join();
+  function pairReport(rows) {
+    const groups = new Map();
+    rows.filter(r => !r.errors.length && pairKey(r.question)).forEach(r => {
+      const k = pairKey(r.question);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r.question);
+    });
+    let ok = 0;
+    const bad = [];
+    groups.forEach((qs, key) => {
+      const en = qs.find(q => QZ.versionOf(q.version) === 'English Version'), bn = qs.find(q => QZ.versionOf(q.version) === 'Bangla Version');
+      let why = '';
+      if (qs.length !== 2 || !en || !bn) why = 'needs exactly one English and one Bangla row';
+      else if (QZ.norm(en.class_name) !== QZ.norm(bn.class_name) || QZ.norm(en.subject) !== QZ.norm(bn.subject)) why = 'class and subject must be the same';
+      else if (en.options.length !== bn.options.length) why = 'the two have a different number of options';
+      else if (rightSpots(en) !== rightSpots(bn)) why = 'the right answer is not in the same place in both';
+      if (why) bad.push({ key, why }); else ok++;
+    });
+    return { ok, bad };
+  }
+  // A pair is saved in one request so its two rows can find each other.
+  function batches(list) {
+    const order = [], groups = new Map();
+    list.forEach(q => {
+      const k = pairKey(q);
+      if (!k) { order.push([q]); return; }
+      if (!groups.has(k)) { groups.set(k, []); order.push(groups.get(k)); }
+      groups.get(k).push(q);
+    });
+    const out = [[]];
+    order.forEach(g => {
+      if (out[out.length - 1].length && out[out.length - 1].length + g.length > 200) out.push([]);
+      out[out.length - 1].push(...g);
+    });
+    return out.filter(b => b.length);
+  }
+  const notLinked = res => (res.skipped || []).slice(0, 3).map(s => (s.pair.startsWith('nb') ? s.why.replace(/Pair "[^"]*"/, 'A pair') : s.why)).join(' ');
+
   async function openImport(into, source) {
     const nb = source === 'notebook';
     const suggest = await QZ.loadSuggest().catch(() => ({ tags: [], classes: [] }));
@@ -687,9 +728,14 @@
       const status = QZ.importStatus;
       const unsure = good.filter(r => r.warnings?.length).length;
       const ordered = QZ.importOrder(rows).slice(0, 200);
-      const label = q => `${q.media ? '▶ ' : ''}${q.image || q.options.some(o => o.image) ? '🖼 ' : ''}${q.text.slice(0, 90) || 'Picture question'}`;
+      const label = q => `${pairKey(q) ? (nb ? '↔ ' : `↔ ${pairKey(q)} · `) : ''}${q.media ? '▶ ' : ''}${q.image || q.options.some(o => o.image) ? '🖼 ' : ''}${q.text.slice(0, 90) || 'Picture question'}`;
       $('[data-preview]').innerHTML = rows.length ? `
         <p class="qz-font font-extrabold text-slate-700 mb-2">${good.length} ready${bad.length ? `, <span class="text-red-600">${bad.length} with problems (these are not imported)</span>` : ''}${unsure ? `, <span class="text-amber-700">${unsure} to check</span>` : ''}</p>
+        ${(() => {
+          const pr = pairReport(rows);
+          if (!pr.ok && !pr.bad.length) return '';
+          return `<p class="text-xs font-bold text-emerald-700 mb-2">↔ ${pr.ok} Bangla / English pair${pr.ok === 1 ? '' : 's'} will be linked${pr.bad.length ? `. <span class="text-amber-700">${pr.bad.length} will be saved without a link:</span>` : '.'}</p>${pr.bad.length ? `<ul class="text-xs font-semibold text-amber-800 mb-2 list-disc pl-5">${pr.bad.slice(0, 6).map(b => `<li>${nb ? 'A pair' : `Pair ${esc(b.key)}`}: ${esc(b.why)}</li>`).join('')}</ul>` : ''}`;
+        })()}
         <table class="w-full text-xs max-md:hidden">
           <thead><tr class="text-left text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100"><th class="py-1 pr-2">${nb ? 'No.' : 'Row'}</th><th class="py-1 pr-2">Question</th><th class="py-1 pr-2">Class · Version · Subject › Chapter › Topic</th><th class="py-1 pr-2">Correct</th><th class="py-1">Check</th></tr></thead>
           <tbody>${ordered.map(r => `<tr class="border-b border-slate-50 align-top"><td class="py-1.5 pr-2 qz-num">${r.line}</td><td class="py-1.5 pr-2 font-semibold">${esc(label(r.question))}</td><td class="py-1.5 pr-2">${esc(QZ.tagLine(r.question))}</td><td class="py-1.5 pr-2">${esc(correct(r.question))}</td><td class="py-1.5 font-bold">${status(r)}</td></tr>`).join('')}</tbody>
@@ -757,16 +803,30 @@
         return;
       }
       if (into) {
-        modal.close();
-        into.add(good);
+        const paired = good.filter(q => pairKey(q));
+        if (!paired.length) { modal.close(); into.add(good); return; }
+        // Paired rows are filed in the bank first, so the quiz can give each student their own language.
+        try {
+          const ids = [];
+          for (const batch of batches(paired)) ids.push(...(await QZ.api('save_bank_questions', { questions: batch })).questions.map(r => r.id));
+          const full = await fetchFull(ids, { withTwins: true });
+          modal.close();
+          into.add([...full, ...good.filter(q => !pairKey(q))]);
+        } catch (err) { QZ.toast(err.message, 'error'); }
         return;
       }
-      let saved = 0;
+      let saved = 0, linked = 0;
+      const unlinked = [];
       try {
-        for (let i = 0; i < good.length; i += 200) saved += (await QZ.api('save_bank_questions', { questions: good.slice(i, i + 200) })).questions.length;
+        for (const batch of batches(good)) {
+          const res = await QZ.api('save_bank_questions', { questions: batch });
+          saved += res.questions.length;
+          if (res.twin) { linked += res.twin.linked || 0; unlinked.push(...(res.twin.skipped || [])); }
+        }
         modal.close();
         QZ.confetti();
-        QZ.toast(`${plural(saved)} imported.`);
+        QZ.toast(`${plural(saved)} imported${linked ? `, ${linked} Bangla / English pair${linked === 1 ? '' : 's'} linked` : ''}.`);
+        if (unlinked.length) QZ.toast(`${unlinked.length} pair${unlinked.length === 1 ? '' : 's'} not linked: ${notLinked({ skipped: unlinked })}`, 'info');
       } catch (err) {
         QZ.toast(saved ? `${plural(saved)} imported, then: ${err.message}` : err.message, 'error');
       }

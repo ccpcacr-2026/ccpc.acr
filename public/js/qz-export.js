@@ -9,8 +9,8 @@
   const COLUMNS = ['No', 'Class', 'Subject', 'Version', 'Chapter', 'Topic', 'Type', 'Question',
     'Option A', 'Option B', 'Option C', 'Option D', 'Option E', 'Option F',
     'Correct', 'Marks', 'Explanation', 'Keep Option Order', 'Time (sec)', 'Video Link', 'Video Seconds',
-    'Question Image', 'Option A Image', 'Option B Image', 'Option C Image', 'Option D Image', 'Option E Image', 'Option F Image'];
-  const WIDTHS = [6, 10, 14, 15, 18, 18, 11, 50, 16, 16, 16, 16, 12, 12, 9, 7, 30, 10, 9, 44, 10, 44, 30, 30, 30, 30, 16, 16].map(wch => ({ wch }));
+    'Question Image', 'Option A Image', 'Option B Image', 'Option C Image', 'Option D Image', 'Option E Image', 'Option F Image', 'Pair'];
+  const WIDTHS = [6, 10, 14, 15, 18, 18, 11, 50, 16, 16, 16, 16, 12, 12, 9, 7, 30, 10, 9, 44, 10, 44, 30, 30, 30, 30, 16, 16, 10].map(wch => ({ wch }));
   // Pictures that are really there, so the demo file can be tried as it is.
   const demoPicture = name => `${location.origin}/import-demo/${name}.png`;
 
@@ -29,11 +29,15 @@
       ['example', 'Nine', 'Geography', 'Bangla Version', 'বাংলাদেশ', 'রাজধানী', '', 'বাংলাদেশের রাজধানী কোনটি?', 'ঢাকা', 'চট্টগ্রাম', 'খুলনা', 'সিলেট', '', '', 'ক', 1, '', '', '', '', ''],
       ['example', 'Nine', 'Math', 'English Version', 'Geometry', 'Shapes', '', 'Which shape is in the picture?', 'Triangle', 'Square', 'Circle', '', '', '', 'A', 1, 'A triangle has three sides.', '', '', '', '', demoPicture('triangle')],
       ['example', 'Nine', 'Math', 'English Version', 'Geometry', 'Shapes', '', 'Which picture is a circle?', '', '', '', '', '', '', 'B', 1, '', '', '', '', '', '', demoPicture('square'), demoPicture('circle'), demoPicture('triangle')],
+      // The same question in both languages: one row each, the same code in "Pair".
+      ['example', 'Nine', 'Math', 'English Version', 'Geometry', 'Triangles', 'single', 'How many sides does a triangle have?', '2', '3', '4', '5', '', '', 'B', 1, '', '', '', '', '', '', '', '', '', '', '', '', 'P1'],
+      ['example', 'Nine', 'Math', 'Bangla Version', 'জ্যামিতি', 'ত্রিভুজ', 'single', 'ত্রিভুজের বাহু কয়টি?', '২টি', '৩টি', '৪টি', '৫টি', '', '', 'খ', 1, '', '', '', '', '', '', '', '', '', '', '', '', 'P1'],
     ];
     const help = [
       ['Column', 'What to write'],
       ['No', 'Any number. Rows marked "example" here are skipped, so you can leave the examples in. To try them, delete the word "example".'],
       ['Class / Subject / Version / Chapter / Topic', 'All five are needed. A blank cell takes the value you choose on the import screen. Class is one class of the school (Nine, Eleven …). Version is "Bangla Version" or "English Version". Spellings are matched to the ones already in use, and unknown ones are pointed out before you import.'],
+      ['Pair', 'Optional. To give one question in both languages, write the same code (P1, P2 …) on its Bangla row and its English row. They are filed together as a pair, and a quiz that uses one gives each student their own language. The two rows need the same Class and Subject, the same number of options and the same correct answer position (if B is right in English, B must be right in Bangla). Leave blank for a question with no translation.'],
       ['Type', 'single, multiple or true/false. Blank = worked out from "Correct".'],
       ['Question', 'The question text. It may be left blank if the question has a picture.'],
       ['Option A … Option F', 'Two to six options. For true/false you can leave them blank.'],
@@ -71,7 +75,8 @@
         ...[0, 1, 2, 3, 4, 5].map(n => cell(options[n])),
         correct, Number(q.marks), q.explanation || '', q.fixed_order ? 'yes' : '', q.time_sec || '',
         mediaLink(q.media), (q.media && q.media.watch_sec) || '',
-        q.image || '', ...[0, 1, 2, 3, 4, 5].map(n => (options[n] && options[n].image) || '')];
+        q.image || '', ...[0, 1, 2, 3, 4, 5].map(n => (options[n] && options[n].image) || ''),
+        q.twin_id ? `P${Math.min(q.id, q.twin_id)}` : ''];
     });
     const wb = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet([COLUMNS, ...rows]);
@@ -88,6 +93,7 @@
     marks: 'marks', mark: 'marks', explanation: 'explanation', keepoptionorder: 'keep', keeporder: 'keep',
     timesec: 'time', time: 'time', timeinsec: 'time', timeseconds: 'time',
     videolink: 'video', video: 'video', videourl: 'video', videoseconds: 'watch', watchseconds: 'watch',
+    pair: 'pair', paircode: 'pair', pairid: 'pair', pairno: 'pair', twin: 'pair', linkcode: 'pair',
     questionimage: 'img', questionimagelink: 'img', image: 'img', imagelink: 'img', picture: 'img', picturelink: 'img',
   };
   'abcdef'.split('').forEach((l, i) => {
@@ -177,7 +183,7 @@
     }
 
     const question = {
-      ...tags, version: get('version') || defaults.version || '', type, text, image: get('img') || null, media, options: built, correct, marks, explanation: get('explanation'),
+      ...tags, pair: get('pair'), version: get('version') || defaults.version || '', type, text, image: get('img') || null, media, options: built, correct, marks, explanation: get('explanation'),
       fixed_order: isTf || /^(y|yes|true|1|হ্যাঁ)$/i.test(get('keep')), time_sec: time,
     };
     if (!errors.length) {
