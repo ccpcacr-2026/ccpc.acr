@@ -4212,12 +4212,12 @@ let allStaffCache = [];
               <i data-lucide="save" class="h-3.5 w-3.5"></i> Save Changes
             </button>
           </div>
-          <div class="overflow-x-auto">
+          <div class="overflow-auto" style="overflow:auto;max-height:calc(100vh - 240px);min-height:320px">
             <table class="w-full text-left border-collapse">
               <thead>
-                <tr class="bg-slate-50 border-b border-slate-100">
-                  <th class="px-4 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest">Module</th>
-                  ${ALL_ROLES.map(r => `<th class="px-3 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">${r}</th>`).join('')}
+                <tr class="border-b border-slate-100">
+                  <th class="px-4 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest" style="position:sticky;top:0;left:0;z-index:4;background:#f8fafc;min-width:150px;box-shadow:1px 1px 0 #e2e8f0">Module</th>
+                  ${ALL_ROLES.map(r => `<th class="px-3 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center" style="position:sticky;top:0;z-index:3;background:#f8fafc;box-shadow:0 1px 0 #e2e8f0;white-space:nowrap">${r}</th>`).join('')}
                 </tr>
               </thead>
               <tbody id="moduleAccessBody" class="divide-y divide-slate-100">
@@ -4522,7 +4522,7 @@ let allStaffCache = [];
       tbody.innerHTML = MODULE_REGISTRY.map(m => {
         const allowed = (_moduleVisibility && _moduleVisibility[m.key]) || MODULE_DEFAULTS[m.key] || ALL_ROLES;
         return `<tr>
-          <td class="px-4 py-3 font-black text-slate-800 text-sm">${m.label}</td>
+          <td class="px-4 py-3 font-black text-slate-800 text-sm" style="position:sticky;left:0;z-index:1;background:#fff;box-shadow:1px 0 0 #e2e8f0;min-width:150px">${m.label}</td>
           ${ALL_ROLES.map(r => `<td class="px-3 py-3 text-center">
             <input type="checkbox" class="module-access-cb w-4 h-4 rounded accent-blue-600" data-module="${m.key}" data-role="${r}" ${r === 'Admin' ? 'checked disabled title="Admin always has access"' : (allowed.includes(r) ? 'checked' : '')}>
           </td>`).join('')}
