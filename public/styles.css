@@ -829,11 +829,23 @@ button { user-select: none; }
     height: 13px !important;
   }
 
-  /* Sidebar adjustment */
+  /* Sidebar adjustment.
+     Pinned top+bottom (height:auto) instead of h-full so the footer
+     (Password / Logout) always sits above the phone browser's bottom bar
+     and the system gesture area, whatever the toolbar is doing. */
   #main-sidebar {
     width: 280px !important;
     max-width: 85vw !important;
+    top: 0 !important;
+    bottom: 0 !important;
+    height: auto !important;
+    max-height: 100dvh;
   }
+  #main-sidebar #sidebar-user-section {
+    padding-bottom: calc(0.9rem + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  @media (max-height: 700px) { #main-sidebar #sidebar-footer-text { display: none; } }
+  body.sb-open #aiw-btn, body.sb-open #profileEditFab { display: none !important; }
 
   /* Mobile top header — menu | logo | account */
   .md\:hidden[class*="flex"][class*="justify-between"] {
