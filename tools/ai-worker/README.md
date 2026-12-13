@@ -15,9 +15,20 @@ It only makes outgoing HTTPS calls to the portal. No port is opened on this PC.
 ## Run
 `start-worker.cmd`  (or `node tools\ai-worker\worker.mjs`). Leave the window open; Ctrl+C stops it.
 
+## Modes
+- **Ask** (default model Haiku): Claude may only Read/Grep/Glob. It explains; it cannot change anything.
+- **Change** (default model Sonnet): Claude edits a private branch `ai/job-<id>` of a fresh copy of main
+  (Edit/Write only, no shell, no web). The worker then regenerates the browser bundle (`scripts/obfuscate.js`), syntax-checks,
+  runs `next build`, commits, and reports the changed files, the diff and the checks. **Nothing is pushed yet.**
+- The owner reviews in the chat and presses **Approve & publish** (password asked again). Only then does this worker rebase the branch onto the
+  newest main (re-generating the bundle if main moved) and `git push origin HEAD:main`; Coolify deploys. **Undo** = `git revert` of that commit, pushed.
+- The model for each request can be chosen in the chat (haiku / sonnet / opus).
+
 ## Safety
-- Stage 1 is **ask mode only**: Claude may Read/Grep/Glob. No edits, no shell, no web.
+- The worker refuses a change that touches `.env*`, `.git`, `package.json`/lock, `next.config.*`, `android/`, key files, its own code (`tools/ai-worker`),
+  the AI route and chat widget.
+- Database changes are never run: the agent may only add a `migration_*.sql` file, which the owner applies.
 - It works on fresh clones under `E:\ccpc-ai-work\repos\` (reset to GitHub `main` before each request). Real `.env` files are not in those clones.
 - Temp files go to `E:\ccpc-ai-work\tmp`, not C:.
-- It does not take a request when the PC has under 1.5 GB free memory. Windows is kept awake while it runs.
+- It does not take a request when the PC has under 1.5 GB free memory (a change needs 2.5 GB). Windows is kept awake while it runs.
 - Who may use the panel: `public.ai_settings` key `allowed_users`. Daily limit: key `daily_limit`.

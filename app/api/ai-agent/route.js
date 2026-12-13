@@ -13,7 +13,9 @@ const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
 const enc = encodeURIComponent;
 const SESSION_HOURS = 8;
 const WORKER_ONLINE_SECONDS = 90;
-const MODES = ['ask']; // 'change' is switched on with the edit stage
+const MODES = ['ask', 'change'];
+const MODELS = ['haiku', 'sonnet', 'opus'];
+const DEFAULT_MODEL = { ask: 'haiku', change: 'sonnet' };
 const REPOS = ['teachers', 'students'];
 
 class HttpError extends Error {
@@ -76,6 +78,19 @@ async function requireUser(token) {
   return String(p.u);
 }
 
+// Re-ask for the password before anything that changes the live site.
+async function checkPassword(userId, password) {
+  const key = 'pw|' + userId;
+  throttle(key);
+  const [row] = await sb(`app_users?user_id=eq.${enc(userId)}&select=password`, { schema: 'teacher_staff' });
+  if (!row || String(row.password).trim() !== String(password ?? '').trim()) {
+    fails.set(key, [...(fails.get(key) || []), Date.now()]);
+    await logEvent(null, userId, 'password_check_failed', null);
+    throw new HttpError('Wrong password.', 401);
+  }
+  fails.delete(key);
+}
+
 // Too many wrong passwords: wait. Kept in memory, so it also resets when the server restarts.
 const fails = new Map();
 function throttle(key) {
@@ -96,7 +111,7 @@ async function requireWorker(request) {
 }
 
 const clip = (v, n) => String(v ?? '').slice(0, n);
-const jobFields = 'id,created_at,requester,engine,mode,prompt,repos,status,progress,result,error,branch,changes,started_at,finished_at,cancel_requested';
+const jobFields = 'id,created_at,requester,engine,mode,model,prompt,repos,status,progress,result,error,branch,changes,checks,commit_sha,started_at,finished_at,approved_at,deployed_at,cancel_requested';
 const CONTEXT_MAX = 4000;
 
 async function workerState() {
@@ -112,7 +127,7 @@ const PANEL = {
       workerState(),
       sb(`ai_jobs?requester=eq.${enc(user)}&order=id.desc&limit=20&select=${jobFields}`),
     ]);
-    return { worker, modes: MODES, jobs };
+    return { worker, modes: MODES, models: MODELS, default_model: DEFAULT_MODEL, jobs };
   },
 
   async create_job(p, user) {
@@ -131,15 +146,47 @@ const PANEL = {
     if (today.length >= limit) throw new HttpError(`Daily limit of ${limit} requests reached. Try again tomorrow.`, 429);
 
     const context = clip(p.context, CONTEXT_MAX).trim() || null;
-    const [job] = await sb('ai_jobs', { method: 'POST', body: { requester: user, mode, prompt, repos, context } });
-    await logEvent(job.id, user, 'created', `${mode} · ${repos.join('+')}`);
+    const model = MODELS.includes(p.model) ? p.model : DEFAULT_MODEL[mode];
+    const [job] = await sb('ai_jobs', { method: 'POST', body: { requester: user, mode, model, prompt, repos, context } });
+    await logEvent(job.id, user, 'created', `${mode} · ${model} · ${repos.join('+')}`);
     return { job, worker: await workerState() };
   },
 
   async get_job(p, user) {
-    const [job] = await sb(`ai_jobs?id=eq.${Number(p.id) || 0}&requester=eq.${enc(user)}&select=${jobFields}`);
+    const [job] = await sb(`ai_jobs?id=eq.${Number(p.id) || 0}&requester=eq.${enc(user)}&select=${jobFields},diff`);
     if (!job) throw new HttpError('Request not found.', 404);
     return { job, worker: await workerState() };
+  },
+
+  // Approving and undoing change the live site, so they ask for the password again.
+  async approve(p, user) {
+    await checkPassword(user, p.password);
+    const id = Number(p.id) || 0;
+    const [job] = await sb(`ai_jobs?id=eq.${id}&requester=eq.${enc(user)}&select=id,mode,status,checks,branch`);
+    if (!job) throw new HttpError('Request not found.', 404);
+    if (job.mode !== 'change' || job.status !== 'ready') throw new HttpError('This request is not waiting for approval.');
+    if (!job.checks || job.checks.ok !== true) throw new HttpError('The checks did not pass, so it cannot be approved.');
+    const won = await sb(`ai_jobs?id=eq.${id}&status=eq.ready`, { method: 'PATCH', body: { status: 'approved', approved_at: new Date().toISOString(), progress: 'Waiting for your PC to publish…' } });
+    if (!won.length) throw new HttpError('This request changed. Reload and look again.');
+    await logEvent(id, user, 'approved', null);
+    return {};
+  },
+
+  async reject(p, user) {
+    const id = Number(p.id) || 0;
+    const won = await sb(`ai_jobs?id=eq.${id}&requester=eq.${enc(user)}&mode=eq.change&status=eq.ready`, { method: 'PATCH', body: { status: 'rejected', finished_at: new Date().toISOString() } });
+    if (!won.length) throw new HttpError('This request is not waiting for approval.');
+    await logEvent(id, user, 'rejected', null);
+    return {};
+  },
+
+  async undo(p, user) {
+    await checkPassword(user, p.password);
+    const id = Number(p.id) || 0;
+    const won = await sb(`ai_jobs?id=eq.${id}&requester=eq.${enc(user)}&status=eq.deployed&commit_sha=not.is.null`, { method: 'PATCH', body: { status: 'revert_requested', progress: 'Waiting for your PC to undo it…' } });
+    if (!won.length) throw new HttpError('Only a deployed change can be undone.');
+    await logEvent(id, user, 'undo_requested', null);
+    return {};
   },
 
   async cancel_job(p, user) {
@@ -164,22 +211,31 @@ const WORKER = {
   async poll(p) {
     await saveSetting('worker_heartbeat', { at: new Date().toISOString(), host: clip(p.host, 60), version: clip(p.version, 20) });
     if (p.hold) return { job: null }; // the PC is short of memory: stay online but take nothing
+    const stamp = new Date().toISOString();
+    // 1. publishing an approved change, 2. undoing one, 3. a new request. Each claim only succeeds while the row still has the old status.
+    const [appr] = await sb('ai_jobs?status=eq.approved&order=id.asc&limit=1&select=id');
+    if (appr) {
+      const won = await sb(`ai_jobs?id=eq.${appr.id}&status=eq.approved`, { method: 'PATCH', body: { status: 'deploying', progress: 'Publishing…' } });
+      if (won.length) { await logEvent(appr.id, 'worker', 'deploying', null); return { job: { id: won[0].id, action: 'deploy', repos: won[0].repos, branch: won[0].branch, prompt: won[0].prompt } }; }
+    }
+    const [rev] = await sb('ai_jobs?status=eq.revert_requested&order=id.asc&limit=1&select=id');
+    if (rev) {
+      const won = await sb(`ai_jobs?id=eq.${rev.id}&status=eq.revert_requested`, { method: 'PATCH', body: { status: 'reverting', progress: 'Undoing…' } });
+      if (won.length) { await logEvent(rev.id, 'worker', 'reverting', null); return { job: { id: won[0].id, action: 'revert', repos: won[0].repos, commit_sha: won[0].commit_sha, prompt: won[0].prompt } }; }
+    }
     const [next] = await sb('ai_jobs?status=eq.queued&order=id.asc&limit=1&select=id');
     if (!next) return { job: null };
-    // Only one worker wins this: the update matches only while the job is still queued.
-    const won = await sb(`ai_jobs?id=eq.${next.id}&status=eq.queued`, {
-      method: 'PATCH', body: { status: 'running', started_at: new Date().toISOString(), progress: 'Starting…' },
-    });
+    const won = await sb(`ai_jobs?id=eq.${next.id}&status=eq.queued`, { method: 'PATCH', body: { status: 'running', started_at: stamp, progress: 'Starting…' } });
     if (!won.length) return { job: null };
     await logEvent(next.id, 'worker', 'claimed', clip(p.host, 60));
-    return { job: { id: won[0].id, mode: won[0].mode, prompt: won[0].prompt, repos: won[0].repos, context: won[0].context || '' } };
+    return { job: { id: won[0].id, action: 'run', mode: won[0].mode, model: won[0].model, prompt: won[0].prompt, repos: won[0].repos, context: won[0].context || '' } };
   },
 
   async update(p) {
     const id = Number(p.id) || 0;
     const [job] = await sb(`ai_jobs?id=eq.${id}&select=id,status,cancel_requested`);
     if (!job) throw new HttpError('Request not found.', 404);
-    if (p.progress && job.status === 'running') await sb(`ai_jobs?id=eq.${id}`, { method: 'PATCH', body: { progress: clip(p.progress, 300) } });
+    if (p.progress && ['running', 'deploying', 'reverting'].includes(job.status)) await sb(`ai_jobs?id=eq.${id}`, { method: 'PATCH', body: { progress: clip(p.progress, 300) } });
     return { cancel: !!job.cancel_requested };
   },
 
@@ -187,15 +243,29 @@ const WORKER = {
     const id = Number(p.id) || 0;
     const [job] = await sb(`ai_jobs?id=eq.${id}&select=id,status,cancel_requested`);
     if (!job) throw new HttpError('Request not found.', 404);
-    const status = job.cancel_requested ? 'cancelled' : (p.ok ? 'ready' : 'failed');
+    const now = new Date().toISOString();
+    let status, extra = {};
+    if (p.kind === 'deploy') {
+      status = p.ok ? 'deployed' : 'failed';
+      if (p.ok) extra = { deployed_at: now, commit_sha: clip(p.commit_sha, 200) };
+    } else if (p.kind === 'revert') {
+      status = p.ok ? 'reverted' : 'deployed';          // a failed undo leaves it deployed so it can be tried again
+    } else {
+      status = job.cancel_requested ? 'cancelled' : (p.ok ? 'ready' : 'failed');
+      extra = {
+        branch: p.branch ? clip(p.branch, 120) : null,
+        changes: p.changes || null, checks: p.checks || null,
+        diff: p.diff ? clip(p.diff, 90000) : null,
+        commit_sha: p.commit_sha ? clip(p.commit_sha, 200) : null,
+      };
+    }
     await sb(`ai_jobs?id=eq.${id}`, {
       method: 'PATCH',
       body: {
-        status, finished_at: new Date().toISOString(), progress: null,
-        result: p.result ? clip(p.result, 60000) : null,
+        status, finished_at: now, progress: null,
+        ...(p.kind === 'deploy' || p.kind === 'revert' ? {} : { result: p.result ? clip(p.result, 60000) : null }),  // the change summary stays after publishing
         error: p.error ? clip(p.error, 2000) : null,
-        branch: p.branch ? clip(p.branch, 120) : null,
-        changes: p.changes || null,
+        ...extra,
       },
     });
     await logEvent(id, 'worker', status, p.error);

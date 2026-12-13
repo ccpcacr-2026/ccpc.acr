@@ -61,3 +61,19 @@ notify pgrst, 'reload schema';
 -- Added with the floating chat: what page the person was on (view, title, visible control names), plus the last few chat turns.
 alter table public.ai_jobs add column if not exists context text;
 notify pgrst, 'reload schema';
+
+-- Change mode: what was changed, the checks that ran, and the deploy / undo steps.
+alter table public.ai_jobs
+  add column if not exists commit_sha  text,
+  add column if not exists diff        text,
+  add column if not exists checks      jsonb,
+  add column if not exists approved_at timestamptz,
+  add column if not exists deployed_at timestamptz;
+alter table public.ai_jobs drop constraint if exists ai_jobs_status_check;
+alter table public.ai_jobs add constraint ai_jobs_status_check check (status in
+  ('queued','running','ready','failed','cancelled','rejected','approved','deploying','deployed','revert_requested','reverting','reverted'));
+notify pgrst, 'reload schema';
+
+-- Which model answered (haiku | sonnet | opus); chosen per request in the chat, with a default per mode.
+alter table public.ai_jobs add column if not exists model text;
+notify pgrst, 'reload schema';

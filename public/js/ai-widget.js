@@ -10,6 +10,10 @@
   const token = () => sessionStorage.getItem(KEY) || '';
   const fmt = t => esc(t).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/`([^`\n]+)`/g, '<code>$1</code>');
   let win, btn, body, input, timer = null, jobs = [], worker = { online: false }, scope = ['teachers'], unread = false, sending = false, startAfter = 0;
+  let mode = 'ask', modelPick = null, models = ['haiku', 'sonnet', 'opus'], defaults = { ask: 'haiku', change: 'sonnet' };
+  const ui = {};   // per request: { diff, ask: 'approve'|'undo', err }
+  const MODEL_LABEL = { haiku: 'Haiku · fast', sonnet: 'Sonnet · balanced', opus: 'Opus · strongest' };
+  const BUSY = ['queued', 'running', 'approved', 'deploying', 'revert_requested', 'reverting'];
 
   const css = `
   #aiw-btn{position:fixed;right:1rem;bottom:1rem;z-index:9998;width:56px;height:56px;border-radius:50%;border:0;cursor:pointer;color:#fff;
@@ -36,14 +40,32 @@
   .aiw-m.e{align-self:flex-start;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;font-weight:700}
   .aiw-m.p{align-self:flex-start;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;font-weight:700;font-size:12px}
   .aiw-m.p .st{margin-left:.6rem;color:#64748b;text-decoration:underline;cursor:pointer;font-weight:800}
+  .aiw-m.a small.mt{display:block;margin-top:.35rem;font-size:10px;font-weight:800;color:#94a3b8;text-transform:uppercase;letter-spacing:.06em}
+  .aiw-card{align-self:stretch;background:#fff;border:1px solid #c4b5fd;border-radius:16px;padding:.75rem .85rem;font-size:13px;color:#334155}
+  .aiw-card h5{margin:0 0 .35rem;font-size:11px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:#5b21b6}
+  .aiw-card .sum{white-space:pre-wrap;word-break:break-word;line-height:1.5}
+  .aiw-files{margin:.55rem 0 0;padding:0;list-style:none;font-size:12px;font-weight:700;color:#475569}
+  .aiw-files li{display:flex;justify-content:space-between;gap:.5rem;padding:.2rem 0;border-top:1px solid #f1f5f9;word-break:break-all}
+  .aiw-files .ad{color:#16a34a;font-weight:900;white-space:nowrap} .aiw-files .rm{color:#dc2626;font-weight:900;white-space:nowrap}
+  .aiw-chk{margin-top:.5rem;font-size:12px;font-weight:800}
+  .aiw-chk.ok{color:#15803d} .aiw-chk.bad{color:#b91c1c}
+  .aiw-btns{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.65rem}
+  .aiw-btns button{border:0;border-radius:10px;padding:.55rem .85rem;font-size:11px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;cursor:pointer;background:#f1f5f9;color:#475569}
+  .aiw-btns button.go{background:#16a34a;color:#fff} .aiw-btns button.no{background:#fee2e2;color:#b91c1c}
+  .aiw-btns button:disabled{opacity:.5}
+  .aiw-pw{display:flex;gap:.45rem;margin-top:.6rem}
+  .aiw-pw input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:10px;padding:.55rem .7rem;font-size:14px;font-weight:700}
+  .aiw-pre{margin:.6rem 0 0;max-height:45vh;overflow:auto;background:#0f172a;color:#e2e8f0;border-radius:10px;padding:.6rem;font-size:11px;line-height:1.45;font-family:ui-monospace,Consolas,monospace;white-space:pre}
+  .aiw-pre .p{color:#4ade80} .aiw-pre .m{color:#f87171} .aiw-pre .h{color:#93c5fd}
+  .aiw-err{margin-top:.4rem;font-size:12px;font-weight:800;color:#b91c1c}
   .aiw-sug{display:flex;flex-wrap:wrap;gap:.4rem}
   .aiw-sug button{border:1px solid #ddd6fe;background:#fff;color:#5b21b6;font-size:12px;font-weight:800;padding:.4rem .7rem;border-radius:999px;cursor:pointer;text-align:left}
   #aiw-foot{border-top:1px solid #e2e8f0;background:#fff;padding:.6rem .7rem .7rem}
   #aiw-modes{display:flex;gap:.4rem;align-items:center;margin-bottom:.45rem;font-size:11px;font-weight:800;color:#64748b;flex-wrap:wrap}
-  #aiw-modes .md{padding:.2rem .6rem;border-radius:999px;border:1px solid #e2e8f0;background:#fff;color:#64748b;cursor:default}
+  #aiw-modes .md{padding:.25rem .7rem;border-radius:999px;border:1px solid #e2e8f0;background:#fff;color:#64748b;cursor:pointer;font-family:inherit;font-size:11px;font-weight:800}
   #aiw-modes .md.on{background:#ede9fe;border-color:#c4b5fd;color:#5b21b6}
-  #aiw-modes .md.off{opacity:.55}
-  #aiw-modes select{border:1px solid #e2e8f0;border-radius:8px;padding:.15rem .3rem;font-size:11px;font-weight:800;color:#475569;background:#fff;margin-left:auto}
+  #aiw-modes select{border:1px solid #e2e8f0;border-radius:8px;padding:.2rem .3rem;font-size:11px;font-weight:800;color:#475569;background:#fff}
+  #aiw-modes #aiw-model{margin-left:auto}
   #aiw-row{display:flex;gap:.5rem;align-items:flex-end}
   #aiw-in{flex:1;resize:none;border:1px solid #cbd5e1;border-radius:14px;padding:.6rem .75rem;font-size:14px;font-weight:600;max-height:120px;background:#f8fafc;font-family:inherit}
   #aiw-send{width:44px;height:44px;border-radius:14px;border:0;background:#2563eb;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:none}
@@ -97,12 +119,32 @@
     if (buttons.length) lines.push('Buttons/links: ' + buttons.join(' | '));
     if (fields.length) lines.push('Fields: ' + fields.join(' | '));
     // the last few turns, so follow-up questions make sense
-    const done = jobs.filter(j => j.status === 'ready' && j.result).slice(-3);
+    const done = jobs.filter(j => ['ready', 'deployed'].includes(j.status) && j.result).slice(-3);
     if (done.length) lines.push('Earlier in this chat:\n' + done.map(j => `Q: ${j.prompt.slice(0, 200)}\nA: ${j.result.slice(0, 300)}`).join('\n'));
     return lines.join('\n').slice(0, 3900);
   }
 
   function atBottom() { return body.scrollHeight - body.scrollTop - body.clientHeight < 60; }
+
+  const modelName = m => (MODEL_LABEL[m] || m || '').split(' · ')[0];
+  const diffHtml = t => esc(t).split('\n').map(l => l.startsWith('+++') || l.startsWith('---') || l.startsWith('=====') || l.startsWith('@@') || l.startsWith('diff ') ? `<span class="h">${l}</span>` : l.startsWith('+') ? `<span class="p">${l}</span>` : l.startsWith('-') ? `<span class="m">${l}</span>` : l).join('\n');
+
+  function changeCard(j) {
+    const st = ui[j.id] || (ui[j.id] = {});
+    const cl = j.checks || {};
+    const files = Object.entries(j.changes || {}).flatMap(([repo, list]) => list.filter(f => !/^public\/(app\.(js|html)|styles\.css|shim\.js)$/.test(f.path)).map(f => ({ repo, ...f })));
+    const notes = Object.values(cl).filter(v => v && typeof v === 'object').flatMap(v => v.notes || []);
+    let h = `<div class="aiw-card"><h5>Proposed change · ${esc(modelName(j.model))}</h5><div class="sum">${fmt(j.result || '')}</div>`;
+    if (files.length) h += `<ul class="aiw-files">${files.map(f => `<li><span>${esc(f.repo === 'students' ? 'students: ' : '')}${esc(f.path)}</span><span><span class="ad">+${f.added}</span> <span class="rm">−${f.removed}</span></span></li>`).join('')}</ul>`;
+    h += cl.ok ? '<div class="aiw-chk ok">✓ It builds without errors.</div>' : `<div class="aiw-chk bad">✗ ${esc(cl.reason || notes[0] || 'The checks did not pass.')}${notes.length > 1 ? '<br>' + notes.slice(1).map(esc).join('<br>') : ''}</div>`;
+    if (st.diff) h += `<pre class="aiw-pre">${diffHtml(st.diff)}</pre>`;
+    if (st.ask) h += `<div class="aiw-pw"><input type="password" data-pw="${j.id}" placeholder="Password to confirm" autocomplete="current-password"><button class="aiw-btns go" style="border:0;border-radius:10px;padding:0 .9rem;font-weight:900;font-size:11px;color:#fff;background:#16a34a" data-confirm="${j.id}">Confirm</button></div>${st.err ? `<div class="aiw-err">${esc(st.err)}</div>` : ''}`;
+    h += '<div class="aiw-btns">';
+    if (files.length) h += `<button data-diff="${j.id}">${st.diff ? 'Hide changes' : 'View changes'}</button>`;
+    if (cl.ok) h += `<button class="go" data-ask="approve:${j.id}">Approve &amp; publish</button>`;
+    h += `<button class="no" data-reject="${j.id}">${cl.ok ? 'Reject' : 'Dismiss'}</button></div></div>`;
+    return h;
+  }
 
   function render() {
     if (!win) return;
@@ -112,19 +154,42 @@
     const stick = atBottom();
     const out = [];
     if (!jobs.length) {
-      out.push('<div class="aiw-m a">Hi! I can see which page you are on. Ask me how it works, where something is, or what a button does. Changing the page comes in the next stage.</div>');
-      out.push('<div class="aiw-sug">' + ['What can I do on this page?', 'Explain the buttons on this page', 'Where is the code for this page?'].map(t => `<button data-sug="${esc(t)}">${esc(t)}</button>`).join('') + '</div>');
+      out.push('<div class="aiw-m a">Hi! I can see which page you are on. <b>Ask</b> explains how things work. <b>Change</b> edits the software: I build it, show you what changed, and nothing goes live until you approve it with your password.</div>');
+      out.push('<div class="aiw-sug">' + (mode === 'change' ? ['Make the main button on this page green', 'Add a short help line under the page title'] : ['What can I do on this page?', 'Explain the buttons on this page', 'Where is the code for this page?']).map(t => `<button data-sug="${esc(t)}">${esc(t)}</button>`).join('') + '</div>');
     }
     for (const j of jobs) {
       out.push(`<div class="aiw-m u">${esc(j.prompt)}</div>`);
-      if (j.status === 'ready') out.push(`<div class="aiw-m a">${fmt(j.result || '(no answer)')}</div>`);
+      const st = ui[j.id] || {};
+      if (j.mode === 'change' && j.status === 'ready') out.push(changeCard(j));
+      else if (j.status === 'ready') out.push(`<div class="aiw-m a">${fmt(j.result || '(no answer)')}<small class="mt">${esc(modelName(j.model))}</small></div>`);
       else if (j.status === 'failed') out.push(`<div class="aiw-m e">${esc(j.error || 'Failed.')}</div>`);
       else if (j.status === 'cancelled') out.push('<div class="aiw-m p">Stopped.</div>');
-      else out.push(`<div class="aiw-m p">${j.status === 'queued' ? (worker.online ? 'Waiting in line…' : 'Waiting for your PC — start the worker there.') : esc(j.progress || 'Working…')}<span class="st" data-stop="${j.id}">Stop</span></div>`);
+      else if (j.status === 'rejected') out.push('<div class="aiw-m p">Change rejected. Nothing was published.</div>');
+      else if (j.status === 'deployed') out.push(`<div class="aiw-card"><h5>Published</h5><div class="sum">✓ Published. It goes live in about 4 minutes. If it looks wrong, undo it.</div>${st.ask === 'undo' ? `<div class="aiw-pw"><input type="password" data-pw="${j.id}" placeholder="Password to confirm" autocomplete="current-password"><button data-confirm="${j.id}" style="border:0;border-radius:10px;padding:0 .9rem;font-weight:900;font-size:11px;color:#fff;background:#dc2626">Undo</button></div>${st.err ? `<div class="aiw-err">${esc(st.err)}</div>` : ''}` : ''}<div class="aiw-btns"><button data-diff="${j.id}">${st.diff ? 'Hide changes' : 'View changes'}</button><button class="no" data-ask="undo:${j.id}">Undo this change</button></div>${st.diff ? `<pre class="aiw-pre">${diffHtml(st.diff)}</pre>` : ''}</div>`);
+      else if (j.status === 'reverted') out.push('<div class="aiw-m p">Undone. The site returns to how it was in about 4 minutes.</div>');
+      else out.push(`<div class="aiw-m p">${j.status === 'queued' ? (worker.online ? 'Waiting in line…' : 'Waiting for your PC — start the worker there.') : esc(j.progress || 'Working…')}${['queued', 'running'].includes(j.status) ? `<span class="st" data-stop="${j.id}">Stop</span>` : ''}</div>`);
     }
     body.innerHTML = out.join('');
     body.querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { input.value = b.dataset.sug; send(); });
     body.querySelectorAll('[data-stop]').forEach(b => b.onclick = async () => { try { await call('cancel_job', { id: Number(b.dataset.stop) }); } catch (_) { /* shown on refresh */ } refresh(); });
+    body.querySelectorAll('[data-diff]').forEach(b => b.onclick = async () => {
+      const id = Number(b.dataset.diff), st = ui[id] || (ui[id] = {});
+      if (st.diff) { st.diff = ''; return render(); }
+      try { st.diff = (await call('get_job', { id })).job.diff || '(no text changes to show)'; } catch (e) { st.diff = e.message; }
+      render();
+    });
+    body.querySelectorAll('[data-ask]').forEach(b => b.onclick = () => { const [kind, id] = b.dataset.ask.split(':'); const st = ui[id] || (ui[id] = {}); st.ask = kind; st.err = ''; render(); const pw = body.querySelector(`[data-pw="${id}"]`); if (pw) pw.focus(); });
+    body.querySelectorAll('[data-reject]').forEach(b => b.onclick = async () => { try { await call('reject', { id: Number(b.dataset.reject) }); } catch (_) { /* shown on refresh */ } refresh(); });
+    body.querySelectorAll('[data-confirm]').forEach(b => {
+      const id = Number(b.dataset.confirm), st = ui[id] || (ui[id] = {});
+      const go = async () => {
+        const pw = body.querySelector(`[data-pw="${id}"]`); b.disabled = true;
+        try { await call(st.ask, { id, password: pw.value }); st.ask = ''; st.err = ''; await refresh(); }
+        catch (e) { st.err = e.message; b.disabled = false; render(); }
+      };
+      b.onclick = go;
+      const pw = body.querySelector(`[data-pw="${id}"]`); if (pw) pw.onkeydown = e => { if (e.key === 'Enter') go(); };
+    });
     if (stick || sending) body.scrollTop = body.scrollHeight;
   }
 
@@ -132,8 +197,9 @@
     try {
       const d = await call('status');
       const before = jobs.map(j => j.id + j.status).join();
-      jobs = d.jobs.slice().reverse().filter(j => j.mode === 'ask' && j.id > startAfter).slice(-12); worker = d.worker;
-      const busy = jobs.some(j => j.status === 'queued' || j.status === 'running');
+      jobs = d.jobs.slice().reverse().filter(j => j.id > startAfter).slice(-12); worker = d.worker;
+      if (d.models) { models = d.models; defaults = d.default_model || defaults; fillModels(); }
+      const busy = jobs.some(j => BUSY.includes(j.status));
       if (!win.classList.contains('open') && before && before !== jobs.map(j => j.id + j.status).join() && !busy) { unread = true; btn.classList.add('unread'); }
       render();
       if (busy && !timer) timer = setInterval(refresh, 2500);
@@ -149,7 +215,7 @@
     if (text.length < 3 || sending) return;
     sending = true; win.querySelector('#aiw-send').disabled = true;
     try {
-      await call('create_job', { prompt: text, mode: 'ask', repos: scope, context: pageContext() });
+      await call('create_job', { prompt: text, mode, model: modelPick || defaults[mode], repos: scope, context: pageContext() });
       input.value = ''; input.style.height = 'auto';
       await refresh();
     } catch (e) {
@@ -177,6 +243,17 @@
     l.querySelector('#aiw-go').onclick = go; l.querySelector('#aiw-p').onkeydown = e => { if (e.key === 'Enter') go(); };
   }
 
+  function fillModels() {
+    const sel = win && win.querySelector('#aiw-model'); if (!sel) return;
+    const want = modelPick || defaults[mode];
+    sel.innerHTML = models.map(m => `<option value="${m}" ${m === want ? 'selected' : ''}>${esc(MODEL_LABEL[m] || m)}${m === defaults[mode] ? ' (default)' : ''}</option>`).join('');
+  }
+  function applyMode() {
+    win.querySelectorAll('[data-mode]').forEach(m => m.classList.toggle('on', m.dataset.mode === mode));
+    input.placeholder = mode === 'change' ? 'Describe the change…' : 'Ask about this page…';
+    fillModels();
+  }
+
   function open() {
     win.classList.add('open'); unread = false; btn.classList.remove('unread');
     if (!token()) showLogin(''); else { win.querySelector('#aiw-login') && win.querySelector('#aiw-login').remove(); win.querySelector('#aiw-main').style.display = 'flex'; refresh(); setTimeout(() => input.focus(), 50); }
@@ -195,8 +272,9 @@
       <div id="aiw-main" style="display:flex;flex-direction:column;flex:1;min-height:0">
         <div id="aiw-body"></div>
         <div id="aiw-foot">
-          <div id="aiw-modes"><span class="md on">Ask</span><span class="md off" title="Changing the page comes in the next stage">Change · soon</span>
-            <select id="aiw-scope" aria-label="Which app to look at"><option value="t">Teachers app</option><option value="ts">Teachers + Students</option></select></div>
+          <div id="aiw-modes"><button class="md on" data-mode="ask" title="Explains. Cannot change anything.">Ask</button><button class="md" data-mode="change" title="Edits the software. You approve before it goes live.">Change</button>
+            <select id="aiw-model" aria-label="Which AI model"></select>
+            <select id="aiw-scope" aria-label="Which app to look at" style="margin-left:0"><option value="t">Teachers app</option><option value="ts">Teachers + Students</option></select></div>
           <div id="aiw-row"><textarea id="aiw-in" rows="1" placeholder="Ask about this page…"></textarea><button id="aiw-send" aria-label="Send">${SEND}</button></div>
         </div></div>`;
     document.body.appendChild(btn); document.body.appendChild(win); document.body.classList.add('aiw-on');
@@ -205,11 +283,14 @@
     win.querySelector('#aiw-x').onclick = close;
     win.querySelector('#aiw-new').onclick = () => { startAfter = jobs.reduce((m, j) => Math.max(m, j.id), startAfter); jobs = []; render(); };   // fresh chat; past requests stay on the server
     win.querySelector('#aiw-send').onclick = send;
+    win.querySelectorAll('[data-mode]').forEach(m => m.onclick = () => { mode = m.dataset.mode; modelPick = null; applyMode(); render(); });
+    win.querySelector('#aiw-model').onchange = e => { modelPick = e.target.value; };
+    applyMode(); fillModels();
     win.querySelector('#aiw-scope').onchange = e => { scope = e.target.value === 'ts' ? ['teachers', 'students'] : ['teachers']; };
     input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 639) { e.preventDefault(); send(); } };
     input.oninput = () => { input.style.height = 'auto'; input.style.height = Math.min(120, input.scrollHeight) + 'px'; };
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && win.classList.contains('open')) close(); });
-    window.addEventListener('hashchange', () => { if (win.classList.contains('open')) render(); });
+    window.addEventListener('hashchange', () => { if (win.classList.contains('open')) win.querySelector('#aiw-chip').textContent = '📍 You are on: ' + pageInfo().title; });
   }
 
   window.AIW = { start() { if (!btn) build(); }, open: () => { if (!btn) build(); open(); } };
