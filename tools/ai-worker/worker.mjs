@@ -20,7 +20,10 @@ const REPOS = {
 };
 const MIN_FREE_GB_ASK = 1.5;   // do not take a request when the PC is this short of memory
 const POLL_MS = 4000;
-const MAX_TURNS = 20;
+const MAX_TURNS = 12;
+// Quick questions use the small, fast model (cheap on your plan). Changing code will use a stronger one.
+// Override in .worker.env with AI_MODEL_ASK / AI_MODEL_CHANGE (names Claude Code accepts, e.g. haiku, sonnet, opus).
+const modelFor = mode => (mode === 'change' ? (ENV.AI_MODEL_CHANGE || 'sonnet') : (ENV.AI_MODEL_ASK || 'haiku'));
 const JOB_TIMEOUT_MS = 20 * 60e3;
 
 // ── settings (the token lives only in this file on the PC, never in the repo) ──
@@ -65,15 +68,17 @@ function keepAwake() {
 function git(args, cwd) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GCM_INTERACTIVE: 'never', TEMP: TMP, TMP }, stdio: ['ignore', 'pipe', 'pipe'] });
 }
+const lastFetch = {};
 function prepareRepo(name) {
   const dir = path.join(WORK, 'repos', name);
   if (!existsSync(path.join(dir, '.git'))) {
     mkdirSync(path.dirname(dir), { recursive: true });
     git(['clone', '--depth', '1', REPOS[name], dir], WORK);
-  } else {
+  } else if (!lastFetch[name] || Date.now() - lastFetch[name] > 5 * 60e3) {   // a fresh copy is enough for questions
     git(['fetch', '--depth', '1', 'origin', 'main'], dir);
     git(['reset', '--hard', 'origin/main'], dir);
     git(['clean', '-fd'], dir);
+    lastFetch[name] = Date.now();
   }
   return dir;
 }
@@ -101,7 +106,7 @@ function describeTool(name, input) {
 function runClaude(job, dirs, onProgress, shouldStop) {
   return new Promise(resolve => {
     const args = [
-      '-p', '--output-format', 'stream-json', '--verbose',
+      '-p', '--model', modelFor(job.mode), '--output-format', 'stream-json', '--verbose',
       '--max-turns', String(MAX_TURNS),
       '--allowedTools', 'Read', 'Grep', 'Glob',
       '--disallowedTools', 'Bash', 'Edit', 'Write', 'NotebookEdit', 'WebFetch', 'WebSearch',
@@ -144,7 +149,7 @@ async function handle(job) {
   log(`job ${job.id}: ${job.mode} ${job.repos.join('+')}`);
   const say = async text => { try { return (await api('update', { id: job.id, progress: text })).cancel; } catch (_) { return false; } };
   try {
-    await say('Getting the latest code…');
+    await say(`Starting (${modelFor(job.mode)})…`);
     const dirs = job.repos.map(prepareRepo);
     if (job.mode !== 'ask') throw new Error('Only ask mode is available in this version.');
     await say('Thinking…');
