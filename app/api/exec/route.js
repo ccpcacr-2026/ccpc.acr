@@ -1790,8 +1790,12 @@ const handlers = {
     }
 
     // 4. Spouse Details
+    // spouse_details has no unique key on teacher_id, so the old "upsert on teacher_id" was refused by the
+    // database every time (and the refusal was ignored): the spouse details never saved. Replace the row
+    // the same way the other sections do, and report a failure instead of hiding it.
     if (data.spouse_name_en || data.spouse_name_bn) {
-      await supabaseRequest('spouse_details?on_conflict=teacher_id', 'post', {
+      await supabaseRequest(`spouse_details?teacher_id=eq.${tid}`, 'delete');
+      const spouseRes = await supabaseRequest('spouse_details', 'post', {
         teacher_id: tid,
         name_english: data.spouse_name_en || null,
         name_bengali: data.spouse_name_bn || null,
@@ -1809,6 +1813,8 @@ const handlers = {
         previous_occupation: data.spouse_prev_occupation || null,
         tid_bin_no: data.spouse_tid_bin || null
       });
+      const spouseErr = sbErr(spouseRes);
+      if (spouseErr) return { error: 'DB error saving spouse details: ' + spouseErr };
     }
 
     // 5. Dynamic tables — delete & reinsert
