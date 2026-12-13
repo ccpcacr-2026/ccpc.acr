@@ -1695,7 +1695,7 @@ const handlers = {
       category: data.category || null,
       designation: data.designation || null,
       shortname: data.shortname || null,
-      joining_date: d(data.joining_date),
+      // joining_date is not written here: it is set by HR/Admin from the staff screen, never from the personal form.
       national_id: data.national_id || null,
       auth_ref: data.auth_ref || null,
       name_bengali: data.name_bengali || null,
