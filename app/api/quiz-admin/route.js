@@ -16,7 +16,7 @@ const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
 const BUCKET = 'quiz';
 const MEDIA_BUCKET = 'quiz-media';
-const SEE_ALL_ROLES = ['Admin', 'VP', 'Cord', 'Principal'];
+const SEE_ALL_ROLES = ['Admin', 'Study Zone Admin', 'VP', 'Cord', 'Principal'];
 const THEMES = ['ocean', 'sunset', 'forest', 'galaxy', 'candy', 'ember'];
 const BANK_FIELDS = ['class_name', 'subject', 'version', 'chapter', 'topic', 'type', 'text', 'image', 'media', 'options', 'correct', 'marks', 'explanation', 'fixed_order', 'time_sec'];
 const TAG_LEVELS = ['class_name', 'subject', 'chapter', 'topic'];
@@ -88,9 +88,9 @@ async function loadUser(userId) {
   return {
     id: rows[0].user_id,
     name: profile[0]?.full_name || rows[0].email || rows[0].user_id,
-    isAdmin: roles.includes('Admin'),
+    isAdmin: roles.includes('Admin') || roles.includes('Study Zone Admin'),
     seesAll: roles.some(r => SEE_ALL_ROLES.includes(r)),
-    bankAll: roles.some(r => r === 'Admin' || r === 'Cord'),
+    bankAll: roles.some(r => r === 'Admin' || r === 'Study Zone Admin' || r === 'Cord'),
     reviews: reviewScope(reviewing),   // classes this teacher reviews (Study Zone Settings)
   };
 }

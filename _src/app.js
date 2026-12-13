@@ -68122,9 +68122,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // purpose is granting access elsewhere. 'Admission Admin' USED to be in that
   // same bucket (ccpc-admission was a separate app/login) but is now a real
   // native module here too — see loadAdmissionAdminView() below.
-  const ALL_ROLES = ['Teacher','Staff','HR','Principal','VP','Admin','Cord','Admission Admin','Student Portal Admin','Canteen Admin','Inventory Admin','Accounts Admin','Class Teacher','Registration Admin'];
+  const ALL_ROLES = ['Teacher','Staff','HR','Principal','VP','Admin','Cord','Admission Admin','Student Portal Admin','Canteen Admin','Inventory Admin','Accounts Admin','Class Teacher','Registration Admin','Study Zone Admin'];
   // Two-letter chips would collide with Admin ('AD') / each other — explicit abbreviations
-  const ROLE_ABBR = { 'Admission Admin':'AA', 'Student Portal Admin':'SP', 'Canteen Admin':'CA', 'Inventory Admin':'IA', 'Accounts Admin':'AC', 'Registration Admin':'RA' };
+  const ROLE_ABBR = { 'Admission Admin':'AA', 'Student Portal Admin':'SP', 'Canteen Admin':'CA', 'Inventory Admin':'IA', 'Accounts Admin':'AC', 'Registration Admin':'RA', 'Study Zone Admin':'SZ' };
   function roleAbbr(r){ return ROLE_ABBR[r] || r.slice(0,2).toUpperCase(); }
 
   // ── SUPER ADMIN (single hardcoded account, not a role) ───────────────────────
@@ -68222,14 +68222,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     ssc_result_analysis: ['Admin','HR','Principal','VP'],
     committees:    ['Teacher','Staff'],
     lesson_plan:   ['Teacher'],
-    question_bank: ['Teacher','Class Teacher','VP','Cord','Principal'],
-    quizzes:       ['Teacher','Class Teacher','VP','Cord','Principal'],
-    challenges:    ['Teacher','Class Teacher','VP','Cord','Principal'],
-    rewards:       ['Admin','VP','Cord','Principal'],
-    study_reviews: ['Teacher','Class Teacher','VP','Cord','Principal'],
-    flashcards:    ['Teacher','Class Teacher','VP','Cord','Principal'],
+    question_bank: ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
+    quizzes:       ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
+    challenges:    ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
+    rewards:       ['Admin','VP','Cord','Principal','Study Zone Admin'],
+    study_reviews: ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
+    flashcards:    ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     xp_board:      ALL_ROLES,
-    xp_settings:   ['Admin'],
+    xp_settings:   ['Admin','Study Zone Admin'],
     forum:         ALL_ROLES,
     student_message_history: ['Admin','VP','Cord','Principal','Teacher'],
     textbooks:     ALL_ROLES,
@@ -68396,7 +68396,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }
     const roleStyle = {
       Teacher:'#4f46e5', Staff:'#64748b', HR:'#9333ea',
-      Principal:'#2563eb', VP:'#0891b2', Admin:'#e11d48', 'Admission Admin':'#0d9488', 'Student Portal Admin':'#7c3aed', 'Canteen Admin':'#ea580c', 'Inventory Admin':'#0284c7', 'Accounts Admin':'#65a30d'
+      Principal:'#2563eb', VP:'#0891b2', Admin:'#e11d48', 'Admission Admin':'#0d9488', 'Student Portal Admin':'#7c3aed', 'Canteen Admin':'#ea580c', 'Inventory Admin':'#0284c7', 'Study Zone Admin':'#db2777', 'Accounts Admin':'#65a30d'
     };
     tbody.innerHTML = users.map(u => {
       const current = (u.role || '').split(',').map(r => r.trim()).filter(Boolean);
@@ -68521,7 +68521,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       tbody.innerHTML = `<tr><td colspan="4" class="px-6 py-12 text-center text-slate-400 font-bold uppercase tracking-widest italic">No matching users found</td></tr>`;
       return;
     }
-    const roleColors = { Teacher:'bg-blue-100 text-blue-600', Staff:'bg-slate-100 text-slate-500', HR:'bg-purple-100 text-purple-600', Admin:'bg-slate-900 text-white', Principal:'bg-indigo-100 text-indigo-600', VP:'bg-indigo-50 text-indigo-500', 'Admission Admin':'bg-teal-100 text-teal-700', 'Student Portal Admin':'bg-violet-100 text-violet-700', 'Canteen Admin':'bg-orange-100 text-orange-700', 'Inventory Admin':'bg-sky-100 text-sky-700' };
+    const roleColors = { Teacher:'bg-blue-100 text-blue-600', Staff:'bg-slate-100 text-slate-500', HR:'bg-purple-100 text-purple-600', Admin:'bg-slate-900 text-white', Principal:'bg-indigo-100 text-indigo-600', VP:'bg-indigo-50 text-indigo-500', 'Admission Admin':'bg-teal-100 text-teal-700', 'Student Portal Admin':'bg-violet-100 text-violet-700', 'Canteen Admin':'bg-orange-100 text-orange-700', 'Inventory Admin':'bg-sky-100 text-sky-700', 'Study Zone Admin':'bg-pink-100 text-pink-700' };
     tbody.innerHTML = users.map(u => {
       const roleBadges = (u.role || '').split(',').map(r => r.trim()).filter(Boolean).map(r =>
         `<span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${roleColors[r] || 'bg-slate-100 text-slate-400'}">${r}</span>`
@@ -68563,7 +68563,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         tbody.innerHTML = `<tr><td colspan="${canEdit?5:4}" class="px-6 py-10 text-center text-slate-400 text-xs font-black uppercase tracking-widest italic">No users found</td></tr>`;
         lucide.createIcons(); return;
       }
-      const roleColors = { Teacher:'bg-blue-100 text-blue-600', Staff:'bg-slate-100 text-slate-500', HR:'bg-purple-100 text-purple-600', Admin:'bg-slate-900 text-white', Principal:'bg-indigo-100 text-indigo-600', VP:'bg-indigo-50 text-indigo-500', 'Admission Admin':'bg-teal-100 text-teal-700', 'Student Portal Admin':'bg-violet-100 text-violet-700', 'Canteen Admin':'bg-orange-100 text-orange-700', 'Inventory Admin':'bg-sky-100 text-sky-700' };
+      const roleColors = { Teacher:'bg-blue-100 text-blue-600', Staff:'bg-slate-100 text-slate-500', HR:'bg-purple-100 text-purple-600', Admin:'bg-slate-900 text-white', Principal:'bg-indigo-100 text-indigo-600', VP:'bg-indigo-50 text-indigo-500', 'Admission Admin':'bg-teal-100 text-teal-700', 'Student Portal Admin':'bg-violet-100 text-violet-700', 'Canteen Admin':'bg-orange-100 text-orange-700', 'Inventory Admin':'bg-sky-100 text-sky-700', 'Study Zone Admin':'bg-pink-100 text-pink-700' };
       tbody.innerHTML = allUsersCache.map(u => {
         const roleBadges = (u.role||'').split(',').map(r=>r.trim()).filter(Boolean)
           .map(r=>`<span class="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${roleColors[r]||'bg-slate-100 text-slate-400'}">${r}</span>`).join('');
@@ -69077,7 +69077,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   const _profileRoleStyle = {
     Teacher:'#4f46e5', Staff:'#64748b', HR:'#9333ea',
-    Principal:'#2563eb', VP:'#0891b2', Admin:'#e11d48', 'Admission Admin':'#0d9488', 'Student Portal Admin':'#7c3aed', 'Canteen Admin':'#ea580c', 'Inventory Admin':'#0284c7'
+    Principal:'#2563eb', VP:'#0891b2', Admin:'#e11d48', 'Admission Admin':'#0d9488', 'Student Portal Admin':'#7c3aed', 'Canteen Admin':'#ea580c', 'Inventory Admin':'#0284c7', 'Study Zone Admin':'#db2777'
   };
 
   function renderProfilePicker(profiles) {
@@ -69362,7 +69362,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       grid.innerHTML = `<div class="col-span-3 flex flex-col items-center py-16 text-slate-400"><i data-lucide="users" class="h-12 w-12 opacity-20 mb-3"></i><p class="font-black uppercase tracking-widest text-xs">No evaluatable faculty</p></div>`;
       lucide.createIcons(); return;
     }
-    const rc = {Teacher:'blue',Staff:'slate',HR:'purple',Admin:'slate',Principal:'indigo',VP:'indigo','Admission Admin':'teal','Student Portal Admin':'violet','Canteen Admin':'orange','Inventory Admin':'sky'};
+    const rc = {Teacher:'blue',Staff:'slate',HR:'purple',Admin:'slate',Principal:'indigo',VP:'indigo','Admission Admin':'teal','Student Portal Admin':'violet','Canteen Admin':'orange','Inventory Admin':'sky','Study Zone Admin':'pink'};
     const thisYear = new Date().getFullYear().toString();
     let gradedCount=0, ioSum=0, ioCount=0;
 

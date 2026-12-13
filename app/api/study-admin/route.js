@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
 
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
-const SEE_ALL_ROLES = ['Admin', 'VP'];
+const SEE_ALL_ROLES = ['Admin', 'Study Zone Admin', 'VP'];
 const WAITING = 'or=(card_status.eq.pending,question_status.eq.pending)';
 const DECISIONS = { approve: 'approved', return: 'returned', reject: 'rejected' };
 const TAG_LEVELS = ['class_name', 'subject', 'chapter', 'topic'];

@@ -107,7 +107,7 @@ export async function POST(req) {
     }
     if (action === 'get_xp') {
       const target = String((payload && payload.teacher_id) || me);
-      if (target !== me && !(await roles())?.some(r => r === 'Admin' || r === 'VP')) return fail('You can only see your own XP.', 403);
+      if (target !== me && !(await roles())?.some(r => r === 'Admin' || r === 'Study Zone Admin' || r === 'VP')) return fail('You can only see your own XP.', 403);
       const xp = await sb('rpc/xp_summary', { method: 'POST', body: { p_user: target } });
       return ok({ ...xp, level: levelFor(xp.total, 'teacher') });
     }
@@ -151,7 +151,7 @@ export async function POST(req) {
       return ok({ scope, period: month ? 'month' : 'all', ...board });
     }
 
-    if (!mine.includes('Admin')) return fail('Only an Admin can change the Study Zone settings.', 403);
+    if (!mine.includes('Admin') && !mine.includes('Study Zone Admin')) return fail('Only an Admin or Study Zone Admin can change the Study Zone settings.', 403);
     if (SETUP_ACTIONS.includes(action)) return ok(await runSetup(action, payload || {}, { sb, me }));
     if (action === 'get_rules') return ok({ rules: await allRules() });
     if (action === 'get_goals') return ok({ goals: await goalRows() });

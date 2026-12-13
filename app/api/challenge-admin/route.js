@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic';
 
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
-const SEE_ALL_ROLES = ['Admin', 'VP', 'Cord', 'Principal'];
+const SEE_ALL_ROLES = ['Admin', 'Study Zone Admin', 'VP', 'Cord', 'Principal'];
 const THEMES = ['ocean', 'sunset', 'forest', 'galaxy', 'candy', 'ember'];
 const enc = encodeURIComponent;
 const nowIso = () => new Date().toISOString();
@@ -51,9 +51,9 @@ async function loadUser(userId) {
   return {
     id: rows[0].user_id,
     name: profile[0]?.full_name || rows[0].email || rows[0].user_id,
-    isAdmin: roles.includes('Admin'),
+    isAdmin: roles.includes('Admin') || roles.includes('Study Zone Admin'),
     seesAll: roles.some(r => SEE_ALL_ROLES.includes(r)),
-    bankAll: roles.some(r => r === 'Admin' || r === 'Cord'),
+    bankAll: roles.some(r => r === 'Admin' || r === 'Study Zone Admin' || r === 'Cord'),
   };
 }
 

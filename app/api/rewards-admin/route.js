@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
-const MANAGER_ROLES = ['Admin', 'VP', 'Cord', 'Principal'];
+const MANAGER_ROLES = ['Admin', 'Study Zone Admin', 'VP', 'Cord', 'Principal'];
 const enc = encodeURIComponent;
 
 class HttpError extends Error {
