@@ -343,6 +343,7 @@
     edited: !!q.edited,
     is_shared: !!q.is_shared,
     voided: false,
+    ...(q.alt ? { alt: QZ.clone(q.alt) } : {}),
   });
 
   let Z = null; // the quiz being edited
@@ -383,9 +384,15 @@
 
   // Skips what the quiz already holds, by bank question or by identical content.
   function addQuestions(list) {
-    const ids = new Set(Z.questions.map(q => q.bank_id).filter(Boolean));
+    const ids = new Set(Z.questions.flatMap(q => [q.bank_id, q.alt && q.alt.bank_id]).filter(Boolean));
     const contents = new Set(Z.questions.map(contentKey));
-    const fresh = list.map(quizQuestion).filter(q => !(q.bank_id && ids.has(q.bank_id)) && !contents.has(contentKey(q)));
+    // A question and its translation count once: the second of a pair is skipped.
+    const fresh = [];
+    list.map(quizQuestion).forEach(q => {
+      if ((q.bank_id && ids.has(q.bank_id)) || contents.has(contentKey(q))) return;
+      fresh.push(q);
+      [q.bank_id, q.alt && q.alt.bank_id].filter(Boolean).forEach(id => ids.add(id));
+    });
     if (!Z.questions.length && fresh.some(q => QZ.hasBangla(q.text))) Z.option_labels = 'কখগঘ';
     Z.questions.push(...fresh);
     if (fresh.length) ED.dirty = true;
@@ -489,6 +496,17 @@
     return [...count].map(([name, n], i) => `<span class="qz-chip text-white" style="background:${QZ.COLORS[i % 6]}">${esc(name || 'No topic')} · ${n}</span>`).join('');
   }
 
+  // When some questions carry both a Bangla and an English wording, say who reads what.
+  function languageNote() {
+    const all = live();
+    const both = all.filter(q => q.alt).length;
+    if (!both) return '';
+    const missing = all.length - both;
+    return `<p class="rounded-2xl ${missing ? 'bg-amber-50 border border-amber-200 text-amber-900' : 'bg-emerald-50 border border-emerald-200 text-emerald-900'} text-xs font-bold p-3 mb-3">${missing
+      ? `${both} of ${all.length} questions have both a Bangla and an English wording. Students read each in their own language (set by their section); the other ${missing} stay as written, in one language.`
+      : `All ${all.length} questions have both a Bangla and an English wording. Each student reads them in their own language, set by their section.`}</p>`;
+  }
+
   function questionRow(q, i) {
     const problem = !q.voided && questionProblem(q);
     const button = (act, icon, label, off) => `<button type="button" data-act="${act}" data-id="${q.id}" title="${label}" aria-label="${label}" ${off ? 'disabled' : ''} class="w-9 h-9 rounded-xl inline-flex items-center justify-center text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-25">${QZ.icon(icon)}</button>`;
@@ -503,6 +521,7 @@
             ${q.type === 'multi' ? '<span class="qz-chip bg-fuchsia-50 text-fuchsia-700">Multiple</span>' : ''}
             ${q.media ? `<span class="qz-chip bg-rose-50 text-rose-700">▶ ${QZ.mediaName(q.media)}</span>` : ''}
             ${q.image ? '<span class="qz-chip bg-slate-100 text-slate-500">Picture</span>' : ''}
+            ${q.alt ? `<span class="qz-chip bg-emerald-100 text-emerald-800" title="Students read it in their own language">BV + EV</span>` : ''}
             ${q.voided ? '<span class="qz-chip bg-slate-200 text-slate-600">Voided — not counted</span>' : ''}
           </div>
           ${problem ? `<p class="text-xs font-bold text-red-600 mt-1">${esc(problem)}</p>` : ''}
@@ -532,6 +551,7 @@
       ${Z.questions.length ? `
         <p class="text-xs font-black text-slate-500 mb-2 qz-num">${plural(live().length, 'question')} · ${marks} marks</p>
         <div class="flex flex-wrap gap-1 mb-3">${poolChips()}</div>
+        ${languageNote()}
         <ul class="space-y-2">${Z.questions.map(questionRow).join('')}</ul>` : `
         <div class="text-center rounded-2xl border-2 border-dashed border-slate-200 py-8 px-4">
           <p class="qz-font font-extrabold text-slate-600">No questions yet</p>
@@ -865,14 +885,14 @@
   // ── Editor: adding questions ──────────────────────────────────────────────
 
   async function pickFromBank() {
-    const P = { scope: 'mine', filters: { class_name: '', subject: '', chapter: '', topic: '' }, search: '', tags: [], rows: [], allIds: [], total: 0, page: 0, picked: new Set(), canSeeAll: false, token: 0 };
+    const P = { scope: 'mine', filters: { class_name: '', subject: '', chapter: '', topic: '' }, version: '', showTwins: false, search: '', tags: [], rows: [], allIds: [], total: 0, page: 0, picked: new Set(), canSeeAll: false, token: 0 };
     const modal = QZ.modal({
       id: 'qzPickerModal', title: 'Add questions from the bank', size: 'xl',
-      html: `<div class="flex gap-1 overflow-x-auto mb-2" data-tabs></div><div class="flex flex-wrap gap-2 mb-2 [&>*]:flex-1 [&>*]:min-w-0 [&>*]:basis-[45%] md:[&>*]:basis-[22%]" data-filters></div><input type="search" class="qz-input mb-2" data-find placeholder="Search…" aria-label="Search the bank"><div class="flex flex-wrap items-center justify-between gap-2 mb-2" data-head></div><ul class="space-y-2" data-rows style="min-height:220px"></ul><div class="text-center mt-2" data-more></div>`,
+      html: `<div class="flex gap-1 overflow-x-auto mb-2" data-tabs></div><div class="flex flex-wrap gap-2 mb-2 [&>*]:flex-1 [&>*]:min-w-0 [&>*]:basis-[45%] md:[&>*]:basis-[22%]" data-filters></div><input type="search" class="qz-input mb-2" data-find placeholder="Search…" aria-label="Search the bank"><div class="flex flex-wrap items-center gap-3 mb-2"><label class="flex items-center gap-1.5 text-xs font-bold text-slate-600">Language ${QZ.versionSelect('data-pick-version', '', 'Both', 'qz-input !w-auto !py-1 text-xs')}</label><label class="flex items-center gap-1.5 text-xs font-bold text-slate-600 cursor-pointer"><input type="checkbox" class="w-4 h-4 accent-indigo-600" data-show-twins> List a question and its translation separately</label></div><p class="text-[11px] font-semibold text-slate-400 -mt-1 mb-2">A question that has a Bangla / English twin is shown once. Adding it adds both wordings, and each student reads their own.</p><div class="flex flex-wrap items-center justify-between gap-2 mb-2" data-head></div><ul class="space-y-2" data-rows style="min-height:220px"></ul><div class="text-center mt-2" data-more></div>`,
       footer: '<span class="mr-auto text-xs font-black text-slate-500 qz-num" data-n></span><button type="button" class="qz-btn qz-btn-plain" data-x>Cancel</button><button type="button" class="qz-btn qz-btn-primary" data-go>Add to quiz</button>',
     });
     const $ = sel => modal.el.querySelector(sel);
-    const inQuiz = new Set(Z.questions.map(q => q.bank_id).filter(Boolean));
+    const inQuiz = new Set(Z.questions.flatMap(q => [q.bank_id, q.alt && q.alt.bank_id]).filter(Boolean));
     const count = () => { $('[data-n]').textContent = `${P.picked.size} selected`; };
     const tabs = () => {
       const list = [['mine', 'My questions'], ['shared', 'Shared by others']];
@@ -902,7 +922,7 @@
       const token = ++P.token;
       if (!more) { P.page = 0; $('[data-rows]').innerHTML = '<li class="text-center py-8 text-indigo-500"><span class="qz-spin"></span></li>'; }
       try {
-        const res = await QZ.api('list_bank_questions', { scope: P.scope, filters: P.filters, search: P.search, page: P.page, page_size: 30 });
+        const res = await QZ.api('list_bank_questions', { scope: P.scope, filters: P.filters, search: P.search, version: P.version, one_per_pair: !P.showTwins, page: P.page, page_size: 30 });
         if (token !== P.token) return;
         P.rows = more ? P.rows.concat(res.questions) : res.questions;
         P.allIds = res.all_ids;
@@ -935,6 +955,8 @@
     modal.body.addEventListener('change', e => {
       const t = e.target;
       if (t.dataset.filter) { QZ.applyFilter(P.filters, t.dataset.filter, t.value, P.tags); filters(); load(); }
+      else if (t.hasAttribute('data-pick-version')) { P.version = t.value; load(); }
+      else if (t.hasAttribute('data-show-twins')) { P.showTwins = t.checked; load(); }
       else if (t.type === 'checkbox') { const id = Number(t.value); if (t.checked) P.picked.add(id); else P.picked.delete(id); t.closest('li').classList.toggle('border-indigo-500', t.checked); t.closest('li').classList.toggle('bg-indigo-50', t.checked); count(); }
     });
     modal.body.addEventListener('click', e => {
@@ -946,7 +968,7 @@
     modal.foot.querySelector('[data-go]').addEventListener('click', e => QZ.busy(e.currentTarget, async () => {
       if (!P.picked.size) { QZ.toast('Tick the questions to add.', 'info'); return; }
       try {
-        const full = await QZ.fetchBankQuestions([...P.picked]);
+        const full = await QZ.fetchBankQuestions([...P.picked], { withTwins: !P.showTwins });
         const n = addQuestions(full);
         modal.close();
         renderSection('questions');
@@ -1356,7 +1378,7 @@
       else openEditor(job);
     },
     async createFrom(ids) {
-      try { go({ questions: await QZ.fetchBankQuestions(ids) }); } catch (err) { QZ.fail(err); }
+      try { go({ questions: await QZ.fetchBankQuestions(ids, { withTwins: true }) }); } catch (err) { QZ.fail(err); }
     },
     createFromQuestions(questions, name) {
       go({ questions, title: name });
@@ -1374,7 +1396,7 @@
           const button = e.target.closest('[data-quiz-id]');
           if (!button) return;
           try {
-            const questions = await QZ.fetchBankQuestions(ids);
+            const questions = await QZ.fetchBankQuestions(ids, { withTwins: true });
             modal.close();
             go({ id: Number(button.dataset.quizId), questions });
           } catch (err) { QZ.fail(err); }

@@ -25,6 +25,7 @@
     <span class="qz-chip bg-sky-50 text-sky-700">${esc(q.chapter)}</span>
     <span class="qz-chip bg-teal-50 text-teal-700">${esc(q.topic)}</span>
     ${q.type === 'multi' ? '<span class="qz-chip bg-fuchsia-50 text-fuchsia-700">Multiple answers</span>' : ''}
+    ${q.alt ? '<span class="qz-chip bg-emerald-100 text-emerald-800" title="Students read it in their own language">BV + EV</span>' : q.twin_id ? '<span class="qz-chip bg-emerald-50 text-emerald-700" title="Its Bangla / English twin is linked">↔ Twin linked</span>' : ''}
     <span class="qz-chip bg-amber-50 text-amber-800">${Number(q.marks)} mark${Number(q.marks) > 1 ? 's' : ''}</span>`;
 
   QZ.questionBody = function (q, opts) {
@@ -94,6 +95,7 @@
             <button type="button" data-act="import" class="qz-btn qz-btn-glass">${QZ.icon('upload')} Import Excel</button>
             <button type="button" data-act="notebook" class="qz-btn qz-btn-glass">${QZ.icon('sparkles')} From NotebookLM</button>
             <button type="button" data-act="dupes" class="qz-btn qz-btn-glass">${QZ.icon('copy-check')} Find duplicates</button>
+            <button type="button" data-act="twins" class="qz-btn qz-btn-glass">${QZ.icon('languages')} BV / EV twins</button>
           </div>
         </div>
       </div>
@@ -570,11 +572,11 @@
     change('archive_bank_questions', { ids, archived }, n => `${plural(n)} ${archived ? 'archived' : 'restored'}.`);
   }
 
-  async function fetchFull(ids) {
+  async function fetchFull(ids, opts) {
     const out = [];
     let unavailable = 0;
     for (let i = 0; i < ids.length; i += 200) {
-      const res = await QZ.api('get_bank_questions', { ids: ids.slice(i, i + 200) });
+      const res = await QZ.api('get_bank_questions', { ids: ids.slice(i, i + 200), ...(opts && opts.withTwins ? { with_twins: true } : {}) });
       out.push(...res.questions);
       unavailable += res.unavailable || 0;
     }
@@ -755,6 +757,10 @@
         canSeeAll: QZ.roles().some(r => r === 'Admin' || r === 'Cord'),
         canReview: S.canReview,
         onChange: () => { if (alive() && S.scope !== 'sets') { S.selected.clear(); loadTags(); loadList(); } },
+      });
+      case 'twins': return QZ.twins.open({
+        canSeeAll: QZ.roles().some(r => r === 'Admin' || r === 'Study Zone Admin' || r === 'Cord'),
+        onChange: () => { if (alive() && S.scope !== 'sets') loadList(); },
       });
       case 'template': return QZ.downloadTemplate().catch(QZ.fail);
       case 'retry': return loadList();

@@ -149,6 +149,38 @@ function canonicalTags(q, known) {
   return out;
 }
 
+// Bangla / English twins (public.qbank_twins): every link, as maps in both directions.
+async function twinMaps() {
+  const rows = await sbAll('public', 'qbank_twins?select=bn_id,en_id&order=id.asc');
+  const of = new Map();
+  rows.forEach(r => { of.set(r.bn_id, r.en_id); of.set(r.en_id, r.bn_id); });
+  return { rows, of };
+}
+
+// What a quiz question stores about its translation, or null when the twin is
+// missing, cannot be used by this person, or no longer lines up.
+function altFor(base, twin) {
+  if (!twin || Q.twinProblem(base, twin)) return null;
+  return Q.buildAlt(base, twin);
+}
+
+// Only an `alt` whose options line up with the question's own is kept.
+function cleanAlt(raw, q) {
+  if (!raw || typeof raw !== 'object') return null;
+  const version = Q.versionOf(raw.version);
+  const options = Array.isArray(raw.options) ? raw.options : [];
+  if (!version || version === q.version || options.length !== q.options.length) return null;
+  return {
+    bank_id: Number(raw.bank_id) || null,
+    version,
+    text: String(raw.text ?? '').trim().slice(0, 5000),
+    image: cleanImage(raw.image),
+    media: Q.cleanMedia(raw.media),
+    explanation: String(raw.explanation ?? '').trim().slice(0, 3000),
+    options: options.map((o, i) => ({ id: q.options[i].id, text: String(o?.text ?? '').trim().slice(0, 1000), image: cleanImage(o?.image) })),
+  };
+}
+
 const knownTags = () => sbAll('teacher_staff', `qbank_questions?select=${TAG_LEVELS.join(',')}&order=id.asc`);
 
 function cleanAudience(a) {
@@ -593,6 +625,8 @@ const actions = {
     const params = [];
     TAG_LEVELS.forEach(k => { if (filters[k]) params.push(`${k}=eq.${enc(filters[k])}`); });
     if (payload.type === 'single' || payload.type === 'multi') params.push(`type=eq.${payload.type}`);
+    const wantVersion = Q.versionOf(payload.version);
+    if (wantVersion) params.push(`version=eq.${enc(wantVersion)}`);
     if (!(scope === 'mine' && payload.include_archived)) params.push('archived=eq.false');
     if (scope === 'mine') params.push(`created_by=eq.${enc(user.id)}`);
     if (scope === 'shared') params.push('is_shared=eq.true', `created_by=neq.${enc(user.id)}`);
@@ -607,7 +641,11 @@ const actions = {
 
     const light = await sbAll('teacher_staff',
       `qbank_questions?${params.join('&')}&select=id${payload.has_picture ? ',image,options' : ''}&order=updated_at.desc,id.desc`);
-    const ids = (payload.has_picture ? light.filter(r => r.image || (r.options || []).some(o => o.image)) : light).map(r => r.id);
+    const twins = await twinMaps();
+    const matching = (payload.has_picture ? light.filter(r => r.image || (r.options || []).some(o => o.image)) : light).map(r => r.id);
+    // The quiz picker shows a question and its translation once (the older one).
+    const here = new Set(matching);
+    const ids = !payload.one_per_pair ? matching : matching.filter(id => !(twins.of.has(id) && here.has(twins.of.get(id)) && twins.of.get(id) < id));
     const pageIds = ids.slice(page * size, (page + 1) * size);
     const rows = pageIds.length ? await sb('teacher_staff', `qbank_questions?id=in.(${pageIds.join(',')})&select=*`) : [];
     const byId = new Map(rows.map(r => [r.id, r]));
@@ -619,6 +657,7 @@ const actions = {
       questions: pageIds.map(id => byId.get(id)).filter(Boolean).map(r => ({
         ...r,
         ...bankRights(r, user),
+        twin_id: twins.of.get(r.id) || null,
         locked: locks.has(r.id),
         locked_until: locks.has(r.id) && locks.get(r.id) !== null ? new Date(locks.get(r.id)).toISOString() : null,
       })),
@@ -638,6 +677,23 @@ const actions = {
       const v = Q.bankVisibility(r, user.id, locks);
       return v === 'own' || v === 'shared' || user.bankAll || reviewsClass(user, r.class_name);
     }).map(r => ({ ...r, ...bankRights(r, user) }));
+    // A quiz takes a question together with its translation, when this person may use it.
+    if (payload.with_twins && questions.length) {
+      const twins = await twinMaps();
+      const wanted = [...new Set(questions.map(q => twins.of.get(q.id)).filter(Boolean))];
+      const have = new Map(questions.map(q => [q.id, q]));
+      const more = wanted.filter(id => !have.has(id));
+      const rows2 = more.length ? await sb('teacher_staff', `qbank_questions?id=in.(${more.join(',')})&select=*`) : [];
+      rows2.forEach(r => have.set(r.id, r));
+      questions.forEach(q => {
+        const twin = have.get(twins.of.get(q.id));
+        const v = twin ? Q.bankVisibility(twin, user.id, locks) : 'hidden';
+        if (twin && !twin.archived && (v === 'own' || v === 'shared' || user.bankAll || reviewsClass(user, twin.class_name))) {
+          const alt = altFor(q, twin);
+          if (alt) q.alt = alt;
+        }
+      });
+    }
     return { questions, unavailable: ids.length - questions.length };
   },
 
@@ -736,6 +792,68 @@ const actions = {
     if (!copies.length) throw new HttpError('None of the selected questions can be copied.');
     await sb('teacher_staff', 'qbank_questions', { method: 'POST', body: copies });
     return { copied: copies.length, skipped: ids.length - copies.length };
+  },
+
+  // ── Bangla / English twins ────────────────────────────────────────────────
+  // Who can link two questions: the owner of both, a class reviewer, or an admin.
+  // The screen shows the linked pairs and the unlinked ones with likely matches.
+  async twin_overview(payload, user) {
+    const all = payload.scope === 'all' && user.bankAll;
+    const rows = await sbAll('teacher_staff',
+      `qbank_questions?archived=eq.false&version=not.is.null${all ? '' : `&created_by=eq.${enc(user.id)}`}&select=id,class_name,subject,chapter,topic,version,type,text,image,options,correct,created_by&order=id.asc`);
+    const twins = await twinMaps();
+    const brief = r => ({
+      id: r.id, class_name: r.class_name, subject: r.subject, chapter: r.chapter, topic: r.topic, version: r.version, text: r.text, picture: !!(r.image || (r.options || []).some(o => o.image)),
+      options: (r.options || []).map(o => o.text || (o.image ? '🖼' : '')), correct: (r.options || []).map((o, i) => ((r.correct || []).includes(o.id) ? i : -1)).filter(i => i >= 0),
+    });
+    const byId = new Map(rows.map(r => [r.id, r]));
+    const linked = twins.rows.filter(t => byId.has(t.en_id) && byId.has(t.bn_id));
+    const free = rows.filter(r => !twins.of.has(r.id));
+    const suggested = Q.suggestTwins(free).filter(p => !Q.twinProblem(byId.get(p.en_id), byId.get(p.bn_id)));
+    return {
+      linked: linked.slice(0, 400).map(t => ({ en: brief(byId.get(t.en_id)), bn: brief(byId.get(t.bn_id)) })),
+      linked_count: linked.length,
+      suggestions: suggested.slice(0, 400).map(p => ({ en: brief(byId.get(p.en_id)), bn: brief(byId.get(p.bn_id)) })),
+      suggestion_count: suggested.length,
+      unlinked: { en: free.filter(r => Q.versionOf(r.version) === 'English Version').map(brief).slice(0, 600), bn: free.filter(r => Q.versionOf(r.version) === 'Bangla Version').map(brief).slice(0, 600) },
+    };
+  },
+
+  async link_twins(payload, user) {
+    const pairs = (Array.isArray(payload.pairs) ? payload.pairs : []).slice(0, 500)
+      .map(p => [Number(p?.en_id), Number(p?.bn_id)]).filter(([a, b]) => Number.isInteger(a) && Number.isInteger(b) && a > 0 && b > 0);
+    if (!pairs.length) throw new HttpError('Choose an English question and its Bangla twin.');
+    const ids = [...new Set(pairs.flat())];
+    const rows = await sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&select=id,class_name,subject,version,type,options,correct,created_by,archived`);
+    const byId = new Map(rows.map(r => [r.id, r]));
+    const twins = await twinMaps();
+    const use = new Set();
+    const toLink = [];
+    const skipped = [];
+    for (const [en, bn] of pairs) {
+      const a = byId.get(en), b = byId.get(bn);
+      let why = !a || !b || a.archived || b.archived ? 'Not found.'
+        : Q.versionOf(a.version) !== 'English Version' || Q.versionOf(b.version) !== 'Bangla Version' ? 'Pick one English and one Bangla question.'
+        : !(user.bankAll || (a.created_by === user.id && b.created_by === user.id) || (reviewsClass(user, a.class_name) && reviewsClass(user, b.class_name))) ? 'You can only link your own questions.'
+        : twins.of.has(en) || twins.of.has(bn) || use.has(en) || use.has(bn) ? 'One of them already has a twin.'
+        : Q.twinProblem(a, b);
+      if (why) { skipped.push({ en_id: en, bn_id: bn, why }); continue; }
+      use.add(en); use.add(bn); toLink.push({ en_id: en, bn_id: bn, linked_by: user.id });
+    }
+    if (!toLink.length) throw new HttpError(skipped[0]?.why || 'Nothing to link.');
+    await sb('public', 'qbank_twins', { method: 'POST', body: toLink.map(({ en_id, bn_id, linked_by }) => ({ en_id, bn_id, linked_by })) });
+    return { linked: toLink.length, skipped };
+  },
+
+  async unlink_twins(payload, user) {
+    const ids = cleanIds(payload.ids);
+    if (!ids.length) throw new HttpError('Choose the questions to unlink.');
+    const rows = await sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&select=id,created_by,class_name`);
+    const allowed = rows.filter(r => user.bankAll || r.created_by === user.id || reviewsClass(user, r.class_name)).map(r => r.id);
+    if (!allowed.length) throw new HttpError('You can only unlink your own questions.', 403);
+    const list = allowed.join(',');
+    const gone = await sb('public', `qbank_twins?or=(en_id.in.(${list}),bn_id.in.(${list}))`, { method: 'DELETE' });
+    return { unlinked: gone.length };
   },
 
   async archive_bank_questions(payload, user) {
@@ -1008,7 +1126,9 @@ const actions = {
       let id = String(raw.id || '');
       if (!/^q_[a-z0-9]{4,16}$/i.test(id) || used.has(id)) id = Q.newId('q');
       used.add(id);
-      return { id, bank_id: Number(raw.bank_id) || null, ...cleanQuestion(raw), voided: !!raw.voided, edited: !!raw.edited, is_shared: !!raw.is_shared };
+      const clean = cleanQuestion(raw);
+      const alt = cleanAlt(raw.alt, clean);
+      return { id, bank_id: Number(raw.bank_id) || null, ...clean, ...(alt ? { alt } : {}), voided: !!raw.voided, edited: !!raw.edited, is_shared: !!raw.is_shared };
     });
 
     const previous = new Map((existing?.questions || []).map(q => [q.id, q]));
@@ -1068,7 +1188,7 @@ const actions = {
       ...settings,
       audience,
       questions,
-      bank_ids: cleanIds(questions.map(q => q.bank_id)),
+      bank_ids: cleanIds(questions.flatMap(q => [q.bank_id, q.alt?.bank_id])),
       ...Q.quizTotals(questions),
       ...Q.summariseTags(questions),
       updated_at: nowIso(),
