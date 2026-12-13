@@ -640,6 +640,7 @@ let allStaffCache = [];
     quizzes:       () => loadQuizzesView(),
     challenges:    () => loadChallengesView(),
     rewards:       () => loadRewardsView(),
+    ai_agent:      () => loadAiAgentView(),
     study_reviews: () => loadStudentReviewsView(),
     flashcards: () => loadFlashcardsView(),
     xp_board:      () => loadXpBoardView(),
@@ -5794,6 +5795,29 @@ let allStaffCache = [];
 
   function loadQuizzesView() {
     _openQuizPage('quizzes', 'nav-quizzes', 'Quizzes', 'gamepad-2', c => window.QZ.quiz.mount(c));
+  }
+
+  // AI assistant (owner only; the server also checks who may use it). Its own small script, loaded when opened.
+  function loadAiAgentView() {
+    if (!_hasModuleAccess('ai_agent')) { showToast('Not available in current role', 'error'); return; }
+    _setViewHash('ai_agent');
+    setActiveNavLink('nav-ai-agent');
+    setContentHeader('AI Assistant', 'bot');
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    container.innerHTML = '<div class="py-16 text-center text-xs font-black uppercase tracking-widest text-slate-400">Loading…</div>';
+    const placeholder = container.firstElementChild;
+    const appScript = document.querySelector('script[src^="/app.js"]');
+    const version = (appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now();
+    const ready = window.AIP ? Promise.resolve() : new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = '/js/ai-panel.js?v=' + version;
+      sc.onload = resolve;
+      sc.onerror = () => { sc.remove(); reject(new Error('Could not load the AI panel. Check your connection and retry.')); };
+      document.head.appendChild(sc);
+    });
+    ready.then(() => { if (placeholder.isConnected) window.AIP.mount(container); })
+      .catch(err => { if (placeholder.isConnected) container.innerHTML = '<div class="py-16 text-center text-sm font-bold text-red-600">' + _escHtml(err.message) + '</div>'; });
   }
 
   function loadChallengesView() {
@@ -68162,6 +68186,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'quizzes',          label: 'Quizzes',            navId: 'nav-quizzes' },
     { key: 'challenges',       label: 'Challenges',         navId: 'nav-challenges' },
     { key: 'rewards',          label: 'Rewards Shop',       navId: 'nav-rewards' },
+    { key: 'ai_agent',         label: 'AI Assistant',       navId: 'nav-ai-agent' },
     { key: 'study_reviews',    label: 'Study Material',     navId: 'nav-study-reviews' },
     { key: 'flashcards',       label: 'Flashcards',         navId: 'nav-flashcards' },
     { key: 'xp_board',         label: 'XP & Leaderboard',   navId: 'nav-xp-board' },
@@ -68226,6 +68251,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     quizzes:       ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     challenges:    ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     rewards:       ['Admin','VP','Cord','Principal','Study Zone Admin'],
+    ai_agent:      ['Admin'],
     study_reviews: ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     flashcards:    ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     xp_board:      ALL_ROLES,
