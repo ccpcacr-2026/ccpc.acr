@@ -2628,7 +2628,7 @@ let allStaffCache = [];
       <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Present Address</label>
         <div class="flex gap-2 items-center">${_inp('child_address[]', data.present_address)}${_removeBtn()}</div>
       </div>
-      <div class="space-y-1 md:col-span-6"><label class="text-[10px] font-bold text-slate-400">Disease of Self / Spouse / Children</label>${_inp('child_disease_notes[]', data.disease_notes)}</div>`;
+      ${_hid('child_disease_notes[]', data.disease_notes)}`;
     c.appendChild(d); lucide.createIcons();
   }
 
