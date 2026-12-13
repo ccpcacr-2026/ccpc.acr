@@ -72237,6 +72237,26 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     return { cls: 'bg-slate-300', label: diffHr < 24 ? diffHr + 'h ago' : Math.floor(diffHr/24) + 'd ago' };
   }
 
+  // Profile completion bar on a directory card (only shown to Admin/HR/VP/Cord/Principal).
+  function _completionBar(pct) {
+    const n = Math.max(0, Math.min(100, Math.round(pct)));
+    const color = n >= 80 ? '#10b981' : n >= 40 ? '#f59e0b' : '#ef4444';
+    return `<div>
+      <div class="flex items-center justify-between mb-1"><span class="text-[9px] font-black text-slate-400 uppercase tracking-widest">Profile completed</span><span class="text-[10px] font-black" style="color:${color}">${n}%</span></div>
+      <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full rounded-full" style="width:${n}%;background:${color}"></div></div>
+    </div>`;
+  }
+  function _canSeeCompletion() {
+    const roles = window.USER_ROLES || [window.ACTIVE_ROLE];
+    return roles.some(r => ['Admin', 'HR', 'VP', 'Cord', 'Principal'].includes(r));
+  }
+  let _userDirSort = 'default';
+  function setUserDirSort(mode) {
+    _userDirSort = mode;
+    const box = document.getElementById('userDirSearch');
+    filterUserDirectory(box ? box.value : '');
+  }
+
   function _renderUserCards(users) {
     const grid = document.getElementById('usersGrid');
     if (!grid) return;
@@ -72244,6 +72264,16 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!users.length) {
       grid.innerHTML = `<div class="col-span-3 text-center py-12 text-slate-300 text-xs font-black uppercase">No users found</div>`;
       return;
+    }
+    if (_userDirSort !== 'default') {
+      // People without a percentage always go last, whichever way it is sorted.
+      const dir = _userDirSort === 'high' ? -1 : 1;
+      users = users.slice().sort((a, b) => {
+        if (a.completion == null && b.completion == null) return 0;
+        if (a.completion == null) return 1;
+        if (b.completion == null) return -1;
+        return (a.completion - b.completion) * dir;
+      });
     }
     grid.innerHTML = users.map(u => {
       const { cls, label } = _presenceInfo(u.last_active);
@@ -72277,6 +72307,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </div>
         </div>
         <div class="flex flex-wrap gap-1">${roleChips || '<span class="text-[9px] text-slate-300 font-bold">No role</span>'}</div>
+        ${u.completion != null ? _completionBar(u.completion) : ''}
         <div class="flex items-center justify-between pt-1 border-t border-slate-100">
           <span class="text-[9px] text-slate-400 font-bold">${label}</span>
           ${!isSelf ? `<button onclick="event.stopPropagation(); openDirectMessage('${u.user_id}','${(u.full_name||u.user_id).replace(/'/g,"\\'")}','${photoSrc.replace(/'/g,"\\'")}')"
@@ -72309,8 +72340,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
               oninput="filterUserDirectory(this.value)"
               class="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-600 transition-all">
           </div>
+          <select id="userDirSort" onchange="setUserDirSort(this.value)" style="display:none" class="px-3 py-2.5 bg-white border border-slate-200 rounded-xl text-[10px] font-black text-slate-600 outline-none focus:ring-2 focus:ring-blue-600">
+            <option value="default">Sort: Recently active</option>
+            <option value="low">Sort: Least complete first</option>
+            <option value="high">Sort: Most complete first</option>
+          </select>
           <span id="userDirCount" class="text-[10px] font-black text-slate-400 uppercase tracking-widest shrink-0"></span>
         </div>
+        <div id="userDirSummary" class="hidden text-[10px] font-black text-slate-500 uppercase tracking-widest"></div>
         <div id="usersGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div class="col-span-3 text-center py-12 text-slate-400 text-xs font-black uppercase tracking-widest">Loading users…</div>
         </div>
@@ -72331,13 +72368,36 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         _allUsersCache = Array.isArray(users) ? users : [];
         const count = document.getElementById('userDirCount');
         if (count) count.textContent = _allUsersCache.length + ' users';
+        _userDirSort = 'default';
         _renderUserCards(_allUsersCache);
+        if (_canSeeCompletion()) _loadDirectoryCompletion();
       })
       .withFailureHandler(() => {
         const grid = document.getElementById('usersGrid');
         if (grid) grid.innerHTML = `<div class="col-span-3 text-center py-8 text-red-400 text-xs font-black uppercase">Failed to load users</div>`;
       })
       .getAllUsersWithPresence();
+  }
+
+  // Admin / HR / VP / Cord / Principal: add each person's profile completion to the cards.
+  function _loadDirectoryCompletion() {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') return;
+      _allUsersCache.forEach(u => { u.completion = (res.completion && res.completion[u.user_id] != null) ? res.completion[u.user_id] : null; });
+      const sel = document.getElementById('userDirSort');
+      if (sel) sel.style.display = '';
+      const withPct = _allUsersCache.filter(u => u.completion != null);
+      const sum = document.getElementById('userDirSummary');
+      if (sum && withPct.length) {
+        const avg = Math.round(withPct.reduce((a, u) => a + u.completion, 0) / withPct.length);
+        const low = withPct.filter(u => u.completion < 40).length;
+        sum.textContent = 'Average profile completion ' + avg + '% · ' + low + ' below 40%';
+        sum.classList.remove('hidden');
+      }
+      const box = document.getElementById('userDirSearch');
+      filterUserDirectory(box ? box.value : '');
+    }).withFailureHandler(() => {}).getProfileCompletionList(myId);
   }
 
   function filterUserDirectory(q) {
@@ -72435,7 +72495,18 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }
 
     // ── Full personnel record (HR/VP/Admin/Principal/Cord, or your own card) ──
+    // Shows EVERY saved field of the profile, including the ones the edit form no longer displays.
     const sp = (Array.isArray(p.spouse_details) && p.spouse_details[0]) || {};
+    const diseases = Array.isArray(p.chronic_diseases) ? p.chronic_diseases : [];
+    const attrs = Array.isArray(p.faculty_attributes) ? p.faculty_attributes : [];
+    const workFull = sec('briefcase', 'Work &amp; Contact', grid(
+      fld('Staff ID', p.teacher_id), fld('Department / School', p.school_college), fld('Category', p.category),
+      fld('Designation', p.designation), fld('Short Name', p.shortname), fld('Joined', dateOnly(p.joining_date)),
+      fld('Department', p.department), fld('Employee No.', p.employee_no), fld('Gender', p.gender),
+      fld('Mobile', p.mobile), fld('WhatsApp', p.whatsapp), fld('Phone', p.phone),
+      fld('T&amp;T Phone', p.tt_phone), fld('Personal Email', p.personal_email), fld('Emergency Contact', p.emergency_contact),
+      fld('Login Email', p.email), fld('District', p.district)
+    ));
     const siblings = Array.isArray(p.siblings_info) ? p.siblings_info : [];
     const children = Array.isArray(p.children_info) ? p.children_info : [];
     const family = Array.isArray(p.family_details) ? p.family_details : [];
@@ -72446,8 +72517,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <tbody>${rows.map(r => `<tr class="border-b border-slate-50">${cellsFn(r).map(c => `<td class="px-1 py-1.5 font-bold text-slate-700">${c || '—'}</td>`).join('')}</tr>`).join('')}</tbody>
       </table></div>` : '<p class="pv-val empty text-xs">No records.</p>';
 
-    const identitySection = any(p.national_id, p.auth_ref, p.tid_bin_no) ? sec('id-card', 'Identity & Registration', grid(
-      fld('National ID', p.national_id), fld('Auth Ref', p.auth_ref), fld('TID / BIN No.', p.tid_bin_no)
+    const identitySection = any(p.national_id, p.auth_ref) ? sec('id-card', 'Identity & Registration', grid(
+      fld('National ID', p.national_id), fld('Auth Ref', p.auth_ref)
     )) : '';
 
     const birthSection = any(p.date_of_birth, p.place_of_birth, p.birth_certificate_no, p.height_feet, p.weight_kg, p.blood_group, p.identification_marks, p.religion, p.caste) ? sec('heart-pulse', 'Birth, Physical & Blood', grid(
@@ -72461,25 +72532,32 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     )) : '';
 
     const parentsSection = any(p.father_name, p.mother_name, p.position_in_siblings) || siblings.length ? sec('users', 'Family — Parents & Siblings', `
-      ${any(p.father_name, p.father_occupation, p.father_nationality) ? `<p class="text-[10px] font-black text-blue-500 uppercase tracking-widest mb-2">Father</p>${grid(fld('Name', p.father_name), fld('Occupation', p.father_occupation), fld('Nationality', p.father_nationality))}<div class="my-3"></div>` : ''}
-      ${any(p.mother_name, p.mother_occupation, p.mother_nationality) ? `<p class="text-[10px] font-black text-pink-500 uppercase tracking-widest mb-2">Mother</p>${grid(fld('Name', p.mother_name), fld('Occupation', p.mother_occupation), fld('Nationality', p.mother_nationality))}<div class="my-3"></div>` : ''}
-      ${siblings.length ? `<p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 mt-1">Brothers &amp; Sisters</p>${tbl(['Name', 'Age', 'Occupation / Address'], siblings, r => [r.name, r.age, r.occupation_address])}` : ''}
+      ${any(p.father_name, p.father_occupation, p.father_nationality, p.father_present_age, p.father_date_of_decease) ? `<p class="text-[10px] font-black text-blue-500 uppercase tracking-widest mb-2">Father</p>${grid(fld('Name', p.father_name), fld('Status', p.father_date_of_decease ? 'Deceased' : (p.father_present_age ? 'Alive' : '')), fld('Present Age', p.father_present_age), fld('Date of Decease', dateOnly(p.father_date_of_decease)), fld('Occupation', p.father_occupation), fld('Nationality', p.father_nationality), fld('Previous Nationality', p.father_prev_nationality), fld('Annual Income', p.father_annual_income), fld('Citizenship Authority', p.father_citizenship_auth))}<div class="my-3"></div>` : ''}
+      ${any(p.mother_name, p.mother_occupation, p.mother_nationality, p.mother_present_age, p.mother_date_of_decease) ? `<p class="text-[10px] font-black text-pink-500 uppercase tracking-widest mb-2">Mother</p>${grid(fld('Name', p.mother_name), fld('Status', p.mother_date_of_decease ? 'Deceased' : (p.mother_present_age ? 'Alive' : '')), fld('Present Age', p.mother_present_age), fld('Date of Decease', dateOnly(p.mother_date_of_decease)), fld('Occupation', p.mother_occupation), fld('Nationality', p.mother_nationality), fld('Previous Nationality', p.mother_prev_nationality), fld('Citizenship Authority', p.mother_citizenship_auth))}<div class="my-3"></div>` : ''}
+      ${siblings.length ? `<p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 mt-1">Brothers &amp; Sisters</p>${tbl(['Name', 'Age', 'Nationality', 'Occupation / Address', 'Dependency'], siblings, r => [r.name, r.age, r.nationality, r.occupation_address, r.dependency])}` : ''}
       ${p.position_in_siblings ? `<div class="mt-3">${fld('Position within Siblings', p.position_in_siblings)}</div>` : ''}
     `) : '';
 
-    const maritalSection = any(p.marital_status, sp.name_english, sp.occupation) || family.length ? sec('heart', 'Marital &amp; Spouse', `
-      ${grid(fld('Marital Status', p.marital_status), fld('Marriage / Divorce Date', dateOnly(p.marriage_divorce_date)))}
-      ${any(sp.name_english, sp.occupation, sp.educational_qualification) ? `<div class="mt-3">${grid(fld('Spouse Name', sp.name_english), fld('Spouse Occupation', sp.occupation), fld('Spouse Education', sp.educational_qualification))}</div>` : ''}
+    const maritalSection = any(p.marital_status, p.marriage_authority, sp.name_english, sp.occupation) || family.length ? sec('heart', 'Marital &amp; Spouse', `
+      ${grid(fld('Marital Status', p.marital_status), fld('Marriage / Divorce Date', dateOnly(p.marriage_divorce_date)), fld('Marriage Authority', p.marriage_authority))}
+      ${any(sp.name_english, sp.name_bengali, sp.occupation, sp.educational_qualification) ? `<div class="mt-3">${grid(fld('Spouse Name', sp.name_english), fld('Spouse Name (Bengali)', sp.name_bengali), fld('Spouse Date of Birth', dateOnly(sp.date_of_birth)), fld('Spouse Place of Birth', sp.place_of_birth), fld('Spouse Birth Reg. No.', sp.birth_reg_number), fld('Spouse National ID', sp.national_id), fld('Spouse Nationality', sp.nationality), fld('Spouse Previous Nationality', sp.prev_nationality), fld('Spouse Citizenship Authority', sp.citizenship_auth), fld('Spouse Education', sp.educational_qualification), fld('Spouse TIN / BIN', sp.tid_bin_no), fld('Spouse Occupation', sp.occupation), fld('Spouse Designation', sp.occupation_designation), fld('Spouse Occupation Address', sp.occupation_address), fld('Spouse Previous Occupation', sp.previous_occupation))}</div>` : ''}
       ${family.length ? `<p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 mt-3">Basic Family Record</p>${tbl(['Relation', 'Name', 'Date'], family, r => [r.member_type, r.name, dateOnly(r.marriage_date)])}` : ''}
     `) : '';
 
-    const childrenSection = children.length ? sec('baby', 'Particulars of Children', tbl(['Name', 'Sex', 'Date of Birth', 'Occupation'], children, r => [r.name, r.sex, dateOnly(r.date_of_birth), r.occupation])) : '';
+    const childrenSection = children.length ? sec('baby', 'Particulars of Children', tbl(['Name', 'Sex', 'Date of Birth', 'Occupation', 'Present Address', 'Disease Notes'], children, r => [r.name, r.sex, dateOnly(r.date_of_birth), r.occupation, r.present_address, r.disease_notes])) : '';
 
-    const financialSection = any(p.own_income) ? sec('banknote', 'Financial', grid(fld('Own Income', p.own_income))) : '';
+    const financialSection = any(p.own_income, p.tid_bin_no) ? sec('banknote', 'Financial', grid(fld('TIN / BIN No.', p.tid_bin_no), fld('Own Income', p.own_income))) : '';
+    const diseasesSection = diseases.length ? sec('stethoscope', 'Chronic Diseases', tbl(['Disease', 'Nature', 'Date of Illness', 'Present Condition'], diseases, r => [r.disease_name, r.nature, dateOnly(r.date_of_illness), r.present_condition])) : '';
+    const eduFull = (edu.length || p.additional_qualification || p.publications || attrs.length) ? sec('graduation-cap', 'Education', `
+      ${edu.length ? tbl(['Examination', 'Institution', 'Group / Subject', 'Division / GPA', 'Year', 'From', 'To', 'Remarks'], edu, r => [r.exam_passed, r.school_college, r.group_subject, r.division_gpa, r.year_of_passing, r.from_date, r.to_date, r.remarks]) : ''}
+      ${p.additional_qualification ? `<div class="mt-3">${fld('Additional Qualification', p.additional_qualification)}</div>` : ''}
+      ${p.publications ? `<div class="mt-3">${fld('Paper Publications', p.publications)}</div>` : ''}
+      ${attrs.length ? `<p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 mt-3">Achievements, Speciality &amp; Committees</p>${tbl(['Type', 'Sub-header', 'Information'], attrs, r => [r.header, r.subheader, r.value])}` : ''}
+    `) : '';
 
     const travelSection = any(p.passport_number, p.passport_type) || countries.length || languages.length ? sec('plane', 'Travel &amp; Languages', `
-      ${any(p.passport_number) ? grid(fld('Passport Number', p.passport_number), fld('Type', p.passport_type), fld('Date of Expiry', dateOnly(p.passport_date_expiry))) : ''}
-      ${countries.length ? `<p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 mt-3">Countries Visited</p>${tbl(['Country', 'From', 'To'], countries, r => [r.country_name, dateOnly(r.duration_from), dateOnly(r.duration_to)])}` : ''}
+      ${any(p.passport_number) ? grid(fld('Passport Number', p.passport_number), fld('Type', p.passport_type), fld('Date of Issue', dateOnly(p.passport_date_issue)), fld('Place of Issue', p.passport_place_issue), fld('Date of Expiry', dateOnly(p.passport_date_expiry)), fld('Issuing Authority', p.passport_issuing_auth)) : ''}
+      ${countries.length ? `<p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 mt-3">Countries Visited</p>${tbl(['Country', 'From', 'To', 'Reason'], countries, r => [r.country_name, dateOnly(r.duration_from), dateOnly(r.duration_to), r.reasons])}` : ''}
       ${languages.length ? `<div class="flex flex-wrap gap-2 mt-3">${languages.map(l => `<span class="px-3 py-1.5 bg-blue-50 rounded-xl text-xs font-black text-blue-700">${l.language}${l.efficiency ? ` · ${l.efficiency}` : ''}</span>`).join('')}</div>` : ''}
     `) : '';
 
@@ -72506,7 +72584,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       <div id="careerHistoryPanel" class="hidden mt-3 pt-3 border-t border-dashed border-slate-200"></div>
     `);
 
-    const allSections = [workSection, identitySection, birthSection, contactSection, parentsSection, maritalSection, childrenSection, financialSection, travelSection, eduSection, careerSection].join('');
+    const allSections = [workFull, identitySection, birthSection, contactSection, parentsSection, maritalSection, childrenSection, diseasesSection, financialSection, travelSection, eduFull, careerSection].join('');
     return _colleagueProfileShell(p, pct, pctBadgeClass, pctBarColor, allSections);
   }
 

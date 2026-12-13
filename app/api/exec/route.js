@@ -1557,7 +1557,7 @@ const handlers = {
     const fullSel = [
       '*', 'family_details(*)', 'faculty_attributes(*)', 'countries_visited(*)',
       'language_skills(*)', 'siblings_info(*)', 'spouse_details(*)',
-      'children_info(*)', 'education_records(*)'
+      'children_info(*)', 'chronic_diseases(*)', 'education_records(*)'
     ].join(',');
     const fullRes = await supabaseRequest(`users_profile?select=${fullSel}&teacher_id=eq.${encodeURIComponent(targetTeacherId)}`);
     const full = (Array.isArray(fullRes) && fullRes.length) ? fullRes[0] : null;
@@ -2525,6 +2525,24 @@ const handlers = {
         last_active: new Date().toISOString()
       });
     } catch { return null; } // column may not exist yet — fail silently
+  },
+
+  // Profile completion % for every person, for the Users Directory. Only the
+  // roles that may open a full personnel record (PRIVILEGED_ROLES: Admin, HR,
+  // VP, Cord, Principal) get it; the viewer's role is read from the database
+  // here, never taken from the browser.
+  async getProfileCompletionList([viewerUserId]) {
+    if (!viewerUserId) return { result: 'error', error: 'Not signed in.' };
+    const rows = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(viewerUserId)}&select=role`);
+    const role = (Array.isArray(rows) && rows[0]) ? rows[0].role : '';
+    const roles = String(role || '').split(',').map(r => r.trim());
+    if (!roles.some(r => PRIVILEGED_ROLES.includes(r))) return { result: 'error', error: 'Not allowed.' };
+    const cols = ['teacher_id', ...PROFILE_COMPLETION_SCALAR_FIELDS.filter(f => f !== 'teacher_id'), ...PARENT_STATUS_FIELDS.flat()];
+    const res = await supabaseRequest(`users_profile?select=${[...new Set(cols)].join(',')},spouse_details(*)&limit=2000`);
+    if (!Array.isArray(res)) return { result: 'error', error: 'Could not load profiles.' };
+    const out = {};
+    res.forEach(r => { if (r.teacher_id) out[r.teacher_id] = _computeProfileCompletion(r); });
+    return { result: 'success', completion: out };
   },
 
   async getAllUsersWithPresence() {

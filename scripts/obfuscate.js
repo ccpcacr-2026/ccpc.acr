@@ -157,7 +157,7 @@ const RESERVED = [
   'openNotificationsPanel','loadNotificationsView','loadUsersDirectory',
   'markAllNotificationsRead','markNotifRead','deleteCommittee','closeCommitteeActivity',
   // direct messaging + user directory extras
-  'filterUserDirectory','openDirectMessage','closeDirectMessage','sendDirectMessage',
+  'filterUserDirectory','setUserDirSort','openDirectMessage','closeDirectMessage','sendDirectMessage',
   // messaging center
   'loadMessagesView','openMessagesPanel','openConversation','backToMessageList',
   'sendMessageInThread','filterMessagePeople','deleteDirectMsg','refreshMessagesBadge',
