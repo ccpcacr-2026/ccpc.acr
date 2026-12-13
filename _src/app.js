@@ -2075,6 +2075,67 @@ let allStaffCache = [];
     }, 60000);
   })();
 
+  // School / College is a radio group. Staff records also hold other saved
+  // values (Transport, Security Guard...), so a value outside the three
+  // radios gets its own radio instead of being dropped when the form is saved.
+  function _setSchoolCollege(val) {
+    const box = document.getElementById('schoolCollegeRadios');
+    const form = document.getElementById('teacherForm');
+    if (!box || !form) return;
+    box.querySelectorAll('[data-extra-radio]').forEach(n => n.remove());
+    const v = String(val || '').trim();
+    if (v && !['School', 'College', 'Admin'].includes(v)) {
+      const lab = document.createElement('label');
+      lab.setAttribute('data-extra-radio', '1');
+      lab.className = 'inline-flex items-center gap-1.5 text-sm font-bold text-slate-700';
+      const inp = document.createElement('input');
+      inp.type = 'radio'; inp.name = 'school_college'; inp.value = v;
+      lab.appendChild(inp); lab.appendChild(document.createTextNode(' ' + v));
+      box.appendChild(lab);
+    }
+    box.querySelectorAll('input[type=radio]').forEach(r => { r.checked = (v !== '' && r.value === v); });
+  }
+
+  // Selects keep a saved value even when it is not one of the listed options.
+  function _setSelectValue(sel, val) {
+    if (!sel) return;
+    const v = String(val || '').trim();
+    if (v && ![...sel.options].some(o => o.value === v || o.text === v)) {
+      const o = document.createElement('option');
+      o.value = v; o.textContent = v; sel.appendChild(o);
+    }
+    sel.value = v;
+  }
+
+  // Father / Mother: Alive shows Present Age, Deceased shows Date of Decease.
+  function _parentShow(who, status) {
+    const age = document.getElementById(who + '-age-wrap');
+    const dec = document.getElementById(who + '-decease-wrap');
+    [[age, status === 'alive'], [dec, status === 'deceased']].forEach(([el, on]) => {
+      if (!el) return;
+      el.style.display = on ? '' : 'none';
+      if (on) el.removeAttribute('data-cond-hidden'); else el.setAttribute('data-cond-hidden', '');
+    });
+  }
+  function initParentStatus(who, data) {
+    const form = document.getElementById('teacherForm');
+    if (!form) return;
+    const status = data[who + '_date_of_decease'] ? 'deceased' : (data[who + '_present_age'] ? 'alive' : '');
+    form.querySelectorAll('input[name="' + who + '_status"]').forEach(r => { r.checked = (r.value === status); });
+    _parentShow(who, status);
+  }
+  function parentStatusChange(who) {
+    const form = document.getElementById('teacherForm');
+    if (!form) return;
+    const picked = form.querySelector('input[name="' + who + '_status"]:checked');
+    const status = picked ? picked.value : '';
+    // Only the chosen detail is kept, so a parent is never saved with both an age and a decease date.
+    if (status === 'alive' && form.elements[who + '_date_of_decease']) form.elements[who + '_date_of_decease'].value = '';
+    if (status === 'deceased' && form.elements[who + '_present_age']) form.elements[who + '_present_age'].value = '';
+    _parentShow(who, status);
+    debounceProgressUpdate();
+  }
+
   function renderTeacherProfile(data) {
     if (!data) return;
     const form = document.getElementById('teacherForm');
@@ -2106,7 +2167,7 @@ let allStaffCache = [];
     sv('national_id',         'national_id', 'nid_number');
     sv('auth_ref',            'auth_ref');
     sv('name_bengali',        'name_bengali');
-    sv('school_college',      'school_college');
+    _setSchoolCollege(data.school_college);
     sd('joining_date',        'joining_date');
     sd('date_of_birth',       'date_of_birth', 'dob');
     sv('place_of_birth',      'place_of_birth');
@@ -2119,12 +2180,14 @@ let allStaffCache = [];
     sv('religion',            'religion');
     sv('caste',               'caste');
     sv('nationality',         'nationality');
+    if (form.elements['nationality'] && !form.elements['nationality'].value) form.elements['nationality'].value = 'Bangladeshi';
     sv('permanent_address',   'permanent_address');
     sv('present_address',     'present_address');
     sv('alternate_address',   'alternate_address');
     sv('personal_email',      'personal_email');
     sv('tt_phone',            'tt_phone', 'phone');
     sv('mobile',              'mobile', 'whatsapp');
+    sv('emergency_contact',   'emergency_contact');
     // Login credentials live on app_users, not this users_profile row —
     // pulled from the session's own login response instead.
     sf('email', window.APP_USER ? window.APP_USER.email : '');
@@ -2135,7 +2198,7 @@ let allStaffCache = [];
     sf('passport_date_issue',  normalizeDate(data.passport_date_issue));
     sf('passport_place_issue', data.passport_place_issue);
     sf('passport_date_expiry', normalizeDate(data.passport_date_expiry));
-    sf('passport_type', data.passport_type);
+    _setSelectValue(form.elements['passport_type'], data.passport_type);
     sf('passport_issuing_auth', data.passport_issuing_auth);
 
     const countries = Array.isArray(data.countries_visited) ? data.countries_visited : [];
@@ -2163,6 +2226,8 @@ let allStaffCache = [];
     sf('mother_date_of_decease', normalizeDate(data.mother_date_of_decease));
     sf('mother_occupation', data.mother_occupation);
     sf('position_in_siblings', data.position_in_siblings);
+    initParentStatus('father', data);
+    initParentStatus('mother', data);
 
     const siblings = Array.isArray(data.siblings_info) ? data.siblings_info : [];
     const sibEl = document.getElementById('siblingsContainer');
@@ -2214,6 +2279,7 @@ let allStaffCache = [];
     if (eduEl) { eduEl.innerHTML = ''; eduRecs.forEach(r => addEduRow(r)); if (!eduRecs.length) addEduRow(); }
 
     sf('additional_qualification', data.additional_qualification);
+    sf('publications', data.publications);
 
     const attrContainer = document.getElementById('attributeContainer');
     const attrData = Array.isArray(data.faculty_attributes) ? data.faculty_attributes : [];
@@ -2364,6 +2430,11 @@ let allStaffCache = [];
     const children = Array.isArray(d.children_info) ? d.children_info : [];
     if (chiEl) { chiEl.innerHTML = ''; children.forEach(r => addChildInfoRow(r)); if (!children.length) addChildInfoRow(); }
 
+    // chronic_diseases → family tab
+    const dEl = document.getElementById('diseasesContainer');
+    const diseases = Array.isArray(d.chronic_diseases) ? d.chronic_diseases : [];
+    if (dEl) { dEl.innerHTML = ''; diseases.forEach(r => addDiseaseRow(r)); if (!diseases.length) addDiseaseRow(); }
+
     // education_records → education tab
     const eEl = document.getElementById('eduContainer');
     const edus = Array.isArray(d.education_records) ? d.education_records : [];
@@ -2465,6 +2536,10 @@ let allStaffCache = [];
     return `<button type="button" onclick="removeRow(this)" class="shrink-0 p-2 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all opacity-0 group-hover:opacity-100"><i data-lucide="trash-2" class="h-4 w-4"></i></button>`;
   }
 
+  function _ea(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+  // A saved value that is no longer on screen travels with its row so saving never erases it.
+  function _hid(name, val) { return `<input type="hidden" name="${name}" value="${_ea(val)}">`; }
+
   function _inp(name, val, placeholder, type) {
     return `<input type="${type||'text'}" name="${name}" value="${val||''}" placeholder="${placeholder||''}" class="pf-input text-sm">`;
   }
@@ -2507,25 +2582,14 @@ let allStaffCache = [];
     if (!c) return;
     const d = document.createElement('div');
     d.dataset.drow = '1';
-    d.className = 'grid grid-cols-1 md:grid-cols-5 gap-3 border-b border-slate-50 pb-3 group';
+    d.className = 'grid grid-cols-1 md:grid-cols-4 gap-3 border-b border-slate-50 pb-3 group';
     d.innerHTML = `
       <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Name in Full</label>${_inp('sibling_name[]', data.name)}</div>
       <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Age</label>${_inp('sibling_age[]', data.age, '', 'number')}</div>
-      <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Nationality</label>
-        <input type="text" name="sibling_nationality[]" value="${data.nationality||''}" list="dl-nationality" class="pf-input text-sm" placeholder="Bangladeshi">
+      <div class="space-y-1 md:col-span-2"><label class="text-[10px] font-bold text-slate-400">Occupation &amp; Address</label>
+        <div class="flex gap-2 items-center">${_inp('sibling_occ_addr[]', data.occupation_address)}${_removeBtn()}</div>
       </div>
-      <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Occupation &amp; Address</label>${_inp('sibling_occ_addr[]', data.occupation_address)}</div>
-      <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Dependency (On You)</label>
-        <div class="flex gap-2 items-center">
-          <select name="sibling_dependency[]" class="pf-input text-sm flex-1">
-            <option value="">Select...</option>
-            <option value="Yes" ${data.dependency==='Yes'?'selected':''}>Yes</option>
-            <option value="Partially" ${data.dependency==='Partially'?'selected':''}>Partially</option>
-            <option value="No" ${data.dependency==='No'?'selected':''}>No</option>
-          </select>
-          ${_removeBtn()}
-        </div>
-      </div>`;
+      ${_hid('sibling_nationality[]', data.nationality)}${_hid('sibling_dependency[]', data.dependency)}`;
     c.appendChild(d); lucide.createIcons();
   }
 
@@ -2573,17 +2637,23 @@ let allStaffCache = [];
     if (!c) return;
     const d = document.createElement('div');
     d.dataset.drow = '1';
-    d.className = 'grid grid-cols-1 md:grid-cols-7 gap-3 border-b border-slate-50 pb-3 group';
+    d.className = 'grid grid-cols-1 md:grid-cols-6 gap-3 border-b border-slate-50 pb-3 group';
+    const lv = String(data.exam_passed || '').trim();
+    const levels = ['SSC', 'HSC', 'BSc / BA / BCom', 'MSc / MA / MCom', 'MPhil', 'PhD'];
+    const opts = ['<option value="">Select...</option>']
+      .concat(levels.map(o => `<option value="${o}"${o === lv ? ' selected' : ''}>${o}</option>`));
+    if (lv && !levels.includes(lv)) opts.push(`<option value="${_ea(lv)}" selected>${_ea(lv)}</option>`);
     d.innerHTML = `
-      <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">From</label>${_inp('edu_from[]', data.from_date)}</div>
-      <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">To</label>${_inp('edu_to[]', data.to_date)}</div>
+      <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Examination Passed</label>
+        <select name="edu_exam[]" class="pf-input text-sm">${opts.join('')}</select></div>
       <div class="space-y-1 md:col-span-2"><label class="text-[10px] font-bold text-slate-400">School/College/University</label>${_inp('edu_school[]', data.school_college)}</div>
-      <div class="space-y-1 md:col-span-2"><label class="text-[10px] font-bold text-slate-400">Examination Passed (Subjects)</label>${_inp('edu_exam[]', data.exam_passed)}</div>
+      <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Group/Subject</label>${_inp('edu_group[]', data.group_subject)}</div>
       <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Division / GPA</label>${_inp('edu_gpa[]', data.division_gpa)}</div>
       <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Year of Passing</label>${_inp('edu_year[]', data.year_of_passing)}</div>
-      <div class="space-y-1 md:col-span-2"><label class="text-[10px] font-bold text-slate-400">Remarks (Board Standing etc.)</label>
+      <div class="space-y-1 md:col-span-6"><label class="text-[10px] font-bold text-slate-400">Remarks</label>
         <div class="flex gap-2 items-center">${_inp('edu_remarks[]', data.remarks)}${_removeBtn()}</div>
-      </div>`;
+      </div>
+      ${_hid('edu_from[]', data.from_date)}${_hid('edu_to[]', data.to_date)}`;
     c.appendChild(d); lucide.createIcons();
   }
 
@@ -3876,11 +3946,11 @@ let allStaffCache = [];
       ['birth_certificate_no', 'Birth Certificate No.'], ['height_feet', 'Height (feet)'], ['height_inches', 'Height (inches)'],
       ['weight_kg', 'Weight (kg)'], ['blood_group', 'Blood Group'], ['identification_marks', 'Identification Marks'],
       ['religion', 'Religion'], ['caste', 'Caste'], ['nationality', 'Nationality'], ['mobile', 'Mobile Number'],
-      ['tt_phone', 'T&T Phone'], ['personal_email', 'Personal Email'], ['permanent_address', 'Permanent Address'],
+      ['tt_phone', 'T&T Phone'], ['emergency_contact', 'Emergency Contact'], ['personal_email', 'Personal Email'], ['permanent_address', 'Permanent Address'],
       ['present_address', 'Present Address'], ['alternate_address', 'Alternate Address'],
     ],
     Education: [
-      ['additional_qualification', 'Additional Qualification'], ['education_records', 'Educational Qualifications (list)'],
+      ['additional_qualification', 'Additional Qualification'], ['publications', 'Paper Publications'], ['education_records', 'Educational Qualifications (list)'],
     ],
     Career: [
       ['institution_law_breaking', 'Institution Law-Breaking Notes'], ['civil_law_breaking', 'Civil Law-Breaking Notes'],
@@ -70797,10 +70867,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (!sec) return;
 
       // Count all named form inputs NOT inside a dynamic row
-      const inputs = [...sec.querySelectorAll('input:not([type=hidden]), select, textarea')]
-        .filter(el => el.name && !el.closest('[data-drow]'));
-      const total  = inputs.length;
-      const filled = inputs.filter(el => el.value && el.value.trim()).length;
+      const inputs = [...sec.querySelectorAll('input:not([type=hidden]):not([type=radio]), select, textarea')]
+        .filter(el => el.name && !el.closest('[data-drow]') && !el.closest('[data-cond-hidden]'));
+      // A radio group counts once, as filled when one of its options is picked.
+      const radioNames = [...new Set([...sec.querySelectorAll('input[type=radio]')].filter(r => r.name && !r.closest('[data-drow]')).map(r => r.name))];
+      const radioFilled = radioNames.filter(n => [...sec.querySelectorAll('input[type=radio]')].some(r => r.name === n && r.checked)).length;
+      const total  = inputs.length + radioNames.length;
+      const filled = inputs.filter(el => el.value && el.value.trim()).length + radioFilled;
       const dynRows = sec.querySelectorAll('[data-drow]').length;
       const hasSomething = filled > 0 || dynRows > 0;
 
@@ -71108,6 +71181,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         ${fld('Personal e-mail Address', v('personal_email'))}
         ${fld('Mobile Number', v('mobile'))}
         ${fld('T&amp;T Phone Number', v('tt_phone'))}
+        ${fld('Emergency Contact', v('emergency_contact'))}
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
         ${fld('Permanent Address', v('permanent_address'))}
@@ -71223,6 +71297,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
       ${v('additional_qualification') ? sec('Additional Qualification',
           `<p class="font-bold text-slate-800 text-sm whitespace-pre-line">${v('additional_qualification')}</p>`) : ''}
+
+      ${v('publications') ? sec('Paper Publications',
+          `<p class="font-bold text-slate-800 text-sm whitespace-pre-line">${v('publications')}</p>`) : ''}
 
       ${attrs.length ? sec('Achievements, Speciality &amp; Active Committees', (() => {
           const cats = ['Education','Achievement','Speciality','Hobby','Committee'];
@@ -72340,11 +72417,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const any = (...vals) => vals.some(v => v !== null && v !== undefined && String(v).trim() !== '');
 
     const edu = Array.isArray(p.education_records) ? p.education_records : [];
-    const eduSection = (edu.length || p.additional_qualification) ? sec('graduation-cap', 'Education', `
+    const eduSection = (edu.length || p.additional_qualification || p.publications) ? sec('graduation-cap', 'Education', `
       ${edu.length ? `<div class="flex flex-col gap-2 mb-3">
         ${edu.map(e => `<div class="text-sm"><span class="font-black text-slate-700">${e.exam_passed || e.school_college || ''}</span>${e.school_college && e.exam_passed ? ` <span class="text-slate-400 font-bold">— ${e.school_college}</span>` : ''}${e.year_of_passing ? ` <span class="text-slate-400 font-bold">(${e.year_of_passing})</span>` : ''}${e.division_gpa ? ` <span class="text-slate-400 font-bold">· ${e.division_gpa}</span>` : ''}</div>`).join('')}
       </div>` : ''}
       ${p.additional_qualification ? fld('Additional Qualification', p.additional_qualification) : ''}
+      ${p.publications ? fld('Paper Publications', p.publications) : ''}
     `) : '';
 
     const workSection = sec('briefcase', 'Work', grid(

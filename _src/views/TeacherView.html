@@ -150,20 +150,18 @@
                 </select>
               </div>
               <div class="pf-wrap req">
-                <label class="pf-lbl">School / College / Admin</label>
-                <select name="school_college" class="pf-input">
-                  <option value="">Select...</option>
-                  <option>School</option><option>College</option><option>Admin</option>
-                </select>
+                <label class="pf-lbl">School / College</label>
+                <div id="schoolCollegeRadios" class="flex flex-wrap gap-x-5 gap-y-2 pt-1.5">
+                  <label class="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700"><input type="radio" name="school_college" value="School"> School</label>
+                  <label class="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700"><input type="radio" name="school_college" value="College"> College</label>
+                  <label class="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700"><input type="radio" name="school_college" value="Admin"> Admin</label>
+                </div>
               </div>
               <div class="pf-wrap req">
                 <label class="pf-lbl">National ID Number</label>
                 <input type="text" name="national_id" class="pf-input">
               </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Auth (GB Notification / Order)</label>
-                <input type="text" name="auth_ref" class="pf-input">
-              </div>
+              <input type="hidden" name="auth_ref">
             </div>
           </div>
 
@@ -178,10 +176,7 @@
                 <label class="pf-lbl">Place of Birth</label>
                 <input type="text" name="place_of_birth" class="pf-input">
               </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Birth Certificate No.</label>
-                <input type="text" name="birth_certificate_no" class="pf-input">
-              </div>
+              <input type="hidden" name="birth_certificate_no">
               <div class="pf-wrap">
                 <label class="pf-lbl">Height (Feet)</label>
                 <input type="number" step="1" name="height_feet" class="pf-input" placeholder="5">
@@ -190,10 +185,7 @@
                 <label class="pf-lbl">Height (Inches)</label>
                 <input type="number" step="0.1" name="height_inches" class="pf-input" placeholder="7">
               </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Weight (kg)</label>
-                <input type="number" step="0.1" name="weight_kg" class="pf-input" placeholder="65">
-              </div>
+              <input type="hidden" name="weight_kg">
               <div class="pf-wrap">
                 <label class="pf-lbl">Blood Group</label>
                 <input type="text" name="blood_group" list="dl-blood" class="pf-input" placeholder="e.g. A+">
@@ -215,7 +207,7 @@
                 <datalist id="dl-religion"><option value="Islam"><option value="Hindu"><option value="Christian"><option value="Buddhist"></datalist>
               </div>
               <div class="pf-wrap">
-                <label class="pf-lbl">Caste</label>
+                <label class="pf-lbl">Caste (optional)</label>
                 <input type="text" name="caste" class="pf-input">
               </div>
             </div>
@@ -233,9 +225,10 @@
                 <label class="pf-lbl">Mobile Number</label>
                 <input type="tel" name="mobile" class="pf-input">
               </div>
+              <input type="hidden" name="tt_phone">
               <div class="pf-wrap">
-                <label class="pf-lbl">T&amp;T Phone</label>
-                <input type="text" name="tt_phone" class="pf-input">
+                <label class="pf-lbl">Emergency Contact (name &amp; number)</label>
+                <input type="text" name="emergency_contact" class="pf-input" placeholder="e.g. Spouse - 01XXXXXXXXX">
               </div>
               <div class="pf-wrap">
                 <label class="pf-lbl">Personal E-mail</label>
@@ -295,6 +288,16 @@
           </div>
 
           <div class="pcard">
+            <div class="pcard-hdr">Paper Publications (if any)</div>
+            <div class="pf-rows">
+              <div class="pf-wrap">
+                <label class="pf-lbl">Title, journal / year and link</label>
+                <textarea name="publications" rows="4" placeholder="One publication per line, e.g. Title - Journal, 2024 - https://link" class="pf-input resize-y"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <div class="pcard">
             <div class="pcard-hdr flex justify-between items-center">
               <span>Achievements, Speciality &amp; Active Committees</span>
               <button type="button" onclick="addAttributeRow()" class="add-row-btn !bg-emerald-600">+ Add Info</button>
@@ -334,34 +337,29 @@
                 <label class="pf-lbl">Father's Name in Full</label>
                 <input type="text" name="father_name" class="pf-input">
               </div>
+              <input type="hidden" name="father_nationality">
+              <input type="hidden" name="father_prev_nationality">
+              <input type="hidden" name="father_annual_income">
+              <input type="hidden" name="father_citizenship_auth">
               <div class="pf-wrap">
-                <label class="pf-lbl">Nationality</label>
-                <input type="text" name="father_nationality" list="dl-nationality" class="pf-input">
+                <label class="pf-lbl">Living status</label>
+                <div class="flex flex-wrap gap-x-5 gap-y-2 pt-1.5">
+                  <label class="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700"><input type="radio" name="father_status" value="alive" onchange="parentStatusChange('father')"> Alive</label>
+                  <label class="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700"><input type="radio" name="father_status" value="deceased" onchange="parentStatusChange('father')"> Deceased</label>
+                </div>
               </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Previous Nationality</label>
-                <input type="text" name="father_prev_nationality" list="dl-nationality" class="pf-input">
-              </div>
-              <div class="pf-wrap">
+              <div class="pf-wrap" id="father-age-wrap" data-cond-hidden style="display:none">
                 <label class="pf-lbl">Present Age</label>
                 <input type="text" name="father_present_age" class="pf-input">
               </div>
-              <div class="pf-wrap">
+              <div class="pf-wrap" id="father-decease-wrap" data-cond-hidden style="display:none">
                 <label class="pf-lbl">Date of Decease</label>
                 <input type="date" name="father_date_of_decease" class="pf-input">
               </div>
               <div class="pf-wrap">
-                <label class="pf-lbl">Occupation / Profession</label>
-                <input type="text" name="father_occupation" list="dl-occupation" class="pf-input" placeholder="e.g. Farmer, Business…">
+                <label class="pf-lbl">Occupation (if in service)</label>
+                <input type="text" name="father_occupation" list="dl-occupation" class="pf-input" placeholder="e.g. Teacher, Engineer…">
                 <datalist id="dl-occupation"><option value="Farmer"><option value="Business"><option value="Service"><option value="Teacher"><option value="Doctor"><option value="Engineer"><option value="Lawyer"><option value="Police"><option value="Military"><option value="Politician"><option value="Retired"><option value="Deceased"></datalist>
-              </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Annual Average Income</label>
-                <input type="text" name="father_annual_income" class="pf-input">
-              </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Citizenship Auth / Date</label>
-                <input type="text" name="father_citizenship_auth" class="pf-input">
               </div>
             </div>
           </div>
@@ -373,29 +371,27 @@
                 <label class="pf-lbl">Mother's Name in Full</label>
                 <input type="text" name="mother_name" class="pf-input">
               </div>
+              <input type="hidden" name="mother_nationality">
+              <input type="hidden" name="mother_prev_nationality">
+              <input type="hidden" name="mother_citizenship_auth">
               <div class="pf-wrap">
-                <label class="pf-lbl">Nationality</label>
-                <input type="text" name="mother_nationality" list="dl-nationality" class="pf-input">
+                <label class="pf-lbl">Living status</label>
+                <div class="flex flex-wrap gap-x-5 gap-y-2 pt-1.5">
+                  <label class="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700"><input type="radio" name="mother_status" value="alive" onchange="parentStatusChange('mother')"> Alive</label>
+                  <label class="inline-flex items-center gap-1.5 text-sm font-bold text-slate-700"><input type="radio" name="mother_status" value="deceased" onchange="parentStatusChange('mother')"> Deceased</label>
+                </div>
               </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Previous Nationality</label>
-                <input type="text" name="mother_prev_nationality" list="dl-nationality" class="pf-input">
-              </div>
-              <div class="pf-wrap">
+              <div class="pf-wrap" id="mother-age-wrap" data-cond-hidden style="display:none">
                 <label class="pf-lbl">Present Age</label>
                 <input type="text" name="mother_present_age" class="pf-input">
               </div>
-              <div class="pf-wrap">
+              <div class="pf-wrap" id="mother-decease-wrap" data-cond-hidden style="display:none">
                 <label class="pf-lbl">Date of Decease</label>
                 <input type="date" name="mother_date_of_decease" class="pf-input">
               </div>
               <div class="pf-wrap">
-                <label class="pf-lbl">Occupation / Profession</label>
-                <input type="text" name="mother_occupation" list="dl-occupation" class="pf-input" placeholder="e.g. Homemaker, Business…">
-              </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Citizenship Auth / Date</label>
-                <input type="text" name="mother_citizenship_auth" class="pf-input">
+                <label class="pf-lbl">Occupation (if in service)</label>
+                <input type="text" name="mother_occupation" list="dl-occupation" class="pf-input" placeholder="e.g. Teacher, Doctor…">
               </div>
             </div>
           </div>
@@ -408,15 +404,7 @@
             <div id="siblingsContainer" class="space-y-2 p-4"></div>
           </div>
 
-          <div class="pcard">
-            <div class="pcard-hdr">Position within Brothers and Sisters</div>
-            <div class="pf-rows">
-              <div class="pf-wrap">
-                <label class="pf-lbl">Position</label>
-                <input type="text" name="position_in_siblings" class="pf-input" placeholder="e.g. 2nd out of 4 children">
-              </div>
-            </div>
-          </div>
+          <input type="hidden" name="position_in_siblings">
 
           <div class="pcard">
             <div class="pcard-hdr">Marital Status</div>
@@ -432,10 +420,7 @@
                 <label class="pf-lbl">Date of Marriage / Divorce</label>
                 <input type="date" name="marriage_divorce_date" class="pf-input">
               </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Authority</label>
-                <input type="text" name="marriage_authority" class="pf-input">
-              </div>
+              <input type="hidden" name="marriage_authority">
             </div>
           </div>
 
@@ -454,14 +439,8 @@
                 <label class="pf-lbl">Date of Birth</label>
                 <input type="date" name="spouse_dob" class="pf-input">
               </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Place of Birth</label>
-                <input type="text" name="spouse_pob" class="pf-input">
-              </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Birth Registration No.</label>
-                <input type="text" name="spouse_birth_reg" class="pf-input">
-              </div>
+              <input type="hidden" name="spouse_pob">
+              <input type="hidden" name="spouse_birth_reg">
               <div class="pf-wrap">
                 <label class="pf-lbl">National ID Number</label>
                 <input type="text" name="spouse_nid" class="pf-input">
@@ -470,16 +449,13 @@
                 <label class="pf-lbl">Nationality</label>
                 <input type="text" name="spouse_nationality" list="dl-nationality" class="pf-input">
               </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Previous Nationality</label>
-                <input type="text" name="spouse_prev_nationality" list="dl-nationality" class="pf-input">
-              </div>
+              <input type="hidden" name="spouse_prev_nationality">
               <div class="pf-wrap">
                 <label class="pf-lbl">Educational Qualification</label>
                 <input type="text" name="spouse_education" class="pf-input">
               </div>
               <div class="pf-wrap">
-                <label class="pf-lbl">TID / BIN No.</label>
+                <label class="pf-lbl">TIN / BIN No.</label>
                 <input type="text" name="spouse_tid_bin" class="pf-input">
               </div>
               <div class="pf-wrap">
@@ -498,14 +474,11 @@
                 <label class="pf-lbl">Previous Occupation</label>
                 <input type="text" name="spouse_prev_occupation" class="pf-input">
               </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Citizenship Auth (if applicable)</label>
-                <input type="text" name="spouse_citizenship_auth" class="pf-input">
-              </div>
+              <input type="hidden" name="spouse_citizenship_auth">
             </div>
           </div>
 
-          <div class="pcard">
+          <div class="pcard hidden" id="familyRecordCard">
             <div class="pcard-hdr flex justify-between items-center">
               <span>Basic Family Record <span class="font-normal text-amber-600/60">(used in ACR display)</span></span>
               <button type="button" onclick="addFamilyRow()" class="add-row-btn">+ Add Member</button>
@@ -521,6 +494,14 @@
             <div id="childrenContainer" class="space-y-3 p-4"></div>
           </div>
 
+          <div class="pcard">
+            <div class="pcard-hdr flex justify-between items-center">
+              <span>Chronic Diseases</span>
+              <button type="button" onclick="addDiseaseRow()" class="add-row-btn">+ Add Disease</button>
+            </div>
+            <div id="diseasesContainer" class="space-y-3 p-4"></div>
+          </div>
+
         </div><!-- /psec-family -->
 
         <!-- ══════════ TAB 6: FINANCIAL ══════════ -->
@@ -530,7 +511,7 @@
             <div class="pcard-hdr">Details of Income</div>
             <div class="pf-rows">
               <div class="pf-wrap">
-                <label class="pf-lbl">TID / BIN No.</label>
+                <label class="pf-lbl">TIN / BIN No.</label>
                 <input type="text" name="tid_bin_no" class="pf-input">
               </div>
               <div class="pf-wrap">
@@ -556,25 +537,16 @@
                 <label class="pf-lbl">Type of Passport</label>
                 <select name="passport_type" class="pf-input">
                   <option value="">Select...</option>
-                  <option>Ordinary</option><option>Official</option><option>Diplomatic</option>
+                  <option>Ordinary</option><option>Official</option><option>Diplomatic</option><option>Emergency</option>
                 </select>
               </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Date of Issue</label>
-                <input type="date" name="passport_date_issue" class="pf-input">
-              </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Place of Issue</label>
-                <input type="text" name="passport_place_issue" class="pf-input">
-              </div>
+              <input type="hidden" name="passport_date_issue">
+              <input type="hidden" name="passport_place_issue">
               <div class="pf-wrap">
                 <label class="pf-lbl">Date of Expiry</label>
                 <input type="date" name="passport_date_expiry" class="pf-input">
               </div>
-              <div class="pf-wrap">
-                <label class="pf-lbl">Issuing Authority</label>
-                <input type="text" name="passport_issuing_auth" class="pf-input">
-              </div>
+              <input type="hidden" name="passport_issuing_auth">
             </div>
           </div>
 

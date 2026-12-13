@@ -128,7 +128,7 @@ const RESERVED = [
   // Analyse SSC Result — onclick-referenced
   'loadSscResultAnalysisView','handleSscPdfFile','handleSscRosterFile','generateSscResultExcel',
   // view HTML onclick
-  'addAttributeRow','addBankRow','addChildInfoRow','addCountryRow','addEduRow',
+  'addAttributeRow','addBankRow','addChildInfoRow','addCountryRow','addDiseaseRow','parentStatusChange','addEduRow',
   'addFamilyRow','addInlawRow','addLanguageRow','addSiblingRow','bulkCreateFromProfiles',
   'enableProfileEdit','lockProfileEdit','printPersonnelForm','refreshProfileList',
   'setProfileFontSize','switchHRTab','switchProfileTab','toggleProfileMode',

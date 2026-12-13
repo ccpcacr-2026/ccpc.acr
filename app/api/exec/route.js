@@ -47,33 +47,33 @@ function _sanitizeEmail(e, teacherId) {
 // _computeProfileCompletion below via SPOUSE_FIELD_MAP.
 const PROFILE_COMPLETION_SCALAR_FIELDS = [
   'teacher_id', 'joining_date', 'full_name', 'name_bengali', 'designation', 'category', 'school_college',
-  'national_id', 'auth_ref', 'date_of_birth', 'place_of_birth', 'birth_certificate_no', 'height_feet',
-  'height_inches', 'weight_kg', 'blood_group', 'identification_marks', 'religion', 'caste', 'nationality',
-  'mobile', 'tt_phone', 'personal_email', 'permanent_address', 'present_address', 'alternate_address',
-  'additional_qualification',
+  'national_id', 'date_of_birth', 'place_of_birth', 'height_feet',
+  'height_inches', 'blood_group', 'identification_marks', 'religion', 'caste', 'nationality',
+  'mobile', 'emergency_contact', 'personal_email', 'permanent_address', 'present_address', 'alternate_address',
+  'additional_qualification', 'publications',
   'institution_law_breaking', 'civil_law_breaking',
-  'father_name', 'father_nationality', 'father_prev_nationality', 'father_present_age', 'father_date_of_decease',
-  'father_occupation', 'father_annual_income', 'father_citizenship_auth', 'mother_name', 'mother_nationality',
-  'mother_prev_nationality', 'mother_present_age', 'mother_date_of_decease', 'mother_occupation', 'mother_citizenship_auth',
-  'position_in_siblings', 'marital_status', 'marriage_divorce_date', 'marriage_authority',
+  'father_name', 'father_occupation', 'mother_name', 'mother_occupation',
+  'marital_status', 'marriage_divorce_date',
   'tid_bin_no', 'own_income',
-  'passport_number', 'passport_type', 'passport_date_issue', 'passport_place_issue', 'passport_date_expiry', 'passport_issuing_auth',
+  'passport_number', 'passport_type', 'passport_date_expiry',
 ];
+// Father / Mother: the form asks "Alive (present age)" or "Deceased (date of
+// decease)", so each parent counts once, as filled when either one is given.
+const PARENT_STATUS_FIELDS = [['father_present_age', 'father_date_of_decease'], ['mother_present_age', 'mother_date_of_decease']];
 // [form field name, spouse_details column name]
 const SPOUSE_FIELD_MAP = [
   ['spouse_name_en', 'name_english'], ['spouse_name_bn', 'name_bengali'], ['spouse_dob', 'date_of_birth'],
-  ['spouse_pob', 'place_of_birth'], ['spouse_birth_reg', 'birth_reg_number'], ['spouse_nid', 'national_id'],
-  ['spouse_nationality', 'nationality'], ['spouse_prev_nationality', 'prev_nationality'],
+  ['spouse_nid', 'national_id'], ['spouse_nationality', 'nationality'],
   ['spouse_education', 'educational_qualification'], ['spouse_tid_bin', 'tid_bin_no'],
   ['spouse_occupation', 'occupation'], ['spouse_occ_designation', 'occupation_designation'],
   ['spouse_occ_address', 'occupation_address'], ['spouse_prev_occupation', 'previous_occupation'],
-  ['spouse_citizenship_auth', 'citizenship_auth'],
 ];
 function _isFilled(v) { return v !== null && v !== undefined && String(v).trim() !== ''; }
 function _computeProfileCompletion(row) {
   if (!row) return 0;
   let total = 0, filled = 0;
   PROFILE_COMPLETION_SCALAR_FIELDS.forEach(f => { total++; if (_isFilled(row[f])) filled++; });
+  PARENT_STATUS_FIELDS.forEach(([age, died]) => { total++; if (_isFilled(row[age]) || _isFilled(row[died])) filled++; });
   const sp = (Array.isArray(row.spouse_details) && row.spouse_details[0]) || {};
   SPOUSE_FIELD_MAP.forEach(([, col]) => { total++; if (_isFilled(sp[col])) filled++; });
   return total ? Math.round((filled / total) * 100) : 0;
@@ -1523,7 +1523,7 @@ const handlers = {
     const sel = [
       'family_details(*)', 'faculty_attributes(*)', 'countries_visited(*)',
       'language_skills(*)', 'siblings_info(*)', 'spouse_details(*)',
-      'children_info(*)', 'education_records(*)'
+      'children_info(*)', 'chronic_diseases(*)', 'education_records(*)'
     ].join(',');
     const res = await supabaseRequest(`users_profile?select=${sel}&teacher_id=eq.${teacherId}`);
     // A failed query must not look like "no saved details": the form would then save
@@ -1750,6 +1750,8 @@ const handlers = {
       identification_marks: data.identification_marks || null,
       tid_bin_no: data.tid_bin_no || null,
       additional_qualification: data.additional_qualification || null,
+      emergency_contact: data.emergency_contact || null,
+      publications: data.publications || null,
       photo_url: data.photo_url || null,
       spouse_name: data.spouse_name_en || null
     };
@@ -1851,7 +1853,7 @@ const handlers = {
       })),
       saveRows('education_records', 'edu_school[]', i => ({
         teacher_id: tid, from_date: cv('edu_from[]')(i), to_date: cv('edu_to[]')(i),
-        school_college: cv('edu_school[]')(i), exam_passed: cv('edu_exam[]')(i),
+        school_college: cv('edu_school[]')(i), group_subject: cv('edu_group[]')(i), exam_passed: cv('edu_exam[]')(i),
         division_gpa: cv('edu_gpa[]')(i), year_of_passing: cv('edu_year[]')(i),
         remarks: cv('edu_remarks[]')(i)
       }))
