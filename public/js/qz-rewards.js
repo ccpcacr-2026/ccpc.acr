@@ -320,7 +320,10 @@
           <p class="text-xs font-semibold text-slate-500 mt-1">When closed, students can still see their balance and orders but cannot buy.</p></div>
         <div><label class="qz-label">Count ${esc(shop.currency)} from this date (optional)</label>
           <input type="datetime-local" class="qz-input" style="max-width:260px" data-from value="${toLocal(s.earn_from)}">
-          <p class="text-xs font-semibold text-slate-500 mt-1">Empty means every XP a student has ever earned counts as ${esc(shop.currency)} (1 XP = 1 ${esc(shop.currency)}). Set a date to start everyone fresh from then.</p></div>
+          <p class="text-xs font-semibold text-slate-500 mt-1">Empty means every XP a student has ever earned counts. Set a date to start everyone fresh from then.</p></div>
+        <div><label class="qz-label">XP that make one ${esc(shop.currency)}</label>
+          <input type="number" min="1" max="100000" step="1" inputmode="numeric" class="qz-input" style="max-width:140px" data-per value="${Number(s.xp_per_gyanix) || 100}">
+          <p class="text-xs font-semibold text-slate-500 mt-1">With 100, a student with 250 XP has 2 ${esc(shop.currency)} (leftover XP wait until they make another whole one). Badge-star ${esc(shop.currency)} and prices are already in ${esc(shop.currency)}, so they are not divided.</p></div>
         <div><label class="qz-label">${esc(shop.currency)} paid for each badge star</label>
           <div class="grid gap-2" style="grid-template-columns:repeat(5,minmax(0,1fr));max-width:420px">${[1, 2, 3, 4, 5].map(n => `
             <label class="text-center text-xs font-extrabold text-slate-500"><span aria-hidden="true" class="block text-amber-500">${'★'.repeat(n)}</span>
@@ -334,6 +337,7 @@
         await api('save_settings', {
           shop_open: pane.querySelector('[data-open]').checked, earn_from: fromLocal(pane.querySelector('[data-from]').value),
           star_gyanix: [...pane.querySelectorAll('[data-star]')].map(i => Number(i.value)),
+          xp_per_gyanix: Number(pane.querySelector('[data-per]').value),
         });
         QZ.toast('Saved.');
         await refreshShop();

@@ -112,7 +112,7 @@ const ACTIONS = {
   async get_shop(_p, user) {
     const [items, settings, waiting, sold] = await Promise.all([
       sb('reward_items?select=*&order=sort.asc,id.asc&limit=300'),
-      sb('reward_settings?select=shop_open,earn_from,star_gyanix&limit=1'),
+      sb('reward_settings?select=shop_open,earn_from,star_gyanix,xp_per_gyanix&limit=1'),
       sb('reward_orders?status=eq.pending&select=id'),
       sb('reward_orders?status=in.(pending,fulfilled)&select=item_id,price&limit=20000'),
     ]);
@@ -121,7 +121,7 @@ const ACTIONS = {
     return {
       user: { id: user.id, name: user.name },
       currency: S.CURRENCY, frames: Object.keys(S.FRAMES).map(k => ({ key: k, label: S.FRAME_LABEL[k], color: S.FRAMES[k] })),
-      settings: { shop_open: settings[0] ? settings[0].shop_open !== false : true, earn_from: settings[0]?.earn_from || null, star_gyanix: S.cleanStarGyanix(settings[0]?.star_gyanix) },
+      settings: { shop_open: settings[0] ? settings[0].shop_open !== false : true, earn_from: settings[0]?.earn_from || null, star_gyanix: S.cleanStarGyanix(settings[0]?.star_gyanix), xp_per_gyanix: S.cleanXpPer(settings[0]?.xp_per_gyanix) },
       waiting: waiting.length,
       items: items.map(it => ({ ...it, sold: (bought.get(it.id) || { n: 0 }).n, spent: (bought.get(it.id) || { spent: 0 }).spent })),
     };
@@ -196,12 +196,17 @@ const ACTIONS = {
       }
       rates = list;
     }
+    let per = null;
+    if (p.xp_per_gyanix !== undefined) {
+      per = Number(p.xp_per_gyanix);
+      if (!Number.isInteger(per) || per < 1 || per > 100000) throw new HttpError('XP for one Gyanix must be a whole number from 1 to 100000.');
+    }
     await sb('reward_settings?id=eq.true', {
       method: 'PATCH',
-      body: { shop_open: p.shop_open !== false, earn_from: earnFrom, ...(rates ? { star_gyanix: rates } : {}), updated_by: user.id, updated_at: new Date().toISOString() },
+      body: { shop_open: p.shop_open !== false, earn_from: earnFrom, ...(rates ? { star_gyanix: rates } : {}), ...(per ? { xp_per_gyanix: per } : {}), updated_by: user.id, updated_at: new Date().toISOString() },
     });
-    const [now] = await sb('reward_settings?select=star_gyanix&limit=1');
-    return { settings: { shop_open: p.shop_open !== false, earn_from: earnFrom, star_gyanix: S.cleanStarGyanix(now && now.star_gyanix) } };
+    const [now] = await sb('reward_settings?select=star_gyanix,xp_per_gyanix&limit=1');
+    return { settings: { shop_open: p.shop_open !== false, earn_from: earnFrom, star_gyanix: S.cleanStarGyanix(now && now.star_gyanix), xp_per_gyanix: S.cleanXpPer(now && now.xp_per_gyanix) } };
   },
 };
 
