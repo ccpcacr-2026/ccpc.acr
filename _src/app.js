@@ -2161,7 +2161,10 @@ let allStaffCache = [];
     // sv/sd fall back through old column names (dob, nid_number, etc.) → new names
     sf('teacher_id', data.teacher_id);
     sv('full_name',           'full_name');
-    sv('category',            'category');  if (!form.elements['category']?.value) sf('category', 'Teacher');
+    sv('category',            'category');
+    // Values the form fills in by itself (not saved yet) are not counted as "filled" until the person edits or saves them.
+    form.querySelectorAll('[data-is-default]').forEach(el => el.removeAttribute('data-is-default'));
+    if (!form.elements['category']?.value) { sf('category', 'Teacher'); if (form.elements['category']) form.elements['category'].setAttribute('data-is-default', '1'); }
     sv('designation',         'designation');
     sv('shortname',           'shortname');
     sv('national_id',         'national_id', 'nid_number');
@@ -2180,7 +2183,7 @@ let allStaffCache = [];
     sv('religion',            'religion');
     sv('caste',               'caste');
     sv('nationality',         'nationality');
-    if (form.elements['nationality'] && !form.elements['nationality'].value) form.elements['nationality'].value = 'Bangladeshi';
+    if (form.elements['nationality'] && !form.elements['nationality'].value) { form.elements['nationality'].value = 'Bangladeshi'; form.elements['nationality'].setAttribute('data-is-default', '1'); }
     sv('permanent_address',   'permanent_address');
     sv('present_address',     'present_address');
     sv('alternate_address',   'alternate_address');
@@ -2292,6 +2295,9 @@ let allStaffCache = [];
     // --- Photo ---
     if (data.photo_url) setProfilePhoto(data.photo_url);
 
+    // Once the person types in a pre-filled field, it counts.
+    form.addEventListener('input', e => { if (e.target && e.target.removeAttribute) e.target.removeAttribute('data-is-default'); });
+    form.addEventListener('change', e => { if (e.target && e.target.removeAttribute) e.target.removeAttribute('data-is-default'); });
     // Form submission
     form.onsubmit = (e) => {
       e.preventDefault();
@@ -70858,22 +70864,57 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _progressTimer = setTimeout(updateProfileProgress, 300);
   }
 
+  // The % counts the same things as the server rule PROFILE_COMPLETION_CORE (app/api/exec/route.js):
+  // only fields a person can fill and that apply to them. Hidden fields, HR-managed fields
+  // (Staff ID, Joining Date, Career notes, login) and optional ones are left out.
+  const PF_UNCOUNTED = new Set([
+    'caste', 'alternate_address', 'shortname', 'additional_qualification', 'publications',
+    'father_occupation', 'mother_occupation', 'tid_bin_no', 'own_income', 'email', 'phone',
+    'father_present_age', 'father_date_of_decease', 'mother_present_age', 'mother_date_of_decease',
+    'father_status', 'mother_status',
+  ]);
+  const PF_SPOUSE_COUNTED = new Set(['spouse_name_en', 'spouse_name_bn', 'spouse_dob', 'spouse_nid', 'spouse_nationality']);
+
   function updateProfileProgress() {
     const tabNames = ['personal','education','career','family','financial','travel'];
     let grandFilled = 0, grandTotal = 0;
+    const form = document.getElementById('teacherForm');
+    const fv = n => { const e = form && form.elements[n]; return (e && e.value) ? String(e.value).trim() : ''; };
+    const status = fv('marital_status');
+    const hasPassport = !!fv('passport_number');
+    const isCounted = el => {
+      const n = el.name;
+      if (!n || el.closest('[data-drow]') || el.closest('[data-cond-hidden]')) return false;
+      if (el.hasAttribute('data-perm-readonly') || el.classList.contains('pf-system')) return false;
+      if (PF_UNCOUNTED.has(n)) return false;
+      if (n.indexOf('spouse_') === 0) return status === 'Married' && PF_SPOUSE_COUNTED.has(n);
+      if (n === 'marriage_divorce_date') return ['Married', 'Widow', 'Divorcee'].includes(status);
+      if (n === 'passport_number') return hasPassport;
+      if (n === 'passport_type' || n === 'passport_date_expiry') return hasPassport;
+      return true;
+    };
 
     tabNames.forEach(tab => {
       const sec = document.getElementById('psec-' + tab);
       if (!sec) return;
 
-      // Count all named form inputs NOT inside a dynamic row
-      const inputs = [...sec.querySelectorAll('input:not([type=hidden]):not([type=radio]), select, textarea')]
-        .filter(el => el.name && !el.closest('[data-drow]') && !el.closest('[data-cond-hidden]'));
+      const inputs = [...sec.querySelectorAll('input:not([type=hidden]):not([type=radio]), select, textarea')].filter(isCounted);
       // A radio group counts once, as filled when one of its options is picked.
-      const radioNames = [...new Set([...sec.querySelectorAll('input[type=radio]')].filter(r => r.name && !r.closest('[data-drow]')).map(r => r.name))];
-      const radioFilled = radioNames.filter(n => [...sec.querySelectorAll('input[type=radio]')].some(r => r.name === n && r.checked)).length;
-      const total  = inputs.length + radioNames.length;
-      const filled = inputs.filter(el => el.value && el.value.trim()).length + radioFilled;
+      const radios = [...sec.querySelectorAll('input[type=radio]')].filter(isCounted);
+      const radioNames = [...new Set(radios.map(r => r.name))];
+      const radioFilled = radioNames.filter(n => radios.some(r => r.name === n && r.checked)).length;
+      let total  = inputs.length + radioNames.length;
+      // A value the form filled in by itself (data-is-default) counts as empty until the person edits or saves it.
+      let filled = inputs.filter(el => el.value && el.value.trim() && !el.hasAttribute('data-is-default')).length + radioFilled;
+      // Each parent counts once: present age OR date of decease.
+      if (tab === 'family') {
+        ['father', 'mother'].forEach(w => { total++; if (fv(w + '_present_age') || fv(w + '_date_of_decease')) filled++; });
+      }
+      // The education list counts once: filled when at least one row names an institution.
+      if (tab === 'education') {
+        total++;
+        if ([...sec.querySelectorAll('#eduContainer [name="edu_school[]"]')].some(e => e.value && e.value.trim())) filled++;
+      }
       const dynRows = sec.querySelectorAll('[data-drow]').length;
       const hasSomething = filled > 0 || dynRows > 0;
 

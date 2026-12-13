@@ -35,47 +35,49 @@ function _sanitizeEmail(e, teacherId) {
   return teacherId ? `${teacherId}@no-email.local` : null;
 }
 
-// Mirrors exactly the scalar `name="..."` fields present in each edit-form
-// tab of _src/views/TeacherView.html (Personal/Education/Career/Family/
-// Financial/Travel) — same set updateProfileProgress() counts client-side
-// for the owner's own completion bar, kept here as a plain list since the
-// server has no DOM to introspect. Dynamic child-table rows (siblings,
-// children, education records, etc.) intentionally don't count toward this
-// — same as the client-side version, which only counts non-array inputs.
-// Spouse fields live in the spouse_details child table, not on
-// users_profile itself, so they're checked separately in
-// _computeProfileCompletion below via SPOUSE_FIELD_MAP.
-const PROFILE_COMPLETION_SCALAR_FIELDS = [
-  'teacher_id', 'joining_date', 'full_name', 'name_bengali', 'designation', 'category', 'school_college',
-  'national_id', 'date_of_birth', 'place_of_birth', 'height_feet',
-  'height_inches', 'blood_group', 'identification_marks', 'religion', 'caste', 'nationality',
-  'mobile', 'emergency_contact', 'personal_email', 'permanent_address', 'present_address', 'alternate_address',
-  'additional_qualification', 'publications',
-  'institution_law_breaking', 'civil_law_breaking',
-  'father_name', 'father_occupation', 'mother_name', 'mother_occupation',
-  'marital_status', 'marriage_divorce_date',
-  'tid_bin_no', 'own_income',
-  'passport_number', 'passport_type', 'passport_date_expiry',
+// What the profile completion % counts. ONE rule, used by the owner's own
+// progress bar (updateProfileProgress in _src/app.js) and by the Users
+// Directory, so the two always agree:
+//  - only fields a person can actually fill on the form count; hidden fields,
+//    HR-managed fields (joining date, career notes, Staff ID, login) and
+//    optional ones (caste, alternate address, short name, parents' occupation,
+//    TIN/BIN, own income, additional qualification, publications) do not;
+//  - each parent counts once (present age OR date of decease);
+//  - marriage date counts only for Married / Widow / Divorcee, and the spouse
+//    block (name, Bengali name, date of birth, NID, nationality) only for Married;
+//  - passport type and expiry count only once a passport number is given;
+//  - the education list counts once, as filled when at least one row exists.
+const PROFILE_COMPLETION_CORE = [
+  'full_name', 'name_bengali', 'designation', 'category', 'school_college',
+  'national_id', 'date_of_birth', 'place_of_birth', 'height_feet', 'height_inches',
+  'blood_group', 'identification_marks', 'religion', 'nationality',
+  'mobile', 'emergency_contact', 'personal_email', 'permanent_address', 'present_address',
+  'father_name', 'mother_name', 'marital_status',
 ];
-// Father / Mother: the form asks "Alive (present age)" or "Deceased (date of
-// decease)", so each parent counts once, as filled when either one is given.
 const PARENT_STATUS_FIELDS = [['father_present_age', 'father_date_of_decease'], ['mother_present_age', 'mother_date_of_decease']];
-// [form field name, spouse_details column name]
+const MARRIAGE_DATE_STATUSES = ['Married', 'Widow', 'Divorcee'];
+const PASSPORT_FIELDS = ['passport_number', 'passport_type', 'passport_date_expiry'];
+// [form field name, spouse_details column name] - counted only when Married
 const SPOUSE_FIELD_MAP = [
   ['spouse_name_en', 'name_english'], ['spouse_name_bn', 'name_bengali'], ['spouse_dob', 'date_of_birth'],
   ['spouse_nid', 'national_id'], ['spouse_nationality', 'nationality'],
-  ['spouse_education', 'educational_qualification'], ['spouse_tid_bin', 'tid_bin_no'],
-  ['spouse_occupation', 'occupation'], ['spouse_occ_designation', 'occupation_designation'],
-  ['spouse_occ_address', 'occupation_address'], ['spouse_prev_occupation', 'previous_occupation'],
 ];
+// Columns the completion rule reads from users_profile (plus spouse_details and education_records).
+const PROFILE_COMPLETION_COLUMNS = ['teacher_id', ...PROFILE_COMPLETION_CORE, ...PARENT_STATUS_FIELDS.flat(), 'marriage_divorce_date', ...PASSPORT_FIELDS];
 function _isFilled(v) { return v !== null && v !== undefined && String(v).trim() !== ''; }
 function _computeProfileCompletion(row) {
   if (!row) return 0;
   let total = 0, filled = 0;
-  PROFILE_COMPLETION_SCALAR_FIELDS.forEach(f => { total++; if (_isFilled(row[f])) filled++; });
-  PARENT_STATUS_FIELDS.forEach(([age, died]) => { total++; if (_isFilled(row[age]) || _isFilled(row[died])) filled++; });
-  const sp = (Array.isArray(row.spouse_details) && row.spouse_details[0]) || {};
-  SPOUSE_FIELD_MAP.forEach(([, col]) => { total++; if (_isFilled(sp[col])) filled++; });
+  const count = v => { total++; if (_isFilled(v)) filled++; };
+  PROFILE_COMPLETION_CORE.forEach(f => count(row[f]));
+  PARENT_STATUS_FIELDS.forEach(([age, died]) => count(_isFilled(row[age]) ? row[age] : row[died]));
+  if (MARRIAGE_DATE_STATUSES.includes(row.marital_status)) count(row.marriage_divorce_date);
+  if (row.marital_status === 'Married') {
+    const sp = (Array.isArray(row.spouse_details) && row.spouse_details[0]) || {};
+    SPOUSE_FIELD_MAP.forEach(([, col]) => count(sp[col]));
+  }
+  if (_isFilled(row.passport_number)) PASSPORT_FIELDS.forEach(f => count(row[f]));
+  count(Array.isArray(row.education_records) && row.education_records.length ? 'yes' : '');
   return total ? Math.round((filled / total) * 100) : 0;
 }
 
@@ -2537,8 +2539,7 @@ const handlers = {
     const role = (Array.isArray(rows) && rows[0]) ? rows[0].role : '';
     const roles = String(role || '').split(',').map(r => r.trim());
     if (!roles.some(r => PRIVILEGED_ROLES.includes(r))) return { result: 'error', error: 'Not allowed.' };
-    const cols = ['teacher_id', ...PROFILE_COMPLETION_SCALAR_FIELDS.filter(f => f !== 'teacher_id'), ...PARENT_STATUS_FIELDS.flat()];
-    const res = await supabaseRequest(`users_profile?select=${[...new Set(cols)].join(',')},spouse_details(*)&limit=2000`);
+    const res = await supabaseRequest(`users_profile?select=${PROFILE_COMPLETION_COLUMNS.join(',')},spouse_details(*),education_records(id)&limit=2000`);
     if (!Array.isArray(res)) return { result: 'error', error: 'Could not load profiles.' };
     const out = {};
     res.forEach(r => { if (r.teacher_id) out[r.teacher_id] = _computeProfileCompletion(r); });
