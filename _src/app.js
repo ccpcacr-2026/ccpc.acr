@@ -2657,13 +2657,16 @@ let allStaffCache = [];
     d.dataset.drow = '1';
     d.className = 'grid grid-cols-1 md:grid-cols-6 gap-3 border-b border-slate-50 pb-3 group';
     const lv = String(data.exam_passed || '').trim();
-    const levels = ['SSC', 'HSC', 'BSc / BA / BCom', 'MSc / MA / MCom', 'MPhil', 'PhD'];
+    const levels = ['SSC', 'Dakhil', 'HSC', 'Alim', 'Diploma', 'BSc / BA / BCom', 'Honours', 'B.Ed', 'MSc / MA / MCom', 'Masters (Preli)', 'M.Ed', 'MPhil', 'PhD'];
     const opts = ['<option value="">Select...</option>']
       .concat(levels.map(o => `<option value="${o}"${o === lv ? ' selected' : ''}>${o}</option>`));
     if (lv && !levels.includes(lv)) opts.push(`<option value="${_ea(lv)}" selected>${_ea(lv)}</option>`);
+    // "Other": the person types the exam name; what they type becomes this option's value, so it saves like any other choice.
+    opts.push('<option value="" data-other="1">Other (type the name)…</option>');
     d.innerHTML = `
       <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Examination Passed</label>
-        <select name="edu_exam[]" class="pf-input text-sm">${opts.join('')}</select></div>
+        <select name="edu_exam[]" class="pf-input text-sm">${opts.join('')}</select>
+        <input type="text" class="pf-input text-sm hidden edu-other" placeholder="Type the exam name"></div>
       <div class="space-y-1 md:col-span-2"><label class="text-[10px] font-bold text-slate-400">School/College/University</label>${_inp('edu_school[]', data.school_college)}</div>
       <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Group/Subject</label>${_inp('edu_group[]', data.group_subject)}</div>
       <div class="space-y-1"><label class="text-[10px] font-bold text-slate-400">Division / GPA</label>${_inp('edu_gpa[]', data.division_gpa)}</div>
@@ -2672,6 +2675,14 @@ let allStaffCache = [];
         <div class="flex gap-2 items-center">${_inp('edu_remarks[]', data.remarks)}${_removeBtn()}</div>
       </div>
       ${_hid('edu_from[]', data.from_date)}${_hid('edu_to[]', data.to_date)}`;
+    const sel = d.querySelector('select[name="edu_exam[]"]'), oth = d.querySelector('.edu-other');
+    const otherOpt = sel.querySelector('option[data-other]');
+    sel.addEventListener('change', () => {
+      const isOther = !!(sel.selectedOptions[0] && sel.selectedOptions[0].dataset.other);
+      oth.classList.toggle('hidden', !isOther);
+      if (isOther) oth.focus();
+    });
+    oth.addEventListener('input', () => { otherOpt.value = oth.value.trim(); debounceProgressUpdate(); });
     c.appendChild(d); lucide.createIcons();
   }
 

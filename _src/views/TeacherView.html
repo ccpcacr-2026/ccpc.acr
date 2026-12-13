@@ -74,8 +74,9 @@
           <i data-lucide="lock" class="h-3.5 w-3.5 text-amber-600 shrink-0"></i>
           <span class="text-[9px] font-black text-amber-700 uppercase tracking-widest">Locked · Read only</span>
         </div>
-        <button type="button" onclick="enableProfileEdit()"
-          class="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 text-white font-black text-[9px] rounded-lg hover:bg-black transition-all uppercase tracking-widest shrink-0">
+        <button type="button" onclick="enableProfileEdit()" id="profileEditFab"
+          style="position:fixed;bottom:1rem;right:1rem;z-index:9999;box-shadow:0 8px 24px rgba(37,99,235,.35)"
+          class="flex items-center gap-1.5 px-4 py-2.5 bg-blue-600 text-white font-black text-[10px] rounded-full hover:bg-black transition-all uppercase tracking-widest shrink-0">
           <i data-lucide="pencil" class="h-3 w-3"></i> Edit
         </button>
       </div>
