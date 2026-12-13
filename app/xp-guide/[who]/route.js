@@ -3,6 +3,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { renderGuide } from '../../../lib/xp-guide.mjs';
+import { STAR_COLUMNS } from '../../../lib/xp-core.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,7 @@ async function table(path) {
 async function settings(audience) {
   const [rules, goals, crowns] = await Promise.all([
     table(`xp_rules?audience=eq.${audience}&select=key,label,xp,daily_cap,active&order=sort.asc,key.asc`),
-    table(`badge_goals?audience=eq.${audience}&select=track,goal1,goal2,goal3,name1,name2,name3`),
+    table(`badge_goals?audience=eq.${audience}&select=track,${STAR_COLUMNS}`),
     table(`crowns?audience=eq.${audience}&active=eq.true&select=name,stars_needed&order=stars_needed.asc,id.asc`),
   ]);
   return { rules, goals, crowns };

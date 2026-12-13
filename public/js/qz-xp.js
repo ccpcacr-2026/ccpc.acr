@@ -352,14 +352,14 @@
       </div>`;
   }
 
-  // The six badge measures: three goals and three badge names each.
+  // The six badge measures: five goals and five badge names each.
   function goalsHtml(goals) {
     return goals.map(g => {
       const key = `${esc(g.audience)}/${esc(g.track)}`;
       return `
       <div class="szs-card" data-goal-card="${key}">
         <p class="szs-title">${esc(g.title)} <small>counted in ${esc(g.unit)}</small></p>
-        <div class="szs-stars">${[1, 2, 3].map(n => `
+        <div class="szs-stars">${[1, 2, 3, 4, 5].map(n => `
           <div class="szs-star">
             <span aria-hidden="true">${'★'.repeat(n)}</span>
             <input type="text" maxlength="40" data-goal="${key}" data-gfield="name${n}" value="${esc(g[`name${n}`])}" aria-label="${esc(g.title)}: name of badge ${n}" class="szs-in">
@@ -483,7 +483,7 @@
       if (tab === 'badges') {
         root.innerHTML = head() + `
           <h3>The six standard badges</h3>
-          <p class="szs-help">Each has three stars. Each goal must be bigger than the one before.</p>
+          <p class="szs-help">Each has five stars. Each goal must be bigger than the one before.</p>
           <div data-goals>${goalsHtml(goals.filter(g => g.audience === audience))}</div>
           <p class="text-sm font-bold ${badgeMessage && badgeMessage.good ? 'text-emerald-600' : 'text-rose-600'}" role="status" data-goal-msg>${badgeMessage ? esc(badgeMessage.text) : ''}</p>
           <button type="button" data-save-goals class="szs-btn main save">Save standard badges</button>`;
@@ -533,7 +533,7 @@
       b.textContent = 'Saving…';
       try {
         const data = await api('save_goals', {
-          goals: goals.map(g => ({ audience: g.audience, track: g.track, goals: [g.goal1, g.goal2, g.goal3], names: [g.name1, g.name2, g.name3] })),
+          goals: goals.map(g => ({ audience: g.audience, track: g.track, goals: [g.goal1, g.goal2, g.goal3, g.goal4, g.goal5], names: [g.name1, g.name2, g.name3, g.name4, g.name5] })),
         });
         goals = data.goals;
         if (root.isConnected) render(null, { good: true, text: data.changed ? `Saved. ${data.changed} badge${data.changed === 1 ? '' : 's'} changed.` : 'Nothing to change.' });

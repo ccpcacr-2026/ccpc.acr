@@ -49,7 +49,7 @@
     const summary = b => {
       if (b.kind === 'award') return `Given by hand${b.about ? ` · ${esc(b.about)}` : ''}`;
       const m = measureName(b.measure);
-      return `Counts: ${esc(m ? m.label : b.measure)}<br>★ ${b.goal1} · ★★ ${b.goal2} · ★★★ ${b.goal3}${m && !m.active ? '<br><span class="text-rose-600">Its XP rule is switched off under Points, so nothing is counted.</span>' : ''}`;
+      return `Counts: ${esc(m ? m.label : b.measure)}<br>★ ${b.goal1} · ★★ ${b.goal2} · ★★★ ${b.goal3} · ★★★★ ${b.goal4} · ★★★★★ ${b.goal5}${m && !m.active ? '<br><span class="text-rose-600">Its XP rule is switched off under Points, so nothing is counted.</span>' : ''}`;
     };
 
     function form(b) {
@@ -69,7 +69,7 @@
               <option value="">Choose…</option>${measures.map(m => `<option value="${esc(m.key)}" ${b.measure === m.key ? 'selected' : ''}>${esc(m.label)}${m.active ? '' : ' (switched off)'}</option>`).join('')}</select></label>
             <label class="szs-label">Word after the number<input class="szs-in" data-f="unit" maxlength="20" value="${esc(b.unit)}" placeholder="posts"></label>
             <div class="szs-label"><span>Name and count for each star</span>
-              <div class="szs-stars">${[1, 2, 3].map(n => `
+              <div class="szs-stars">${[1, 2, 3, 4, 5].map(n => `
                 <div class="szs-star"><span aria-hidden="true">${'★'.repeat(n)}</span>
                   <input class="szs-in" data-f="name${n}" maxlength="40" value="${esc(b[`name${n}`])}" aria-label="Name for star ${n}" placeholder="Name">
                   <input class="szs-in szs-num" data-f="goal${n}" type="number" min="1" inputmode="numeric" value="${esc(b[`goal${n}`])}" aria-label="Count needed for star ${n}" placeholder="Count">
@@ -97,7 +97,7 @@
     function draw() {
       const awards = data.awards.filter(w => mine.some(b => b.id === w.badge_id));
       box.innerHTML = `
-        ${heading('Your own badges', 'Automatic badges add three stars each. Badges given by hand add no stars.')}
+        ${heading('Your own badges', 'Automatic badges add five stars each. Badges given by hand add no stars.')}
         ${mine.map(b => (editing && editing.id === b.id ? form(editing) : `
           <div class="szs-card ${b.active ? '' : 'opacity-60'}" data-badge="${b.id}">
             <div class="szs-row">
@@ -150,7 +150,7 @@
     box.addEventListener('click', async e => {
       const t = e.target.closest('button');
       if (!t) return;
-      if (t.hasAttribute('data-new')) { editing = { kind: 'auto', icon: '🏅', title: '', about: '', measure: '', unit: '', name1: '', name2: '', name3: '', goal1: '', goal2: '', goal3: '', active: true }; giving = null; draw(); }
+      if (t.hasAttribute('data-new')) { editing = { kind: 'auto', icon: '🏅', title: '', about: '', measure: '', unit: '', name1: '', name2: '', name3: '', name4: '', name5: '', goal1: '', goal2: '', goal3: '', goal4: '', goal5: '', active: true }; giving = null; draw(); }
       else if (t.dataset.edit) { editing = { ...mine.find(b => b.id === Number(t.dataset.edit)) }; giving = null; draw(); }
       else if (t.dataset.openGive) { giving = Number(t.dataset.openGive); person = null; editing = null; draw(); }
       else if (t.hasAttribute('data-cancel')) { editing = null; giving = null; draw(); }
@@ -161,7 +161,7 @@
       } else if (t.hasAttribute('data-save-badge')) {
         read();
         send(t, async () => {
-          await api('save_badge', { badge: { ...editing, audience, goals: [editing.goal1, editing.goal2, editing.goal3], names: [editing.name1, editing.name2, editing.name3] } });
+          await api('save_badge', { badge: { ...editing, audience, goals: [editing.goal1, editing.goal2, editing.goal3, editing.goal4, editing.goal5], names: [editing.name1, editing.name2, editing.name3, editing.name4, editing.name5] } });
           await reload();
         });
       } else if (t.hasAttribute('data-give')) {
@@ -183,7 +183,7 @@
 
   function crowns(box, ctx) {
     const { audience, data, api, reload } = ctx;
-    const stars = 3 * (6 + data.badges.filter(b => b.audience === audience && b.kind === 'auto' && b.active).length);
+    const stars = 5 * (6 + data.badges.filter(b => b.audience === audience && b.kind === 'auto' && b.active).length);
     const rows = data.crowns.filter(c => c.audience === audience).map(c => ({ ...c }));
     let added = null;
     const row = c => `
@@ -204,7 +204,7 @@
       </div>`;
     function draw() {
       box.innerHTML = `
-        ${heading('Crowns', `A person wears the biggest crown their stars reach. ${stars} stars can be won now (three for each badge).`)}
+        ${heading('Crowns', `A person wears the biggest crown their stars reach. ${stars} stars can be won now (five for each badge).`)}
         ${rows.map(row).join('')}
         ${added ? row(added) : btn('＋ New crown', 'data-new', 'add')}`;
     }

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { levelFor } from '../../../lib/xp-core.mjs';
+import { levelFor, starSet, STAR_COUNT, STAR_COLUMNS } from '../../../lib/xp-core.mjs';
 import { SETUP_ACTIONS, runSetup, Refused } from '../../../lib/study-setup.mjs';
 
 // Teacher XP. The database works the points out from the teacher's own records
@@ -39,23 +39,23 @@ const ok = data => NextResponse.json({ result: 'success', ...data });
 const ACTIONS = new Set(['ping', 'total', 'status', 'get_xp', 'leaderboard', 'winners', 'get_rules', 'save_rules', 'get_goals', 'save_goals', 'history', 'student_groups', 'student_board', ...SETUP_ACTIONS]);
 const allRules = () => sb('xp_rules?select=key,audience,label,xp,daily_cap,active&order=audience.desc,sort.asc,key.asc', { schema: 'student' });
 
-const goalRows = audience => sb(`badge_goals?${audience ? `audience=eq.${audience}&` : ''}select=audience,track,title,unit,goal1,goal2,goal3,name1,name2,name3&order=audience.desc,sort.asc`, { schema: 'student' });
+const goalRows = audience => sb(`badge_goals?${audience ? `audience=eq.${audience}&` : ''}select=audience,track,title,unit,${STAR_COLUMNS}&order=audience.desc,sort.asc`, { schema: 'student' });
 
 // One measure as the badge screens use it.
 const track = (g, stats) => ({
-  key: g.track, title: g.title, unit: g.unit, value: Math.floor(Number(stats[g.track]) || 0),
-  goals: [g.goal1, g.goal2, g.goal3].map(Number), names: [g.name1, g.name2, g.name3],
+  key: g.track, title: g.title, unit: g.unit, value: Math.floor(Number(stats[g.track]) || 0), ...starSet(g),
 });
 
-// What an admin may save for one badge measure: three rising goals and three names.
+// What an admin may save for one badge measure: five rising goals and five names.
 function goalChange(input, current) {
   const goals = (input.goals || []).map(Number);
   const names = (input.names || []).map(n => String(n ?? '').trim().replace(/\s+/g, ' ').slice(0, 40));
-  if (goals.length !== 3 || !goals.every(g => Number.isInteger(g) && g >= 1 && g <= 10000000) || !(goals[0] < goals[1] && goals[1] < goals[2])) {
-    return { error: `"${current.title}": give three whole numbers, each bigger than the one before.` };
+  if (goals.length !== STAR_COUNT || !goals.every(g => Number.isInteger(g) && g >= 1 && g <= 10000000) || !goals.every((g, i) => i === 0 || g > goals[i - 1])) {
+    return { error: `"${current.title}": give ${STAR_COUNT} whole numbers, each bigger than the one before.` };
   }
-  if (names.length !== 3 || names.some(n => !n)) return { error: `"${current.title}": every star needs a name.` };
-  const next = { goal1: goals[0], goal2: goals[1], goal3: goals[2], name1: names[0], name2: names[1], name3: names[2] };
+  if (names.length !== STAR_COUNT || names.some(n => !n)) return { error: `"${current.title}": every star needs a name.` };
+  const next = {};
+  goals.forEach((g, i) => { next[`goal${i + 1}`] = g; next[`name${i + 1}`] = names[i]; });
   return { next: Object.keys(next).every(k => String(next[k]) === String(current[k])) ? null : next };
 }
 
