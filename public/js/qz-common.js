@@ -296,7 +296,7 @@ button.qz-chip{min-height:30px}
     document.getElementById(id)?.remove();
     const el = document.createElement('div');
     el.id = id;
-    el.className = 'fixed inset-0 z-[150] flex items-end md:items-center justify-center bg-slate-900/60 md:p-4';
+    el.className = 'fixed inset-0 z-[150] flex items-end md:items-center justify-center bg-slate-900/60 md:p-4 qz-page';
     const width = { sm: 'md:max-w-md', md: 'md:max-w-xl', lg: 'md:max-w-3xl', xl: 'md:max-w-5xl' }[size || 'md'];
     el.innerHTML = `
       <div class="modal-box bg-white w-full ${width} max-h-[92vh] rounded-t-3xl md:rounded-3xl shadow-2xl flex flex-col overflow-hidden" role="dialog" aria-modal="true" aria-label="${esc(title)}">

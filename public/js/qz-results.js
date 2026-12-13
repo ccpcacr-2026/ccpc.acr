@@ -44,7 +44,7 @@
   async function open(host, id, onBack) {
     stopLive();
     const root = document.createElement('div');
-    root.className = 'max-w-6xl mx-auto pt-3 pb-6';
+    root.className = 'max-w-6xl mx-auto pt-3 pb-6 qz-page';
     host.innerHTML = '';
     host.appendChild(root);
     const r = (R = { host, root, id, onBack, data: null, tab: 'students', filter: { state: '', section: '', search: '' }, timer: null, liveUntil: 0, skew: 0, news: '' });

@@ -101,7 +101,7 @@
     E.active = E.questions[0].key;
 
     const root = document.createElement('div');
-    root.className = 'max-w-6xl mx-auto pt-3 pb-6';
+    root.className = 'max-w-6xl mx-auto pt-3 pb-6 qz-page';
     host.innerHTML = '';
     host.appendChild(root);
     const $ = sel => root.querySelector(sel);

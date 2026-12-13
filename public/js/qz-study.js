@@ -655,6 +655,7 @@
       QZ.injectStyle();
       if (host !== container) {
         host = container;
+        container.classList.add('qz-page');
         container.addEventListener('click', e => { if (e.target.closest('.qz-root[data-study]')) onClick(e); });
         container.addEventListener('change', e => { if (e.target.closest('.qz-root[data-study]')) onChange(e); });
         container.addEventListener('input', e => {

@@ -55,6 +55,7 @@
   async function mount(el) {
     QZ.injectStyle();
     host = el;
+    host.classList.add('qz-page');
     host.innerHTML = '<div class="py-16 text-center text-indigo-500"><span class="qz-spin"></span></div>';
     try { if (!rates) rates = await api('get_xp_rates').catch(() => null); await loadList(); } catch (err) { host.innerHTML = `<p class="py-16 text-center text-sm font-bold text-red-600">${esc(err.message)}</p>`; }
   }
@@ -158,6 +159,7 @@
       <div class="max-w-5xl mx-auto qz-font">
         <button type="button" data-back class="text-xs font-black text-indigo-700 mb-2">‹ All rounds</button>
         <div class="qz-hero p-5 mb-4" style="--t1:#312e81;--t2:#7c3aed">
+          ${window.SZFont ? SZFont.button('absolute right-3 top-3 z-10') : ''}
           <div class="flex flex-wrap items-start justify-between gap-2"><div><h2 class="font-black text-xl break-words">⚔️ ${esc(r.title)}</h2><p class="text-xs font-bold opacity-90 mt-1">${esc(audienceText(r.audience))} · ${r.per_duel} questions · ${r.question_sec}s each · ${r.pick_mode === 'student' ? 'student picks the topic' : 'system picks the questions'}</p></div>${chip(STATE, r.state)}</div>
           <p class="text-xs font-bold opacity-90 mt-2">Opens ${when(r.opens_at)} · closes ${when(r.closes_at)} · ${r.pair_hours} h per pair · up to ${r.max_sent} challenges each · pool of ${r.pool}${r.live ? ' · live play on' : ''}</p>
           ${champions && champions.length ? `<p class="font-black mt-3">👑 ${closed ? 'Ultimate winner' : 'Leading now'}: ${esc(champions.map(c => `${c.name} (${c.xp} XP)`).join(', '))}</p>` : ''}

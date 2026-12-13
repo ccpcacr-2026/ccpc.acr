@@ -52,6 +52,7 @@
   async function mount(el) {
     QZ.injectStyle();
     host = el;
+    host.classList.add('qz-page');
     host.innerHTML = '<div class="py-16 text-center text-indigo-500"><span class="qz-spin"></span></div>';
     try {
       shop = await api('get_shop');

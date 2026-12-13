@@ -47,11 +47,12 @@
 
   function showList() {
     S.root = document.createElement('div');
-    S.root.className = 'max-w-6xl mx-auto pt-3 pb-6';
+    S.root.className = 'max-w-6xl mx-auto pt-3 pb-6 qz-page';
     S.host.innerHTML = '';
     S.host.appendChild(S.root);
     S.root.innerHTML = `
       <div class="qz-hero qz-font p-5 md:p-7 mb-4" style="--t1:#4F46E5;--t2:#C026D3;--t3:#EA580C">
+        ${window.SZFont ? SZFont.button('absolute right-3 top-3 z-10') : ''}
         <span class="qz-shape" style="right:6%;top:-22px" aria-hidden="true">★</span>
         <span class="qz-shape" style="right:22%;bottom:-34px" aria-hidden="true">▲</span>
         <span class="qz-shape" style="right:40%;top:-30px" aria-hidden="true">●</span>
@@ -759,7 +760,7 @@
 
   function render() {
     const root = document.createElement('div');
-    root.className = 'max-w-4xl mx-auto pt-3 pb-6';
+    root.className = 'max-w-4xl mx-auto pt-3 pb-6 qz-page';
     S.host.innerHTML = '';
     S.host.appendChild(root);
     S.root = null;
