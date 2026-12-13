@@ -13,6 +13,8 @@
     tags: [], canSeeAll: false, canReview: false, page: 0, total: 0, allIds: [], rows: [],
     selected: new Set(), cache: new Map(), token: 0, tagToken: 0,
     sets: null, // my saved sets
+    view: (() => { try { return localStorage.getItem('qzBankView') || 'both'; } catch (_) { return 'both'; } })(), // how pairs show: both | en | bn
+    flip: new Map(), // a card's own choice, over the page's
   };
   const alive = () => !!(S.root && S.root.isConnected);
   const isAdmin = () => QZ.roles().includes('Admin');
@@ -31,8 +33,11 @@
   QZ.questionBody = function (q, opts) {
     const o = opts || {};
     const labels = QZ.LABELS[o.labels || (QZ.hasBangla(q.text) ? 'কখগঘ' : 'ABCD')] || QZ.LABELS.ABCD;
+    // o.alt = the same question in the other language, shown in brackets after each wording.
+    const alt = o.alt || null;
+    const bracket = t => (t ? ` <span class="font-semibold text-slate-500">(${esc(t)})</span>` : '');
     return `
-      ${q.text ? `<p class="qz-font text-[15px] font-bold text-slate-800 whitespace-pre-wrap break-words">${esc(q.text)}</p>` : ''}
+      ${q.text ? `<p class="qz-font text-[15px] font-bold text-slate-800 whitespace-pre-wrap break-words">${esc(q.text)}${alt ? bracket(alt.text) : ''}</p>` : ''}
       ${q.media ? `<div class="mt-2 max-w-sm">${QZ.mediaHtml(q.media)}</div>` : ''}
       ${q.image ? `<img src="${esc(q.image)}" loading="lazy" alt="Question picture" class="mt-2 max-h-40 max-w-full rounded-xl border border-slate-200">` : ''}
       <ul class="grid sm:grid-cols-2 gap-1.5 mt-2">
@@ -40,12 +45,12 @@
           const right = (q.correct || []).includes(x.id);
           return `<li class="flex items-center gap-2 rounded-xl px-2 py-1.5 ${right ? 'bg-emerald-50 ring-1 ring-emerald-300' : 'bg-slate-50'}">
             <span class="qz-opt-letter qz-font" style="background:${QZ.COLORS[i]}">${labels[i]}</span>
-            <span class="qz-font text-[13px] font-semibold text-slate-700 min-w-0 break-words">${esc(x.text)}${x.image ? `<img src="${esc(x.image)}" loading="lazy" alt="Option picture" class="max-h-16 rounded-lg mt-1">` : ''}</span>
+            <span class="qz-font text-[13px] font-semibold text-slate-700 min-w-0 break-words">${esc(x.text)}${alt && alt.options && alt.options[i] ? bracket(alt.options[i].text) : ''}${x.image ? `<img src="${esc(x.image)}" loading="lazy" alt="Option picture" class="max-h-16 rounded-lg mt-1">` : ''}</span>
             ${right ? '<span class="ml-auto text-emerald-600 font-black" title="Correct answer" aria-label="Correct answer">✓</span>' : ''}
           </li>`;
         }).join('')}
       </ul>
-      ${q.explanation && !o.noExplain ? `<p class="mt-2 text-xs text-slate-500 whitespace-pre-wrap"><b>Why:</b> ${esc(q.explanation)}</p>` : ''}`;
+      ${q.explanation && !o.noExplain ? `<p class="mt-2 text-xs text-slate-500 whitespace-pre-wrap"><b>Why:</b> ${esc(q.explanation)}${alt && alt.explanation ? ` (${esc(alt.explanation)})` : ''}</p>` : ''}`;
   };
 
   const sameTags = (row, want) => QZ.TAG_LEVELS.every(k => !want[k] || QZ.norm(row[k]) === QZ.norm(want[k]));
@@ -182,7 +187,7 @@
     else list.classList.add('opacity-50');
     try {
       const res = await QZ.api('list_bank_questions', {
-        scope: S.scope, filters: S.filters, search: S.search, type: S.type, has_picture: S.picture,
+        scope: S.scope, filters: S.filters, search: S.search, type: S.type, has_picture: S.picture, pair_view: true,
         include_archived: S.archived, page: S.page, page_size: PAGE_SIZE,
       });
       if (token !== S.token || !alive()) return;
@@ -198,6 +203,28 @@
       list.classList.remove('opacity-50');
       list.innerHTML = `<div class="rounded-2xl bg-red-50 border border-red-200 p-4 text-sm font-bold text-red-700">${esc(err.message)} <button type="button" data-act="retry" class="underline ml-1">Try again</button></div>`;
     }
+  }
+
+  // A pair shows as one card: both languages side by side, or one at a time.
+  const langOf = q => (QZ.versionOf(q.version) === 'Bangla Version' ? 'bn' : QZ.versionOf(q.version) === 'English Version' ? 'en' : '');
+  function pairBody(q) {
+    const mode = S.flip.get(q.id) || S.view;
+    const en = langOf(q) === 'bn' ? q.twin : q, bn = langOf(q) === 'bn' ? q : q.twin;
+    const col = (x, tag, tone) => `
+      <div class="min-w-0 rounded-2xl ${tone} p-2.5 md:p-3">
+        <p class="text-[10px] font-black uppercase tracking-widest opacity-70 mb-1">${tag} · ${esc(x.chapter)} › ${esc(x.topic)}</p>
+        ${QZ.questionBody(x)}
+      </div>`;
+    const mixed = (first, second) => `<div class="min-w-0 rounded-2xl bg-slate-50 p-2.5 md:p-3">
+        <p class="text-[10px] font-black uppercase tracking-widest opacity-70 mb-1">${first === en ? 'English with Bangla in brackets' : 'Bangla with English in brackets'} · ${esc(first.chapter)} › ${esc(first.topic)}</p>
+        ${QZ.questionBody(first, { alt: second })}
+      </div>`;
+    const seg = (v, label) => `<button type="button" data-act="flip" data-id="${q.id}" data-v="${v}" aria-pressed="${mode === v}" class="qz-chip ${mode === v ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}" style="min-height:30px">${label}</button>`;
+    return `
+      <div class="flex flex-wrap items-center gap-1.5 mb-2" role="group" aria-label="Language">${seg('en', 'English')}${seg('bn', 'বাংলা')}${seg('both', 'Side by side')}${seg('en_bn', 'English (বাংলা)')}${seg('bn_en', 'বাংলা (English)')}</div>
+      ${mode === 'both' ? `<div class="grid md:grid-cols-2 gap-2">${col(en, 'English', 'bg-sky-50/60')}${col(bn, 'Bangla', 'bg-amber-50/60')}</div>`
+        : mode === 'en_bn' ? mixed(en, bn) : mode === 'bn_en' ? mixed(bn, en)
+        : mode === 'bn' ? col(bn, 'Bangla', 'bg-amber-50/60') : col(en, 'English', 'bg-sky-50/60')}`;
   }
 
   function cardHtml(q) {
@@ -218,7 +245,7 @@
               ${q.mine && q.locked && q.is_shared ? `<span class="qz-chip bg-orange-50 text-orange-700" title="Shared questions are hidden from other teachers while they are in a running exam">🔒 Hidden from others ${q.locked_until ? `until ${esc(QZ.fmtDateTime(q.locked_until))}` : 'while its quiz is open'}</span>` : ''}
               ${q.archived ? '<span class="qz-chip bg-red-50 text-red-600">Archived</span>' : ''}
             </div>
-            ${QZ.questionBody(q)}
+            ${q.twin ? pairBody(q) : QZ.questionBody(q)}
           </div>
         </div>
         <div class="flex flex-wrap justify-end gap-1.5 mt-3">
@@ -261,7 +288,8 @@
     head.innerHTML = `
       <label class="flex items-center gap-2 text-xs font-black text-slate-600 cursor-pointer"><input type="checkbox" data-select-page ${onPage ? 'checked' : ''} class="qz-check w-4 h-4 rounded accent-indigo-600"> Select page</label>
       <div class="flex items-center gap-3 text-xs font-bold text-slate-500">
-        <span class="qz-num">${S.total} question${S.total > 1 ? 's' : ''}</span>
+        <span class="qz-num">${S.total} question${S.total > 1 ? 's' : ''}${S.rows.some(r => r.twin) ? ' (a Bangla / English pair counts once)' : ''}</span>
+        ${S.rows.some(r => r.twin) ? `<label class="flex items-center gap-1.5">Show <select class="qz-input !w-auto !py-1 text-xs" data-view aria-label="Language of paired questions"><option value="both" ${S.view === 'both' ? 'selected' : ''}>Side by side</option><option value="en" ${S.view === 'en' ? 'selected' : ''}>English</option><option value="bn" ${S.view === 'bn' ? 'selected' : ''}>বাংলা</option><option value="en_bn" ${S.view === 'en_bn' ? 'selected' : ''}>English (বাংলা in brackets)</option><option value="bn_en" ${S.view === 'bn_en' ? 'selected' : ''}>বাংলা (English in brackets)</option></select></label>` : ''}
         ${S.total > S.rows.length ? `<button type="button" data-act="select-all" class="font-black text-indigo-600">Select all ${Math.min(S.total, 1000)}</button>` : ''}
         <button type="button" data-act="template" class="font-black text-slate-500 hover:text-slate-800">Excel template</button>
       </div>`;
@@ -533,14 +561,23 @@
     onSaveSet: saveSet({}),
   });
 
-  const editQuestion = row => openEditor({
-    title: 'Edit question',
-    questions: [row],
-    single: true,
-    correcting: row.mine === false,
-    saveLabel: 'Save changes',
-    onSave: async list => { await QZ.api('save_bank_questions', { questions: list }); QZ.toast('Question saved.'); },
-  });
+  // A pair opens as two cards, English first, so each can be changed next to the other.
+  const editQuestion = row => {
+    const pair = row.twin ? (langOf(row) === 'bn' ? [row.twin, row] : [row, row.twin]) : [row];
+    return openEditor({
+      title: pair.length > 1 ? 'Edit Bangla + English pair' : 'Edit question',
+      questions: pair,
+      single: true,
+      pair: pair.length > 1,
+      correcting: row.mine === false,
+      saveLabel: 'Save changes',
+      onSave: async list => {
+        const res = await QZ.api('save_bank_questions', { questions: list });
+        const broke = res.twin && res.twin.unlinked && res.twin.unlinked.length;
+        QZ.toast(broke ? 'Saved. The two no longer line up (answer or options differ), so they are no longer paired. Link them again from BV / EV twins.' : pair.length > 1 ? 'Both questions saved.' : 'Question saved.', broke ? 'info' : 'success');
+      },
+    });
+  };
 
   const duplicateQuestion = row => {
     const copy = { ...QZ.clone(row), is_shared: false };
@@ -793,7 +830,8 @@
       }
       case 'reset': return resetFilters();
       case 'page': S.page += Number(button.dataset.v); S.root.scrollIntoView(); return loadList();
-      case 'preview': return QZ.showPhone(row, { theme: 'galaxy', total: 1, showKey: true, labels: QZ.hasBangla(row.text) ? 'কখগঘ' : 'ABCD' });
+      case 'preview': return QZ.showPhone(row.twin && (S.flip.get(id) || S.view) === (langOf(row.twin)) ? row.twin : row, { theme: 'galaxy', total: 1, showKey: true, labels: QZ.hasBangla(row.text) ? 'কখগঘ' : 'ABCD' });
+      case 'flip': S.flip.set(id, button.dataset.v); return renderList();
       case 'edit': return editQuestion(row);
       case 'duplicate': return duplicateQuestion(row);
       case 'share': return setShared([id], !row.is_shared);
@@ -868,6 +906,10 @@
       if (t.dataset.select) {
         if (t.checked) S.selected.add(Number(t.dataset.select)); else S.selected.delete(Number(t.dataset.select));
         syncSelection();
+      } else if (t.hasAttribute('data-view')) {
+        S.view = t.value; S.flip.clear();
+        try { localStorage.setItem('qzBankView', S.view); } catch (_) { /* private mode */ }
+        renderList();
       } else if (t.hasAttribute('data-select-page')) {
         S.rows.forEach(q => { if (t.checked) S.selected.add(q.id); else S.selected.delete(q.id); });
         syncSelection();

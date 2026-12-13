@@ -164,6 +164,55 @@ function altFor(base, twin) {
   return Q.buildAlt(base, twin);
 }
 
+// The questions plus their twins (a pair is archived, shared and so on as one).
+async function withTwinIds(ids) {
+  const { of } = await twinMaps();
+  return [...new Set(ids.flatMap(id => [id, of.get(id)]).filter(Boolean))];
+}
+
+// After questions are saved: link the ones an import marked as a pair, and drop
+// the link of any pair an edit made unequal (answer moved, option added…).
+async function settleTwins(saved, list, user) {
+  const out = { linked: 0, unlinked: [], skipped: [] };
+  const rows = saved.filter(Boolean);
+  const twins = await twinMaps();
+  // pairs named by an import (same "pair" text on one Bangla and one English row)
+  const groups = new Map();
+  saved.forEach((row, i) => {
+    const key = row && String(list[i]?.pair ?? '').trim().slice(0, 100);
+    if (!key) return;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  });
+  const toLink = [];
+  groups.forEach((rs, key) => {
+    const en = rs.find(r => Q.versionOf(r.version) === 'English Version'), bn = rs.find(r => Q.versionOf(r.version) === 'Bangla Version');
+    const why = rs.length !== 2 || !en || !bn ? `Pair "${key}" needs one English and one Bangla row.` : Q.twinProblem(en, bn);
+    if (why) { out.skipped.push({ pair: key, why }); return; }
+    if (twins.of.has(en.id) || twins.of.has(bn.id)) { out.skipped.push({ pair: key, why: 'One of them already has a twin.' }); return; }
+    toLink.push({ en_id: en.id, bn_id: bn.id, linked_by: user.id });
+  });
+  if (toLink.length) { await sb('public', 'qbank_twins', { method: 'POST', body: toLink }); out.linked = toLink.length; }
+  // an edited question whose twin no longer lines up
+  const byId = new Map(rows.map(r => [r.id, r]));
+  const other = rows.map(r => twins.of.get(r.id)).filter(id => id && !byId.has(id));
+  const more = other.length ? await sb('teacher_staff', `qbank_questions?id=in.(${[...new Set(other)].join(',')})&select=*`) : [];
+  more.forEach(r => byId.set(r.id, r));
+  const broken = [];
+  twins.rows.forEach(t => {
+    const a = byId.get(t.en_id), b = byId.get(t.bn_id);
+    if ((a && rows.some(r => r.id === a.id)) || (b && rows.some(r => r.id === b.id))) {
+      if (a && b && Q.twinProblem(a, b)) broken.push(t);
+    }
+  });
+  if (broken.length) {
+    const ids = broken.flatMap(t => [t.en_id, t.bn_id]).join(',');
+    await sb('public', `qbank_twins?or=(en_id.in.(${ids}),bn_id.in.(${ids}))`, { method: 'DELETE' });
+    out.unlinked = broken.flatMap(t => [t.en_id, t.bn_id]);
+  }
+  return out;
+}
+
 // Only an `alt` whose options line up with the question's own is kept.
 function cleanAlt(raw, q) {
   if (!raw || typeof raw !== 'object') return null;
@@ -645,10 +694,23 @@ const actions = {
     const matching = (payload.has_picture ? light.filter(r => r.image || (r.options || []).some(o => o.image)) : light).map(r => r.id);
     // The quiz picker shows a question and its translation once (the older one).
     const here = new Set(matching);
-    const ids = !payload.one_per_pair ? matching : matching.filter(id => !(twins.of.has(id) && here.has(twins.of.get(id)) && twins.of.get(id) < id));
+    const onePer = payload.one_per_pair || payload.pair_view;
+    const ids = !onePer ? matching : matching.filter(id => !(twins.of.has(id) && here.has(twins.of.get(id)) && twins.of.get(id) < id));
     const pageIds = ids.slice(page * size, (page + 1) * size);
     const rows = pageIds.length ? await sb('teacher_staff', `qbank_questions?id=in.(${pageIds.join(',')})&select=*`) : [];
     const byId = new Map(rows.map(r => [r.id, r]));
+    // The bank list shows each pair as one card, with the twin's own wording along.
+    const twinRows = new Map();
+    if (payload.pair_view) {
+      const want = [...new Set(pageIds.map(id => twins.of.get(id)).filter(id => id && !byId.has(id)))];
+      (want.length ? await sb('teacher_staff', `qbank_questions?id=in.(${want.join(',')})&select=*`) : []).forEach(r => twinRows.set(r.id, r));
+    }
+    const twinOf = r => {
+      const t = byId.get(twins.of.get(r.id)) || twinRows.get(twins.of.get(r.id));
+      if (!payload.pair_view || !t) return undefined;
+      const v = Q.bankVisibility(t, user.id, locks);
+      return v === 'own' || v === 'shared' || user.bankAll || reviewsClass(user, t.class_name) ? { ...t, ...bankRights(t, user) } : undefined;
+    };
     return {
       total: ids.length,
       all_ids: ids,
@@ -657,6 +719,7 @@ const actions = {
       questions: pageIds.map(id => byId.get(id)).filter(Boolean).map(r => ({
         ...r,
         ...bankRights(r, user),
+        twin: twinOf(r),
         twin_id: twins.of.get(r.id) || null,
         locked: locks.has(r.id),
         locked_until: locks.has(r.id) && locks.get(r.id) !== null ? new Date(locks.get(r.id)).toISOString() : null,
@@ -751,11 +814,12 @@ const actions = {
       const rows = await sb('teacher_staff', 'qbank_questions', { method: 'POST', body: inserts });
       rows.forEach((row, k) => { saved[insertAt[k]] = row; });
     }
-    return { questions: saved };
+    const twin = await settleTwins(saved, list, user);
+    return { questions: saved, twin };
   },
 
   async set_bank_sharing(payload, user) {
-    const ids = cleanIds(payload.ids);
+    const ids = await withTwinIds(cleanIds(payload.ids));
     if (!ids.length) throw new HttpError('Select some questions first.');
     const rows = await sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&created_by=eq.${enc(user.id)}`, {
       method: 'PATCH', body: { is_shared: !!payload.shared, updated_at: nowIso() },
@@ -781,7 +845,7 @@ const actions = {
   },
 
   async copy_to_my_bank(payload, user) {
-    const ids = cleanIds(payload.ids);
+    const ids = await withTwinIds(cleanIds(payload.ids));
     const [rows, locks] = await Promise.all([
       ids.length ? sb('teacher_staff', `qbank_questions?id=in.(${ids.join(',')})&select=*`) : [],
       currentLocks(),
@@ -790,7 +854,13 @@ const actions = {
       ...pick(r, BANK_FIELDS), is_shared: false, created_by: user.id, created_by_name: user.name, forked_from_id: r.id,
     }));
     if (!copies.length) throw new HttpError('None of the selected questions can be copied.');
-    await sb('teacher_staff', 'qbank_questions', { method: 'POST', body: copies });
+    const made = await sb('teacher_staff', 'qbank_questions', { method: 'POST', body: copies });
+    // a copied pair stays a pair
+    const twins = await twinMaps();
+    const copyOf = new Map(made.map(m => [m.forked_from_id, m]));
+    const again = [];
+    twins.rows.forEach(t => { const en = copyOf.get(t.en_id), bn = copyOf.get(t.bn_id); if (en && bn) again.push({ en_id: en.id, bn_id: bn.id, linked_by: user.id }); });
+    if (again.length) await sb('public', 'qbank_twins', { method: 'POST', body: again });
     return { copied: copies.length, skipped: ids.length - copies.length };
   },
 
@@ -857,7 +927,7 @@ const actions = {
   },
 
   async archive_bank_questions(payload, user) {
-    const ids = cleanIds(payload.ids);
+    const ids = await withTwinIds(cleanIds(payload.ids));
     if (!ids.length) throw new HttpError('Select some questions first.');
     let allowed = ids;
     if (!user.isAdmin) {

@@ -219,6 +219,7 @@
         <section class="bg-white rounded-3xl border-2 ${E.active === q.key ? 'border-indigo-300 shadow-md' : 'border-slate-200'} p-3 md:p-4 mb-3" data-card="${q.key}">
           <header class="flex flex-wrap items-center gap-2 mb-3">
             <span class="qz-font shrink-0 w-9 h-9 rounded-2xl text-white font-extrabold inline-flex items-center justify-center cursor-grab" style="background:${color}" draggable="${!cfg.single}" data-drag="${q.key}" title="Drag to reorder">${i + 1}</span>
+            ${cfg.pair ? `<span class="qz-chip ${QZ.versionOf(q.version) === 'Bangla Version' ? 'bg-amber-100 text-amber-900' : 'bg-sky-100 text-sky-900'}">${QZ.versionOf(q.version) === 'Bangla Version' ? 'বাংলা · Bangla' : 'English'}</span>` : ''}
             <div class="flex flex-wrap gap-1">${chip('single', 'Single answer')}${chip('multi', 'Multiple answers')}${chip('tf', 'True / False')}</div>
             <div class="ml-auto flex">
               ${tool('preview', 'smartphone', 'Preview as student')}
@@ -303,20 +304,21 @@
       box.innerHTML = `
         <div class="rounded-3xl p-4 mb-3 border border-indigo-100" style="background:linear-gradient(135deg,#eef2ff,#fdf4ff)">
           ${withSets ? `<label class="block mb-3"><span class="qz-label">Set name — to keep these together for later</span><input type="text" class="qz-input qz-font" data-set-name maxlength="200" value="${esc(E.name)}" placeholder="e.g. Vectors revision"></label>` : ''}
-          <p class="qz-font font-extrabold text-indigo-950 mb-2">${cfg.single ? 'Where does this question belong?' : 'What are these questions about?'}</p>
+          <p class="qz-font font-extrabold text-indigo-950 mb-2">${cfg.pair ? 'One question in two languages' : cfg.single ? 'Where does this question belong?' : 'What are these questions about?'}</p>
+          ${cfg.pair ? '<p class="text-xs font-semibold text-slate-600 mb-3">The English and Bangla cards are one question. Keep the same number of options and the right answer in the same place in both, or they stop being a pair. Each card keeps its own chapter and topic.</p>' : ''}
           <div class="grid grid-cols-2 gap-3">
             ${field('class_name', E.header.sameClass ? 'Class' : 'Class for new cards', mixed.class_name ? same('sameClass', 'Same class for all') : '')}
             ${field('subject', E.header.sameSubject ? 'Subject' : 'Subject for new cards', mixed.subject ? same('sameSubject', 'Same subject for all') : '')}
-            ${field('chapter', E.header.sameChapter ? 'Chapter' : 'Chapter for new cards', cfg.single ? '' : `<div class="mt-1.5">${QZ.switchHtml('data-head-switch="sameChapter"', E.header.sameChapter, 'Same chapter for all')}</div>`)}
-            ${field('topic', E.header.sameTopic ? 'Topic' : 'Topic for new cards', cfg.single ? '' : `<div class="mt-1.5">${QZ.switchHtml('data-head-switch="sameTopic"', E.header.sameTopic, 'Same topic for all')}</div>`)}
-            <label class="block col-span-2"><span class="qz-label">Version</span>${QZ.versionSelect('data-head-version', E.header.version, 'Not set')}</label>
+            ${cfg.pair ? '' : field('chapter', E.header.sameChapter ? 'Chapter' : 'Chapter for new cards', cfg.single ? '' : `<div class="mt-1.5">${QZ.switchHtml('data-head-switch="sameChapter"', E.header.sameChapter, 'Same chapter for all')}</div>`)}
+            ${cfg.pair ? '' : field('topic', E.header.sameTopic ? 'Topic' : 'Topic for new cards', cfg.single ? '' : `<div class="mt-1.5">${QZ.switchHtml('data-head-switch="sameTopic"', E.header.sameTopic, 'Same topic for all')}</div>`)}
+            ${cfg.pair ? '<span data-head-version-off hidden></span>' : `<label class="block col-span-2"><span class="qz-label">Version</span>${QZ.versionSelect('data-head-version', E.header.version, 'Not set')}</label>`}
           </div>
           <div class="mt-3 pt-3 border-t border-indigo-100 flex flex-wrap items-center gap-2">
             ${QZ.switchHtml('data-head-switch="shared"', E.header.shared, 'Make available to other teachers')}
             <span class="text-[11px] font-semibold text-slate-500">They can reuse them only when no exam using them is running.</span>
           </div>
         </div>`;
-      box.querySelector('[data-head-version]').addEventListener('change', e => {
+      if (!cfg.pair) box.querySelector('[data-head-version]').addEventListener('change', e => {
         const before = E.header.version;
         E.header.version = e.target.value;
         E.questions.forEach(q => { if (!q.version || q.version === before) q.version = e.target.value; });
