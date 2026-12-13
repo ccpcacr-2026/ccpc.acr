@@ -110,7 +110,7 @@
         </div>
       </div>
 
-      <form id="teacherForm" class="space-y-3 form-locked" oninput="debounceProgressUpdate()">
+      <form id="teacherForm" novalidate class="space-y-3 form-locked" oninput="debounceProgressUpdate()">
 
         <!-- ══════════ TAB 1: PERSONAL ══════════ -->
         <div id="psec-personal" class="psec space-y-3">
@@ -179,11 +179,11 @@
               <input type="hidden" name="birth_certificate_no">
               <div class="pf-wrap">
                 <label class="pf-lbl">Height (Feet)</label>
-                <input type="number" step="1" name="height_feet" class="pf-input" placeholder="5">
+                <input type="number" step="any" name="height_feet" class="pf-input" placeholder="5">
               </div>
               <div class="pf-wrap">
                 <label class="pf-lbl">Height (Inches)</label>
-                <input type="number" step="0.1" name="height_inches" class="pf-input" placeholder="7">
+                <input type="number" step="any" name="height_inches" class="pf-input" placeholder="7">
               </div>
               <input type="hidden" name="weight_kg">
               <div class="pf-wrap">

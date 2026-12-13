@@ -2301,6 +2301,18 @@ let allStaffCache = [];
     // Form submission
     form.onsubmit = (e) => {
       e.preventDefault();
+      // The browser's own check refuses silently when the bad field sits on a hidden
+      // tab, so the form has novalidate and we show the problem ourselves.
+      const bad = [...form.elements].find(el => el.willValidate && !el.checkValidity());
+      if (bad) {
+        const sec = bad.closest('.psec');
+        if (sec && sec.id && sec.classList.contains('hidden')) switchProfileTab(sec.id.replace('psec-', ''));
+        const lab = (bad.closest('div') && bad.closest('div').querySelector('label'));
+        const nm = ((lab && lab.textContent) || bad.getAttribute('placeholder') || bad.name || 'a field').replace(/[*:]/g, '').trim();
+        showToast('Please correct "' + nm + '": ' + (bad.validationMessage || 'invalid value'), 'error');
+        try { bad.focus(); bad.reportValidity(); } catch (_) {}
+        return;
+      }
       // The sections below (family, siblings, children, languages, travel, education...)
       // load in the background after the form opens. Saving before they have loaded
       // would replace the saved rows with the empty form, so wait for them.
