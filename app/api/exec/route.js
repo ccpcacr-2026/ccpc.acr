@@ -695,6 +695,76 @@ async function _diaryCommitteeRole(userId, committeeId) {
   return row ? (row.is_chairman ? 'chairman' : 'member') : null;
 }
 
+// Committee "sorters": plain members the chairman/Admin lets triage incoming
+// cases (pick subtype + handler). Stored in public (the committee tables are
+// owned by supabase_admin). Fails closed: any error means "not a sorter".
+async function _pubReq(path, method = 'GET', body = null) {
+  try {
+    const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
+      method,
+      headers: {
+        apikey: process.env.SUPABASE_SERVICE_KEY,
+        Authorization: `Bearer ${process.env.SUPABASE_SERVICE_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: method === 'GET' ? undefined : 'return=representation,resolution=merge-duplicates',
+        'Accept-Profile': 'public',
+        'Content-Profile': 'public',
+      },
+      ...(body !== null ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(8000),
+    });
+    const text = await res.text();
+    if (res.status >= 300) return { error: 'Supabase Error', details: text };
+    return text ? JSON.parse(text) : null;
+  } catch (err) { return { error: 'Network Error', details: String(err) }; }
+}
+async function _diaryIsSorter(userId, committeeId) {
+  if (!userId || !committeeId) return false;
+  const rows = await _pubReq(`diary_committee_sorters?committee_id=eq.${encodeURIComponent(committeeId)}&user_id=eq.${encodeURIComponent(userId)}&select=user_id`);
+  return Array.isArray(rows) && rows.length > 0;
+}
+// Who may sort (triage) this committee's incoming cases.
+async function _diaryCanSort(userId, committeeId) {
+  const role = await _diaryCommitteeRole(userId, committeeId);
+  if (role === 'chairman') return true;
+  if (await _isCordOrAdmin(userId)) return true;
+  return role === 'member' && await _diaryIsSorter(userId, committeeId);
+}
+// Suggested subtype + handler for each case, from the committee's assignment
+// rules (most specific rule first: named students, then class+section, then
+// whole class). Returns { [entryId]: [{subtype_id, subtype_label, member_user_id, member_name}] }.
+async function _diarySuggestFor(committeeId, entries) {
+  const out = {};
+  const list = (entries || []).filter(e => e && e.id);
+  list.forEach(e => { out[e.id] = []; });
+  if (!list.length) return out;
+  const rules = await supabaseRequest(`diary_committee_assignment_rules?committee_id=eq.${encodeURIComponent(committeeId)}&select=subtype_id,member_user_id,scope`);
+  const ruleList = Array.isArray(rules) ? rules : [];
+  if (!ruleList.length) return out;
+  const studentOf = e => (e.audience && e.audience.student_ids && e.audience.student_ids[0]) || null;
+  const ids = [...new Set(list.map(studentOf).filter(Boolean).map(String))];
+  if (!ids.length) return out;
+  const studentRows = await _sbStudent(`students_data?student_id=in.(${ids.map(encodeURIComponent).join(',')})&select=student_id,class,section,session`);
+  const byId = {};
+  (Array.isArray(studentRows) ? studentRows : []).forEach(st => { byId[String(st.student_id)] = st; });
+  const subIds = [...new Set(ruleList.map(r => r.subtype_id).filter(Boolean))];
+  const memIds = [...new Set(ruleList.map(r => r.member_user_id).filter(Boolean))];
+  const [subs, profiles] = await Promise.all([
+    subIds.length ? supabaseRequest(`diary_committee_subtypes?id=in.(${subIds.join(',')})&select=id,label`) : [],
+    memIds.length ? supabaseRequest(`users_profile?teacher_id=in.(${memIds.map(encodeURIComponent).join(',')})&select=teacher_id,full_name`) : [],
+  ]);
+  const labelById = {}; (Array.isArray(subs) ? subs : []).forEach(x => { labelById[x.id] = x.label; });
+  const nameById = {}; (Array.isArray(profiles) ? profiles : []).forEach(x => { nameById[x.teacher_id] = x.full_name; });
+  const rank = r => { const m = (r.scope && r.scope.mode) || 'class'; return m === 'students' ? 0 : (m === 'class_section' ? 1 : 2); };
+  list.forEach(e => {
+    const st = byId[String(studentOf(e))];
+    if (!st) return;
+    out[e.id] = ruleList.filter(r => _diaryScopeMatchesStudent(st, r.scope)).sort((a, b) => rank(a) - rank(b))
+      .map(r => ({ subtype_id: r.subtype_id, subtype_label: labelById[r.subtype_id] || '', member_user_id: r.member_user_id, member_name: nameById[r.member_user_id] || r.member_user_id }));
+  });
+  return out;
+}
+
 // Is this user the verified class teacher of ANY student this diary
 // entry actually targets (via the diary_entry_students expansion index) —
 // the broadened viewer bar for a case's referral trail, confirmed via
@@ -2861,7 +2931,8 @@ const handlers = {
     // blind.
     if (caseType === 'committee') {
       const chairmen = await supabaseRequest(`diary_committee_members?committee_id=eq.${committeeId}&is_chairman=eq.true&select=user_id`);
-      const chairmanIds = (Array.isArray(chairmen) ? chairmen : []).map(c => c.user_id).filter(id => id !== callerId);
+      const sorterRows = await _pubReq(`diary_committee_sorters?committee_id=eq.${encodeURIComponent(committeeId)}&select=user_id`);
+      const chairmanIds = [...new Set([...(Array.isArray(chairmen) ? chairmen : []), ...(Array.isArray(sorterRows) ? sorterRows : [])].map(c => c.user_id))].filter(id => id !== callerId);
       if (chairmanIds.length) {
         _forumNotify(chairmanIds, {
           type: 'diary_case_untriaged', title: 'New Committee Case',
@@ -3157,7 +3228,14 @@ const handlers = {
     const memberships = await supabaseRequest(`diary_committee_members?user_id=eq.${encodeURIComponent(callerId)}&select=committee_id,is_chairman`);
     const roleByCommittee = {};
     (Array.isArray(memberships) ? memberships : []).forEach(m => { roleByCommittee[m.committee_id] = m.is_chairman ? 'chairman' : 'member'; });
-    list.forEach(c => { c.my_role = roleByCommittee[c.id] || null; });
+    const sorterRows = await _pubReq(`diary_committee_sorters?user_id=eq.${encodeURIComponent(callerId)}&select=committee_id`);
+    const sortsIn = new Set((Array.isArray(sorterRows) ? sorterRows : []).map(r => Number(r.committee_id)));
+    const admin = await _isCordOrAdmin(callerId);
+    list.forEach(c => {
+      c.my_role = roleByCommittee[c.id] || null;
+      c.i_sort = !!c.my_role && sortsIn.has(Number(c.id));
+      c.can_sort = c.my_role === 'chairman' || admin || c.i_sort;
+    });
     return { result: 'success', committees: list };
   },
 
@@ -3200,6 +3278,9 @@ const handlers = {
       const nameById = {};
       (Array.isArray(profiles) ? profiles : []).forEach(p2 => { nameById[p2.teacher_id] = p2.full_name; });
       list.forEach(m => { m.full_name = nameById[m.user_id] || m.user_id; });
+      const sorterRows = await _pubReq(`diary_committee_sorters?committee_id=eq.${encodeURIComponent(committeeId)}&select=user_id`);
+      const sorters = new Set((Array.isArray(sorterRows) ? sorterRows : []).map(r => r.user_id));
+      list.forEach(m => { m.is_sorter = sorters.has(m.user_id); });
     }
     return { result: 'success', members: list };
   },
@@ -3237,6 +3318,31 @@ const handlers = {
     return result;
   },
 
+  // Admin/Cord or the committee's chairman picks which members may sort
+  // (triage) incoming cases. The chairman and Admins can always sort.
+  async setDiaryCommitteeSorter([callerId, payload]) {
+    const p = payload || {};
+    if (!p.committee_id || !p.user_id) return { result: 'error', message: 'Missing committee or user.' };
+    const isChairman = (await _diaryCommitteeRole(callerId, p.committee_id)) === 'chairman';
+    if (!isChairman && !(await _isCordOrAdmin(callerId))) {
+      return { result: 'error', message: 'Only an Admin/Cord or this committee\'s own chairman can choose who sorts cases.' };
+    }
+    const targetRole = await _diaryCommitteeRole(p.user_id, p.committee_id);
+    if (!targetRole) return { result: 'error', message: 'That person is not a member of this committee.' };
+    const cid = encodeURIComponent(p.committee_id), uid = encodeURIComponent(p.user_id);
+    const res = p.is_sorter
+      ? await _pubReq('diary_committee_sorters?on_conflict=committee_id,user_id', 'POST', { committee_id: p.committee_id, user_id: p.user_id, set_by: callerId })
+      : await _pubReq(`diary_committee_sorters?committee_id=eq.${cid}&user_id=eq.${uid}`, 'DELETE');
+    if (res && res.error) return { result: 'error', message: 'Could not save.' };
+    if (p.is_sorter && p.user_id !== callerId) {
+      _forumNotify([p.user_id], {
+        type: 'diary_sorter_set', title: 'You can now sort committee cases',
+        message: 'You were made a case sorter: you can pick the subtype and handler for incoming cases.', data: { committee_id: p.committee_id },
+      });
+    }
+    return { result: 'success' };
+  },
+
   async removeDiaryCommitteeMember([callerId, id]) {
     if (!id) return { result: 'error', message: 'Missing member id.' };
     const rows = await supabaseRequest(`diary_committee_members?id=eq.${encodeURIComponent(id)}&select=committee_id,user_id`);
@@ -3248,6 +3354,7 @@ const handlers = {
     }
     const deleted = await supabaseRequest(`diary_committee_members?id=eq.${encodeURIComponent(id)}`, 'delete');
     if (deleted?.error) return { result: 'error', message: deleted.details || deleted.error };
+    _pubReq(`diary_committee_sorters?committee_id=eq.${encodeURIComponent(member.committee_id)}&user_id=eq.${encodeURIComponent(member.user_id)}`, 'DELETE').catch(() => {});
     supabaseRequest('diary_committee_activity_log', 'post', { committee_id: member.committee_id, actor_id: callerId, target_user_id: member.user_id, action: 'removed_member' }).catch(() => {});
     return { result: 'success' };
   },
@@ -3371,19 +3478,12 @@ const handlers = {
   // rules, scope-matched via _diaryScopeMatchesStudent — the chairman can
   // still override to literally anyone regardless of what this suggests.
   async suggestHandlersForCase([callerId, diaryEntryId]) {
-    const entryRows = await supabaseRequest(`student_diary_entries?id=eq.${encodeURIComponent(diaryEntryId)}&select=committee_id,audience`);
+    const entryRows = await supabaseRequest(`student_diary_entries?id=eq.${encodeURIComponent(diaryEntryId)}&select=id,committee_id,audience`);
     const entry = Array.isArray(entryRows) && entryRows[0];
     if (!entry || !entry.committee_id) return { result: 'error', message: 'Case not found.' };
-    const role = await _diaryCommitteeRole(callerId, entry.committee_id);
-    if (role !== 'chairman' && !(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Only the committee chairman (or an Admin) can triage cases.' };
-    const studentId = (entry.audience && entry.audience.student_ids && entry.audience.student_ids[0]) || null;
-    if (!studentId) return { result: 'success', suggestions: [] };
-    const studentRows = await _sbStudent(`students_data?student_id=eq.${encodeURIComponent(studentId)}&select=student_id,class,section,session`);
-    const student = Array.isArray(studentRows) && studentRows[0];
-    if (!student) return { result: 'success', suggestions: [] };
-    const rules = await supabaseRequest(`diary_committee_assignment_rules?committee_id=eq.${entry.committee_id}&select=subtype_id,member_user_id,scope`);
-    const matches = (Array.isArray(rules) ? rules : []).filter(r => _diaryScopeMatchesStudent(student, r.scope));
-    return { result: 'success', suggestions: matches.map(r => ({ subtype_id: r.subtype_id, member_user_id: r.member_user_id })) };
+    if (!(await _diaryCanSort(callerId, entry.committee_id))) return { result: 'error', message: 'Only the committee chairman, a case sorter (or an Admin) can triage cases.' };
+    const map = await _diarySuggestFor(entry.committee_id, [entry]);
+    return { result: 'success', suggestions: map[entry.id] || [] };
   },
 
   // ── TRIAGE / REFERRAL ───────────────────────────────────────────────────────
@@ -3392,7 +3492,10 @@ const handlers = {
     const role = await _diaryCommitteeRole(callerId, committeeId);
     if (!role && !(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Not a member of this committee.' };
     const rows = await supabaseRequest(`student_diary_entries?committee_id=eq.${encodeURIComponent(committeeId)}&status=eq.untriaged&select=*&order=created_at.asc`);
-    return { result: 'success', cases: Array.isArray(rows) ? rows : [] };
+    const cases = Array.isArray(rows) ? rows : [];
+    const [map, canSort] = await Promise.all([_diarySuggestFor(committeeId, cases), _diaryCanSort(callerId, committeeId)]);
+    cases.forEach(c => { c.suggestions = map[c.id] || []; c.suggestion = c.suggestions[0] || null; });
+    return { result: 'success', cases, can_sort: canSort };
   },
 
   async triageCase([callerId, payload]) {
@@ -3400,8 +3503,7 @@ const handlers = {
     const entryRows = await supabaseRequest(`student_diary_entries?id=eq.${encodeURIComponent(p.diary_entry_id)}&select=committee_id`);
     const entry = Array.isArray(entryRows) && entryRows[0];
     if (!entry) return { result: 'error', message: 'Case not found.' };
-    const role = await _diaryCommitteeRole(callerId, entry.committee_id);
-    if (role !== 'chairman' && !(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Only the committee chairman (or an Admin) can triage cases.' };
+    if (!(await _diaryCanSort(callerId, entry.committee_id))) return { result: 'error', message: 'Only the committee chairman, a case sorter (or an Admin) can triage cases.' };
     if (!p.subtype_id || !p.handler_user_id) return { result: 'error', message: 'Pick a subtype and a handler.' };
     const updated = await supabaseRequest(`student_diary_entries?id=eq.${encodeURIComponent(p.diary_entry_id)}`, 'patch', {
       subtype_id: p.subtype_id, status: 'in_progress', current_handler_id: p.handler_user_id,
@@ -3498,6 +3600,11 @@ const handlers = {
         entry.subtype_id ? supabaseRequest(`diary_committee_subtypes?id=eq.${entry.subtype_id}&select=label`) : null,
       ]);
       entry.committee_name = Array.isArray(committeeRows) && committeeRows[0] ? committeeRows[0].name : null;
+      entry.can_sort = await _diaryCanSort(callerId, entry.committee_id);
+      if (entry.status === 'untriaged' && entry.can_sort) {
+        const map = await _diarySuggestFor(entry.committee_id, [entry]);
+        entry.suggestion = (map[entry.id] || [])[0] || null;
+      }
       entry.subtype_label = Array.isArray(subtypeRows) && subtypeRows[0] ? subtypeRows[0].label : null;
     }
     if (entry.current_handler_id) {

@@ -6,13 +6,16 @@
   const esc = QZ.esc;
   const LETTERS = 'ABCDEF';
 
-  const COLUMNS = ['No', 'Class', 'Subject', 'Version', 'Chapter', 'Topic', 'Type', 'Question',
+  const COLUMNS = ['No', 'Class', 'Subject', 'Version', 'Chapter', 'Topic', 'Pair', 'Type', 'Question',
     'Option A', 'Option B', 'Option C', 'Option D', 'Option E', 'Option F',
     'Correct', 'Marks', 'Explanation', 'Keep Option Order', 'Time (sec)', 'Video Link', 'Video Seconds',
-    'Question Image', 'Option A Image', 'Option B Image', 'Option C Image', 'Option D Image', 'Option E Image', 'Option F Image', 'Pair'];
-  const WIDTHS = [6, 10, 14, 15, 18, 18, 11, 50, 16, 16, 16, 16, 12, 12, 9, 7, 30, 10, 9, 44, 10, 44, 30, 30, 30, 30, 16, 16, 10].map(wch => ({ wch }));
+    'Question Image', 'Option A Image', 'Option B Image', 'Option C Image', 'Option D Image', 'Option E Image', 'Option F Image'];
+  const WIDTHS = [6, 10, 14, 15, 18, 18, 10, 11, 50, 16, 16, 16, 16, 12, 12, 9, 7, 30, 10, 9, 44, 10, 44, 30, 30, 30, 30, 16, 16].map(wch => ({ wch }));
   // Pictures that are really there, so the demo file can be tried as it is.
   const demoPicture = name => `${location.origin}/import-demo/${name}.png`;
+
+  // The Pair code sits right after Topic so it is on screen when the file opens.
+  const pairUp = row => { const r = row.slice(); while (r.length < 29) r.push(''); const code = r.pop(); r.splice(6, 0, code); return r; };
 
   // A link that keeps a YouTube clip's start and stop times.
   const mediaLink = m => (m ? `${m.url}${m.type === 'youtube' && m.start ? `&start=${m.start}` : ''}${m.type === 'youtube' && m.end ? `&end=${m.end}` : ''}` : '');
@@ -53,7 +56,7 @@
       ['Picture links', 'The link must open the picture itself for anyone. From Google Drive: right-click the picture, Share, "Anyone with the link", Copy link. The portal keeps its own copy of every picture.'],
     ];
     const wb = X.utils.book_new();
-    const sheet = X.utils.aoa_to_sheet([COLUMNS, ...examples]);
+    const sheet = X.utils.aoa_to_sheet([COLUMNS, ...examples.map(pairUp)]);
     sheet['!cols'] = WIDTHS;
     X.utils.book_append_sheet(wb, sheet, 'Questions');
     const how = X.utils.aoa_to_sheet(help);
@@ -77,7 +80,7 @@
         mediaLink(q.media), (q.media && q.media.watch_sec) || '',
         q.image || '', ...[0, 1, 2, 3, 4, 5].map(n => (options[n] && options[n].image) || ''),
         q.twin_id ? `P${Math.min(q.id, q.twin_id)}` : ''];
-    });
+    }).map(pairUp);
     const wb = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet([COLUMNS, ...rows]);
     sheet['!cols'] = WIDTHS;

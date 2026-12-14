@@ -8342,6 +8342,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
               <div class="flex items-center gap-2">
                 <span class="font-black text-slate-800 text-sm">${_escHtml(c.name)}</span>
                 ${c.my_role ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-indigo-100 text-indigo-700">${_escHtml(c.my_role)}</span>` : ''}
+                ${c.i_sort ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-100 text-emerald-700">Sorter</span>` : ''}
               </div>
               ${isAdmin ? `<div class="flex gap-1">
                 <button onclick="_diaryCommitteeFormOpen(${c.id})" title="Edit" class="p-1.5 hover:bg-blue-50 rounded-lg text-blue-400 hover:text-blue-600"><i data-lucide="pencil" class="h-3.5 w-3.5"></i></button>
@@ -8433,8 +8434,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                 <div class="flex items-center gap-2">
                   <span class="font-bold text-slate-700 text-xs">${_escHtml(m.full_name)}</span>
                   ${m.is_chairman ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-indigo-100 text-indigo-700">Chairman</span>` : ''}
+                  ${m.is_sorter ? `<span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-100 text-emerald-700">Sorter</span>` : ''}
                 </div>
                 <div class="flex gap-1">
+                  ${m.is_chairman ? '' : `<button onclick="_diaryCommitteeMemberToggleSorter(${committeeId}, '${m.user_id}', ${!m.is_sorter})" title="${m.is_sorter ? 'Stop sorting cases' : 'Let this member sort incoming cases'}" class="px-2 py-1 rounded-lg text-[9px] font-black uppercase ${m.is_sorter ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-500 hover:bg-emerald-50 hover:text-emerald-700'}">${m.is_sorter ? 'Sorter ✓' : 'Make sorter'}</button>`}
                   <button onclick="_diaryCommitteeMemberToggleChairman(${committeeId}, '${m.user_id}', ${!m.is_chairman})" title="${m.is_chairman ? 'Remove chairman' : 'Make chairman'}" class="p-1.5 hover:bg-amber-50 rounded-lg text-amber-400 hover:text-amber-600"><i data-lucide="star" class="h-3.5 w-3.5"></i></button>
                   <button onclick="_diaryCommitteeMemberRemove(${m.id})" title="Remove" class="p-1.5 hover:bg-red-50 rounded-lg text-red-400 hover:text-red-600"><i data-lucide="x" class="h-3.5 w-3.5"></i></button>
                 </div>
@@ -8464,6 +8467,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not update', 'error'); return; }
       _diaryCommitteeOpenMembers(committeeId);
     }).withFailureHandler(() => showToast('Network error', 'error')).saveDiaryCommitteeMember(myId, { committee_id: committeeId, user_id: userId, is_chairman: makeChairman });
+  }
+
+  function _diaryCommitteeMemberToggleSorter(committeeId, userId, makeSorter) {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not update', 'error'); return; }
+      showToast(makeSorter ? 'Can now sort incoming cases' : 'No longer sorts cases', 'success');
+      _diaryCommitteeOpenMembers(committeeId);
+    }).withFailureHandler(() => showToast('Network error', 'error')).setDiaryCommitteeSorter(myId, { committee_id: committeeId, user_id: userId, is_sorter: makeSorter });
   }
 
   function _diaryCommitteeMemberRemove(memberRowId) {
@@ -8545,6 +8557,21 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
 
   // ── Incoming Queue panel ────────────────────────────────────────────────────
+  function _diarySuggestionLine(sg) {
+    if (!sg) return `<p class="text-[11px] font-bold text-slate-400">No suggested handler: no assignment rule matches this student.</p>`;
+    return `<p class="text-[11px] font-black text-emerald-700 flex items-center gap-1 flex-wrap"><i data-lucide="sparkles" class="h-3.5 w-3.5"></i> Suggested handler: <span class="text-slate-800">${_escHtml(sg.member_name || sg.member_user_id)}</span>${sg.subtype_label ? ` <span class="text-slate-400">·</span> <span class="text-slate-600">${_escHtml(sg.subtype_label)}</span>` : ''}</p>`;
+  }
+
+  function _diaryCaseTriageQuick(id, subtypeId, handlerId) {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not assign', 'error'); return; }
+      showToast('Assigned to the suggested handler', 'success');
+      if (_diaryScope === 'committees') _diaryCommitteesReloadActivePanel();
+      if (_diaryScope === 'mine' || _diaryScope === 'oversight') _diaryLoadList();
+    }).withFailureHandler(() => showToast('Network error', 'error')).triageCase(myId, { diary_entry_id: id, subtype_id: subtypeId, handler_user_id: handlerId });
+  }
+
   function _diaryCommitteeOpenQueue(committeeId) {
     _diaryActiveCommitteePanel = { type: 'queue', committeeId };
     const list = document.getElementById('diaryList');
@@ -8554,11 +8581,16 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     google.script.run.withSuccessHandler(res => {
       if (!res || res.result !== 'success') { list.innerHTML = _diaryCommitteesBackButton() + `<div class="text-center py-16 text-red-400 text-xs font-black uppercase tracking-widest">${_escHtml((res && res.message) || 'Failed to load')}</div>`; return; }
       const cases = res.cases || [];
-      list.innerHTML = _diaryCommitteesBackButton() + (cases.length
+      const canSort = !!res.can_sort;
+      list.innerHTML = _diaryCommitteesBackButton() + (canSort ? '' : `<p class="mb-3 text-[11px] font-bold text-slate-400">Only the chairman or a case sorter can assign these. The suggested handler is shown for each case.</p>`) + (cases.length
         ? `<div class="flex flex-col gap-2">${cases.map(e => `
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex items-center justify-between gap-3 flex-wrap">
-              <p class="text-xs font-semibold text-slate-700 flex-1">${_escHtml((e.message || '').slice(0, 140))}</p>
-              <button onclick="_diaryCaseTriageOpen(${e.id})" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase bg-indigo-600 text-white hover:bg-black">Triage</button>
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col gap-2">
+              <p class="text-xs font-semibold text-slate-700">${_escHtml((e.message || '').slice(0, 140))}</p>
+              ${_diarySuggestionLine(e.suggestion)}
+              ${canSort ? `<div class="flex gap-2 flex-wrap">
+                ${e.suggestion ? `<button onclick="_diaryCaseTriageQuick(${e.id}, ${e.suggestion.subtype_id}, '${e.suggestion.member_user_id}')" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase bg-emerald-600 text-white hover:bg-black">Assign as suggested</button>` : ''}
+                <button onclick="_diaryCaseTriageOpen(${e.id})" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase bg-indigo-600 text-white hover:bg-black">${e.suggestion ? 'Change…' : 'Triage'}</button>
+              </div>` : ''}
             </div>`).join('')}</div>`
         : `<div class="bg-white rounded-3xl border border-slate-200 shadow-sm text-center py-16 text-slate-400 text-xs font-black uppercase tracking-widest">Nothing untriaged right now</div>`);
       lucide.createIcons();
@@ -8841,8 +8873,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       </div>
       <p class="text-sm font-semibold text-slate-700 whitespace-pre-wrap mb-3">${_escHtml(e.message || '')}</p>
       ${e.current_handler_name ? `<p class="text-[11px] font-bold text-slate-500 mb-3">Current handler: ${_escHtml(e.current_handler_name)}</p>` : ''}
+      ${e.status === 'untriaged' && e.can_sort ? `<div class="mb-3">${_diarySuggestionLine(e.suggestion)}</div>` : ''}
       <div id="diaryCaseActionRow" class="flex gap-2 flex-wrap mb-3">
-        ${e.status === 'untriaged' ? `<button onclick="_diaryCaseTriageOpen(${e.id})" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase bg-indigo-600 text-white hover:bg-black">Triage</button>` : ''}
+        ${e.status === 'untriaged' && (e.can_sort || !e.committee_id) ? `<button onclick="_diaryCaseTriageOpen(${e.id})" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase bg-indigo-600 text-white hover:bg-black">Triage</button>` : ''}
         ${e.status !== 'closed' ? `<button onclick="_diaryCaseReferOpen(${e.id})" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase bg-amber-500 text-white hover:bg-black">Refer</button>` : ''}
         ${canClose ? `<button onclick="_diaryCaseClose(${e.id})" class="px-3 py-1.5 rounded-lg text-xs font-black uppercase bg-slate-700 text-white hover:bg-black">Close Case</button>` : ''}
       </div>
@@ -8860,6 +8893,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }).withFailureHandler(() => {}).getCaseReferralTrail(myId, e.id);
   }
 
+  let _diaryTriageSugg = [];
+
   function _diaryCaseTriageOpen(id) {
     const myId = window.APP_USER && window.APP_USER.user_id;
     google.script.run.withSuccessHandler(entryRes => {
@@ -8869,21 +8904,29 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         const subtypes = (subRes && subRes.result === 'success') ? (subRes.subtypes || []) : [];
         google.script.run.withSuccessHandler(memRes => {
           const members = (memRes && memRes.result === 'success') ? (memRes.members || []) : [];
+          google.script.run.withSuccessHandler(sugRes => {
+          _diaryTriageSugg = (sugRes && sugRes.result === 'success') ? (sugRes.suggestions || []) : [];
+          const top = _diaryTriageSugg[0] || null;
+          const starIds = _diaryTriageSugg.map(x => x.member_user_id);
+          const ordered = members.slice().sort((a, b) => (starIds.includes(b.user_id) ? 1 : 0) - (starIds.includes(a.user_id) ? 1 : 0));
           _diaryShowSimpleModal('Triage Case', `
+            ${_diarySuggestionLine(top)}
+            <div class="mb-2"></div>
             <input type="hidden" id="diaryTriageEntryId" value="${id}">
             <input type="hidden" id="diaryTriageCommitteeId" value="${committeeId}">
             <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Subtype</label>
             <select id="diaryTriageSubtype" onchange="_diaryCaseTriageSubtypeChange()" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold mb-2">
               <option value="">Pick a subtype…</option>
-              ${subtypes.map(s => `<option value="${s.id}">${_escHtml(s.label)}</option>`).join('')}
+              ${subtypes.map(s => `<option value="${s.id}" ${top && top.subtype_id === s.id ? 'selected' : ''}>${_escHtml(s.label)}</option>`).join('')}
             </select>
             <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Handler</label>
             <select id="diaryTriageHandler" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold mb-3">
               <option value="">Pick a handler…</option>
-              ${members.map(m => `<option value="${m.user_id}">${_escHtml(m.full_name)}${m.is_chairman ? ' (Chairman)' : ''}</option>`).join('')}
+              ${ordered.map(m => `<option value="${m.user_id}" ${top && top.member_user_id === m.user_id ? 'selected' : ''}>${starIds.includes(m.user_id) ? '★ ' : ''}${_escHtml(m.full_name)}${m.is_chairman ? ' (Chairman)' : ''}</option>`).join('')}
             </select>
             <button onclick="_diaryCaseTriageSave(${id})" class="w-full px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-indigo-600 text-white hover:bg-black transition-all">Assign</button>
           `);
+          }).withFailureHandler(() => {}).suggestHandlersForCase(myId, id);
         }).withFailureHandler(() => {}).listDiaryCommitteeMembers(myId, committeeId);
       }).withFailureHandler(() => {}).listDiaryCommitteeSubtypes(myId, committeeId);
     }).withFailureHandler(() => showToast('Network error', 'error')).getCaseDetail(myId, id);
@@ -8893,24 +8936,21 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // subtype's assignment rules) float to the top, starred — fully
   // overridable, never a server-side restriction.
   function _diaryCaseTriageSubtypeChange() {
-    const entryId = parseInt(document.getElementById('diaryTriageEntryId').value, 10);
-    const myId = window.APP_USER && window.APP_USER.user_id;
     const handlerSel = document.getElementById('diaryTriageHandler');
+    const subtypeId = parseInt(document.getElementById('diaryTriageSubtype').value, 10);
     if (!handlerSel) return;
-    google.script.run.withSuccessHandler(res => {
-      const suggested = (res && res.result === 'success') ? (res.suggestions || []).map(s => s.member_user_id) : [];
-      Array.from(handlerSel.options).forEach(opt => {
-        if (!opt.value) return;
-        const starred = suggested.includes(opt.value);
-        opt.textContent = opt.textContent.replace(/^★ /, '') ;
-        if (starred) opt.textContent = '★ ' + opt.textContent;
-      });
-      // Float starred options to the top
-      const opts = Array.from(handlerSel.options);
-      opts.sort((a, b) => (b.textContent.startsWith('★') ? 1 : 0) - (a.textContent.startsWith('★') ? 1 : 0));
-      handlerSel.innerHTML = '';
-      opts.forEach(o => handlerSel.appendChild(o));
-    }).withFailureHandler(() => {}).suggestHandlersForCase(myId, entryId);
+    const forSubtype = _diaryTriageSugg.filter(x => x.subtype_id === subtypeId);
+    const picks = (forSubtype.length ? forSubtype : _diaryTriageSugg).map(x => x.member_user_id);
+    Array.from(handlerSel.options).forEach(opt => {
+      if (!opt.value) return;
+      opt.textContent = opt.textContent.replace(/^★ /, '');
+      if (picks.includes(opt.value)) opt.textContent = '★ ' + opt.textContent;
+    });
+    const opts = Array.from(handlerSel.options);
+    opts.sort((a, b) => (b.textContent.startsWith('★') ? 1 : 0) - (a.textContent.startsWith('★') ? 1 : 0));
+    handlerSel.innerHTML = '';
+    opts.forEach(o => handlerSel.appendChild(o));
+    if (forSubtype.length) handlerSel.value = forSubtype[0].member_user_id;
   }
 
   function _diaryCaseTriageSave(id) {
