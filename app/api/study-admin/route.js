@@ -56,6 +56,29 @@ async function sb(schema, path, { method = 'GET', body, headers = {} } = {}) {
   return text ? JSON.parse(text) : [];
 }
 
+// ── Cards in two languages ──────────────────────────────────────────────────
+// public.card_twins pairs a Bangla Version card with its English Version twin;
+// public.study_prefs keeps each person's choice of version
+// (migration_card_twins.sql).
+async function allTwins() {
+  let out = [];
+  for (let from = 0; ; from += 1000) {
+    const rows = await sb('public', 'card_twins?select=bn_id,en_id&order=id.asc', { headers: { 'Range-Unit': 'items', Range: `${from}-${from + 999}` } });
+    out = out.concat(rows);
+    if (rows.length < 1000) return out;
+  }
+}
+
+// Why two cards cannot be a pair, or null when they can.
+function cardPairProblem(a, b) {
+  const va = Q.versionOf(a.version), vb = Q.versionOf(b.version);
+  if (!va || !vb) return 'Both cards need a Version (Bangla or English).';
+  if (va === vb) return 'A pair is one Bangla Version card and one English Version card.';
+  const same = (x, y) => String(x ?? '').trim().toLowerCase() === String(y ?? '').trim().toLowerCase();
+  if (!same(a.class_name, b.class_name) || !same(a.subject, b.subject)) return 'The two cards must be in the same class and subject.';
+  return null;
+}
+
 // Same trust model as the rest of this app's admin routes: the client sends
 // user_id and the roles are read from the database.
 async function loadUser(userId) {
@@ -328,14 +351,72 @@ const actions = {
       sb('student', `submissions?${filters.join('&')}&select=id,author_type,student_id,student_name,student_class,class_name,subject,version,chapter,topic,card`),
       sb('student', 'rpc/card_form_lists', { method: 'POST', body: {} }),
     ]);
+    const twins = await allTwins();
+    const twinOf = new Map(twins.flatMap(t => [[Number(t.bn_id), Number(t.en_id)], [Number(t.en_id), Number(t.bn_id)]]));
+    const shownIds = new Set(rows.map(r => Number(r.id)));
+    const outside = [...new Set(rows.map(r => twinOf.get(Number(r.id))).filter(id => id && !shownIds.has(id)))];
+    const outsideRows = outside.length ? await sb('student', `submissions?id=in.(${outside.join(',')})&select=id,version,card_status`) : [];
+    const versionOfId = new Map([...rows, ...outsideRows].map(r => [Number(r.id), Q.versionOf(r.version)]));
+    const [prefRow] = await sb('public', `study_prefs?audience=eq.teacher&user_id=eq.${enc(user.id)}&select=version`);
     const items = rows.map(r => ({
       id: r.id, class_name: r.class_name, subject: r.subject, version: r.version, chapter: r.chapter, topic: r.topic, ...r.card,
+      twin_id: twinOf.get(Number(r.id)) || null, twin_version: versionOfId.get(twinOf.get(Number(r.id))) || null,
       by: r.student_name, by_class: r.author_type === 'teacher' ? '' : r.student_class,
       mine: r.author_type === 'teacher' && r.student_id === user.id,
       reviewing: reviews(user, r, 'card'),
       title: r.card.front, owner_name: r.student_name,
     }));
-    return { items, classes: lists.classes, tags: lists.tags, can_see_all: user.seesAll, me: user.id };
+    return { items, classes: lists.classes, tags: lists.tags, can_see_all: user.seesAll, me: user.id, version_pref: prefRow?.version || null };
+  },
+
+  // Joins a Bangla Version card and its English Version twin.
+  async link_cards(payload, user) {
+    const a = Number(payload.a) || 0, b = Number(payload.b) || 0;
+    if (!a || !b || a === b) throw new HttpError('Choose two different cards.');
+    const rows = await sb('student', `submissions?id=in.(${a},${b})&select=id,author_type,student_id,class_name,subject,version,card_status,student_class`);
+    const first = rows.find(r => Number(r.id) === a), second = rows.find(r => Number(r.id) === b);
+    if (!first || !second) throw new HttpError('One of the cards no longer exists.', 404);
+    for (const r of [first, second]) {
+      if (r.card_status !== 'approved') throw new HttpError('Only published cards can be paired.');
+      const own = r.author_type === 'teacher' && r.student_id === user.id;
+      if (!own && !reviews(user, r, 'card')) throw new HttpError('You can pair your own cards, or cards of a class you review.', 403);
+    }
+    const problem = cardPairProblem(first, second);
+    if (problem) throw new HttpError(problem);
+    const [bn, en] = Q.versionOf(first.version) === 'Bangla Version' ? [first, second] : [second, first];
+    const taken = await sb('public', `card_twins?or=(bn_id.in.(${a},${b}),en_id.in.(${a},${b}))&select=bn_id,en_id`);
+    if (taken.length) {
+      if (taken.some(t => Number(t.bn_id) === Number(bn.id) && Number(t.en_id) === Number(en.id))) return { linked: true };
+      throw new HttpError('One of these cards is already paired. Unlink it first.');
+    }
+    await sb('public', 'card_twins', { method: 'POST', body: { bn_id: bn.id, en_id: en.id, linked_by: user.id } });
+    return { linked: true };
+  },
+
+  async unlink_card(payload, user) {
+    const id = Number(payload.id) || 0;
+    const [row] = await sb('student', `submissions?id=eq.${id}&select=id,author_type,student_id,class_name,card_status`);
+    if (!row) throw new HttpError('That card no longer exists.', 404);
+    const own = row.author_type === 'teacher' && row.student_id === user.id;
+    if (!own && !reviews(user, row, 'card')) throw new HttpError('You can unlink your own cards, or cards of a class you review.', 403);
+    await sb('public', `card_twins?or=(bn_id.eq.${id},en_id.eq.${id})`, { method: 'DELETE' });
+    return { linked: false };
+  },
+
+  // The version this teacher wants to see: Bangla, English or both (blank = both).
+  async set_version(payload, user) {
+    const word = String(payload.version ?? '').trim();
+    if (!word || word === 'Both') {
+      await sb('public', `study_prefs?audience=eq.teacher&user_id=eq.${enc(user.id)}`, { method: 'DELETE' });
+      return { version_pref: null };
+    }
+    const version = Q.versionOf(word) ? Q.versionOf(word) : null;
+    if (!version) throw new HttpError('Choose Bangla Version, English Version or Both.');
+    await sb('public', 'study_prefs?on_conflict=audience,user_id', {
+      method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+      body: { audience: 'teacher', user_id: user.id, version, updated_at: new Date().toISOString() },
+    });
+    return { version_pref: version };
   },
 
   // A new card, or a change to your own (or, for a card reviewer, to one of their

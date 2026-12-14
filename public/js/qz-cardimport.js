@@ -8,8 +8,8 @@
   const SIDES = ['front', 'back'];
   const NAME = { front: 'Front', back: 'Back' };
 
-  const COLUMNS = ['No', 'Class', 'Subject', 'Version', 'Chapter', 'Topic', 'Front', 'Back', 'Front Arrangement', 'Back Arrangement'];
-  const WIDTHS = [8, 8, 12, 15, 14, 14, 36, 36, 18, 18];
+  const COLUMNS = ['No', 'Class', 'Subject', 'Version', 'Chapter', 'Topic', 'Pair', 'Front', 'Back', 'Front Arrangement', 'Back Arrangement'];
+  const WIDTHS = [8, 8, 12, 15, 14, 14, 8, 36, 36, 18, 18];
   SIDES.forEach(side => [1, 2, 3].forEach(n => {
     COLUMNS.push(`${NAME[side]} Image ${n}`, `${NAME[side]} Description ${n}`);
     WIDTHS.push(40, 24);
@@ -17,7 +17,7 @@
 
   const plain = h => String(h).toLowerCase().replace(/[^a-z0-9]/g, '');
   const HEADERS = Object.fromEntries(COLUMNS.map(c => [plain(c), plain(c)]));
-  Object.assign(HEADERS, { classname: 'class', medium: 'version', question: 'front', answer: 'back' });
+  Object.assign(HEADERS, { classname: 'class', medium: 'version', question: 'front', answer: 'back', paircode: 'pair', pairid: 'pair', pairno: 'pair', twin: 'pair', linkcode: 'pair' });
   SIDES.forEach(side => [1, 2, 3].forEach(n => { HEADERS[`${side}imagelink${n}`] = `${side}image${n}`; }));
 
   const LAYOUT_WORDS = {
@@ -34,7 +34,8 @@
     const picture = name => `${location.origin}/import-demo/${name}.png`;
     const row = cells => COLUMNS.map(c => cells[c] ?? '');
     const examples = [
-      row({ No: 'example', Class: 'Nine', Subject: 'Physics', Version: 'English Version', Chapter: 'Motion', Topic: 'Speed', Front: 'What is speed?', Back: 'The distance travelled in unit time.' }),
+      row({ No: 'example', Class: 'Nine', Subject: 'Physics', Version: 'English Version', Chapter: 'Motion', Topic: 'Speed', Pair: 'P1', Front: 'What is speed?', Back: 'The distance travelled in unit time.' }),
+      row({ No: 'example', Class: 'Nine', Subject: 'Physics', Version: 'Bangla Version', Chapter: 'Motion', Topic: 'Speed', Pair: 'P1', Front: 'দ্রুতি কী?', Back: 'একক সময়ে অতিক্রান্ত দূরত্ব।' }),
       row({
         No: 'example', Class: 'Nine', Subject: 'Math', Version: 'English Version', Chapter: 'Geometry', Topic: 'Shapes', Front: 'Name these shapes.', Back: 'Triangle, square and circle.',
         'Front Arrangement': 'horizontal',
@@ -51,6 +52,7 @@
       ['Column', 'What to write'],
       ['No', 'Any number. Rows marked "example" are skipped, so you can leave them in. To try them, delete the word "example".'],
       ['Class / Subject / Version / Chapter / Topic', 'All five are needed. A blank cell takes the value you choose on the import screen. Class is one class of the school (Nine, Eleven …). Version is "Bangla Version" or "English Version". Spellings are matched to the ones already in use, and unknown ones are pointed out before you import.'],
+      ['Pair', 'Optional. Give a Bangla Version card and its English Version twin the same code (P1, P1; P2, P2 …). They are linked, and a student sees the one that matches the version they chose. Each code needs exactly one Bangla and one English row of the same class and subject.'],
       ['Front', 'The question or the word. May be blank if the front has a picture.'],
       ['Back', 'The answer or the meaning. May be blank if the back has a picture.'],
       ['Front Arrangement / Back Arrangement', 'How two or three pictures are placed: horizontal, vertical or random. Blank = vertical.'],
@@ -72,6 +74,8 @@
   // ── Reading the file ──────────────────────────────────────────────────────
 
   async function read(file, defaults) {
+    // A JSON file (the reply NotebookLM gave, saved as a file): read the same way as pasted text
+    if (/\.json$/i.test(file.name)) return QZ.notebook.cardRows(await file.text(), defaults);
     await ensureXLSX();
     const X = window.XLSX;
     // Read CSV as UTF-8 text so Bangla survives.
@@ -120,7 +124,31 @@
     });
     if (card.front.length > 600) errors.push('The front is longer than 600 letters');
     if (card.back.length > 1500) errors.push('The back is longer than 1500 letters');
-    return { card, errors };
+    return { card, errors, pair: get('pair') };
+  }
+
+  // Cards sharing a Pair code are linked after they are published.
+  // Gives each row .mate (the other row) or, when the code cannot link, a warning.
+  function pairRows(rows) {
+    const groups = new Map();
+    rows.forEach(r => { r.mate = null; });
+    rows.filter(r => !r.errors.length && r.pair).forEach(r => {
+      if (!groups.has(r.pair)) groups.set(r.pair, []);
+      groups.get(r.pair).push(r);
+    });
+    let ok = 0;
+    const bad = [];
+    groups.forEach((list, key) => {
+      const bn = list.find(r => QZ.versionOf(r.card.version) === 'Bangla Version');
+      const en = list.find(r => QZ.versionOf(r.card.version) === 'English Version');
+      let why = '';
+      if (list.length !== 2 || !bn || !en) why = 'needs exactly one Bangla and one English row';
+      else if (QZ.norm(bn.card.class_name) !== QZ.norm(en.card.class_name) || QZ.norm(bn.card.subject) !== QZ.norm(en.card.subject)) why = 'class and subject must be the same';
+      if (why) { bad.push({ key, why }); list.forEach(r => (r.warnings = r.warnings || []).push(`Not linked: ${key} ${why}`)); } else { bn.mate = en; en.mate = bn; ok++; }
+    });
+    // a pair code on a row that has a problem cannot link either
+    rows.filter(r => r.pair && r.errors.length).forEach(r => bad.push({ key: r.pair, why: 'one of its rows has a problem' }));
+    return { ok, bad };
   }
 
   // What makes two cards the same. Picture links change when a copy is kept, so
@@ -142,6 +170,7 @@
     let file = null;
     let text = '';
     let rows = [];
+    let pairs = { ok: 0, bad: [] };
     let running = false;
     const modal = QZ.modal({
       id: 'studyImportModal',
@@ -155,8 +184,8 @@
         <p class="qz-label">${nb ? 'Put in the prompt, and used where the reply leaves them out' : 'Used for rows where these cells are blank'}</p>
         <div class="grid grid-cols-2 md:grid-cols-5 gap-2 mb-3">${['class_name', 'subject'].map(k => `<div data-default="${k}"></div>`).join('')}${QZ.versionSelect('data-version', defaults.version)}${['chapter', 'topic'].map(k => `<div data-default="${k}"></div>`).join('')}</div>
         ${nb ? '<div data-nb></div>' : `<label class="block rounded-2xl border-2 border-dashed border-slate-300 p-5 text-center cursor-pointer hover:border-indigo-400" data-zone>
-          <input type="file" accept=".xlsx,.xls,.csv" class="hidden" data-file>
-          <span class="qz-font text-base font-extrabold text-slate-700" data-filename>Choose or drop an .xlsx / .csv file</span>
+          <input type="file" accept=".xlsx,.xls,.csv,.json" class="hidden" data-file>
+          <span class="qz-font text-base font-extrabold text-slate-700" data-filename>Choose or drop an .xlsx / .csv / .json file</span>
         </label>`}
         <div class="mt-3" data-preview></div>`,
       footer: '<button type="button" class="qz-btn qz-btn-plain" data-x>Close</button><button type="button" class="qz-btn qz-btn-go hidden" data-go></button>',
@@ -171,14 +200,15 @@
       const ordered = QZ.importOrder(rows).slice(0, SHOWN);   // problems come first; a long file shows its first rows only
       const hidden = rows.length - ordered.length;
       const unsure = ready().filter(r => r.warnings?.length).length;
-      const label = c => `${pictures(c) ? `🖼 ${pictures(c)} · ` : ''}${(c.front || 'Picture card').slice(0, 90)}`;
+      const label = (c, pair) => `${pair ? `↔ ${pair} · ` : ''}${pictures(c) ? `🖼 ${pictures(c)} · ` : ''}${(c.front || 'Picture card').slice(0, 90)}`;
       $('[data-preview]').innerHTML = rows.length ? `
+        ${pairs.ok || pairs.bad.length ? `<p class="text-xs font-bold text-emerald-700 mb-2">↔ ${pairs.ok} Bangla / English pair${pairs.ok === 1 ? '' : 's'} will be linked${pairs.bad.length ? `. <span class="text-amber-700">${pairs.bad.length} code${pairs.bad.length === 1 ? '' : 's'} will be saved without a link.</span>` : '.'}</p>` : ''}
         <p class="qz-font font-extrabold text-slate-700 mb-2">${ready().length} ready${bad.length ? `, <span class="text-red-600">${bad.length} not imported</span>` : ''}${unsure ? `, <span class="text-amber-700">${unsure} to check</span>` : ''}</p>
         <table class="w-full text-xs max-md:hidden">
           <thead><tr class="text-left text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100"><th class="py-1 pr-2">${nb ? 'No.' : 'Row'}</th><th class="py-1 pr-2">Front</th><th class="py-1 pr-2">Class · Version · Subject › Chapter › Topic</th><th class="py-1">Check</th></tr></thead>
-          <tbody>${ordered.map(r => `<tr class="border-b border-slate-50 align-top"><td class="py-1.5 pr-2 qz-num">${r.line}</td><td class="py-1.5 pr-2 font-semibold break-words">${esc(label(r.card))}</td><td class="py-1.5 pr-2">${esc(QZ.tagLine(r.card))}</td><td class="py-1.5 font-bold">${status(r)}</td></tr>`).join('')}</tbody>
+          <tbody>${ordered.map(r => `<tr class="border-b border-slate-50 align-top"><td class="py-1.5 pr-2 qz-num">${r.line}</td><td class="py-1.5 pr-2 font-semibold break-words">${esc(label(r.card, r.pair))}</td><td class="py-1.5 pr-2">${esc(QZ.tagLine(r.card))}</td><td class="py-1.5 font-bold">${status(r)}</td></tr>`).join('')}</tbody>
         </table>
-        <ul class="md:hidden space-y-2">${ordered.map(r => `<li class="rounded-xl border ${r.errors.length ? 'border-red-200 bg-red-50' : 'border-slate-200'} p-2 text-xs"><p class="font-bold break-words">${nb ? 'No.' : 'Row'} ${r.line}: ${esc(label(r.card))}</p><p class="mt-0.5 text-slate-500 font-semibold break-words">${esc(QZ.tagLine(r.card))}</p><p class="mt-1 font-bold">${status(r)}</p></li>`).join('')}</ul>
+        <ul class="md:hidden space-y-2">${ordered.map(r => `<li class="rounded-xl border ${r.errors.length ? 'border-red-200 bg-red-50' : 'border-slate-200'} p-2 text-xs"><p class="font-bold break-words">${nb ? 'No.' : 'Row'} ${r.line}: ${esc(label(r.card, r.pair))}</p><p class="mt-0.5 text-slate-500 font-semibold break-words">${esc(QZ.tagLine(r.card))}</p><p class="mt-1 font-bold">${status(r)}</p></li>`).join('')}</ul>
         ${hidden > 0 ? `<p class="mt-2 text-xs font-bold text-slate-500">…and ${hidden.toLocaleString('en-US')} more row${hidden === 1 ? '' : 's'} not drawn here. Every row is checked and the ready ones are imported.</p>` : ''}`
         : (file || text.trim() ? `<p class="text-xs font-bold text-red-600">No flashcards found in that ${nb ? 'text. Paste the whole reply, with its { } brackets.' : 'file.'}</p>` : '');
       const n = ready().length;
@@ -200,8 +230,10 @@
           else if (seen.has(same)) r.errors.push('Repeats a row above');
           seen.add(same);
         });
+        pairs = pairRows(rows);
       } catch (err) {
         rows = [];
+        pairs = { ok: 0, bad: [] };
         QZ.fail(err);
       }
       if (modal.el.isConnected) preview();
@@ -224,7 +256,12 @@
         }
         card[`${side}_pics`] = pics;
       }
-      await api('save_card', card);
+      const saved = await api('save_card', card);
+      r.savedId = saved.item && saved.item.id;
+      // the second card of a pair links the two
+      if (r.mate && r.mate.savedId && r.savedId) {
+        try { await api('link_cards', { a: r.savedId, b: r.mate.savedId }); } catch (e) { (r.warnings = r.warnings || []).push(`Published, but not linked: ${e.message}`); }
+      }
     }
 
     modal.body.querySelectorAll('[data-default]').forEach(el => {
@@ -270,5 +307,5 @@
     });
   }
 
-  QZ.cardImport = { open, demo, read, row: cardRow };
+  QZ.cardImport = { open, demo, read, row: cardRow, pairRows };
 })();

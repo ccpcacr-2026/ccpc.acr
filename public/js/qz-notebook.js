@@ -194,7 +194,7 @@
     const cells = {
       ...tagsOf(o),
       type: words(first(o, 'type', 'Type')),
-      pair: words(first(o, 'pair')),
+      pair: words(first(o, 'pair', 'pair_code', 'pair_id', 'twin')),
       text: words(first(o, 'question', 'Question', 'text')),
       img: link(first(o, 'image', 'image_link', 'question_image', 'picture')),
       marks: words(first(o, 'marks', 'mark')),
@@ -243,7 +243,7 @@
 
   function cardCells(o) {
     const tags = tagsOf(o);
-    const cells = { class: tags.class_name, subject: tags.subject, version: tags.version, chapter: tags.chapter, topic: tags.topic };
+    const cells = { class: tags.class_name, subject: tags.subject, version: tags.version, chapter: tags.chapter, topic: tags.topic, pair: words(first(o, 'pair', 'pair_code', 'pair_id', 'twin')) };
     const extra = [];
     SIDES.forEach(side => {
       const Side = side[0].toUpperCase() + side.slice(1);
@@ -300,12 +300,12 @@
       : pair('"type": "single", "correct": "B", "marks": 1, "image": "", "option_images": ["", "", "", ""],',
         language => `"question": "the question in ${language}", "options": ["first", "second", "third", "fourth"], "explanation": "one sentence in ${language} saying why"`);
     const shape = both ? bothShape : cards ? `[
-  {${head},
+  {${head}, "pair": "",
    "front": "the question or term", "back": "the answer or meaning",
    "front_images": [{"link": "", "description": ""}], "front_arrangement": "vertical",
    "back_images": [], "back_arrangement": "vertical"}
 ]` : `[
-  {${head},
+  {${head}, "pair": "",
    "type": "single", "question": "the question", "image": "",
    "options": ["first", "second", "third", "fourth"], "option_images": ["", "", "", ""],
    "correct": "B", "explanation": "one sentence saying why", "marks": 1}
@@ -323,6 +323,7 @@
       '- Use only what the sources say. Do not invent facts, numbers or examples.',
       both ? `- Make both languages from the source yourself: write the "en" block in English and the "bn" block in Bangla. They say the same thing; do not translate word for word.${cards ? '' : ' Keep the options in the same order in both, so one letter is correct in both.'}`
         : '- Write in the language of the source (Bangla source: write in Bangla). Keep the field names in English.',
+      both ? '' : '- "pair" is blank, unless the same item is written in both languages: then give the Bangla item and the English item the same code (P1 and P1, then P2 and P2 …). Each code is used exactly twice.',
       cards ? '- One idea on each card. Keep the front short and the back under 60 words.'
         : '- Four options with one correct answer. "type" may instead be "multiple" (more than one correct, "correct": "A,C") or "true/false" (options ["True", "False"]).',
       cards ? '' : '- "correct" is the letter of the right option: A, B, C or D. Spread the right answers across the letters.',

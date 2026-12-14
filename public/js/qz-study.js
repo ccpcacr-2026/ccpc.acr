@@ -26,6 +26,7 @@
   let me = '';
   let pick = {};          // All material / Flashcards: chosen class, subject, chapter, topic and search words
   let allCards = false;   // Flashcards: everyone's, not only mine
+  let versionPref = null; // Flashcards: 'Bangla Version', 'English Version' or null (both), saved for this teacher
   let seq = 0;
 
   async function api(action, payload) {
@@ -116,8 +117,11 @@
       <span class="font-bold text-slate-800" style="white-space:pre-line">${esc(card[key] || '')}</span></p>
     ${QZ.card.shots(QZ.card.picsOf(card, key), card[`${key}_layout`])}`;
 
+  const SHORT = { 'Bangla Version': 'BV', 'English Version': 'EV' };
+  const twinChip = c => (c.twin_id ? `<span class="inline-flex items-center gap-1 rounded-full bg-indigo-50 border border-indigo-200 px-2 py-0.5 text-[10px] font-black text-indigo-700" data-twin-chip>↔ ${SHORT[c.version] || '?'} · twin ${SHORT[c.twin_version] || ''}</span>` : '');
   const cardHtml = c => `
     <article class="bg-white rounded-2xl border-2 border-slate-200 p-3 space-y-2" data-card="${c.id}">
+      ${c.version || c.twin_id ? `<p class="flex flex-wrap items-center gap-2"><span class="text-[10px] font-black uppercase tracking-wider text-slate-400">${esc(c.version || 'No version')}</span>${twinChip(c)}</p>` : ''}
       <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
         <div class="min-w-0">${side('Front', c, 'front')}</div>
         <div class="min-w-0 rounded-xl bg-indigo-50 p-2">${side('Back', c, 'back')}</div>
@@ -131,8 +135,19 @@
       </div>
     </article>`;
 
+  // Bangla / English / Both: which version of a paired flashcard to list. Kept on the server for this teacher.
+  function versionToggle() {
+    const one = (value, label) => `<button type="button" data-vpref="${value}" aria-pressed="${(versionPref || '') === value}" class="min-h-[36px] px-3 rounded-lg text-xs font-black border-2 ${(versionPref || '') === value ? 'bg-indigo-700 border-indigo-700 text-white' : 'bg-white border-slate-200 text-slate-600'}">${label}</button>`;
+    return `<span class="inline-flex items-center gap-1" role="group" aria-label="Flashcard version" data-vtoggle>${one('Bangla Version', 'BV')}${one('English Version', 'EV')}${one('', 'Both')}</span>`;
+  }
+
   function sharedRows() {
-    const found = sharedMatches();
+    let found = sharedMatches();
+    // One version only: a card whose twin is the chosen version steps aside
+    if (view === 'cards' && versionPref) {
+      const listed = new Set(materials.map(m => m.id));
+      found = found.filter(c => !c.twin_id || !listed.has(c.twin_id) || QZ.versionOf(c.version) === versionPref || !QZ.versionOf(c.version));
+    }
     const none = view === 'cards' ? (allCards ? 'No flashcards yet.' : 'You have not written a flashcard yet. Press New flashcard.') : 'No material yet. Add the first under My material.';
     if (!found.length) return `<div class="py-10 text-center text-sm font-bold text-slate-500">${materials.length ? 'Nothing matches.' : none}</div>`;
     let group = '';
@@ -175,7 +190,7 @@
       <div class="qz-root max-w-4xl mx-auto space-y-3 pb-24" data-study>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap gap-2" role="tablist">${tab('waiting', 'Waiting')}${tab('done', 'Checked')}${tab('cards', 'Flashcards')}${tab('material', 'My material')}${tab('all', 'All material')}${tab('paths', 'Learning paths')}</div>
-          ${view === 'cards' ? QZ.switchHtml('data-allcards', allCards, 'All flashcards') : canSeeAll && view !== 'all' && view !== 'paths' ? QZ.switchHtml('data-everyone', everyone, 'All teachers') : ''}
+          ${view === 'cards' ? `${QZ.switchHtml('data-allcards', allCards, 'All flashcards')}${versionToggle()}` : canSeeAll && view !== 'all' && view !== 'paths' ? QZ.switchHtml('data-everyone', everyone, 'All teachers') : ''}
         </div>
         ${view === 'paths' ? '<div data-paths></div>' : `<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
           <button type="button" class="qz-btn qz-btn-go w-full" data-newcard>${QZ.icon('plus', 'h-3.5 w-3.5')} New flashcard</button>
@@ -207,6 +222,7 @@
         materials = data.items;
         me = data.me;
         lists = { classes: data.classes, tags: data.tags };
+        if (view === 'cards') versionPref = data.version_pref || null;
       } else {
         items = data.items;
         materials = data.materials || [];
@@ -497,6 +513,27 @@
 
   // ── Writing a flashcard ───────────────────────────────────────────────────
 
+  // The Bangla / English twin of a card being edited: shown, or chosen from the cards that could be its twin.
+  function twinHtml(card) {
+    if (!card) return '';
+    const mine = QZ.versionOf(card.version);
+    if (card.twin_id) {
+      const twin = materials.find(c => c.id === card.twin_id);
+      return `<div class="rounded-2xl border border-indigo-200 bg-indigo-50 p-2.5 space-y-1" data-twinbox>
+        <p class="${label}">Twin (${esc(card.twin_version || '')})</p>
+        <p class="text-sm font-bold text-slate-700 break-words">${twin ? esc((twin.front || 'Picture card').slice(0, 120)) : `Card ${card.twin_id}`}</p>
+        <button type="button" class="qz-btn qz-btn-plain" data-unlink>Unlink the twin</button></div>`;
+    }
+    if (!mine) return '<p class="text-xs font-bold text-slate-500" data-twinbox>Choose this card’s Version to pair it with its Bangla / English twin.</p>';
+    const options = materials.filter(c => c.id !== card.id && !c.twin_id && QZ.versionOf(c.version) && QZ.versionOf(c.version) !== mine
+      && QZ.norm(c.class_name) === QZ.norm(card.class_name) && QZ.norm(c.subject) === QZ.norm(card.subject) && (c.mine || c.reviewing));
+    return `<div class="rounded-2xl border border-slate-200 p-2.5 space-y-1.5" data-twinbox>
+      <p class="${label}">Pair with its ${mine === 'Bangla Version' ? 'English' : 'Bangla'} twin</p>
+      ${options.length ? `<div class="flex gap-2"><select class="${field}" data-twinpick aria-label="Twin card"><option value="">Choose the twin card…</option>${options.map(c => `<option value="${c.id}">${esc((c.topic ? c.topic + ' · ' : '') + (c.front || 'Picture card').slice(0, 70))}</option>`).join('')}</select>
+        <button type="button" class="qz-btn qz-btn-go" data-link>Link</button></div>`
+        : '<p class="text-xs font-bold text-slate-500">No unpaired card of the other version in this class and subject. Import both together with a Pair code, or add the twin first.</p>'}</div>`;
+  }
+
   function cardDialog(card, keepTags) {
     const old = card || keepTags || {};
     const states = { front: sideState(card, 'front'), back: sideState(card, 'back') };
@@ -514,6 +551,7 @@
         <form class="space-y-3" data-form>
           ${tagFields(old, true)}
           <label class="block"><span class="${label}">Version</span>${QZ.versionSelect('name="version"', old.version, 'Not set', field)}</label>
+          ${twinHtml(card)}
           ${sideFields('front', 'Front', 'The question or the word')}
           ${sideFields('back', 'Back', 'The answer or the meaning')}
           <p class="text-xs font-bold text-slate-500">Students of this class see the card at once under Study Zone → Cards.</p>
@@ -526,6 +564,25 @@
     const error = form.querySelector('[data-error]');
     form.addEventListener('submit', e => e.preventDefault());
     const editors = ['front', 'back'].map(key => pictureEditor(form.querySelector(`[data-slot="${key}"]`), key, states[key], { add: true, error }));
+
+    form.addEventListener('click', e => {
+      const link = e.target.closest('[data-link]'), unlink = e.target.closest('[data-unlink]');
+      if (!link && !unlink) return;
+      QZ.busy(link || unlink, async () => {
+        error.textContent = '';
+        try {
+          if (unlink) await api('unlink_card', { id: card.id });
+          else {
+            const other = Number(form.querySelector('[data-twinpick]').value) || 0;
+            if (!other) { error.textContent = 'Choose the twin card.'; return; }
+            await api('link_cards', { a: card.id, b: other });
+          }
+        } catch (err) { error.textContent = err.message; return; }
+        box.close();
+        QZ.toast(unlink ? 'Unlinked' : 'Linked as a pair');
+        await load();
+      });
+    });
 
     box.foot.addEventListener('click', e => {
       const send = e.target.closest('[data-send]');
@@ -585,8 +642,15 @@
     : api('materials', {}).then(d => { lists = { classes: d.classes, tags: d.tags }; }).catch(() => {}));
 
   async function onClick(e) {
-    const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry], [data-add], [data-check], [data-drop-material], [data-newcard], [data-cardimport], [data-cardnotebook], [data-editcard], [data-dropcard], [data-opened]');
+    const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry], [data-add], [data-check], [data-drop-material], [data-newcard], [data-cardimport], [data-cardnotebook], [data-editcard], [data-dropcard], [data-opened], [data-vpref]');
     if (!t) return;
+    if (t.hasAttribute('data-vpref')) {
+      const value = t.dataset.vpref;
+      versionPref = value || null;
+      render();
+      api('set_version', { version: value }).catch(err => QZ.fail(err));
+      return;
+    }
     if (t.dataset.opened) { api('opened_material', { id: Number(t.dataset.opened) }).catch(() => {}); return; }   // the link still opens
     if (t.dataset.view) { view = t.dataset.view; pick = {}; load(); return; }
     if (t.hasAttribute('data-newcard')) { await needLists(); cardDialog(null); return; }
