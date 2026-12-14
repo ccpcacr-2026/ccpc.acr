@@ -143,6 +143,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <p class="text-xs font-bold text-slate-500 break-words">${esc(c.mine ? 'Your card' : [c.by, c.by_class].filter(Boolean).join(' · '))}</p>
         <div class="flex gap-2">
+          <button type="button" class="qz-btn qz-btn-plain" data-prevcard="${c.id}">${QZ.icon('eye', 'h-3.5 w-3.5')} Preview</button>
           ${c.mine || c.reviewing ? `<button type="button" class="qz-btn qz-btn-plain" data-editcard="${c.id}">${QZ.icon('pencil', 'h-3.5 w-3.5')} Edit</button>` : ''}
           ${c.mine || c.reviewing || canSeeAll ? `<button type="button" class="qz-btn qz-btn-plain" data-dropcard="${c.id}">${QZ.icon('eye-off', 'h-3.5 w-3.5')} Remove</button>` : ''}
         </div>
@@ -155,6 +156,67 @@
     return `<span class="inline-flex items-center gap-1" role="group" aria-label="Flashcard version" data-vtoggle>${one('Bangla Version', 'BV')}${one('English Version', 'EV')}${one('', 'Both')}</span>`;
   }
 
+  // ── Preview: flashcards the way a student sees them (tap the card to turn it) ──
+
+  let lastFound = [];
+  function previewCards(list, start) {
+    const cards = list.slice();
+    if (!cards.length) return;
+    const listed = new Map(materials.map(m => [m.id, m]));
+    let i = Math.min(Math.max(start || 0, 0), cards.length - 1);
+    let turned = false;
+    const box = QZ.modal({
+      id: 'qzCardPreview', title: 'Flashcard preview', size: 'md',
+      html: `
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <p class="text-xs font-black text-slate-500 qz-num" data-pcount></p>
+          <button type="button" class="qz-btn qz-btn-plain hidden" data-ptwin></button>
+        </div>
+        <p class="text-[11px] font-bold text-slate-400 mb-2 break-words" data-pmeta></p>
+        <button type="button" data-pface class="w-full min-h-[240px] rounded-3xl border-2 p-5 text-left flex flex-col gap-3 transition-colors" aria-live="polite"></button>
+        <p class="mt-2 text-center text-xs font-bold text-slate-400">Tap the card to turn it. Arrow keys move between cards.</p>`,
+      footer: `<button type="button" class="qz-btn qz-btn-plain" data-pstep="-1">← Back</button>
+        <button type="button" class="qz-btn qz-btn-primary" data-pturn>Turn</button>
+        <button type="button" class="qz-btn qz-btn-plain" data-pstep="1">Next →</button>`,
+      onClose: () => document.removeEventListener('keydown', keys),
+    });
+    const $ = sel => box.el.querySelector(sel);
+    const paint = () => {
+      const c = cards[i];
+      const key = turned ? 'back' : 'front';
+      const face = $('[data-pface]');
+      face.className = `w-full min-h-[240px] rounded-3xl border-2 p-5 text-left flex flex-col gap-3 transition-colors ${turned ? 'bg-emerald-50 border-emerald-300' : 'bg-white border-indigo-200'}`;
+      face.innerHTML = `<span class="text-[10px] font-black uppercase tracking-wider ${turned ? 'text-emerald-600' : 'text-indigo-500'}">${turned ? 'Answer' : 'Question'}</span>
+        <span class="text-xl font-black text-slate-800 break-words" style="white-space:pre-line">${esc(c[key] || '')}</span>
+        ${QZ.card.shots(QZ.card.picsOf(c, key), c[`${key}_layout`])}`;
+      $('[data-pcount]').textContent = `Card ${i + 1} of ${cards.length}`;
+      $('[data-pmeta]').textContent = [c.subject, c.chapter, c.topic].filter(Boolean).join(' › ') + (c.version ? ` · ${c.version}` : '');
+      const twin = c.twin_id ? listed.get(c.twin_id) : null;
+      const tb = $('[data-ptwin]');
+      tb.classList.toggle('hidden', !twin);
+      if (twin) tb.textContent = `↔ Show ${SHORT[twin.version] || 'twin'}`;
+      $('[data-pturn]').textContent = turned ? 'Show question' : 'Turn';
+      QZ.icons();
+    };
+    const step = by => { i = Math.min(cards.length - 1, Math.max(0, i + by)); turned = false; paint(); };
+    function keys(e) {
+      if (!document.getElementById('qzCardPreview') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (e.key === 'ArrowRight') step(1);
+      else if (e.key === 'ArrowLeft') step(-1);
+    }
+    box.el.addEventListener('click', e => {
+      if (e.target.closest('[data-pface], [data-pturn]')) { turned = !turned; paint(); return; }
+      const st = e.target.closest('[data-pstep]');
+      if (st) { step(Number(st.dataset.pstep)); return; }
+      if (e.target.closest('[data-ptwin]')) {
+        const twin = listed.get(cards[i].twin_id);
+        if (twin) { cards[i] = twin; turned = false; paint(); }
+      }
+    });
+    document.addEventListener('keydown', keys);
+    paint();
+  }
+
   function sharedRows() {
     let found = sharedMatches();
     // One version only: a card whose twin is the chosen version steps aside
@@ -162,11 +224,13 @@
       const listed = new Set(materials.map(m => m.id));
       found = found.filter(c => !c.twin_id || !listed.has(c.twin_id) || QZ.versionOf(c.version) === versionPref || !QZ.versionOf(c.version));
     }
+    lastFound = view === 'cards' ? found : [];
     const none = view === 'cards' ? (allCards ? 'No flashcards yet.' : 'You have not written a flashcard yet. Press New flashcard.') : 'No material yet. Add the first under My material.';
     if (!found.length) return `<div class="py-10 text-center text-sm font-bold text-slate-500">${materials.length ? 'Nothing matches.' : none}</div>`;
     let group = '';
+    const previewAll = view === 'cards' ? `<div class="flex items-center justify-between gap-2"><p class="text-xs font-black text-slate-500 qz-num">${found.length} flashcard${found.length === 1 ? '' : 's'}${pick.q ? ' · best match first' : ''}</p><button type="button" class="qz-btn qz-btn-primary" data-prevall>${QZ.icon('play', 'h-3.5 w-3.5')} Preview as students see them</button></div>` : '';
     const searching = QZ.fuzzy.query(pick.q || '').length > 0;   // best match first: every result names its topic
-    return found.map(m => {
+    return previewAll + found.map(m => {
       const heading = !searching && tags(m) === group ? '' : `<h4 class="pt-2 text-xs font-black text-slate-600 break-words">${esc(group = tags(m))}</h4>`;
       if (view === 'cards') return heading + cardHtml(m);
       const mayRemove = canSeeAll || String(m.teacher_id) === String(me);
@@ -572,7 +636,8 @@
           <p class="text-xs font-bold text-slate-500">Students of this class see the card at once under Study Zone → Cards.</p>
           <p class="text-sm font-bold text-rose-600" role="alert" data-error></p>
         </form>`,
-      footer: `${card ? '' : '<button type="button" class="qz-btn qz-btn-plain grow md:grow-0" data-send="more">Save and add another</button>'}
+      footer: `<button type="button" class="qz-btn qz-btn-plain grow md:grow-0 md:mr-auto" data-previewnow>${QZ.icon('eye', 'h-3.5 w-3.5')} Preview</button>
+        ${card ? '' : '<button type="button" class="qz-btn qz-btn-plain grow md:grow-0" data-send="more">Save and add another</button>'}
         <button type="button" class="qz-btn qz-btn-go grow md:grow-0" data-send="one">Save card</button>`,
     });
     const form = box.body.querySelector('[data-form]');
@@ -600,6 +665,11 @@
     });
 
     box.foot.addEventListener('click', e => {
+      if (e.target.closest('[data-previewnow]')) {   // the card as typed so far, before it is saved
+        const value = name => (form.querySelector(`[name="${name}"]`)?.value || '').trim();
+        previewCards([{ id: card ? card.id : 0, front: value('front'), back: value('back'), version: value('version'), subject: value('subject'), chapter: value('chapter'), topic: value('topic'), ...cardPictures(states) }], 0);
+        return;
+      }
       const send = e.target.closest('[data-send]');
       if (!send) return;
       QZ.busy(send, async () => {
@@ -657,7 +727,7 @@
     : api('materials', {}).then(d => { lists = { classes: d.classes, tags: d.tags }; }).catch(() => {}));
 
   async function onClick(e) {
-    const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry], [data-add], [data-check], [data-drop-material], [data-newcard], [data-cardimport], [data-cardnotebook], [data-editcard], [data-dropcard], [data-opened], [data-vpref]');
+    const t = e.target.closest('[data-view], [data-open], [data-remove], [data-retry], [data-add], [data-check], [data-drop-material], [data-newcard], [data-cardimport], [data-cardnotebook], [data-prevcard], [data-prevall], [data-editcard], [data-dropcard], [data-opened], [data-vpref]');
     if (!t) return;
     if (t.hasAttribute('data-vpref')) {
       const value = t.dataset.vpref;
@@ -674,6 +744,12 @@
       QZ.busy(t, () => QZ.cardImport.open({ api, source, done: () => { view = 'cards'; load(); } }).catch(QZ.fail));
       return;
     }
+    if (t.dataset.prevcard) {
+      const at = lastFound.findIndex(c => c.id === Number(t.dataset.prevcard));
+      if (at >= 0) previewCards(lastFound, at);
+      return;
+    }
+    if (t.hasAttribute('data-prevall')) { previewCards(lastFound, 0); return; }
     if (t.dataset.editcard) {
       const card = materials.find(c => c.id === Number(t.dataset.editcard));
       if (card) cardDialog(card);
