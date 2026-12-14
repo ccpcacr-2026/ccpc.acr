@@ -66918,6 +66918,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 px-1">Quick Access</p>
         <div id="dashTiles">${_buildHomeGridHtml()}</div>
       </div>
+      <div class="md:hidden" id="dashAccount">
+        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 px-1">My account</p>
+        <div class="grid grid-cols-2 gap-3">
+          <button type="button" onclick="openChangeMyPassModal()" class="flex items-center justify-center gap-2 min-h-[56px] rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs font-black uppercase tracking-wider"><i data-lucide="lock-keyhole" class="h-4 w-4"></i> Change password</button>
+          <button type="button" onclick="logout()" class="flex items-center justify-center gap-2 min-h-[56px] rounded-2xl bg-red-50 border border-red-100 text-red-600 text-xs font-black uppercase tracking-wider"><i data-lucide="log-out" class="h-4 w-4"></i> Log out</button>
+        </div>
+      </div>
     </div>`;
     lucide.createIcons();
     // Date shows immediately; the holiday note (if any) fills in once the
