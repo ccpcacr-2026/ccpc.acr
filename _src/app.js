@@ -8006,7 +8006,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
               <button onclick="_diarySelectCaseType('notify')" id="diaryCaseTypeBtn-notify" class="px-2.5 py-1 rounded-full text-[10px] font-black uppercase border">Notify / No Action Needed</button>
               <button onclick="_diarySelectCaseType('committee')" id="diaryCaseTypeBtn-committee" class="px-2.5 py-1 rounded-full text-[10px] font-black uppercase border">Action Needed (Committee)</button>
             </div>
-            <select id="diaryCaseCommittee" class="hidden w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"><option value="">Loading committees…</option></select>
+            <select id="diaryCaseCommittee" onchange="_diaryCaseCommitteeChanged(this)" class="hidden w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"><option value="">Loading committees…</option></select>
           </div>
           <div id="diaryHomeworkFields" class="hidden mb-3">
             <div class="grid grid-cols-2 gap-2 mb-2">
@@ -8167,10 +8167,31 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     google.script.run.withSuccessHandler(res => {
       _diaryCommitteesCache = (res && res.result === 'success') ? (res.committees || []) : [];
       const sel = document.getElementById('diaryCaseCommittee');
-      if (sel) sel.innerHTML = _diaryCommitteesCache.length
-        ? `<option value="">Pick a committee…</option>` + _diaryCommitteesCache.map(c => `<option value="${c.id}">${_escHtml(c.name)}</option>`).join('')
-        : `<option value="">No committees exist yet</option>`;
+      if (sel) {
+        const newOpt = _lpIsAdmin() ? `<option value="__new">＋ Create a new committee…</option>` : '';
+        sel.innerHTML = _diaryCommitteesCache.length
+          ? `<option value="">Pick a committee…</option>` + _diaryCommitteesCache.map(c => `<option value="${c.id}">${_escHtml(c.name)}</option>`).join('') + newOpt
+          : `<option value="">No committees exist yet</option>` + newOpt;
+        if (_diaryPendingCommitteePick) { sel.value = String(_diaryPendingCommitteePick); _diaryPendingCommitteePick = null; }
+      }
     }).withFailureHandler(() => {}).listDiaryCommittees(myId);
+  }
+
+  let _diaryPendingCommitteePick = null;
+
+  // "Create a new committee…" in the case picker: made here, it is also created
+  // in Administration (same name, no members yet) and is picked straight away.
+  function _diaryCaseCommitteeChanged(sel) {
+    if (!sel || sel.value !== '__new') return;
+    const name = (prompt('Name of the new committee (it is also created in Administration)') || '').trim();
+    if (!name) { sel.value = ''; return; }
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not create', 'error'); sel.value = ''; return; }
+      showToast('Committee created in Diary and Administration. Add its members next.', 'success');
+      _diaryPendingCommitteePick = res.committee && res.committee.id;
+      _diaryLoadCommitteesForComposer();
+    }).withFailureHandler(() => { showToast('Network error', 'error'); sel.value = ''; }).createDiaryCommittee(myId, { name });
   }
 
   function _diarySelectCaseType(key) {
@@ -9401,7 +9422,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <button onclick="_diarySelectCaseType('notify')" id="diaryCaseTypeBtn-notify" class="px-2.5 py-1 rounded-full text-[10px] font-black uppercase border">Notify / No Action Needed</button>
           <button onclick="_diarySelectCaseType('committee')" id="diaryCaseTypeBtn-committee" class="px-2.5 py-1 rounded-full text-[10px] font-black uppercase border">Action Needed (Committee)</button>
         </div>
-        <select id="diaryCaseCommittee" class="hidden w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"><option value="">Loading committees…</option></select>
+        <select id="diaryCaseCommittee" onchange="_diaryCaseCommitteeChanged(this)" class="hidden w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold"><option value="">Loading committees…</option></select>
       </div>
       <div id="diaryHomeworkFields" class="hidden mb-3">
         <div class="grid grid-cols-2 gap-2 mb-2">

@@ -698,7 +698,7 @@ async function _diaryCommitteeRole(userId, committeeId) {
 // Committee "sorters": plain members the chairman/Admin lets triage incoming
 // cases (pick subtype + handler). Stored in public (the committee tables are
 // owned by supabase_admin). Fails closed: any error means "not a sorter".
-async function _pubReq(path, method = 'GET', body = null) {
+async function _pubReq(path, method = 'GET', body = null, prefer = 'return=representation,resolution=merge-duplicates') {
   try {
     const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
       method,
@@ -706,7 +706,7 @@ async function _pubReq(path, method = 'GET', body = null) {
         apikey: process.env.SUPABASE_SERVICE_KEY,
         Authorization: `Bearer ${process.env.SUPABASE_SERVICE_KEY}`,
         'Content-Type': 'application/json',
-        Prefer: method === 'GET' ? undefined : 'return=representation,resolution=merge-duplicates',
+        Prefer: method === 'GET' ? undefined : prefer,
         'Accept-Profile': 'public',
         'Content-Profile': 'public',
       },
@@ -730,6 +730,87 @@ async function _diaryCanSort(userId, committeeId) {
   if (await _isCordOrAdmin(userId)) return true;
   return role === 'member' && await _diaryIsSorter(userId, committeeId);
 }
+// ── Administration <-> Diary committee link ────────────────────────────────
+// Committees are created/managed in Administration (committee_groups, members
+// in members_list: [{name, role:'chairman'|'member', user_id}]). The Diary
+// keeps a mirror (diary_committees + diary_committee_members) so cases,
+// subtypes, rules and sorters have real foreign keys. This keeps the mirror
+// equal to Administration; Diary-side member edits are written back to it.
+async function _diarySyncCommittees() {
+  try {
+    const [groups, links] = await Promise.all([
+      supabaseRequest('committee_groups?select=id,committee_name,members_list,status&order=id.asc'),
+      _pubReq('diary_committee_links?select=group_id,diary_committee_id'),
+    ]);
+    if (!Array.isArray(groups) || !Array.isArray(links)) return;
+    const linkOf = {};
+    links.forEach(l => { linkOf[l.group_id] = Number(l.diary_committee_id); });
+    for (const g of groups) {
+      if (linkOf[g.id] || String(g.status || 'active') === 'closed') continue;
+      const created = await supabaseRequest('diary_committees', 'post', { name: g.committee_name });
+      const row = Array.isArray(created) && created[0];
+      if (!row) continue;
+      const linked = await _pubReq('diary_committee_links', 'POST', { group_id: g.id, diary_committee_id: row.id }, 'return=representation');
+      if (linked && linked.error) { await supabaseRequest(`diary_committees?id=eq.${row.id}`, 'delete'); continue; } // lost a race: someone else linked it
+      linkOf[g.id] = Number(row.id);
+    }
+    const linkedGroups = groups.filter(g => linkOf[g.id]);
+    if (!linkedGroups.length) return;
+    const dids = linkedGroups.map(g => linkOf[g.id]);
+    const [dcs, dms] = await Promise.all([
+      supabaseRequest(`diary_committees?id=in.(${dids.join(',')})&select=id,name`),
+      supabaseRequest(`diary_committee_members?committee_id=in.(${dids.join(',')})&select=id,committee_id,user_id,is_chairman`),
+    ]);
+    if (!Array.isArray(dcs) || !Array.isArray(dms)) return;
+    for (const g of linkedGroups) {
+      const did = linkOf[g.id];
+      const dc = dcs.find(x => Number(x.id) === did);
+      if (dc && dc.name !== g.committee_name) await supabaseRequest(`diary_committees?id=eq.${did}`, 'patch', { name: g.committee_name });
+      const want = {};
+      (Array.isArray(g.members_list) ? g.members_list : []).forEach(m => { if (m && m.user_id) want[String(m.user_id)] = (want[String(m.user_id)] || false) || m.role === 'chairman'; });
+      const have = dms.filter(m => Number(m.committee_id) === did);
+      const haveBy = {}; have.forEach(m => { haveBy[m.user_id] = m; });
+      for (const uid of Object.keys(want)) {
+        const cur = haveBy[uid];
+        if (!cur) await supabaseRequest('diary_committee_members', 'post', { committee_id: did, user_id: uid, is_chairman: want[uid] });
+        else if (!!cur.is_chairman !== want[uid]) await supabaseRequest(`diary_committee_members?id=eq.${cur.id}`, 'patch', { is_chairman: want[uid] });
+      }
+      if (Object.keys(want).length) {
+        for (const m of have) {
+          if (want[m.user_id] === undefined) {
+            await supabaseRequest(`diary_committee_members?id=eq.${m.id}`, 'delete');
+            await _pubReq(`diary_committee_sorters?committee_id=eq.${did}&user_id=eq.${encodeURIComponent(m.user_id)}`, 'DELETE');
+          }
+        }
+      }
+    }
+  } catch (err) { console.error('[diary sync]', err); }
+}
+async function _diaryGroupIdFor(diaryCommitteeId) {
+  const rows = await _pubReq(`diary_committee_links?diary_committee_id=eq.${encodeURIComponent(diaryCommitteeId)}&select=group_id`);
+  return Array.isArray(rows) && rows[0] ? rows[0].group_id : null;
+}
+// Mirror a Diary-side member change back into Administration's members_list.
+async function _diaryGroupWriteback(diaryCommitteeId, userId, change) { // change: 'chairman' | 'member' | 'remove'
+  const gid = await _diaryGroupIdFor(diaryCommitteeId);
+  if (!gid) return;
+  const rows = await supabaseRequest(`committee_groups?id=eq.${gid}&select=members_list`);
+  const group = Array.isArray(rows) && rows[0];
+  if (!group) return;
+  let list = Array.isArray(group.members_list) ? group.members_list.slice() : [];
+  if (change === 'remove') list = list.filter(m => String(m.user_id) !== String(userId));
+  else {
+    const hit = list.find(m => String(m.user_id) === String(userId));
+    if (hit) hit.role = change;
+    else {
+      const prof = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(userId)}&select=full_name,designation`);
+      const p0 = Array.isArray(prof) && prof[0];
+      list.push({ name: p0 ? (p0.designation ? `${p0.full_name} — ${p0.designation}` : p0.full_name) : userId, role: change, user_id: userId });
+    }
+  }
+  await supabaseRequest(`committee_groups?id=eq.${gid}`, 'patch', { members_list: list });
+}
+
 // Suggested subtype + handler for each case, from the committee's assignment
 // rules (most specific rule first: named students, then class+section, then
 // whole class). Returns { [entryId]: [{subtype_id, subtype_label, member_user_id, member_name}] }.
@@ -3222,6 +3303,7 @@ const handlers = {
 
   async listDiaryCommittees([callerId]) {
     if (!callerId) return { result: 'error', message: 'Not signed in.' };
+    await _diarySyncCommittees();
     const committees = await supabaseRequest('diary_committees?select=id,name&order=name.asc');
     const list = Array.isArray(committees) ? committees : [];
     if (!list.length) return { result: 'success', committees: [] };
@@ -3245,6 +3327,15 @@ const handlers = {
     if (!name) return { result: 'error', message: 'Name is required.' };
     const created = await supabaseRequest('diary_committees', 'post', { name, created_by: callerId });
     if (created?.error) return { result: 'error', message: created.details || created.error };
+    // Also create it in Administration (committee_groups) and link the two.
+    const group = await supabaseRequest('committee_groups', 'post', { committee_name: name, members_list: [], status: 'active', date_of_creation: new Date().toISOString().slice(0, 10) });
+    const g = Array.isArray(group) && group[0];
+    const linked = g ? await _pubReq('diary_committee_links', 'POST', { group_id: g.id, diary_committee_id: created[0].id }, 'return=representation') : { error: 'x' };
+    if (!g || (linked && linked.error)) {
+      if (g) await supabaseRequest(`committee_groups?id=eq.${g.id}`, 'delete');
+      await supabaseRequest(`diary_committees?id=eq.${created[0].id}`, 'delete');
+      return { result: 'error', message: 'Could not create the committee in Administration.' };
+    }
     return { result: 'success', committee: created[0] };
   },
 
@@ -3256,12 +3347,20 @@ const handlers = {
     if (!name) return { result: 'error', message: 'Name is required.' };
     const updated = await supabaseRequest(`diary_committees?id=eq.${encodeURIComponent(p.id)}`, 'patch', { name });
     if (updated?.error) return { result: 'error', message: updated.details || updated.error };
+    const gid = await _diaryGroupIdFor(p.id);
+    if (gid) await supabaseRequest(`committee_groups?id=eq.${gid}`, 'patch', { committee_name: name });
     return { result: 'success', committee: updated[0] };
   },
 
   async deleteDiaryCommittee([callerId, id]) {
     if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Only an Admin/Cord can delete a committee.' };
     if (!id) return { result: 'error', message: 'Missing committee id.' };
+    const gid = await _diaryGroupIdFor(id);
+    if (gid) {
+      const grp = await supabaseRequest(`committee_groups?id=eq.${gid}&select=id`);
+      if (Array.isArray(grp) && grp.length) return { result: 'error', message: 'This committee is managed in Administration. Close or delete it there.' };
+      await _pubReq(`diary_committee_links?group_id=eq.${gid}`, 'DELETE');
+    }
     const deleted = await supabaseRequest(`diary_committees?id=eq.${encodeURIComponent(id)}`, 'delete');
     if (deleted?.error) return { result: 'error', message: deleted.details || deleted.error };
     return { result: 'success' };
@@ -3311,6 +3410,7 @@ const handlers = {
       if (created?.error) return { result: 'error', message: created.details || created.error };
       result = { result: 'success', member: created[0] };
     }
+    await _diaryGroupWriteback(p.committee_id, p.user_id, data.is_chairman ? 'chairman' : 'member').catch(() => {});
     const action = wasChairman === null ? 'added_member' : (data.is_chairman && !wasChairman ? 'promoted_to_chairman' : (!data.is_chairman && wasChairman ? 'demoted_from_chairman' : null));
     if (action) {
       supabaseRequest('diary_committee_activity_log', 'post', { committee_id: p.committee_id, actor_id: callerId, target_user_id: p.user_id, action }).catch(() => {});
@@ -3355,6 +3455,7 @@ const handlers = {
     const deleted = await supabaseRequest(`diary_committee_members?id=eq.${encodeURIComponent(id)}`, 'delete');
     if (deleted?.error) return { result: 'error', message: deleted.details || deleted.error };
     _pubReq(`diary_committee_sorters?committee_id=eq.${encodeURIComponent(member.committee_id)}&user_id=eq.${encodeURIComponent(member.user_id)}`, 'DELETE').catch(() => {});
+    await _diaryGroupWriteback(member.committee_id, member.user_id, 'remove').catch(() => {});
     supabaseRequest('diary_committee_activity_log', 'post', { committee_id: member.committee_id, actor_id: callerId, target_user_id: member.user_id, action: 'removed_member' }).catch(() => {});
     return { result: 'success' };
   },

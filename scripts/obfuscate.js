@@ -563,7 +563,7 @@ const RESERVED = [
   // Diary "Cases" (committees, triage, referral, QR scan panel) -- Part 18
   '_diarySelectCaseType','_diaryCommitteeFormOpen','_diaryCommitteeDelete','_diaryCommitteeOpenMembers',
   '_diaryCommitteeOpenSubtypes','_diaryCommitteeOpenQueue','_diaryCommitteeOpenRules','_diaryRenderCommitteesOverview',
-  '_diaryCommitteeFormSave','_diaryCommitteeMemberAdd','_diaryCommitteeMemberToggleChairman','_diaryCommitteeMemberToggleSorter','_diaryCaseTriageQuick','_diaryCommitteeMemberRemove',
+  '_diaryCommitteeFormSave','_diaryCommitteeMemberAdd','_diaryCommitteeMemberToggleChairman','_diaryCommitteeMemberToggleSorter','_diaryCaseCommitteeChanged','_diaryCaseTriageQuick','_diaryCommitteeMemberRemove',
   '_diarySubtypeSave','_diarySubtypeDelete','_diaryCaseTriageOpen','_diaryRuleFormOpen','_diaryRuleDuplicate',
   '_diaryRuleDelete','_diaryRuleScopeSetMode','_diaryRuleScopeUpdate','_diaryRuleSave','_diaryCaseOpenDetail',
   '_diaryEntryEditOpen','_diaryEntryEditSave','_diaryCloseSimpleModal','_diaryCaseReferOpen','_diaryCaseClose',
