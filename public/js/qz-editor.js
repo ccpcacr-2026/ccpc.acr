@@ -124,7 +124,7 @@
       if (level === 'class_name') return QZ.classOptions(cfg.suggest);
       const above = q ? tagsFor(q) : E.header;
       const values = QZ.tagValues(pool(), level, { class_name: above.class_name, subject: above.subject, chapter: above.chapter });
-      return level === 'subject' ? QZ.subjectOptions(values) : values;
+      return level === 'subject' ? QZ.subjectOptions(values, above.class_name) : values;
     };
     const contentKey = q => JSON.stringify(shape(q, tagsFor(q), false));
     E.questions.forEach(q => E.baseline.set(q.key, contentKey(q)));

@@ -282,8 +282,10 @@
     // Both languages: only the class and the subject are fixed; each language takes its own chapter and topic from the book.
     const fixed = both ? ['class_name', 'subject'] : levels;
     const known = fixed.filter(k => defaults[k]).map(k => `${k === 'class_name' ? 'class' : k}: "${defaults[k]}"`);
+    // Subject not chosen in the window: the model may only pick an NCTB subject name, spelled exactly.
+    const subjectList = !defaults.subject && QZ.nctbSubjects ? QZ.nctbSubjects(defaults.class_name) : null;
     const example = {
-      class: defaults.class_name || 'Nine', subject: defaults.subject || 'Physics', version: defaults.version || 'English Version',
+      class: defaults.class_name || 'Nine', subject: defaults.subject || (subjectList ? ['Physics', 'Science', 'Bangla'].find(s => subjectList.includes(s)) || subjectList[0] : 'Physics'), version: defaults.version || 'English Version',
       chapter: defaults.chapter || 'Motion', topic: defaults.topic || 'Speed',
     };
     const head = Object.entries(example).map(([k, v]) => `"${k}": ${JSON.stringify(v)}`).join(', ');
@@ -315,7 +317,8 @@
       known.length ? `Use these values exactly: ${known.join(', ')}.` : '',
       both ? 'Every item carries the class and subject once, then an "en" block (English Version) and a "bn" block (Bangla Version), each with its own chapter and topic.'
         : 'Every item must carry class, subject, version, chapter and topic.',
-      known.length < fixed.length ? `Take ${known.length ? 'the other values' : 'them'} from the source, spelled as the book spells them.` : '',
+      subjectList ? `"subject" must be copied exactly, letter for letter, from this list: ${subjectList.map(s => `"${s}"`).join(', ')}. Pick the one the source belongs to. Never shorten, translate, add to or change a subject name; if none fits, use the closest one.` : '',
+      fixed.filter(k => !defaults[k] && !(k === 'subject' && subjectList)).length ? `Take ${known.length || subjectList ? 'the other values' : 'them'} from the source, spelled as the book spells them.` : '',
       both || defaults.version ? '' : '"version" is "Bangla Version" or "English Version", matching the language of the book.',
       !defaults.class_name && classes.length ? `"class" is one of: ${classes.join(', ')}. One class only, never "Nine-Ten".` : '',
       '',

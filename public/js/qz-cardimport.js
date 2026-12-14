@@ -268,7 +268,7 @@
       const level = el.dataset.default;
       QZ.combo(el, {
         value: defaults[level], placeholder: QZ.TAG_NAMES[level], label: QZ.TAG_NAMES[level],
-        options: () => (level === 'class_name' ? QZ.classOptions(suggest) : level === 'subject' ? QZ.subjectOptions(QZ.tagValues(suggest.tags, level, defaults)) : QZ.tagValues(suggest.tags, level, defaults)),
+        options: () => (level === 'class_name' ? QZ.classOptions(suggest) : level === 'subject' ? QZ.subjectOptions(QZ.tagValues(suggest.tags, level, defaults), defaults.class_name) : QZ.tagValues(suggest.tags, level, defaults)),
         onChange: v => { defaults[level] = v; parse(); },
       });
     });

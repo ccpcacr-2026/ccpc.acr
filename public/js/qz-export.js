@@ -270,7 +270,7 @@
       if (near) row.warnings.push(`${label} "${value}": did you mean "${near}"?`);
       else if (sayNew) row.warnings.push(`New ${label.toLowerCase()} "${value}"`);
     };
-    spell('subject', 'Subject', unique([...(window._mySubjectNames ? window._mySubjectNames() : []), ...syllabus.map(r => r.subject)]), true);
+    spell('subject', 'Subject', unique([...(window._mySubjectNames ? window._mySubjectNames() : []), ...syllabus.map(r => r.subject), ...QZ.nctbSubjects(item.class_name)]), true);
     const mine = syllabus.filter(r => classKey(r.class_name) === classKey(item.class_name) && loose(r.subject) === loose(item.subject)
       && (!r.version || !version || r.version === version));
     spell('chapter', 'Chapter', unique(mine.map(r => r.chapter)), true);

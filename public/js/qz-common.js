@@ -473,8 +473,31 @@ button.qz-chip{min-height:30px}
     };
   };
 
-  // Subject lists start with the teacher's own subjects (app.js _mySubjectNames).
-  QZ.subjectOptions = values => [...new Set([...(window._mySubjectNames ? window._mySubjectNames() : []), ...values])];
+  // ── NCTB subject names ────────────────────────────────────────────────────
+  // The subject names of the NCTB textbooks, by class. These exact spellings
+  // are offered in every subject list and written into the NotebookLM prompts.
+  // ccpc-students/public/js/study-cards.js carries the same list: change both.
+  const NCTB_BANDS = [
+    { classes: ['one', 'two', 'three', 'four', 'five'], subjects: ['Bangla', 'English', 'Mathematics', 'Science', 'Bangladesh and Global Studies', 'Islam and Moral Education', 'Hindu Religion and Moral Education', 'Buddhist Religion and Moral Education', 'Christian Religion and Moral Education', 'Arts and Culture'] },
+    { classes: ['six', 'seven', 'eight'], subjects: ['Bangla', 'English', 'Mathematics', 'Science', 'Bangladesh and Global Studies', 'Digital Technology', 'Life and Livelihood', 'Islam and Moral Education', 'Hindu Religion and Moral Education', 'Buddhist Religion and Moral Education', 'Christian Religion and Moral Education', 'Health Protection', 'Arts and Culture'] },
+    { classes: ['nine', 'ten'], subjects: ['Bangla', 'English', 'Mathematics', 'ICT', 'Islam and Moral Education', 'Hindu Religion and Moral Education', 'Buddhist Religion and Moral Education', 'Christian Religion and Moral Education', 'Physics', 'Chemistry', 'Biology', 'Higher Mathematics', 'Accounting', 'Finance and Banking', 'Business Entrepreneurship', 'Geography and Environment', 'Economics', 'Bangladesh and Global Studies', 'History of Bangladesh and World Civilization', 'Civics and Citizenship', 'Agricultural Studies', 'Home Science', 'Fine Arts and Crafts', 'Music', 'Quran Majid and Tajweed', 'Hadith', 'Fiqh', 'Arabic 1st Paper', 'Arabic 2nd Paper'] },
+    { classes: ['eleven', 'twelve'], subjects: ['Bangla', 'English', 'ICT', 'Higher Mathematics', 'Physics', 'Chemistry', 'Biology', 'Statistics', 'Business Organisation and Management', 'Accounting', 'Economics', 'Logic', 'Civics', 'Geography', 'Psychology'] },
+  ];
+  const NUMBER_WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+  // "Nine", "Class 9", "Nine-Ten" -> the lists of every class it names; no class -> all of them.
+  QZ.nctbSubjects = className => {
+    const words = String(className || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map(w => NUMBER_WORDS[Number(w)] || w);
+    const bands = NCTB_BANDS.filter(b => words.some(w => b.classes.includes(w)));
+    const list = (bands.length ? bands : NCTB_BANDS).flatMap(b => b.subjects);
+    return [...new Set(list)];
+  };
+
+  // Subject lists: the teacher's own subjects, then what is already saved, then the NCTB names for the class.
+  QZ.subjectOptions = (values, className) => {
+    const seen = new Set();
+    return [...(window._mySubjectNames ? window._mySubjectNames() : []), ...values, ...QZ.nctbSubjects(className)]
+      .filter(v => { const k = norm(v); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+  };
 
   // Distinct values for one level, narrowed by the levels above it. Lesson
   // plans write "Class Four" where student records say "Four".

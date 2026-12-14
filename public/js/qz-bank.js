@@ -714,7 +714,7 @@
       const level = el.dataset.tag;
       QZ.combo(el, {
         value: '', placeholder: 'Keep as is', label: QZ.TAG_NAMES[level],
-        options: () => (level === 'class_name' ? QZ.classOptions(suggest) : level === 'subject' ? QZ.subjectOptions(QZ.tagValues(suggest.tags, level, values)) : QZ.tagValues(suggest.tags, level, values)),
+        options: () => (level === 'class_name' ? QZ.classOptions(suggest) : level === 'subject' ? QZ.subjectOptions(QZ.tagValues(suggest.tags, level, values), values.class_name) : QZ.tagValues(suggest.tags, level, values)),
         onChange: v => { values[level] = v; },
       });
     });
@@ -847,7 +847,7 @@
       const level = el.dataset.default;
       QZ.combo(el, {
         value: defaults[level], placeholder: QZ.TAG_NAMES[level], label: QZ.TAG_NAMES[level],
-        options: () => (level === 'class_name' ? QZ.classOptions(suggest) : level === 'subject' ? QZ.subjectOptions(QZ.tagValues(suggest.tags, level, defaults)) : QZ.tagValues(suggest.tags, level, defaults)),
+        options: () => (level === 'class_name' ? QZ.classOptions(suggest) : level === 'subject' ? QZ.subjectOptions(QZ.tagValues(suggest.tags, level, defaults), defaults.class_name) : QZ.tagValues(suggest.tags, level, defaults)),
         onChange: v => { defaults[level] = v; parse(); },
       });
     });
