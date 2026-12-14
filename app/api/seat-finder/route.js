@@ -169,7 +169,6 @@ export async function GET(req) {
   const roomName = (roomRow && roomRow.name) || app.room_no || '';
   const explicitBldg = (roomRow && roomRow.building_id && bldgById[roomRow.building_id]) || '';
   const meta = parseRoomMeta(roomName, explicitBldg);
-  const roomCap = (roomRow && parseInt(roomRow.capacity, 10)) || 0;
   const seatNo = parseInt(app.seat_no, 10) || 0;
 
   // Find matching exam schedule for Exam Date / Time
@@ -180,9 +179,15 @@ export async function GET(req) {
     || schedules.find(s => Array.isArray(s.plan_rows) && s.plan_rows.some(r => String(r.room_id) === String(app.room_id)))
     || schedules[0] || null;
 
-  // Resolve global room layout
+  // The exam plan may keep its own seat count and layout for this room (sched.room_caps / sched.room_layouts);
+  // otherwise the shared ones apply.
+  const planCap = matchedSched && matchedSched.room_caps && parseInt(matchedSched.room_caps[String(app.room_id)], 10);
+  const roomCap = planCap > 0 ? planCap : ((roomRow && parseInt(roomRow.capacity, 10)) || 0);
+  const planLayout = matchedSched && matchedSched.room_layouts && matchedSched.room_layouts[String(app.room_id)];
+
+  // Resolve room layout (this plan's own copy first, then the shared one)
   const allLayouts = (Array.isArray(layoutsRows) && layoutsRows[0] && layoutsRows[0].value && typeof layoutsRows[0].value === 'object') ? layoutsRows[0].value : {};
-  const savedLayout = app.room_id ? allLayouts[String(app.room_id)] : null;
+  const savedLayout = app.room_id ? ((planLayout && Array.isArray(planLayout.columns) && planLayout.columns.length) ? planLayout : allLayouts[String(app.room_id)]) : null;
   let layout = (savedLayout && Array.isArray(savedLayout.columns) && savedLayout.columns.length)
     ? savedLayout
     : defaultLayout(Math.max(roomCap, seatNo, 30));

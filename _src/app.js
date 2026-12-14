@@ -56055,6 +56055,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   function _admCandFetch(action, payload) {
     const myId = window.APP_USER && window.APP_USER.user_id;
+    if (action === 'saveSeatPlanSchedules' || (action === 'applySeatPlanSchedule' && payload && payload.schedules)) _admSpFlushPlan();
     return fetch('/api/admission-candidates', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -58625,6 +58626,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _admCandRooms = (res.rooms || []).slice().sort((a, b) => String(a.room_name || '').localeCompare(String(b.room_name || ''), undefined, { numeric: true }));
       if (res && res.room_layouts && typeof res.room_layouts === 'object') {
         _admSpRoomLayouts = res.room_layouts;
+        _admSpSharedLayouts = _admSpClone(res.room_layouts);
+        _admSpAppliedSchedId = null; // the studio re-applies its plan the next time it is opened
       }
       _admCandPopulateRoomBuildingSelect();
       _admCandPopulateRoomSmartControls();
@@ -59178,6 +59181,130 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _admSpActiveSchedId = null;
   let _admSpRoomLayouts = {};
   let _admSpLayoutsDirty = false;
+
+  // ── Shared layouts vs. this plan's own layouts ─────────────────────────
+  // SHARED: one layout and one seat count per room, used by every exam
+  //   (admission_settings.seat_plan_room_layouts + the room registry). It is
+  //   edited from Admission > Rooms and from Regular Exams > Seat Plan.
+  // PLAN: a schedule may keep its own layout (sched.room_layouts) and seat
+  //   count (sched.room_caps) for a room. They are copied from the shared
+  //   data the first time you edit, then conserved: later shared changes do
+  //   not touch them, and plan edits never touch the shared data.
+  // While a schedule is open, _admSpRoomLayouts and _admSpRooms hold the
+  // EFFECTIVE data (shared + this plan's overrides); every reader keeps using
+  // them as before. _admSpSyncPlanOverrides() works out what differs from
+  // shared and stores it on the schedule.
+  let _admSpSharedLayouts = {};
+  let _admSpBaseRooms = [];
+  let _admSpAppliedSchedId = null;
+  const _admSpClone = v => JSON.parse(JSON.stringify(v));
+  function _admSpLayoutSig(lay) {
+    if (!lay || !Array.isArray(lay.columns)) return '';
+    return JSON.stringify([
+      lay.columns.map(c => [String(c.label || ''), parseInt(c.rows, 10) || 0, !!c.aisle_after]),
+      (lay.disabled || []).slice().sort(),
+      lay.fill_order || 'col_tb',
+      (lay.fixtures || []).map(f => [f.type, f.wall, parseInt(f.pos, 10) || 0, String(f.label || '')]),
+    ]);
+  }
+  function _admSpApplyPlan(sched) {
+    const lay = _admSpClone(_admSpSharedLayouts);
+    const over = (sched && sched.room_layouts && typeof sched.room_layouts === 'object') ? sched.room_layouts : {};
+    Object.keys(over).forEach(k => { if (over[k] && Array.isArray(over[k].columns)) lay[k] = _admSpClone(over[k]); });
+    _admSpRoomLayouts = lay;
+    const caps = (sched && sched.room_caps && typeof sched.room_caps === 'object') ? sched.room_caps : {};
+    _admSpRooms = _admSpBaseRooms.map(r => { const c = parseInt(caps[String(r.id)], 10); return c > 0 ? { ...r, capacity: c } : { ...r }; });
+    _admSpAppliedSchedId = sched ? sched.id : null;
+    _admSpLayoutsDirty = false;
+  }
+  // Works out what this plan keeps of its own (anything that differs from shared).
+  function _admSpSyncPlanOverrides(sched) {
+    if (!sched || sched.id === 'ex_global_virtual' || sched.id !== _admSpAppliedSchedId) return false;
+    const layouts = {};
+    Object.keys(_admSpRoomLayouts || {}).forEach(k => {
+      const w = _admSpRoomLayouts[k];
+      if (!w || !Array.isArray(w.columns)) return;
+      const s = _admSpSharedLayouts[k];
+      if (!s || _admSpLayoutSig(w) !== _admSpLayoutSig(s)) layouts[k] = _admSpClone(w);
+    });
+    const sharedCap = {};
+    _admSpBaseRooms.forEach(r => { sharedCap[String(r.id)] = parseInt(r.capacity, 10) || 0; });
+    const caps = {};
+    _admSpRooms.forEach(r => {
+      const c = parseInt(r.capacity, 10) || 0;
+      if (c > 0 && c !== sharedCap[String(r.id)]) caps[String(r.id)] = c;
+    });
+    const changed = JSON.stringify(layouts) !== JSON.stringify(sched.room_layouts || {}) || JSON.stringify(caps) !== JSON.stringify(sched.room_caps || {});
+    if (Object.keys(layouts).length) sched.room_layouts = layouts; else delete sched.room_layouts;
+    if (Object.keys(caps).length) sched.room_caps = caps; else delete sched.room_caps;
+    if (changed) _admSpMarkDirty();
+    return changed;
+  }
+  function _admSpFlushPlan() {
+    const cur = _admSpSchedules.find(x => x.id === _admSpAppliedSchedId);
+    if (cur) _admSpSyncPlanOverrides(cur);
+  }
+  function _admSpRoomIsPlanOnly(roomId) {
+    const s = _admSpSchedules.find(x => x.id === _admSpAppliedSchedId);
+    if (!s) return false;
+    const k = String(roomId);
+    const w = _admSpRoomLayouts[k], sh = _admSpSharedLayouts[k];
+    const layDiff = !!(w && Array.isArray(w.columns) && (!sh || _admSpLayoutSig(w) !== _admSpLayoutSig(sh)));
+    const base = _admSpBaseRooms.find(r => r.id === roomId), cur = _admSpRooms.find(r => r.id === roomId);
+    const capDiff = !!(base && cur && (parseInt(base.capacity, 10) || 0) !== (parseInt(cur.capacity, 10) || 0));
+    return layDiff || capDiff;
+  }
+  // Saves the schedules (which carry this plan's own layouts). Never touches the shared layouts.
+  async function _admSpSavePlanOnly() {
+    const sched = _admSpActiveSchedule();
+    _admSpSyncPlanOverrides(sched);
+    await _admCandFetch('saveSeatPlanSchedules', { circular_id: _admCandActiveCircularId, schedules: _admSpSchedules });
+    _admSpDirty = false;
+    _admSpLayoutsDirty = false;
+    document.getElementById('admSpDirtyBadge')?.classList.add('hidden');
+  }
+  // Back to the shared layout and seat count for one room.
+  function _admSpLayResetToShared() {
+    if (!_admSpActiveRoomId || !_admSpCanEdit) return;
+    const k = String(_admSpActiveRoomId);
+    showConfirm('Use the shared layout and seat count for this room in this plan? The plan\'s own copy is discarded.', async () => {
+      if (_admSpSharedLayouts[k]) _admSpRoomLayouts[k] = _admSpClone(_admSpSharedLayouts[k]); else delete _admSpRoomLayouts[k];
+      const base = _admSpBaseRooms.find(r => r.id === _admSpActiveRoomId), cur = _admSpRooms.find(r => r.id === _admSpActiveRoomId);
+      if (base && cur) cur.capacity = base.capacity;
+      try { await _admSpSavePlanOnly(); showToast('This room now follows the shared layout', 'success'); } catch (e) { showToast(e.message || 'Save failed', 'error'); }
+      _admSpRenderStudio();
+    });
+  }
+  // This plan's layout becomes the shared one (used by every exam that has no copy of its own).
+  function _admSpLayMakeShared() {
+    if (!_admSpActiveRoomId || !_admSpCanEdit) return;
+    const k = String(_admSpActiveRoomId);
+    const lay = _admSpRoomLayouts[k];
+    const room = _admSpRooms.find(r => r.id === _admSpActiveRoomId);
+    if (!lay || !Array.isArray(lay.columns)) { showToast('This room has no layout yet', 'error'); return; }
+    showConfirm(`Make this layout the SHARED layout of ${room ? room.room_name : 'this room'}? Every Admission and Regular Exam plan that has no layout of its own will use it. (The seat count in the room list is not changed.)`, async () => {
+      try {
+        const next = { ..._admSpSharedLayouts, [k]: _admSpClone(lay) };
+        const res = await _admCandFetch('saveSeatPlanRoomLayouts', { circular_id: _admCandActiveCircularId, room_layouts: next });
+        if (res && res.error) { showToast(res.error, 'error'); return; }
+        _admSpSharedLayouts = next;
+        await _admSpSavePlanOnly();
+        showToast('Saved as the shared layout', 'success');
+      } catch (e) { showToast(e.message || 'Save failed', 'error'); }
+      _admSpRenderStudio();
+    });
+  }
+  // Seat count for this room in this plan only.
+  function _admSpLaySetPlanSeats(v) {
+    if (!_admSpActiveRoomId || !_admSpCanEdit) return;
+    const n = parseInt(v, 10);
+    const room = _admSpRooms.find(r => r.id === _admSpActiveRoomId);
+    if (!room || !n || n < 1) { showToast('Enter a seat count of 1 or more', 'error'); return; }
+    room.capacity = n;
+    _admSpLayoutsDirty = true;
+    _admSpSyncPlanOverrides(_admSpActiveSchedule());
+    _admSpRenderStudio();
+  }
   let _admSpActiveRoomId = null;
   let _admSpLayShowAllRooms = false;
   let _admSpLayMode = 'view'; // 'view' | 'design'
@@ -59489,6 +59616,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!_admSpSchedules.length) return null;
     let s = _admSpSchedules.find(x => x.id === _admSpActiveSchedId);
     if (!s) { s = _admSpSchedules[0]; _admSpActiveSchedId = s.id; }
+    if (_admSpAppliedSchedId !== s.id) {
+      // switching plans: keep what the plan we leave changed, then load the next plan's own layouts
+      const prev = _admSpSchedules.find(x => x.id === _admSpAppliedSchedId);
+      if (prev) _admSpSyncPlanOverrides(prev);
+      _admSpApplyPlan(s);
+    }
     return s;
   }
 
@@ -59507,6 +59640,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _admCandRooms = _admSpRooms.slice();
       _admSpSchedules = Array.isArray(res.schedules) ? res.schedules : [];
       _admSpRoomLayouts = (res.room_layouts && typeof res.room_layouts === 'object') ? res.room_layouts : {};
+      _admSpSharedLayouts = _admSpClone(_admSpRoomLayouts);
+      _admSpBaseRooms = _admSpRooms.slice();
+      _admSpAppliedSchedId = null;
       _admSpLayoutsDirty = false;
       _admSpPhotoCache = {};
       _admSpCampusMap = (res.campus_map && typeof res.campus_map === 'object' && Array.isArray(res.campus_map.buildings) && res.campus_map.buildings.length)
@@ -59812,6 +59948,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _admSpDuplicateSchedule() {
     const cur = _admSpActiveSchedule();
     if (!cur) return;
+    _admSpSyncPlanOverrides(cur);
     const copy = JSON.parse(JSON.stringify(cur));
     copy.id = 'sp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
     copy.name = (cur.name || 'Schedule') + ' (Copy)';
@@ -60329,22 +60466,19 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   async function _admSpPoolBulkSetCap() {
     const ids = [..._admSpPoolSelectedIds].filter(id => _admSpRooms.some(r => r.id === id));
     if (!ids.length || !_admSpCanEdit) return;
-    const raw = prompt(`Set new seat capacity for ${ids.length} selected room(s):\n(Any saved global room layouts will automatically adapt to the new seat count.)`, '45');
+    const raw = prompt(`Set the seat count of ${ids.length} selected room(s) for THIS PLAN only:\n(The shared seat count in the room list is not changed. A saved layout adapts to the new seat count.)`, '45');
     if (raw === null) return;
     const cap = parseInt(raw, 10);
     if (!cap || cap < 1) { showToast('Enter a valid positive seat number', 'error'); return; }
     try {
-      const res = await _admCandFetch('bulkUpdateRoomsCapacity', { circular_id: _admCandActiveCircularId, room_ids: ids, capacity: cap });
-      if (res.error) { showToast(res.error, 'error'); return; }
-      const capMap = {};
       ids.forEach(id => {
-        capMap[String(id)] = cap;
         const r = _admSpRooms.find(x => x.id === id); if (r) r.capacity = cap;
-        const r2 = _admCandRooms.find(x => x.id === id); if (r2) r2.capacity = cap;
+        const lay = _admSpRoomLayouts[String(id)];
+        if (lay && Array.isArray(lay.columns) && lay.columns.length && _admSpGetLayoutSlots(lay).length !== cap) _admSpRoomLayouts[String(id)] = _admSpAdaptLayoutToSeats(lay, cap);
       });
-      const adapted = await _admCandAutoAdaptRoomLayoutIfSaved(ids, capMap);
+      await _admSpSavePlanOnly();
       _admSpRenderStudio();
-      showToast(`Updated ${ids.length} room(s) to ${cap} seats${adapted ? ' & auto-adapted layouts' : ''}!`, 'success');
+      showToast(`This plan: ${ids.length} room(s) set to ${cap} seats`, 'success');
     } catch (e) { showToast(e.message || 'Bulk seat update failed', 'error'); }
   }
   async function _admSpPoolBulkApplyLayout() {
@@ -60373,10 +60507,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _admSpRoomLayouts[String(id)] = _admSpAdaptLayoutToSeats(baseLayout, target);
     });
     try {
-      const res = await _admCandFetch('saveSeatPlanRoomLayouts', { circular_id: _admCandActiveCircularId, room_layouts: _admSpRoomLayouts });
-      if (res.error) { showToast(res.error, 'error'); return; }
+      await _admSpSavePlanOnly();
       _admSpRenderStudio();
-      showToast(`Applied common layout to ${ids.length} selected room(s), each sized to its own allotted seats!`, 'success');
+      showToast(`This plan: applied common layout to ${ids.length} selected room(s), each sized to its own allotted seats!`, 'success');
     } catch (e) { showToast(e.message || 'Failed to save layouts', 'error'); }
   }
 
@@ -61754,17 +61887,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const isGlobalModal = (typeof _exSeatLayoutModalActive !== 'undefined' && _exSeatLayoutModalActive);
     if (!isGlobalModal && !_admCandRequireCircular()) return;
     try {
-      const res = isGlobalModal
-        ? await _adminFetch('saveGlobalRoomLayouts', { room_layouts: _admSpRoomLayouts })
-        : await _admCandFetch('saveSeatPlanRoomLayouts', { circular_id: _admCandActiveCircularId, room_layouts: _admSpRoomLayouts });
-      if (res && (res.error || res.result === 'error')) { showToast(res.error || res.message || 'Save failed', 'error'); return; }
-      _admSpLayoutsDirty = false;
-      if (!isGlobalModal && _admSpDirty) {
-        await _admCandFetch('saveSeatPlanSchedules', { circular_id: _admCandActiveCircularId, schedules: _admSpSchedules });
-        _admSpDirty = false;
-        document.getElementById('admSpDirtyBadge')?.classList.add('hidden');
+      if (isGlobalModal) {
+        // Regular Exam seat plan: this IS the shared layout store.
+        const res = await _adminFetch('saveGlobalRoomLayouts', { room_layouts: _admSpRoomLayouts });
+        if (res && (res.error || res.result === 'error')) { showToast(res.error || res.message || 'Save failed', 'error'); return; }
+        _admSpLayoutsDirty = false;
+        if (!silent) showToast('Shared room layouts saved for all exams!', 'success');
+      } else {
+        // Admission seat plan: the layout stays with this plan; the shared layout is not touched.
+        await _admSpSavePlanOnly();
+        if (!silent) showToast('Layout saved for this plan only. Use "Make shared" to share it.', 'success');
       }
-      if (!silent) showToast('Global room layouts saved for all exams!', 'success');
       _admSpRenderStudio();
     } catch (e) { showToast(e.message || 'Save failed', 'error'); }
   }
@@ -61985,7 +62118,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                   <h3 class="font-black text-slate-900 text-base">${_escHtml(room.room_name)}</h3>
                   <span class="text-xs font-bold text-slate-400">${_escHtml(rs.building || '')}</span>
                   <span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-black">${entries.length} seated · ${slots.length} layout desks · Cap ${room.capacity}</span>
-                  <span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black" title="Saved once per physical room and shared across all Admission Exams and Regular Exams">🌐 Global Room Layout</span>
+                  ${(typeof _exSeatLayoutModalActive !== 'undefined' && _exSeatLayoutModalActive)
+                    ? `<span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black" title="Shared by every Admission and Regular Exam plan that has no layout of its own">🌐 Shared Room Layout</span>`
+                    : (_admSpRoomIsPlanOnly(room.id)
+                      ? `<span class="px-2 py-0.5 rounded-full bg-violet-50 border border-violet-200 text-violet-700 text-[10px] font-black" title="This plan keeps its own copy. Changes to the shared layout do not reach it.">📌 This plan only</span>`
+                      : `<span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black" title="This room follows the shared layout. Your first edit makes a copy that stays with this plan.">🌐 Shared layout</span>`)}
                   ${_admSpLayoutsDirty ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">Layout Unsaved</span>' : ''}
                 </div>
               </div>
@@ -61995,7 +62132,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                     <button type="button" onclick="_admSpLaySetMode('view')" class="px-2.5 py-1 rounded-md text-[10px] font-black ${_admSpLayMode === 'view' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'}">Live View / Swap</button>
                     <button type="button" onclick="_admSpLaySetMode('design')" class="px-2.5 py-1 rounded-md text-[10px] font-black ${_admSpLayMode === 'design' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-500'}">✎ Toggle Desks</button>
                   </div>
-                  <button type="button" onclick="_admSpLaySaveLayouts(false)" class="px-3 py-1.5 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black">Save Layout</button>
+                  <button type="button" onclick="_admSpLaySaveLayouts(false)" class="px-3 py-1.5 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black">${(typeof _exSeatLayoutModalActive !== 'undefined' && _exSeatLayoutModalActive) ? 'Save Shared Layout' : 'Save for this plan'}</button>
+                  ${(typeof _exSeatLayoutModalActive !== 'undefined' && _exSeatLayoutModalActive) ? '' : `
+                    <label class="inline-flex items-center gap-1 text-[10px] font-black uppercase text-slate-500" title="Seats in this room for this plan only">Seats <input type="number" min="1" value="${room.capacity}" onchange="_admSpLaySetPlanSeats(this.value)" class="w-16 px-1.5 py-1 border border-slate-200 rounded-lg text-[11px] font-bold"></label>
+                    ${_admSpRoomIsPlanOnly(room.id) ? `<button type="button" onclick="_admSpLayResetToShared()" class="px-2.5 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-xl text-[10px] font-black uppercase hover:bg-slate-100" title="Discard this plan's copy and follow the shared layout again">Reset to shared</button>
+                    <button type="button" onclick="_admSpLayMakeShared()" class="px-2.5 py-1.5 bg-white border border-violet-200 text-violet-700 rounded-xl text-[10px] font-black uppercase hover:bg-violet-600 hover:text-white" title="Use this layout for every exam that has no copy of its own">Make shared</button>` : ''}`}
                   <button type="button" onclick="_admSpLayApplyToSameCap()" class="px-3 py-1.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-xl text-[10px] font-black uppercase hover:bg-indigo-600 hover:text-white" title="Apply this layout to every room with capacity ${room.capacity}">Apply to All ${room.capacity}-Seat Rooms (${sameCapCount})</button>
                 ` : ''}
                 <select onchange="_admSpLaySetPrintOrient(this.value)" title="Print orientation" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-black">
