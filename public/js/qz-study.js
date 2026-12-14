@@ -173,8 +173,8 @@
           <button type="button" class="qz-btn qz-btn-plain hidden" data-ptwin></button>
         </div>
         <p class="text-[11px] font-bold text-slate-400 mb-2 break-words" data-pmeta></p>
-        <button type="button" data-pface class="w-full min-h-[240px] rounded-3xl border-2 p-5 text-left flex flex-col gap-3 transition-colors" aria-live="polite"></button>
-        <p class="mt-2 text-center text-xs font-bold text-slate-400">Tap the card to turn it. Arrow keys move between cards.</p>`,
+        <button type="button" data-pface class="w-full min-h-[240px] rounded-3xl border-2 p-5 text-left flex flex-col gap-3 transition-colors" style="touch-action:pan-y" aria-live="polite"></button>
+        <p class="mt-2 text-center text-xs font-bold text-slate-400">Tap the card to turn it. Swipe left or right, or use the arrow keys, to move between cards.</p>`,
       footer: `<button type="button" class="qz-btn qz-btn-plain" data-pstep="-1">← Back</button>
         <button type="button" class="qz-btn qz-btn-primary" data-pturn>Turn</button>
         <button type="button" class="qz-btn qz-btn-plain" data-pstep="1">Next →</button>`,
@@ -198,13 +198,33 @@
       $('[data-pturn]').textContent = turned ? 'Show question' : 'Turn';
       QZ.icons();
     };
-    const step = by => { i = Math.min(cards.length - 1, Math.max(0, i + by)); turned = false; paint(); };
+    const step = by => {
+      const next = Math.min(cards.length - 1, Math.max(0, i + by));
+      if (next === i) return;
+      i = next; turned = false; paint();
+      const face = $('[data-pface]');
+      if (face.animate && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        face.animate([{ transform: `translateX(${by > 0 ? 48 : -48}px)`, opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'ease-out' });
+      }
+    };
+    // Swipe left for the next card, right for the one before.
+    let from = null, swipedAt = 0;
+    box.el.addEventListener('touchstart', e => { from = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+    box.el.addEventListener('touchend', e => {
+      if (!from) return;
+      const dx = e.changedTouches[0].clientX - from.x, dy = e.changedTouches[0].clientY - from.y;
+      from = null;
+      if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      swipedAt = Date.now();
+      step(dx < 0 ? 1 : -1);
+    }, { passive: true });
     function keys(e) {
       if (!document.getElementById('qzCardPreview') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       if (e.key === 'ArrowRight') step(1);
       else if (e.key === 'ArrowLeft') step(-1);
     }
     box.el.addEventListener('click', e => {
+      if (Date.now() - swipedAt < 400) return;   // the end of a swipe is not a tap on the card
       if (e.target.closest('[data-pface], [data-pturn]')) { turned = !turned; paint(); return; }
       const st = e.target.closest('[data-pstep]');
       if (st) { step(Number(st.dataset.pstep)); return; }
