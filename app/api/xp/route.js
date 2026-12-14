@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { levelFor, starSet, STAR_COUNT, STAR_COLUMNS } from '../../../lib/xp-core.mjs';
+import { levelFor, starSet, STAR_COUNT, STAR_COLUMNS, decorateBoard } from '../../../lib/xp-core.mjs';
 import { SETUP_ACTIONS, runSetup, Refused } from '../../../lib/study-setup.mjs';
 
 // Teacher XP. The database works the points out from the teacher's own records
@@ -40,6 +40,41 @@ const ACTIONS = new Set(['ping', 'total', 'status', 'get_xp', 'leaderboard', 'wi
 const allRules = () => sb('xp_rules?select=key,audience,label,xp,daily_cap,active&order=audience.desc,sort.asc,key.asc', { schema: 'student' });
 
 const goalRows = audience => sb(`badge_goals?${audience ? `audience=eq.${audience}&` : ''}select=audience,track,title,unit,${STAR_COLUMNS}&order=audience.desc,sort.asc`, { schema: 'student' });
+
+// The leaderboard shows this many teachers, then the viewer's own row if they are further down, each with a
+// crown and badges. Badge numbers are kept for a minute and a half so reopening the board is quick.
+const BOARD_SIZE = 100;
+const BADGE_KEEP_MS = 90 * 1000;
+const badgeCache = new Map();           // 'teacher:T1' / 'student:2028…' -> { at, info }
+const badgeCrowns = { teacher: [], student: [] };
+const goalCache = { teacher: { at: 0, rows: [] }, student: { at: 0, rows: [] } };
+
+// Puts a crown and badges on every row of a leaderboard (rows carry `uid`).
+async function withBadges(audience, board) {
+  const ids = [...new Set([...(board.top || []), board.me_row].filter(Boolean).map(r => r.uid))];
+  const now = Date.now();
+  const key = id => `${audience}:${id}`;
+  const missing = ids.filter(id => !badgeCache.has(key(id)) || now - badgeCache.get(key(id)).at > BADGE_KEEP_MS);
+  try {
+    if (missing.length) {
+      const got = await sb('rpc/board_badges', { method: 'POST', schema: 'public', body: { p_audience: audience, p_ids: missing } });
+      if (got.crowns && got.crowns.length) badgeCrowns[audience] = got.crowns;
+      for (const id of missing) badgeCache.set(key(id), { at: now, info: (got.rows || {})[id] || {} });
+      if (badgeCache.size > 3000) for (const [k, v] of badgeCache) if (now - v.at > BADGE_KEEP_MS) badgeCache.delete(k);
+    }
+    if (now - goalCache[audience].at > 5 * 60 * 1000) goalCache[audience] = { at: now, rows: await goalRows(audience) };
+  } catch (e) {
+    return decorateBoard(board, { crowns: [], rows: {} }, []);   // the list is still worth showing without badges
+  }
+  const rows = {};
+  for (const id of ids) rows[id] = badgeCache.get(key(id))?.info || {};
+  return decorateBoard(board, { crowns: badgeCrowns[audience], rows }, goalCache[audience].rows);
+}
+
+async function teacherBoard(me, month) {
+  const board = await sb('rpc/staff_leaderboard', { method: 'POST', schema: 'public', body: { p_user: me, p_month: month, p_limit: BOARD_SIZE } });
+  return withBadges('teacher', board);
+}
 
 // One measure as the badge screens use it.
 const track = (g, stats) => ({
@@ -134,7 +169,7 @@ export async function POST(req) {
     if (!mine) return fail('Please sign in again.', 401);
     if (action === 'leaderboard') {
       const month = payload?.period === 'month';
-      return ok({ period: month ? 'month' : 'all', ...(await sb('rpc/xp_leaderboard', { method: 'POST', body: { p_user: me, p_month: month } })) });
+      return ok({ period: month ? 'month' : 'all', ...(await teacherBoard(me, month)) });
     }
     if (action === 'winners') return ok({ months: await sb('rpc/xp_winners', { method: 'POST', body: {} }) });
 
@@ -148,7 +183,10 @@ export async function POST(req) {
         p_scope: scope, p_wing: text(payload?.wing), p_class: text(payload?.class_name), p_session: text(payload?.session),
         p_section: text(payload?.section), p_month: month,
       });
-      return ok({ scope, period: month ? 'month' : 'all', ...board });
+      // a crown and badges for the first hundred (their ids stay on the server)
+      const rows = (board.top || []).map((r, i) => (i < BOARD_SIZE ? { ...r, uid: r.student_id } : r));
+      const head = await withBadges('student', { top: rows.slice(0, BOARD_SIZE) });
+      return ok({ scope, period: month ? 'month' : 'all', ...board, top: [...head.top, ...rows.slice(BOARD_SIZE)] });
     }
 
     if (!mine.includes('Admin') && !mine.includes('Study Zone Admin')) return fail('Only an Admin or Study Zone Admin can change the Study Zone settings.', 403);

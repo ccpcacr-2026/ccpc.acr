@@ -97,22 +97,42 @@
     ? `<img src="${esc(safePhoto(r.photo))}" alt="" loading="lazy" onerror="this.remove()" class="absolute inset-0 w-full h-full object-cover">` : ''}</span>`;
   const place = r => (r.place <= 3 ? `<span class="text-2xl" aria-label="Place ${r.place}">${MEDALS[r.place - 1]}</span>` : `<b class="text-sm font-black text-slate-500">${r.place}</b>`);
 
+  // The crown a person holds, with the stars behind it, and every badge they have with the name of its highest star.
+  const HEX = /^#[0-9a-f]{6}$/i;
+  const crownSvg = (color, size = 16) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true" focusable="false" style="flex:none">
+    <path d="M2.6 7.2 7.4 11 12 3.6 16.6 11l4.8-3.8-1.9 11.4h-15z" fill="${HEX.test(color) ? color : '#94a3b8'}" stroke="rgba(15,23,42,.55)" stroke-width="1.1" stroke-linejoin="round"/>
+    <rect x="4.5" y="19.6" width="15" height="2.4" rx="1" fill="${HEX.test(color) ? color : '#94a3b8'}" stroke="rgba(15,23,42,.55)" stroke-width=".9"/></svg>`;
+  const crownTag = r => (r.crown
+    ? `<span class="inline-flex items-center gap-1 align-middle" title="${esc(r.crown.name)}, ${num(r.stars)} stars" data-crown>${crownSvg(r.crown.color, 16)}<small class="text-[10px] font-black text-slate-500">${esc(r.crown.name)} · ★${num(r.stars)}</small></span>`
+    : (r.stars ? `<small class="text-[10px] font-black text-slate-500">★${num(r.stars)}</small>` : ''));
+  const chips = r => {
+    const list = [
+      ...(r.badges || []).map(b => `<span class="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-900" data-badge>${esc(b.icon || '🏅')} ${esc(b.title)}${b.name ? ` · <b>${esc(b.name)}</b>` : ''} <i class="not-italic text-amber-500">${'★'.repeat(b.stars)}</i></span>`),
+      ...(r.awards || []).map(a => `<span class="inline-flex items-center gap-1 rounded-full bg-fuchsia-50 border border-fuchsia-200 px-2 py-0.5 text-[10px] font-bold text-fuchsia-900" data-award ${a.reason ? `title="${esc(a.reason)}"` : ''}>${esc(a.icon || '🎖️')} ${esc(a.title)}</span>`),
+    ];
+    return list.length ? `<span class="flex flex-wrap gap-1 mt-1" data-chips>${list.join('')}</span>` : '';
+  };
+
   function boardHtml(data, months, period) {
     const top = data.top || [];
     const me = data.me;
-    const phone = top.map(r => `
-      <li class="flex items-center gap-2 rounded-2xl border-2 p-2.5 ${r.me ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 bg-white'}">
+    const mine = data.me_row;
+    const phoneRow = (r, extra) => `
+      <li class="flex items-center gap-2 rounded-2xl border-2 p-2.5 ${r.me ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 bg-white'}" ${extra || ''}>
         <span class="w-8 shrink-0 text-center">${place(r)}</span>${avatar(r)}
-        <span class="flex-1 min-w-0"><b class="block text-sm font-black text-slate-800 break-words">${esc(r.name)}${r.me ? ' (you)' : ''}</b><small class="block text-[11px] font-bold text-slate-400 break-words">${esc(r.about)}</small></span>
+        <span class="flex-1 min-w-0"><b class="block text-sm font-black text-slate-800 break-words">${esc(r.name)}${r.me ? ' (you)' : ''}</b><small class="block text-[11px] font-bold text-slate-400 break-words">${esc(r.about)}</small>${crownTag(r)}${chips(r)}</span>
         <b class="text-base font-black text-indigo-700 shrink-0" style="font-variant-numeric:tabular-nums">${num(r.xp)}</b>
-      </li>`).join('');
-    const desk = top.map(r => `
-      <tr class="border-t border-slate-100 ${r.me ? 'bg-indigo-50' : ''}">
+      </li>`;
+    const deskRow = (r, extra) => `
+      <tr class="border-t border-slate-100 ${r.me ? 'bg-indigo-50' : ''}" ${extra || ''}>
         <td class="py-2.5 px-3 w-16 text-center">${place(r)}</td>
-        <td class="py-2.5 px-3"><span class="flex items-center gap-3">${avatar(r)}<b class="text-sm font-black text-slate-800">${esc(r.name)}${r.me ? ' (you)' : ''}</b></span></td>
+        <td class="py-2.5 px-3"><span class="flex items-center gap-3">${avatar(r)}<span class="min-w-0"><b class="text-sm font-black text-slate-800">${esc(r.name)}${r.me ? ' (you)' : ''}</b> ${crownTag(r)}${chips(r)}</span></span></td>
         <td class="py-2.5 px-3 text-xs font-bold text-slate-500">${esc(r.about)}</td>
         <td class="py-2.5 px-4 text-right text-base font-black text-indigo-700" style="font-variant-numeric:tabular-nums">${num(r.xp)}</td>
-      </tr>`).join('');
+      </tr>`;
+    // Further down than the list: the viewer's own place comes last, after a gap.
+    const phone = top.map(r => phoneRow(r)).join('') + (mine ? `<li class="text-center text-slate-300 font-black leading-none" aria-hidden="true">⋮</li>${phoneRow(mine, 'data-board-me')}` : '');
+    const desk = top.map(r => deskRow(r)).join('') + (mine ? `<tr class="border-t border-slate-100"><td colspan="4" class="py-1 text-center text-slate-300 font-black leading-none" aria-hidden="true">⋮</td></tr>${deskRow(mine, 'data-board-me')}` : '');
     const winners = (months || []).map(m => `
       <li class="flex flex-col md:flex-row md:gap-4 py-2 border-t border-slate-100 first:border-t-0">
         <b class="text-xs font-black text-slate-800 md:w-36 shrink-0">${esc(monthName(m.month))}</b>
@@ -145,7 +165,7 @@
       <ol class="md:hidden space-y-2" data-students-phone>${top.map(r => `
         <li ${card(r)} class="flex items-center gap-2 rounded-2xl border-2 border-slate-200 bg-white p-2.5 cursor-pointer">
           <span class="w-8 shrink-0 text-center">${r.xp > 0 ? place(r) : '<b class="text-sm font-black text-slate-300">–</b>'}</span>${avatar(r)}
-          <span class="flex-1 min-w-0"><b class="block text-sm font-black text-slate-800 break-words">${esc(r.name)}</b><small class="block text-[11px] font-bold text-slate-400 break-words">${esc(where(r))} · ${esc(r.student_id)}</small></span>
+          <span class="flex-1 min-w-0"><b class="block text-sm font-black text-slate-800 break-words">${esc(r.name)}</b><small class="block text-[11px] font-bold text-slate-400 break-words">${esc(where(r))} · ${esc(r.student_id)}</small>${crownTag(r)}${chips(r)}</span>
           <b class="text-base font-black text-indigo-700 shrink-0" style="font-variant-numeric:tabular-nums">${num(r.xp)}</b>
         </li>`).join('')}</ol>
       <div class="max-md:hidden rounded-3xl border border-slate-200 bg-white overflow-hidden" data-students-desk>
@@ -153,7 +173,7 @@
           <th class="py-3 px-3 text-center">Rank</th><th class="py-3 px-3">Student</th><th class="py-3 px-3">ID</th><th class="py-3 px-3">Class</th><th class="py-3 px-4 text-right">XP</th></tr></thead><tbody>${top.map(r => `
           <tr ${card(r)} class="border-t border-slate-100 cursor-pointer hover:bg-indigo-50">
             <td class="py-2.5 px-3 w-16 text-center">${r.xp > 0 ? place(r) : '<b class="text-sm font-black text-slate-300">–</b>'}</td>
-            <td class="py-2.5 px-3"><span class="flex items-center gap-3">${avatar(r)}<b class="text-sm font-black text-slate-800">${esc(r.name)}</b></span></td>
+            <td class="py-2.5 px-3"><span class="flex items-center gap-3">${avatar(r)}<span class="min-w-0"><b class="text-sm font-black text-slate-800">${esc(r.name)}</b> ${crownTag(r)}${chips(r)}</span></span></td>
             <td class="py-2.5 px-3 text-xs font-bold text-slate-500">${esc(r.student_id)}</td>
             <td class="py-2.5 px-3 text-xs font-bold text-slate-500">${esc(where(r))}</td>
             <td class="py-2.5 px-4 text-right text-base font-black text-indigo-700" style="font-variant-numeric:tabular-nums">${num(r.xp)}</td>
