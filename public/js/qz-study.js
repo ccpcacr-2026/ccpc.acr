@@ -106,10 +106,24 @@
   const LEVELS = ['class_name', 'subject', 'chapter', 'topic'];
   const LEVEL_ALL = ['All classes', 'All subjects', 'All chapters', 'All topics'];
 
+  // Any word, typing mistakes and part words included; the closest matches come first.
+  const searchIndex = new WeakMap();
+  function searchWords(m) {
+    let idx = searchIndex.get(m);
+    if (!idx) {
+      idx = QZ.fuzzy.index(view === 'cards'
+        ? [{ text: m.topic, weight: 1 }, { text: m.chapter, weight: 0.8 }, { text: m.subject, weight: 0.6 }, { text: m.class_name, weight: 0.4 }, { text: m.front, weight: 0.95 }, { text: m.back, weight: 0.75 }, { text: m.by, weight: 0.5 }]
+        : [{ text: m.title, weight: 1 }, { text: m.topic, weight: 0.9 }, { text: m.chapter, weight: 0.8 }, { text: m.subject, weight: 0.6 }, { text: m.class_name, weight: 0.4 }, { text: m.owner_name, weight: 0.6 }]);
+      searchIndex.set(m, idx);
+    }
+    return idx;
+  }
   function sharedMatches() {
-    const words = (pick.q || '').trim().toLowerCase();
-    return materials.filter(m => LEVELS.every(k => !pick[k] || m[k] === pick[k])
-      && (!words || [m.title, m.owner_name, ...LEVELS.map(k => m[k])].join(' ').toLowerCase().includes(words)));
+    const query = QZ.fuzzy.query(pick.q || '');
+    const inLevels = materials.filter(m => LEVELS.every(k => !pick[k] || m[k] === pick[k]));
+    if (!query.length) return inLevels;
+    return inLevels.map(m => [m, QZ.fuzzy.score(query, searchWords(m))]).filter(x => x[1] > 0)
+      .sort((a, b) => b[1] - a[1]).map(x => x[0]);
   }
 
   const side = (word, card, key) => `
@@ -151,8 +165,9 @@
     const none = view === 'cards' ? (allCards ? 'No flashcards yet.' : 'You have not written a flashcard yet. Press New flashcard.') : 'No material yet. Add the first under My material.';
     if (!found.length) return `<div class="py-10 text-center text-sm font-bold text-slate-500">${materials.length ? 'Nothing matches.' : none}</div>`;
     let group = '';
+    const searching = QZ.fuzzy.query(pick.q || '').length > 0;   // best match first: every result names its topic
     return found.map(m => {
-      const heading = tags(m) === group ? '' : `<h4 class="pt-2 text-xs font-black text-slate-600 break-words">${esc(group = tags(m))}</h4>`;
+      const heading = !searching && tags(m) === group ? '' : `<h4 class="pt-2 text-xs font-black text-slate-600 break-words">${esc(group = tags(m))}</h4>`;
       if (view === 'cards') return heading + cardHtml(m);
       const mayRemove = canSeeAll || String(m.teacher_id) === String(me);
       return `${heading}
@@ -176,7 +191,7 @@
     }).join('');
     return `
       <div class="grid grid-cols-2 md:grid-cols-4 gap-2">${selects}</div>
-      <input type="search" data-search value="${esc(pick.q || '')}" placeholder="Search ${view === 'cards' ? 'words, topic or writer' : 'title, topic or teacher'}" aria-label="Search" class="${field}">
+      <input type="search" data-search value="${esc(pick.q || '')}" placeholder="Search any word, ${view === 'cards' ? 'topic or writer' : 'title, topic or teacher'} (spelling slips are fine)" aria-label="Search" class="${field}">
       <div class="space-y-2" data-shared>${sharedRows()}</div>`;
   }
 
