@@ -3313,7 +3313,11 @@ const handlers = {
     const sorterRows = await _pubReq(`diary_committee_sorters?user_id=eq.${encodeURIComponent(callerId)}&select=committee_id`);
     const sortsIn = new Set((Array.isArray(sorterRows) ? sorterRows : []).map(r => Number(r.committee_id)));
     const admin = await _isCordOrAdmin(callerId);
+    // which Administration committee (committee_groups row) each one is linked to
+    const linkRows = await _pubReq('diary_committee_links?select=group_id,diary_committee_id');
+    const groupOf = new Map((Array.isArray(linkRows) ? linkRows : []).map(r => [Number(r.diary_committee_id), Number(r.group_id)]));
     list.forEach(c => {
+      c.group_id = groupOf.get(Number(c.id)) || null;
       c.my_role = roleByCommittee[c.id] || null;
       c.i_sort = !!c.my_role && sortsIn.has(Number(c.id));
       c.can_sort = c.my_role === 'chairman' || admin || c.i_sort;

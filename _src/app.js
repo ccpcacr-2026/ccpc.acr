@@ -8382,7 +8382,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     lucide.createIcons();
   }
 
+  // The Diary committee screens also open from Administration, inside an overlay
+  // (_admCommManage). There "back" closes the overlay instead of listing Diary committees.
   function _diaryCommitteesBackButton() {
+    if (document.getElementById('admCommPanel')) return `<button onclick="_admCommPanelClose()" class="mb-3 text-[10px] font-black uppercase tracking-widest text-indigo-500 hover:text-indigo-700 flex items-center gap-1"><i data-lucide="arrow-left" class="h-3.5 w-3.5"></i> Back to Committees</button>`;
     return `<button onclick="_diaryRenderCommitteesOverview()" class="mb-3 text-[10px] font-black uppercase tracking-widest text-indigo-500 hover:text-indigo-700 flex items-center gap-1"><i data-lucide="arrow-left" class="h-3.5 w-3.5"></i> Back to Committees</button>`;
   }
 
@@ -8426,6 +8429,52 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       showToast('Committee deleted', 'success');
       _diaryLoadCommitteesTab();
     }).withFailureHandler(() => showToast('Network error', 'error')).deleteDiaryCommittee(myId, id);
+  }
+
+  // ── Diary committee screens, opened from Administration ───────────────────
+  // Administration and Diary edit one committee (linked rows). These open the very
+  // same Members / Subtypes / Incoming Queue / Assignment Rules screens over the
+  // Administration page; the screens draw into #diaryList inside the overlay.
+  let _admCommHeldList = null; // a #diaryList already on the page keeps its id again once the overlay closes
+
+  function _admCommManage(groupId, type, title) {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    showLoading(true);
+    google.script.run.withSuccessHandler(res => {
+      showLoading(false);
+      _diaryCommitteesCache = (res && res.result === 'success') ? (res.committees || []) : [];
+      const c = _diaryCommitteesCache.find(x => Number(x.group_id) === Number(groupId));
+      if (!c) { showToast((res && res.message) || 'This committee is not set up for the Diary yet. Open Diary > Committees once, then try again.', 'error'); return; }
+      _admCommPanelClose(true);
+      const held = document.getElementById('diaryList');
+      if (held) { held.removeAttribute('id'); _admCommHeldList = held; }
+      const wrap = document.createElement('div');
+      wrap.id = 'admCommPanel';
+      wrap.className = 'fixed inset-0 z-[1100] bg-slate-50 overflow-y-auto';
+      wrap.innerHTML = `<div class="max-w-3xl mx-auto p-4 md:p-6">
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <div class="min-w-0"><p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">${_escHtml(title || 'Committee')}</p><h2 class="font-black text-slate-800 text-lg truncate">${_escHtml(c.name)}</h2></div>
+          <button onclick="_admCommPanelClose()" class="p-2 hover:bg-slate-200 rounded-xl text-slate-500" title="Close"><i data-lucide="x" class="h-5 w-5"></i></button>
+        </div>
+        <div id="diaryList"></div>
+      </div>`;
+      document.body.appendChild(wrap);
+      lucide.createIcons();
+      ({ members: _diaryCommitteeOpenMembers, subtypes: _diaryCommitteeOpenSubtypes, queue: _diaryCommitteeOpenQueue, rules: _diaryCommitteeOpenRules })[type](c.id);
+    }).withFailureHandler(() => { showLoading(false); showToast('Network error', 'error'); }).listDiaryCommittees(myId);
+  }
+
+  function _admCommPanelClose(quiet) {
+    const wrap = document.getElementById('admCommPanel');
+    if (!wrap) return;
+    wrap.remove();
+    _diaryActiveCommitteePanel = null;
+    if (_admCommHeldList) { _admCommHeldList.id = 'diaryList'; _admCommHeldList = null; }
+    if (quiet) return;
+    // members and chairman may have changed: refresh the Administration cards
+    _committeeCache = [];
+    if (document.getElementById('committeeListBody')) loadCommitteeData();
+    if (document.getElementById('committeeCards')) renderMyCommitteeCards();
   }
 
   // ── Members panel ──────────────────────────────────────────────────────────
@@ -8588,7 +8637,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     google.script.run.withSuccessHandler(res => {
       if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not assign', 'error'); return; }
       showToast('Assigned to the suggested handler', 'success');
-      if (_diaryScope === 'committees') _diaryCommitteesReloadActivePanel();
+      if (_diaryScope === 'committees' || document.getElementById('admCommPanel')) _diaryCommitteesReloadActivePanel();
       if (_diaryScope === 'mine' || _diaryScope === 'oversight') _diaryLoadList();
     }).withFailureHandler(() => showToast('Network error', 'error')).triageCase(myId, { diary_entry_id: id, subtype_id: subtypeId, handler_user_id: handlerId });
   }
@@ -8983,7 +9032,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not triage', 'error'); return; }
       showToast('Case triaged', 'success');
       _diaryCloseSimpleModal();
-      if (_diaryScope === 'committees') _diaryCommitteesReloadActivePanel();
+      if (_diaryScope === 'committees' || document.getElementById('admCommPanel')) _diaryCommitteesReloadActivePanel();
       if (_diaryScope === 'mine' || _diaryScope === 'oversight') _diaryLoadList();
     }).withFailureHandler(() => showToast('Network error', 'error')).triageCase(myId, { diary_entry_id: id, subtype_id: subtypeId, handler_user_id: handlerId });
   }
@@ -70121,6 +70170,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <p class="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">${members.length} Member${members.length === 1 ? '' : 's'}</p>
             <div class="flex flex-wrap gap-1">${members.map(x => `<span class="px-2 py-0.5 bg-slate-100 text-slate-500 rounded-full text-[10px] font-bold">${_committeeDisplayName(x)}</span>`).join('') || '<span class="text-[10px] text-slate-300">None</span>'}</div>
           </div>
+          ${!isArchived ? `<div class="flex items-center flex-wrap gap-1.5">
+            ${canEditThis ? `<button onclick="_admCommManage(${g.id},'members','Members')" class="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase bg-slate-100 text-slate-600 hover:bg-slate-200">Members</button>` : ''}
+            ${(canEditThis || canChat) ? `<button onclick="_admCommManage(${g.id},'subtypes','Subtypes')" class="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase bg-slate-100 text-slate-600 hover:bg-slate-200">Subtypes</button>
+            <button onclick="_admCommManage(${g.id},'queue','Incoming Queue')" class="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase bg-slate-100 text-slate-600 hover:bg-slate-200">Incoming Queue</button>` : ''}
+            ${canEditThis ? `<button onclick="_admCommManage(${g.id},'rules','Assignment Rules')" class="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase bg-slate-100 text-slate-600 hover:bg-slate-200">Assignment Rules</button>` : ''}
+          </div>` : ''}
           <div class="flex items-center flex-wrap gap-2 pt-2 border-t border-slate-100">
             ${canChat ? `<button onclick="openCommChat(${g.id},'${safeName}')" class="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
               <i data-lucide="message-circle" class="h-3 w-3"></i> Chat
