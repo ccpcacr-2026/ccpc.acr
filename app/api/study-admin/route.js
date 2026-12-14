@@ -322,8 +322,8 @@ const actions = {
   // `shared`: every published card, teachers' and students'. Otherwise your own.
   async cards(payload, user) {
     const filters = ['card_status=eq.approved'];
-    if (payload.shared) filters.push('order=class_name.asc,subject.asc,chapter.asc,topic.asc,created_at.desc,id.desc', 'limit=1000');
-    else filters.push('author_type=eq.teacher', `student_id=eq.${enc(user.id)}`, 'order=created_at.desc,id.desc', 'limit=500');
+    if (payload.shared) filters.push('order=class_name.asc,subject.asc,chapter.asc,topic.asc,created_at.desc,id.desc', 'limit=5000');
+    else filters.push('author_type=eq.teacher', `student_id=eq.${enc(user.id)}`, 'order=created_at.desc,id.desc', 'limit=5000');
     const [rows, lists] = await Promise.all([
       sb('student', `submissions?${filters.join('&')}&select=id,author_type,student_id,student_name,student_class,class_name,subject,version,chapter,topic,card`),
       sb('student', 'rpc/card_form_lists', { method: 'POST', body: {} }),

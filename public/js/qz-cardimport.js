@@ -4,7 +4,7 @@
   'use strict';
   const QZ = window.QZ;
   const esc = QZ.esc;
-  const MOST = 200; // cards in one file
+  const SHOWN = 300; // rows drawn in the check list; every row is still imported
   const SIDES = ['front', 'back'];
   const NAME = { front: 'Front', back: 'Back' };
 
@@ -57,7 +57,7 @@
       ['Front Image 1 to 3, Back Image 1 to 3', 'Optional pictures, as web links starting with https://'],
       ['Front Description 1 to 3, Back Description 1 to 3', 'Optional description of the picture beside it.'],
       ['Picture links', 'The link must open the picture itself for anyone. From Google Drive: right-click the picture, Share, "Anyone with the link", Copy link. The portal keeps its own copy of every picture.'],
-      ['How many', `At most ${MOST} cards in one file. Cards you already have are skipped.`],
+      ['How many', 'No limit. A big file takes a while (one card at a time), so keep this window open until it says Done. Cards you already have are skipped.'],
     ];
     const book = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet([COLUMNS, ...examples]);
@@ -168,7 +168,8 @@
 
     const preview = () => {
       const bad = rows.filter(r => r.errors.length);
-      const ordered = QZ.importOrder(rows);
+      const ordered = QZ.importOrder(rows).slice(0, SHOWN);   // problems come first; a long file shows its first rows only
+      const hidden = rows.length - ordered.length;
       const unsure = ready().filter(r => r.warnings?.length).length;
       const label = c => `${pictures(c) ? `🖼 ${pictures(c)} · ` : ''}${(c.front || 'Picture card').slice(0, 90)}`;
       $('[data-preview]').innerHTML = rows.length ? `
@@ -177,7 +178,8 @@
           <thead><tr class="text-left text-[10px] font-black uppercase tracking-widest text-slate-400 border-b border-slate-100"><th class="py-1 pr-2">${nb ? 'No.' : 'Row'}</th><th class="py-1 pr-2">Front</th><th class="py-1 pr-2">Class · Version · Subject › Chapter › Topic</th><th class="py-1">Check</th></tr></thead>
           <tbody>${ordered.map(r => `<tr class="border-b border-slate-50 align-top"><td class="py-1.5 pr-2 qz-num">${r.line}</td><td class="py-1.5 pr-2 font-semibold break-words">${esc(label(r.card))}</td><td class="py-1.5 pr-2">${esc(QZ.tagLine(r.card))}</td><td class="py-1.5 font-bold">${status(r)}</td></tr>`).join('')}</tbody>
         </table>
-        <ul class="md:hidden space-y-2">${ordered.map(r => `<li class="rounded-xl border ${r.errors.length ? 'border-red-200 bg-red-50' : 'border-slate-200'} p-2 text-xs"><p class="font-bold break-words">${nb ? 'No.' : 'Row'} ${r.line}: ${esc(label(r.card))}</p><p class="mt-0.5 text-slate-500 font-semibold break-words">${esc(QZ.tagLine(r.card))}</p><p class="mt-1 font-bold">${status(r)}</p></li>`).join('')}</ul>`
+        <ul class="md:hidden space-y-2">${ordered.map(r => `<li class="rounded-xl border ${r.errors.length ? 'border-red-200 bg-red-50' : 'border-slate-200'} p-2 text-xs"><p class="font-bold break-words">${nb ? 'No.' : 'Row'} ${r.line}: ${esc(label(r.card))}</p><p class="mt-0.5 text-slate-500 font-semibold break-words">${esc(QZ.tagLine(r.card))}</p><p class="mt-1 font-bold">${status(r)}</p></li>`).join('')}</ul>
+        ${hidden > 0 ? `<p class="mt-2 text-xs font-bold text-slate-500">…and ${hidden.toLocaleString('en-US')} more row${hidden === 1 ? '' : 's'} not drawn here. Every row is checked and the ready ones are imported.</p>` : ''}`
         : (file || text.trim() ? `<p class="text-xs font-bold text-red-600">No flashcards found in that ${nb ? 'text. Paste the whole reply, with its { } brackets.' : 'file.'}</p>` : '');
       const n = ready().length;
       const go = $('[data-go]');
@@ -196,7 +198,6 @@
           const same = JSON.stringify([...QZ.TAG_LEVELS.map(k => r.card[k]), r.card.front, r.card.back, r.card.front_pics.map(p => p.url), r.card.back_pics.map(p => p.url)]).toLowerCase();
           if (have.has(keyOf(r.card, r.card))) r.errors.push('Already in your flashcards');
           else if (seen.has(same)) r.errors.push('Repeats a row above');
-          else if (seen.size >= MOST) r.errors.push(`Only ${MOST} cards at a time; import the rest from another file`);
           seen.add(same);
         });
       } catch (err) {
