@@ -855,6 +855,9 @@ let allStaffCache = [];
       const el = document.getElementById(m.navId);
       if (el) el.style.display = _hasModuleAccess(m.key) ? '' : 'none';
     });
+    // Admin reaches Users / Module Access / ... from inside Administration (one hub).
+    const _sysNav = document.getElementById('nav-system');
+    if (_sysNav && activeRole === 'Admin') _sysNav.style.display = 'none';
     if (window._studyBadge) window._studyBadge();
     // Hide a nav section's group container/label if every link inside it is hidden
     // (nav-sublink items under #erp-links are excluded — they're not gated
@@ -1912,21 +1915,8 @@ let allStaffCache = [];
       <!-- Header + Tab bar -->
       <div>
         <h2 class="text-2xl font-black text-slate-800 tracking-tight">Administration</h2>
-        <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1 mb-4">Committee assignments and evaluation parameters</p>
-        <div class="flex flex-wrap gap-2">
-          <button onclick="switchAdminTab('adm-committees')" id="atab-adm-committees"
-            class="admin-tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all bg-blue-600 text-white shadow-lg shadow-blue-500/20">
-            <i data-lucide="shield-check" class="h-3.5 w-3.5"></i>Committees
-          </button>
-          <button onclick="switchAdminTab('adm-params')" id="atab-adm-params"
-            class="admin-tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all bg-white text-slate-400 border border-slate-200 hover:bg-slate-50">
-            <i data-lucide="sliders-horizontal" class="h-3.5 w-3.5"></i>Parameters
-          </button>
-          <button onclick="switchAdminTab('adm-theme')" id="atab-adm-theme"
-            class="admin-tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all bg-white text-slate-400 border border-slate-200 hover:bg-slate-50">
-            <i data-lucide="palette" class="h-3.5 w-3.5"></i>Appearance
-          </button>
-        </div>
+        <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">People, access and school setup</p>
+        ${_hubNavHtml('adm-committees')}
       </div>
 
       <!-- ── Tab: Committees ── -->
@@ -2038,7 +2028,70 @@ let allStaffCache = [];
           : ' bg-white text-slate-400 border border-slate-200 hover:bg-slate-50';
       }
     });
+    _hubMark(tabId);
   }
+
+  // ── Administration hub ─────────────────────────────────────────────────────
+  // One grouped tab bar over two screens that keep their own content and data
+  // code: tabs starting "adm-" belong to renderAdminDashboard, "sys-" to
+  // renderSystemView. Picking a tab on the other screen re-renders that screen
+  // (it re-reads its own data) and then selects the tab.
+  const _HUB_GROUPS = [
+    { title: 'People & access', tabs: [
+      { id: 'sys-users',          label: 'Users',             icon: 'users',        need: 'view' },
+      { id: 'sys-register',       label: 'Register',          icon: 'user-plus',    need: 'edit' },
+      { id: 'sys-modules',        label: 'Module Access',     icon: 'layout-grid',  need: 'admin' },
+      { id: 'sys-user-perms',     label: 'Per-Person Access', icon: 'user-cog',     need: 'admin' },
+      { id: 'sys-profile-fields', label: 'Profile Privacy',   icon: 'eye-off',      need: 'admin' } ] },
+    { title: 'School setup', tabs: [
+      { id: 'adm-committees',       label: 'Committees',       icon: 'shield-check',      need: 'admin' },
+      { id: 'adm-params',           label: 'Parameters',       icon: 'sliders-horizontal', need: 'admin' },
+      { id: 'sys-routine-settings', label: 'Routine Settings', icon: 'calendar-clock',    need: 'admin' },
+      { id: 'adm-theme',            label: 'Appearance',       icon: 'palette',           need: 'admin' } ] },
+  ];
+  const _HUB_ON  = 'bg-blue-600 text-white shadow-lg shadow-blue-500/20';
+  const _HUB_OFF = 'bg-white text-slate-400 border border-slate-200 hover:bg-slate-50';
+
+  function _hubAllowed(need) {
+    const role = window.ACTIVE_ROLE;
+    if (need === 'admin') return role === 'Admin';
+    if (need === 'edit')  return ['HR', 'VP', 'Admin'].includes(role);
+    return true;
+  }
+
+  function _hubNavHtml(active) {
+    const groups = _HUB_GROUPS
+      .map(g => ({ title: g.title, tabs: g.tabs.filter(t => _hubAllowed(t.need)) }))
+      .filter(g => g.tabs.length);
+    const labelled = groups.length > 1;
+    return `<div id="hub-nav" class="space-y-2 mt-4">${groups.map(g => `
+      <div class="flex flex-wrap items-center gap-2">
+        ${labelled ? `<span class="w-full md:w-32 shrink-0 text-[10px] font-black text-slate-400 uppercase tracking-widest">${g.title}</span>` : ''}
+        ${g.tabs.map(t => `<button type="button" onclick="hubGo('${t.id}')" data-hub="${t.id}"
+          class="hub-tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${t.id === active ? _HUB_ON : _HUB_OFF}">
+          <i data-lucide="${t.icon}" class="h-3.5 w-3.5"></i>${t.label}</button>`).join('')}
+      </div>`).join('')}</div>`;
+  }
+
+  function _hubMark(tabId) {
+    document.querySelectorAll('#hub-nav .hub-tab-btn').forEach(b => {
+      const on = b.getAttribute('data-hub') === tabId;
+      b.className = b.className.replace(_HUB_ON, '').replace(_HUB_OFF, '').replace(/\s+/g, ' ').trim() + ' ' + (on ? _HUB_ON : _HUB_OFF);
+    });
+  }
+
+  function _hubOpen(tabId) {
+    const role = window.ACTIVE_ROLE;
+    const adm = tabId.indexOf('adm-') === 0;
+    if (role === 'Admin') { _setViewHash(adm ? 'dashboard' : 'system'); setActiveNavLink('nav-dashboard'); }
+    const mounted = !!document.getElementById(adm ? 'adm-committees' : 'sys-users');
+    if (!mounted) {
+      if (adm) renderAdminDashboard();
+      else renderSystemView(role, ['HR', 'VP', 'Admin'].includes(role), role === 'Admin');
+    }
+    if (adm) switchAdminTab(tabId); else switchSysTab(tabId);
+  }
+  function hubGo(tabId) { _hubOpen(tabId); }
 
   // --- TEACHER PROFILE LOGIC ---
   function loadTeacherProfile() {
@@ -4104,11 +4157,16 @@ let allStaffCache = [];
     }).saveProfilePublicFields(myId, fields);
   }
 
-  function loadSystemView() {
+  // Users, Register, Module Access, Per-Person Access, Profile Privacy and Routine
+  // Settings. For an Admin these now live inside the Administration screen (one
+  // grouped tab bar, see _hubNavHtml); HR / VP / Principal still open this view
+  // from their own "Users & Access" sidebar link, with the tabs they may use.
+  function loadSystemView(tab) {
     if (!_requireAdminRole()) return;
+    const role     = window.ACTIVE_ROLE;
+    if (role === 'Admin') { _hubOpen(typeof tab === 'string' ? tab : 'sys-users'); return; }
     _setViewHash('system');
     setActiveNavLink('nav-system');
-    const role     = window.ACTIVE_ROLE;
     const canEdit  = ['HR', 'VP', 'Admin'].includes(role);
     const adminOnly = role === 'Admin';
     renderSystemView(role, canEdit, adminOnly);
@@ -4122,7 +4180,8 @@ let allStaffCache = [];
   function renderSystemView(role, canEdit, adminOnly) {
     const container = document.getElementById('view-container');
     if (!container) return;
-    setContentHeader('System', 'settings-2');
+    const hubTitle = role === 'Admin' ? 'Administration' : 'Users & Access';
+    setContentHeader(hubTitle, role === 'Admin' ? 'shield-check' : 'settings-2');
 
     // Build tab list based on role
     const tabs = [
@@ -4135,25 +4194,18 @@ let allStaffCache = [];
     ];
     const firstTab = tabs[0].id;
 
-    const tabBar = tabs.map(t => `
-      <button onclick="switchSysTab('${t.id}')" id="stab-${t.id}"
-        class="sys-tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap
-               ${t.id === firstTab ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-white text-slate-400 border border-slate-200 hover:bg-slate-50'}">
-        <i data-lucide="${t.icon}" class="h-3.5 w-3.5"></i>${t.label}
-      </button>`).join('');
-
     container.innerHTML = `
     <div style="display:flex;flex-direction:column;height:calc(100vh - 72px);overflow:hidden;">
 
       <!-- ══ LOCKED TOP BAR ══ -->
       <div style="flex-shrink:0;background:transparent;padding-bottom:1rem;border-bottom:1px solid rgba(226,232,240,0.6);">
         <!-- Title + subtitle -->
-        <h2 class="text-2xl font-black text-slate-800 tracking-tight">System</h2>
+        <h2 class="text-2xl font-black text-slate-800 tracking-tight">${hubTitle}</h2>
         <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">
-          ${role === 'Principal' ? 'View users and committees' : 'Manage users, committees and access'}
+          ${role === 'Admin' ? 'People, access and school setup' : role === 'Principal' ? 'View users' : 'Manage users and access'}
         </p>
         <!-- Tab buttons -->
-        <div class="flex flex-wrap gap-2 mt-4">${tabBar}</div>
+        ${_hubNavHtml(firstTab)}
 
         <!-- ── Users tab header ── -->
         <div id="sys-users-hdr" class="mt-4 flex items-center justify-between flex-wrap gap-3">
@@ -4614,10 +4666,10 @@ let allStaffCache = [];
       _moduleVisibility = matrix;
       updateSidebarForRole(window.ACTIVE_ROLE);
       showToast('Module access saved');
-      loadSystemView();
+      loadSystemView('sys-modules');
     }).withFailureHandler(function () {
       showToast('Failed to save module access', 'error');
-      loadSystemView();
+      loadSystemView('sys-modules');
     }).updateSystemSettings({ module_visibility: matrix });
   }
 
@@ -4786,6 +4838,7 @@ let allStaffCache = [];
       }
     });
     if (tabId === 'sys-register') refreshProfileList();
+    _hubMark(tabId);
   }
 
   function loadMyCommittees() {
@@ -24763,7 +24816,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         document.getElementById('prFieldApplicableCategories').innerHTML = allCategories.length ? allCategories.map(c => `
           <label class="flex items-center gap-1.5 text-xs font-black text-slate-600 cursor-pointer">
             <input type="checkbox" ${applicableCategories.has(c) ? 'checked' : ''} onchange="_prToggleFieldApplicableCategory(${fieldId},'${c}',this.checked)" class="w-4 h-4 rounded accent-indigo-600">${_escHtml(c)}
-          </label>`).join('') : `<p class="text-slate-400 font-bold text-xs">No categories found — set a Category on staff records under System &gt; Users first.</p>`;
+          </label>`).join('') : `<p class="text-slate-400 font-bold text-xs">No categories found — set a Category on staff records under Administration &gt; Users first.</p>`;
       }
       _prRenderConditionRules();
     });
@@ -68855,7 +68908,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   const MODULE_REGISTRY = [
     { key: 'dashboard',        label: 'Administration',    navId: 'nav-dashboard' },
     { key: 'routine',          label: 'Routine',            navId: 'nav-routine' },
-    { key: 'system',           label: 'System',             navId: 'nav-system' },
+    { key: 'system',           label: 'Administration: Users & access', navId: 'nav-system' },
     { key: 'student_portal',   label: 'Student Portal',     navId: 'nav-student-portal' },
     { key: 'inventory_admin',  label: 'Inventory Admin',    navId: 'nav-inventory-admin' },
     { key: 'payroll_admin',    label: 'Payroll Admin',      navId: 'nav-payroll' },

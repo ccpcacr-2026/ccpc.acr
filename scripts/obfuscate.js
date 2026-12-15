@@ -139,7 +139,7 @@ const RESERVED = [
   'openCommitteeEdit','openDetailsModal','openModal','openRecordsModal',
   'openTraceReport','removeRow','resetPassword','saveCommitteeEdit',
   'savePermRow','saveSettings','sendCommitteeChatMessage','setChatReply',
-  'switchAdminTab','switchSysTab','toggleAliasPanel','toggleEval',
+  'switchAdminTab','switchSysTab','hubGo','toggleAliasPanel','toggleEval',
   'openClassTeacherSyncModal','closeClassTeacherSyncModal','saveClassTeacherSync','_copyUnfilledRolls',
   'openSubmissionStatusModal','closeSubmissionStatusModal','_toggleAdminSubRosterFilter','_clearAdminSubRosterFilters','_copyAdminUnfilledRolls',
   'exportClassTeacherList','_ctSyncFilterOptions','_ctSyncPick','_ctSyncClear','_ctSyncBlur',
