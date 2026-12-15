@@ -7,17 +7,18 @@ import * as E from '../../../lib/help-engine.mjs';
 export const dynamic = 'force-dynamic';
 
 const enc = encodeURIComponent;
-const known = new Map();   // user id -> { at, role }
+const known = new Map();   // user id -> { at, role, roles }
 
 async function whoIs(userId) {
   const id = String(userId || '').trim().slice(0, 40);
   if (!id) return null;
   const hit = known.get(id);
-  if (hit && Date.now() - hit.at < 5 * 60e3) return hit.role === null ? null : { asker: 't:' + id, role_label: hit.role, portal: 'teachers' };
+  if (hit && Date.now() - hit.at < 5 * 60e3) return hit.role === null ? null : { asker: 't:' + id, role_label: hit.role, roles: hit.roles, portal: 'teachers' };
   const [row] = await E.sb(`app_users?user_id=eq.${enc(id)}&select=role`, { schema: 'teacher_staff' });
-  const role = row ? (String(row.role || '').split(',')[0].trim() || 'Staff') : null;
-  known.set(id, { at: Date.now(), role });
-  return role === null ? null : { asker: 't:' + id, role_label: role, portal: 'teachers' };
+  const roles = row ? String(row.role || '').split(',').map(r => r.trim()).filter(Boolean) : [];
+  const role = row ? (roles[0] || 'Staff') : null;
+  known.set(id, { at: Date.now(), role, roles });
+  return role === null ? null : { asker: 't:' + id, role_label: role, roles, portal: 'teachers' };
 }
 
 export async function POST(request) {
@@ -28,8 +29,8 @@ export async function POST(request) {
     const p = body.payload || {};
     const session = String(body.session || '').slice(0, 40);
     switch (body.action) {
-      case 'ask':     return NextResponse.json({ result: 'success', ...(await E.ask(who, { question: p.question, faq_id: p.faq_id, prev_faq_id: p.prev_faq_id, session })) });
-      case 'suggest': return NextResponse.json({ result: 'success', items: await E.suggest({ portal: who.portal, q: p.q }) });
+      case 'ask':     return NextResponse.json({ result: 'success', ...(await E.ask(who, { question: p.question, faq_id: p.faq_id, prev_faq_id: p.prev_faq_id, screen: p.screen, session })) });
+      case 'suggest': return NextResponse.json({ result: 'success', items: await E.suggest({ portal: who.portal, q: p.q, blocked: await E.blockedFor(who) }) });
       case 'rate':    return NextResponse.json({ result: 'success', ...(await E.rate(who, { log_id: p.log_id, value: p.value })) });
       case 'history': return NextResponse.json({ result: 'success', items: await E.history(who) });
       case 'clear':   return NextResponse.json({ result: 'success', ...(await E.clearHistory(who)) });

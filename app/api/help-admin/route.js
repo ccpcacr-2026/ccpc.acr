@@ -60,11 +60,59 @@ async function namesFor(askers) {
 const who = (m, a) => ({ asker: a, user_id: (m.get(a) || {}).id || a.slice(2), name: (m.get(a) || {}).name || '', detail: (m.get(a) || {}).detail || '' });
 
 const ASKER = /^[ts]:[\w.-]{1,40}$/;
+async function menuRules() {
+  const [row] = await E.sb('ai_settings?key=eq.gyany_menus&select=value').catch(() => []);
+  return (row && row.value) || {};
+}
 const limitOrNull = v => (v === '' || v == null ? null : Math.min(Math.max(Math.round(Number(v)), 0), 500));
 
 const ACTIONS = {
   // Lets the screen show only what this person may use.
   async me(p, id, acc) { return { admin: !!acc.admin }; },
+
+  // Menu access: which portal menus Gyany may help with. Rules: everyone in a portal, a staff role, or one person.
+  // Stored as the menus Gyany may NOT help with (ai_settings key gyany_menus). Each wider rule adds to the narrower ones.
+  async menus_get(p) {
+    const rules = await menuRules();
+    const scope = ['all', 'role', 'user'].includes(p.scope) ? p.scope : 'all';
+    const asker = scope === 'user' ? clip(p.asker, 60) : '';
+    if (scope === 'user' && !ASKER.test(asker)) throw new Refusal('Choose a person first.');
+    const portal = scope === 'user' ? (asker.startsWith('s:') ? 'students' : 'teachers') : (scope === 'role' ? 'teachers' : (p.portal === 'students' ? 'students' : 'teachers'));
+    const role = scope === 'role' ? clip(p.role, 40) : '';
+    if (scope === 'role' && !ALL_ROLES.includes(role)) throw new Refusal('Choose a role first.');
+    const keys = new Set(H.menuKeys(portal));
+    const own = (scope === 'all' ? (rules.all || {})[portal] : scope === 'role' ? (rules.roles || {})[role] : (rules.users || {})[asker]) || [];
+    const inherited = new Set((rules.all || {})[portal] || []);
+    if (scope === 'user' && portal === 'teachers') {
+      const [u] = await E.sb(`app_users?user_id=eq.${enc(asker.slice(2).replace(/[^\w.-]/g, ''))}&select=role`, { schema: 'teacher_staff' }).catch(() => []);
+      String((u && u.role) || '').split(',').map(r => r.trim()).forEach(r => ((rules.roles || {})[r] || []).forEach(k => inherited.add(k)));
+    }
+    const userIds = Object.entries(rules.users || {}).filter(([, v]) => Array.isArray(v) && v.length).map(([k]) => k).filter(k => ASKER.test(k));
+    const names = userIds.length ? await namesFor(userIds) : new Map();
+    const summary = {
+      all: { teachers: ((rules.all || {}).teachers || []).length, students: ((rules.all || {}).students || []).length },
+      roles: Object.entries(rules.roles || {}).filter(([, v]) => Array.isArray(v) && v.length).map(([role, v]) => ({ role, count: v.length })),
+      users: userIds.map(k => ({ asker: k, name: (names.get(k) || {}).name || '', user_id: k.slice(2), count: rules.users[k].length })),
+    };
+    return { portal, scope, role, asker, menus: H.MENUS[portal].map(([key, label]) => ({ key, label })), own: own.filter(k => keys.has(k)), inherited: [...inherited].filter(k => keys.has(k)), roles: ALL_ROLES, summary };
+  },
+  async menus_save(p) {
+    const rules = await menuRules();
+    const scope = ['all', 'role', 'user'].includes(p.scope) ? p.scope : 'all';
+    const asker = scope === 'user' ? clip(p.asker, 60) : '';
+    if (scope === 'user' && !ASKER.test(asker)) throw new Refusal('Choose a person first.');
+    const portal = scope === 'user' ? (asker.startsWith('s:') ? 'students' : 'teachers') : (scope === 'role' ? 'teachers' : (p.portal === 'students' ? 'students' : 'teachers'));
+    const role = scope === 'role' ? clip(p.role, 40) : '';
+    if (scope === 'role' && !ALL_ROLES.includes(role)) throw new Refusal('Choose a role first.');
+    const keys = new Set(H.menuKeys(portal));
+    const blocked = [...new Set((Array.isArray(p.blocked) ? p.blocked : []).map(String).filter(k => keys.has(k)))];
+    const next = { all: { ...(rules.all || {}) }, roles: { ...(rules.roles || {}) }, users: { ...(rules.users || {}) } };
+    const put = (obj, key) => { if (blocked.length) obj[key] = blocked; else delete obj[key]; };
+    if (scope === 'all') put(next.all, portal); else if (scope === 'role') put(next.roles, role); else put(next.users, asker);
+    await E.sb('ai_settings?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { key: 'gyany_menus', value: next, updated_at: new Date().toISOString() } });
+    E.forget();
+    return ACTIONS.menus_get({ scope, portal, role, asker });
+  },
 
   // Who may open the AI & Gyany section: roles from the Module Access list plus people given access one by one.
   async access_get() {
@@ -358,6 +406,7 @@ const ACTIONS = {
     const r = p.rules || {};
     const value = {
       enabled: r.enabled !== false,
+      screen_aware: r.screen_aware !== false,
       per_person_hour: Math.min(Math.max(Number(r.per_person_hour) || 20, 3), 200),
       ai_daily_cap: Math.min(Math.max(Number(r.ai_daily_cap) || 400, 0), 5000),
       reuse_after: Math.min(Math.max(Number(r.reuse_after) || 2, 1), 20),

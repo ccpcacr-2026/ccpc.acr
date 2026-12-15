@@ -50,11 +50,11 @@
   // [key, label, adminOnly]. The side menu groups them; on a phone the same list is one scrolling strip.
   const GROUPS = [
     ['Questions', [['overview', 'Overview'], ['toanswer', 'To answer'], ['people', 'History by person'], ['questions', 'All questions'], ['suggestions', 'Ideas to improve']]],
-    ['AI', [['aisettings', 'AI settings', 1], ['limits', 'Chat limits', 1], ['aiusers', 'AI by person', 1]]],
+    ['AI', [['aisettings', 'AI settings', 1], ['menus', 'Menu access', 1], ['limits', 'Chat limits', 1], ['aiusers', 'AI by person', 1]]],
     ['Content', [['answers', 'Saved answers'], ['topics', 'Help topics', 1]]],
     ['Access', [['access', 'Who can open this', 1]]],
   ];
-  const ICON = { overview: '▦', toanswer: '❓', people: '👥', questions: '💬', suggestions: '💡', aisettings: '✨', limits: '⏱', aiusers: '🧑', answers: '✅', topics: '📘', access: '🔑' };
+  const ICON = { overview: '▦', toanswer: '❓', people: '👥', questions: '💬', suggestions: '💡', aisettings: '✨', menus: '🧭', limits: '⏱', aiusers: '🧑', answers: '✅', topics: '📘', access: '🔑' };
   const visibleGroups = () => GROUPS.map(([g, items]) => [g, items.filter(t => S.admin || !t[2])]).filter(([, items]) => items.length);
 
   function shell() {
@@ -83,6 +83,7 @@
       else if (tab === 'toanswer') { S.logFilter = 'unknown'; await loadLog(true); }
       else if (tab === 'questions') { if (S.logFilter === 'unknown') S.logFilter = 'all'; await loadLog(true); }
       else if (tab === 'aisettings') { drawAiSettings(); }
+      else if (tab === 'menus') { await loadMenus(); }
       else if (tab === 'access') { S.access = await api('access_get'); drawAccess(); }
       else if (tab === 'answers') { await loadFaq(); }
       else if (tab === 'topics') { S.kb = (await api('kb_list')).items; drawTopics(); }
@@ -393,6 +394,8 @@
     page().innerHTML = `<div class="rounded-2xl border border-slate-200 bg-white p-4 max-w-xl space-y-4">
       <label class="flex items-center gap-2 text-sm font-black text-slate-800"><input type="checkbox" id="gs-on" ${r.enabled ? 'checked' : ''}> Gyany is switched on</label>
       <p class="text-[11px] font-semibold text-slate-500">Which AI answers, and the keys, are under "AI settings".</p>
+      <div><label class="flex items-start gap-2 text-sm font-black text-slate-800"><input type="checkbox" id="gs-screen" class="mt-1" ${r.screen_aware !== false ? 'checked' : ''}> Gyany may see the screen the person is on</label>
+        <p class="text-[11px] font-semibold text-slate-400 mt-1 ml-6">Only the names of the menus, tabs and buttons (never records, table rows, numbers or typed text). This lets Gyany say "press Save at the top" and show people where to tap. Switch it off if you prefer Gyany to use only the written help topics.</p></div>
       ${num('gs-hour', 'Questions each person may ask per hour', 'Stops one person from using the chat too much.', r.per_person_hour, 3, 200)}
       ${num('gs-cap', 'AI answers allowed per day (all people)', 'A cost limit. After this, Gyany only uses saved answers and help topics.', r.ai_daily_cap, 0, 5000)}
       ${num('gs-reuse', 'Use a learned answer after it was asked this many times', 'Learned answers with no thumbs down are shown instead of asking AI again. Approved answers are always used.', r.reuse_after, 1, 20)}
@@ -401,10 +404,76 @@
     page().querySelector('[data-save]').addEventListener('click', async () => {
       const v = id => page().querySelector('#' + id).value;
       try {
-        S.rules = (await api('settings_save', { rules: { enabled: page().querySelector('#gs-on').checked, per_person_hour: v('gs-hour'), ai_daily_cap: v('gs-cap'), reuse_after: v('gs-reuse'), match_min: v('gs-match'), ai_choice: aiChoice } })).rules;
+        S.rules = (await api('settings_save', { rules: { enabled: page().querySelector('#gs-on').checked, per_person_hour: v('gs-hour'), ai_daily_cap: v('gs-cap'), reuse_after: v('gs-reuse'), match_min: v('gs-match'), screen_aware: page().querySelector('#gs-screen').checked, ai_choice: aiChoice } })).rules;
         toast('Settings saved.'); drawSettings();
       } catch (e) { fail(e); }
     });
+  }
+
+  // Menu access: which portal menus Gyany may help with. Everyone in a portal, one role, or one person.
+  S.mscope = { scope: 'all', portal: 'teachers', role: 'Teacher', asker: '', askerName: '' }; S.m = null;
+  async function loadMenus() {
+    const sc = S.mscope;
+    if (sc.scope === 'user' && !sc.asker) { S.m = null; S.sum = (await api('menus_get', { scope: 'all', portal: 'teachers' })).summary; drawMenus(); return; }
+    S.m = await api('menus_get', sc); drawMenus();
+  }
+  function drawMenus() {
+    const sc = S.mscope, m = S.m;
+    const seg = (k, l) => `<button type="button" data-scope="${k}" class="px-3.5 py-2 rounded-xl text-xs font-black min-h-[40px] ${sc.scope === k ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-600'}">${l}</button>`;
+    const sum = m ? m.summary : S.sum;
+    const rules = sum ? [
+      ...(sum.all.teachers ? [`<button type="button" class="${BTN}" data-edit-all="teachers">Everyone on the staff portal · ${sum.all.teachers} off</button>`] : []),
+      ...(sum.all.students ? [`<button type="button" class="${BTN}" data-edit-all="students">Everyone on the student portal · ${sum.all.students} off</button>`] : []),
+      ...sum.roles.map(r => `<button type="button" class="${BTN}" data-edit-role="${esc(r.role)}">Role ${esc(r.role)} · ${r.count} off</button>`),
+      ...sum.users.map(u => `<button type="button" class="${BTN}" data-edit-user="${esc(u.asker)}" data-name="${esc(u.name)}">${esc(u.name || 'ID ' + u.user_id)} · ${u.count} off</button>`),
+    ] : [];
+    let who = '';
+    if (sc.scope === 'all') who = `<select data-portal class="${INPUT} max-w-[14rem]" aria-label="Portal"><option value="teachers"${sc.portal === 'teachers' ? ' selected' : ''}>Staff portal</option><option value="students"${sc.portal === 'students' ? ' selected' : ''}>Student portal</option></select>`;
+    else if (sc.scope === 'role') who = `<select data-role class="${INPUT} max-w-[14rem]" aria-label="Role">${(m ? m.roles : ['Teacher']).map(r => `<option${r === sc.role ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>`;
+    else who = `<div class="max-w-md"><label class="text-xs font-black text-slate-600" for="gm-q">Find a person (name or ID)</label><input id="gm-q" class="${INPUT} mt-1" autocomplete="off" placeholder="Type at least 2 letters" value="">
+      <div data-found class="mt-2 space-y-1.5"></div>${sc.asker ? `<p class="mt-2 text-sm font-black text-slate-800">Chosen: ${esc(sc.askerName || 'ID ' + sc.asker.slice(2))} <span class="text-[11px] font-bold text-slate-400">${sc.asker.startsWith('s:') ? 'student' : 'staff'}</span></p>` : ''}</div>`;
+    const inh = m ? new Set(m.inherited) : new Set(), own = m ? new Set(m.own) : new Set();
+    const list = m ? `<div class="flex flex-wrap items-center gap-2 mt-4 mb-2"><b class="text-sm font-black text-slate-800">Gyany may help with</b><span class="flex-1"></span>
+        <button type="button" class="${BTN}" data-all="1">Allow all</button><button type="button" class="${BTN}" data-all="0">Block all</button></div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">${m.menus.map(x => {
+        const off = inh.has(x.key);
+        return `<label class="flex items-start gap-2 rounded-xl border px-3 py-2 text-sm font-bold min-h-[44px] ${off ? 'border-slate-100 bg-slate-50 text-slate-400' : 'border-slate-200 bg-white text-slate-700'}"><input type="checkbox" class="mt-0.5" data-menu="${esc(x.key)}" ${off ? 'disabled' : (own.has(x.key) ? '' : 'checked')}>
+          <span class="min-w-0">${esc(x.label)}${off ? '<span class="block text-[10px] font-bold text-slate-400">Already off for a wider group</span>' : ''}</span></label>`;
+      }).join('')}</div>
+      <div class="flex justify-end mt-4"><button type="button" class="${BTN_P}" data-save-menus>Save</button></div>` : (sc.scope === 'user' ? '<p class="text-sm font-bold text-slate-400 mt-3">Choose a person to see their menus.</p>' : '');
+    page().innerHTML = `<div class="max-w-5xl space-y-4">
+      <div class="rounded-2xl border border-slate-200 bg-white p-4"><b class="text-sm font-black text-slate-800">Which menus may Gyany help with?</b>
+        <p class="text-xs font-semibold text-slate-500 mt-1">Untick a menu and Gyany will not explain it, will not mention it, and will not point to it for that group or person. Rules add up: a menu that is off for everyone stays off for each person. Gyany answers about everything else as usual.</p>
+        <div class="flex flex-wrap gap-1.5 mt-3">${seg('all', 'Everyone')}${seg('role', 'A staff role')}${seg('user', 'One person')}</div>
+        <div class="mt-3">${who}</div>${list}</div>
+      ${rules.length ? `<div class="rounded-2xl border border-slate-200 bg-white p-4"><b class="text-sm font-black text-slate-800">Rules in use</b><p class="text-xs font-semibold text-slate-500 mt-1 mb-2">Tap one to change it.</p><div class="flex flex-wrap gap-2">${rules.join('')}</div></div>` : ''}</div>`;
+    const pg = page();
+    pg.onclick = async e => {
+      const g = sel => e.target.closest(sel);
+      try {
+        if (g('[data-scope]')) { S.mscope = { ...sc, scope: g('[data-scope]').dataset.scope }; await loadMenus(); }
+        else if (g('[data-all]')) pg.querySelectorAll('[data-menu]:not(:disabled)').forEach(cb => { cb.checked = g('[data-all]').dataset.all === '1'; });
+        else if (g('[data-save-menus]')) {
+          const blocked = [...pg.querySelectorAll('[data-menu]:not(:disabled)')].filter(cb => !cb.checked).map(cb => cb.dataset.menu);
+          S.m = await api('menus_save', { ...sc, blocked }); toast(blocked.length ? 'Saved. Gyany will not help with the unticked menus.' : 'Saved. Gyany may help with every menu.'); drawMenus();
+        }
+        else if (g('[data-edit-all]')) { S.mscope = { ...sc, scope: 'all', portal: g('[data-edit-all]').dataset.editAll }; await loadMenus(); }
+        else if (g('[data-edit-role]')) { S.mscope = { ...sc, scope: 'role', role: g('[data-edit-role]').dataset.editRole }; await loadMenus(); }
+        else if (g('[data-edit-user]')) { const b = g('[data-edit-user]'); S.mscope = { ...sc, scope: 'user', asker: b.dataset.editUser, askerName: b.dataset.name }; await loadMenus(); }
+        else if (g('[data-pick]')) { const b = g('[data-pick]'); S.mscope = { ...sc, asker: b.dataset.pick, askerName: b.dataset.name }; await loadMenus(); }
+      } catch (err) { fail(err); }
+    };
+    const ps = pg.querySelector('[data-portal]'); if (ps) ps.addEventListener('change', async () => { S.mscope = { ...sc, portal: ps.value }; try { await loadMenus(); } catch (err) { fail(err); } });
+    const rs = pg.querySelector('[data-role]'); if (rs) rs.addEventListener('change', async () => { S.mscope = { ...sc, role: rs.value }; try { await loadMenus(); } catch (err) { fail(err); } });
+    const q = pg.querySelector('#gm-q'); let t;
+    if (q) q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
+      const box = pg.querySelector('[data-found]');
+      if (q.value.trim().length < 2) { box.innerHTML = ''; return; }
+      try {
+        const r = await api('person_search', { q: q.value });
+        box.innerHTML = r.items.map(i => `<button type="button" class="${BTN} w-full text-left" data-pick="${esc(i.asker)}" data-name="${esc(i.name)}">${esc(i.name)} <span class="text-[11px] font-bold text-slate-400">${esc(i.detail || '')} · ID ${esc(i.user_id)}</span></button>`).join('') || '<p class="text-xs font-bold text-slate-400">Nobody found.</p>';
+      } catch (err) { fail(err); }
+    }, 300); });
   }
 
   // AI settings: the same panel that used to sit in System. It lives in the portal's main script (it also needs the
