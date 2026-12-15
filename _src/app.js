@@ -59313,6 +59313,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _admSpLayShowName = true;
   let _admSpLayShowClass = true;
   let _admSpLayPrintOrient = 'auto'; // 'auto' | 'portrait' | 'landscape'
+  // Paper for the room seat-map printout. Sizes are portrait width x height in mm.
+  const ADM_SP_PAPER_SIZES = {
+    A4:     { label: 'A4 (210 × 297 mm)',            w: 210,   h: 297,   css: 'A4' },
+    Legal:  { label: 'Legal (8.5 × 14 in)',          w: 215.9, h: 355.6, css: 'legal' },
+    F4:     { label: 'F4 / Foolscap (210 × 330 mm)', w: 210,   h: 330,   css: '210mm 330mm' },
+    Letter: { label: 'Letter (8.5 × 11 in)',         w: 215.9, h: 279.4, css: 'letter' },
+    A3:     { label: 'A3 (297 × 420 mm)',            w: 297,   h: 420,   css: 'A3' },
+  };
+  let _admSpLayPrintPaper = (() => { try { const v = localStorage.getItem('admSpLayPrintPaper'); return ADM_SP_PAPER_SIZES[v] ? v : 'A4'; } catch (_) { return 'A4'; } })();
   let _admSpSeatInfoDraft = null;
   let _admSpPhotoCache = {};
   let _admSpPhotoFetchBusy = false;
@@ -62103,6 +62112,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admSpRenderStudio();
   }
   function _admSpLaySetPrintOrient(v) { _admSpLayPrintOrient = v || 'auto'; }
+  function _admSpLaySetPrintPaper(v) {
+    _admSpLayPrintPaper = ADM_SP_PAPER_SIZES[v] ? v : 'A4';
+    try { localStorage.setItem('admSpLayPrintPaper', _admSpLayPrintPaper); } catch (_) {}
+  }
   function _admSpLayCopyFromRoom(srcRoomIdStr) {
     const srcId = parseInt(srcRoomIdStr, 10);
     if (!srcId || !_admSpActiveRoomId || !_admSpCanEdit) return;
@@ -62390,8 +62403,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                     <button type="button" onclick="_admSpLayMakeShared()" class="px-2.5 py-1.5 bg-white border border-violet-200 text-violet-700 rounded-xl text-[10px] font-black uppercase hover:bg-violet-600 hover:text-white" title="Use this layout for every exam that has no copy of its own">Make shared</button>` : ''}`}
                   <button type="button" onclick="_admSpLayApplyToSameCap()" class="px-3 py-1.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-xl text-[10px] font-black uppercase hover:bg-indigo-600 hover:text-white" title="Apply this layout to every room with capacity ${room.capacity}">Apply to All ${room.capacity}-Seat Rooms (${sameCapCount})</button>
                 ` : ''}
+                <select onchange="_admSpLaySetPrintPaper(this.value)" title="Paper size for the printout" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-black">
+                  ${Object.entries(ADM_SP_PAPER_SIZES).map(([k, p]) => `<option value="${k}" ${_admSpLayPrintPaper === k ? 'selected' : ''}>${_escHtml(p.label)}</option>`).join('')}
+                </select>
                 <select onchange="_admSpLaySetPrintOrient(this.value)" title="Print orientation" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-black">
-                  <option value="auto" ${_admSpLayPrintOrient === 'auto' ? 'selected' : ''}>Auto A4</option>
+                  <option value="auto" ${_admSpLayPrintOrient === 'auto' ? 'selected' : ''}>Auto orientation</option>
                   <option value="portrait" ${_admSpLayPrintOrient === 'portrait' ? 'selected' : ''}>Portrait</option>
                   <option value="landscape" ${_admSpLayPrintOrient === 'landscape' ? 'selected' : ''}>Landscape</option>
                 </select>
@@ -62507,7 +62523,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const items = (fixtures || []).filter(f => f.wall === wall);
     if (!items.length) return '';
     if (wall === 'top' || wall === 'bottom') {
-      return `<div style="position:relative;height:24px;width:100%;margin:${wall === 'top' ? '0 0 6px' : '6px 0 0'}">
+      return `<div style="position:relative;height:24px;width:100%;flex-shrink:0;margin:${wall === 'top' ? '0 0 6px' : '6px 0 0'}">
         ${items.map(f => {
           const m = ADM_SP_FIXTURE_META[f.type] || ADM_SP_FIXTURE_META.door;
           const pos = Math.max(8, Math.min(92, parseInt(f.pos, 10) || 50));
@@ -62560,7 +62576,21 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       }
     }
 
+    // One room = exactly one page: the page orientation and height are known up front so every room's seat map
+    // can be fitted into it (rows shrink to fit instead of the grid being cut in the middle by the page break).
     let maxColsAcross = 3;
+    roomIds.forEach(rid => {
+      const rs0 = comp.roomStates[rid];
+      const rm0 = rs0 ? rs0.room : _admSpRooms.find(r => r.id === rid);
+      if (rm0) { const l0 = _admSpGetRoomLayout(rid, rm0.capacity); if (l0.columns.length > maxColsAcross) maxColsAcross = l0.columns.length; }
+    });
+    const orient = _admSpLayPrintOrient === 'auto' ? (maxColsAcross >= 5 ? 'landscape' : 'portrait') : _admSpLayPrintOrient;
+    const paper = ADM_SP_PAPER_SIZES[_admSpLayPrintPaper] || ADM_SP_PAPER_SIZES.A4;
+    const pageHmm = Math.floor((orient === 'landscape' ? paper.w : paper.h) - 16 - 3); // 8 mm margins top and bottom, 3 mm safety
+    const pageSizeCss = paper.css.includes('mm')
+      ? (orient === 'landscape' ? paper.css.split(' ').reverse().join(' ') : paper.css)
+      : `${paper.css} ${orient}`;
+    const pageHpx = pageHmm * 3.7795;
     const pages = roomIds.map((rid, rIdx) => {
       const rs = comp.roomStates[rid];
       const room = rs ? rs.room : _admSpRooms.find(r => r.id === rid);
@@ -62592,11 +62622,21 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const seatInfoCfg = _admSpGetSeatInfoCfg(sched);
       const extraCnt = (seatInfoCfg.extra_lines || []).length;
       const compact = maxRows > 10 || layout.columns.length > 5;
-      const cardPad = compact ? '3px 4px' : '4px 6px';
-      const idFont = compact ? '9.5pt' : '11pt';
-      const nameFont = compact ? '6.6pt' : '7.4pt';
       const baseH = compact ? 34 : 42;
-      const cardH = (baseH + Math.max(0, extraCnt - 1) * (compact ? 9 : 11)) + 'px';
+      const nominalH = baseH + Math.max(0, extraCnt - 1) * (compact ? 9 : 11);
+      // Estimate the room left for the seat rows on the page, then size the seat cards (and their text) to fit.
+      const fixtures = layout.fixtures || [];
+      const overheadPx = 95 + 74 + (legendPills ? 34 : 0) + 24 + 38 + 34 + 10
+        + (fixtures.some(f => f.wall === 'top') ? 30 : 0) + (fixtures.some(f => f.wall === 'bottom') ? 30 : 0);
+      const fitH = Math.floor((pageHpx - overheadPx) / Math.max(1, maxRows)) - 4;
+      const cardHn = Math.max(14, Math.min(nominalH, fitH));
+      const tier = cardHn >= 38 ? 'full' : (cardHn >= 30 ? 'compact' : (cardHn >= 22 ? 'tight' : 'micro'));
+      const cardPad = tier === 'full' && !compact ? '4px 6px' : (tier === 'tight' || tier === 'micro' ? '1px 3px' : '3px 4px');
+      const idFont = tier === 'micro' ? '7.5pt' : (tier === 'tight' ? '8.5pt' : (compact || tier === 'compact' ? '9.5pt' : '11pt'));
+      const nameFont = tier === 'tight' ? '6pt' : ((compact || tier === 'compact') ? '6.6pt' : '7.4pt');
+      const maxExtra = tier === 'micro' ? 0 : (tier === 'tight' ? 1 : 99);
+      const cardH = cardHn + 'px';
+      const cellFlex = 'flex:0 1 auto;min-height:0;';
 
       const colsHtml = layout.columns.map((col, ci) => {
         const colRows = parseInt(col.rows, 10) || 0;
@@ -62609,31 +62649,31 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         const cells = [];
         for (let r = 0; r < maxRows; r++) {
           if (r >= colRows) {
-            cells.push(`<div style="height:${cardH}"></div>`);
+            cells.push(`<div style="height:${cardH};${cellFlex}"></div>`);
             continue;
           }
           const crKey = `${ci}:${r}`;
           if (disSet.has(crKey)) {
-            cells.push(`<div style="height:${cardH};border:1px dashed #cbd5e1;border-radius:6px;background:#f8fafc;display:flex;align-items:center;justify-content:center;font-size:7pt;color:#94a3b8;font-weight:700">—</div>`);
+            cells.push(`<div style="height:${cardH};${cellFlex}overflow:hidden;border:1px dashed #cbd5e1;border-radius:6px;background:#f8fafc;display:flex;align-items:center;justify-content:center;font-size:7pt;color:#94a3b8;font-weight:700">—</div>`);
             continue;
           }
           const seatNo = slotNumByCR[crKey] || '';
           const entry = slotMap[crKey];
           if (!entry) {
-            cells.push(`<div style="height:${cardH};border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#94a3b8;font-size:7.5pt;font-weight:700"><span>#${seatNo}</span></div>`);
+            cells.push(`<div style="height:${cardH};${cellFlex}overflow:hidden;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#94a3b8;font-size:${tier === 'micro' ? '6.5pt' : '7.5pt'};font-weight:700"><span>#${seatNo}</span></div>`);
           } else {
             const pal = ADM_SP_GROUP_PALETTE[(entry.group_idx || 0) % ADM_SP_GROUP_PALETTE.length];
             const mainVal = _admSpEvalSeatInfoField(entry, seatInfoCfg.main_field, sched, labelField) || entry.display_id || entry.tracking_id;
             const badgeVal = seatInfoCfg.badge_field ? _admSpEvalSeatInfoField(entry, seatInfoCfg.badge_field, sched, labelField) : '';
-            const extraVals = (seatInfoCfg.extra_lines || []).map(fk => _admSpEvalSeatInfoField(entry, fk, sched, labelField)).filter(Boolean);
+            const extraVals = (seatInfoCfg.extra_lines || []).map(fk => _admSpEvalSeatInfoField(entry, fk, sched, labelField)).filter(Boolean).slice(0, maxExtra);
             const photoSrc = seatInfoCfg.show_photo ? _admSpEvalSeatInfoPhoto(entry) : '';
-            cells.push(`<div style="height:${cardH};border:1.2px solid ${pal.border};border-left:4px solid ${pal.border};border-radius:6px;background:${pal.bg};padding:${cardPad};display:flex;align-items:center;gap:4px;overflow:hidden">
+            cells.push(`<div style="height:${cardH};${cellFlex}border:1.2px solid ${pal.border};border-left:4px solid ${pal.border};border-radius:6px;background:${pal.bg};padding:${cardPad};display:flex;align-items:center;gap:4px;overflow:hidden">
               ${photoSrc ? `<img src="${_escHtml(photoSrc)}" style="width:24px;height:30px;object-fit:cover;border-radius:3px;border:1px solid #cbd5e1;flex-shrink:0">` : ''}
-              <div style="flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:2px">
-                  ${seatInfoCfg.show_seat_no !== false ? `<span style="font-size:7pt;font-weight:900;color:${pal.text}">#${seatNo}</span>` : '<span></span>'}
-                  ${badgeVal ? `<span style="font-size:6.5pt;font-weight:900;background:${pal.pillBg};color:${pal.text};padding:0 3px;border-radius:3px;white-space:nowrap">${_escHtml(badgeVal)}</span>` : ''}
-                </div>
+              <div style="flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:${tier === 'micro' ? 'center' : 'space-between'};overflow:hidden">
+                ${tier === 'micro' ? '' : `<div style="display:flex;justify-content:space-between;align-items:center;gap:2px;line-height:1.05">
+                  ${seatInfoCfg.show_seat_no !== false ? `<span style="font-size:${tier === 'tight' ? '6.2pt' : '7pt'};font-weight:900;color:${pal.text}">#${seatNo}</span>` : '<span></span>'}
+                  ${badgeVal ? `<span style="font-size:${tier === 'tight' ? '5.8pt' : '6.5pt'};font-weight:900;background:${pal.pillBg};color:${pal.text};padding:0 3px;border-radius:3px;white-space:nowrap">${_escHtml(badgeVal)}</span>` : ''}
+                </div>`}
                 <div style="font-family:monospace;font-size:${idFont};font-weight:900;color:#0f172a;text-align:center;line-height:1.05;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_escHtml(mainVal)}</div>
                 ${extraVals.map(v => `<div style="font-size:${nameFont};font-weight:600;color:#334155;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.05">${_escHtml(v)}</div>`).join('')}
               </div>
@@ -62643,8 +62683,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         const aisleHtml = (col.aisle_after && ci < layout.columns.length - 1)
           ? `<div style="width:14px;flex-shrink:0;display:flex;align-items:center;justify-content:center"><div style="height:100%;border-left:1.5px dashed #94a3b8"></div></div>`
           : '';
-        return `<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
-          <div style="text-align:center;padding:3px 2px;background:#f1f5f9;border-radius:5px;border:1px solid #cbd5e1">
+        return `<div style="flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:4px">
+          <div style="text-align:center;padding:3px 2px;background:#f1f5f9;border-radius:5px;border:1px solid #cbd5e1;flex-shrink:0">
             <div style="font-size:8.5pt;font-weight:900;color:#0f172a">${_escHtml(col.label)} (${colRows})</div>
             ${colSub}
           </div>
@@ -62653,10 +62693,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       }).join('');
 
       const isLast = rIdx === roomIds.length - 1;
-      return `<div style="${isLast ? '' : 'page-break-after:always;'}display:flex;flex-direction:column">
+      return `<div style="${isLast ? '' : 'page-break-after:always;'}height:${pageHmm}mm;overflow:hidden;display:flex;flex-direction:column">
         ${_gfPrintLetterheadHtml()}
         <!-- Attractive Dark Header Banner -->
-        <div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#ffffff;border-radius:10px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px">
+        <div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#ffffff;border-radius:10px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;flex-shrink:0">
           <div>
             <div style="font-size:11.5pt;font-weight:900;letter-spacing:0.4px;text-transform:uppercase">${_escHtml(titleLine)}</div>
             <div style="font-size:8.5pt;opacity:0.88;margin-top:2px;font-weight:600">${_escHtml(examSub)}</div>
@@ -62670,21 +62710,21 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         </div>
 
         <!-- Group Legend Bar -->
-        ${legendPills ? `<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:8px">${legendPills}</div>` : ''}
+        ${legendPills ? `<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:8px;flex-shrink:0">${legendPills}</div>` : ''}
 
-        <!-- Classroom Architectural Wall Frame -->
-        <div style="border:2.5px solid #0f172a;border-radius:12px;padding:8px 10px;background:#ffffff">
+        <!-- Classroom Architectural Wall Frame (shrinks to the page so the seat grid is never split across pages) -->
+        <div style="flex:0 1 auto;min-height:0;display:flex;flex-direction:column;border:2.5px solid #0f172a;border-radius:12px;padding:8px 10px;background:#ffffff">
           ${_admSpBuildRoomMapFixturesPrintHtml(layout.fixtures, 'top')}
-          <div style="display:flex;align-items:stretch;gap:6px">
+          <div style="flex:0 1 auto;min-height:0;display:flex;align-items:stretch;gap:6px">
             ${_admSpBuildRoomMapFixturesPrintHtml(layout.fixtures, 'left')}
-            <div style="flex:1;display:flex;align-items:flex-start;gap:6px">${colsHtml}</div>
+            <div style="flex:1;min-height:0;display:flex;align-items:stretch;gap:6px">${colsHtml}</div>
             ${_admSpBuildRoomMapFixturesPrintHtml(layout.fixtures, 'right')}
           </div>
           ${_admSpBuildRoomMapFixturesPrintHtml(layout.fixtures, 'bottom')}
         </div>
 
         <!-- Footer -->
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;font-size:8pt;color:#475569;font-weight:700">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;flex-shrink:0;font-size:8pt;color:#475569;font-weight:700">
           <span>Hall Superintendent / Invigilator: ________________________</span>
           <span>Room ${_escHtml(room.room_name)} · ${entries.length} Candidate(s) · Printed ${new Date().toLocaleDateString()}</span>
         </div>
@@ -62692,10 +62732,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }).filter(Boolean);
 
     if (!pages.length) { showToast('No rooms to print', 'error'); return; }
-    const orient = _admSpLayPrintOrient === 'auto' ? (maxColsAcross >= 5 ? 'landscape' : 'portrait') : _admSpLayPrintOrient;
-    const css = `@page { size: A4 ${orient}; margin: 8mm; }
+    const css = `@page { size: ${pageSizeCss}; margin: 8mm; }
       body { margin: 0; font-family: Arial, sans-serif; color: #0f172a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-      * { box-sizing: border-box; }`;
+      * { box-sizing: border-box; }
+      .letterhead { flex-shrink: 0; }`;
     _gfOpenPrintWindow(`${sched.name} — Visual Room Seat Plan`, pages.join(''), css);
   }
 
