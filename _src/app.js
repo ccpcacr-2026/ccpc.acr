@@ -362,11 +362,14 @@ let allStaffCache = [];
         showLoading(false);
         restoreBtn();
         if (res && res.success) {
-          window.APP_USER    = res;
-          window.USER_ROLES  = res.roles || [res.role];
-          window.ACTIVE_ROLE = res.role;
-          window.USER_ROLE   = res.role;
-          if (res.profile) window._loginProfile = res.profile; // pre-loaded scalar profile
+          // Admin using "View as user" in this tab: carry on as the chosen person
+          // (public/js/view-as.js keeps the banner and the view-only guard).
+          const who = (window.CCPCViewAs && window.CCPCViewAs.take(res)) || res;
+          window.APP_USER    = who;
+          window.USER_ROLES  = who.roles || [who.role];
+          window.ACTIVE_ROLE = who.role;
+          window.USER_ROLE   = who.role;
+          if (who.profile) window._loginProfile = who.profile; // pre-loaded scalar profile
           // window._loginProfile is a ONE-SHOT cache — openMyProfile() nulls
           // it out the moment "My Profile" is viewed once (see ~952 below),
           // since that was its only intended consumer. Anything else reading
@@ -376,7 +379,7 @@ let allStaffCache = [];
           // NEVER-cleared copy fetched independently right here so print/
           // export always has a name to show regardless of what else in the
           // session has consumed the one-shot cache.
-          google.script.run.withSuccessHandler(p => { window._myProfileStable = p; }).withFailureHandler(() => {}).getMyProfile(res.email, res.user_id);
+          google.script.run.withSuccessHandler(p => { window._myProfileStable = p; }).withFailureHandler(() => {}).getMyProfile(who.email, who.user_id);
           localStorage.setItem('ccpc_user_id', id);
           localStorage.setItem('ccpc_pass', pass);
           // Login screen only ever gets hidden (never unmounted), so its
@@ -2042,7 +2045,8 @@ let allStaffCache = [];
       { id: 'sys-register',       label: 'Register',          icon: 'user-plus',    need: 'edit' },
       { id: 'sys-modules',        label: 'Module Access',     icon: 'layout-grid',  need: 'admin' },
       { id: 'sys-user-perms',     label: 'Per-Person Access', icon: 'user-cog',     need: 'admin' },
-      { id: 'sys-profile-fields', label: 'Profile Privacy',   icon: 'eye-off',      need: 'admin' } ] },
+      { id: 'sys-profile-fields', label: 'Profile Privacy',   icon: 'eye-off',      need: 'admin' },
+      { id: 'sys-view-as',        label: 'View as user',      icon: 'eye',          need: 'admin' } ] },
     { title: 'School setup', tabs: [
       { id: 'adm-committees',       label: 'Committees',       icon: 'shield-check',      need: 'admin' },
       { id: 'adm-params',           label: 'Parameters',       icon: 'sliders-horizontal', need: 'admin' },
@@ -4191,6 +4195,7 @@ let allStaffCache = [];
       ...(adminOnly ? [{ id: 'sys-user-perms', label: 'Per-Person Access', icon: 'user-cog' }] : []),
       ...(adminOnly ? [{ id: 'sys-profile-fields', label: 'Profile Privacy', icon: 'eye-off' }] : []),
       ...(adminOnly ? [{ id: 'sys-routine-settings', label: 'Routine Settings', icon: 'calendar-clock' }] : []),
+      ...(adminOnly ? [{ id: 'sys-view-as', label: 'View as user', icon: 'eye' }] : []),
     ];
     const firstTab = tabs[0].id;
 
@@ -4394,6 +4399,9 @@ let allStaffCache = [];
             <p class="text-center text-slate-400 text-xs font-black uppercase tracking-widest py-8">Loading…</p>
           </div>
         </div>` : ''}
+
+        <!-- View the portal as another person (public/js/view-as.js) -->
+        ${adminOnly ? `<div id="sys-view-as" style="display:none;"></div>` : ''}
 
         <!-- Routine sheet/GAS addresses per section -->
         ${adminOnly ? `
@@ -4822,7 +4830,7 @@ let allStaffCache = [];
   }
 
   function switchSysTab(tabId) {
-    const tabs = ['sys-users','sys-register','sys-modules','sys-user-perms','sys-profile-fields','sys-routine-settings'];
+    const tabs = ['sys-users','sys-register','sys-modules','sys-user-perms','sys-profile-fields','sys-routine-settings','sys-view-as'];
     tabs.forEach(id => {
       const panel = document.getElementById(id);
       const hdr   = document.getElementById(id + '-hdr');
@@ -4838,6 +4846,7 @@ let allStaffCache = [];
       }
     });
     if (tabId === 'sys-register') refreshProfileList();
+    if (tabId === 'sys-view-as' && window.CCPCViewAs) window.CCPCViewAs.mount(document.getElementById('sys-view-as'));
     _hubMark(tabId);
   }
 
