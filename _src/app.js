@@ -674,6 +674,7 @@ let allStaffCache = [];
     challenges:    () => loadChallengesView(),
     rewards:       () => loadRewardsView(),
     ai_agent:      () => loadAiAgentView(),
+    help_chat:     () => loadHelpChatView(),
     study_reviews: () => loadStudentReviewsView(),
     flashcards: () => loadFlashcardsView(),
     xp_board:      () => loadXpBoardView(),
@@ -844,6 +845,7 @@ let allStaffCache = [];
 
   function updateSidebarForRole(activeRole) {
     setTimeout(_initAiWidget, 0);
+    setTimeout(_initGyany, 0);
     const allRoles   = window.USER_ROLES || [activeRole];
 
     // Per-module visibility — admin-configurable via the System > Module
@@ -5816,7 +5818,7 @@ let allStaffCache = [];
       sc.onerror = () => { sc.remove(); reject(new Error('Could not load the quiz tools — check your connection and retry.')); };
       document.head.appendChild(sc);
     });
-    _qzAssetsPromise = Promise.all(['study-fonts', 'qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'qz-dupes', 'qz-twins', 'qz-quiz', 'qz-results', 'qz-study', 'qz-cardimport', 'qz-notebook', 'qz-paths', 'qz-challenge', 'qz-rewards'].map(load))
+    _qzAssetsPromise = Promise.all(['study-fonts', 'qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'qz-dupes', 'qz-twins', 'qz-quiz', 'qz-results', 'qz-study', 'qz-cardimport', 'qz-notebook', 'qz-paths', 'qz-challenge', 'qz-rewards', 'qz-help'].map(load))
       .catch(err => { _qzAssetsPromise = null; throw err; });
     return _qzAssetsPromise;
   }
@@ -5866,6 +5868,23 @@ let allStaffCache = [];
       .then(b => { if (b && b.eligible) return _loadAiWidgetScript().then(() => { window.AIW.start(); _aiWidgetState = 2; }); _aiWidgetState = 3; })
       .catch(() => { _aiWidgetState = 0; });
   }
+  // Gyany, the help chat: a button for every signed-in person (it asks the server who may use it with each question).
+  let _gyanyStarted = false;
+  function _initGyany() {
+    if (_gyanyStarted || !window.APP_USER || !window.APP_USER.user_id) return;
+    _gyanyStarted = true;
+    const appScript = document.querySelector('script[src^="/app.js"]');
+    const version = (appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now();
+    const sc = document.createElement('script');
+    sc.src = '/js/gyany.js?v=' + version;
+    sc.onload = () => window.GYANY.start({ endpoint: '/api/help-chat', portal: 'teachers', auth: () => (window.APP_USER && window.APP_USER.user_id ? { user_id: String(window.APP_USER.user_id) } : null) });
+    sc.onerror = () => { sc.remove(); _gyanyStarted = false; };
+    document.head.appendChild(sc);
+  }
+  function loadHelpChatView() {
+    _openQuizPage('help_chat', 'nav-help-chat', 'Gyany Help Chat', 'message-circle', c => window.QZ.help.mount(c));
+  }
+
   function loadAiAgentView() {
     if (!_hasModuleAccess('ai_agent')) { showToast('Not available in current role', 'error'); return; }
     _loadAiWidgetScript().then(() => window.AIW.open()).catch(err => showToast(err.message, 'error'));
@@ -68832,6 +68851,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'challenges',       label: 'Challenges',         navId: 'nav-challenges' },
     { key: 'rewards',          label: 'Rewards Shop',       navId: 'nav-rewards' },
     { key: 'ai_agent',         label: 'AI Assistant',       navId: 'nav-ai-agent' },
+    { key: 'help_chat',        label: 'Gyany Help Chat',    navId: 'nav-help-chat' },
     { key: 'study_reviews',    label: 'Study Material',     navId: 'nav-study-reviews' },
     { key: 'flashcards',       label: 'Flashcards',         navId: 'nav-flashcards' },
     { key: 'xp_board',         label: 'XP & Leaderboard',   navId: 'nav-xp-board' },
@@ -68897,6 +68917,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     challenges:    ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     rewards:       ['Admin','VP','Cord','Principal','Study Zone Admin'],
     ai_agent:      ['Admin'],
+    help_chat:     ['Admin'],
     study_reviews: ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     flashcards:    ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     xp_board:      ALL_ROLES,

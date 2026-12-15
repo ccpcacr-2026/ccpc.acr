@@ -1,0 +1,257 @@
+// Gyany admin screen: see every question people asked, fix or approve the saved answers, link related
+// questions, edit the help topics and the chat's limits. Only people with the Admin role may use it.
+import { NextResponse } from 'next/server';
+import * as H from '../../../lib/help-core.mjs';
+import * as E from '../../../lib/help-engine.mjs';
+
+export const dynamic = 'force-dynamic';
+
+const enc = encodeURIComponent;
+const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
+const num = v => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : 0);
+const PORTALS = ['teachers', 'students', 'both'];
+
+class Refusal extends Error { constructor(m, s = 400) { super(m); this.status = s; } }
+
+async function requireAdmin(userId) {
+  const id = String(userId || '').trim().slice(0, 40);
+  if (!id) throw new Refusal('Please sign in.', 401);
+  const [row] = await E.sb(`app_users?user_id=eq.${enc(id)}&select=role`, { schema: 'teacher_staff' });
+  if (!row || !String(row.role || '').split(',').map(r => r.trim()).includes('Admin')) throw new Refusal('Admin access required.', 403);
+  return id;
+}
+
+// Strip what a column filter must never contain (the value goes inside a PostgREST filter).
+const safeLike = v => clip(v, 80).replace(/[^\p{L}\p{N}\p{M} ]+/gu, ' ').trim();
+
+// Names for the people who asked (staff from the staff list, students from the student list).
+async function namesFor(askers) {
+  const out = new Map();
+  const ids = p => [...new Set(askers.filter(a => a.startsWith(p)).map(a => a.slice(2).replace(/[^\w.-]/g, '')))].filter(Boolean);
+  const t = ids('t:'), s = ids('s:');
+  const [tr, sr] = await Promise.all([
+    t.length ? E.sb(`users_profile?teacher_id=in.(${t.join(',')})&select=teacher_id,full_name`, { schema: 'teacher_staff' }).catch(() => []) : [],
+    s.length ? E.sb(`students_data?student_id=in.(${s.join(',')})&select=student_id,student_name,class,section,roll`, { schema: 'student' }).catch(() => []) : [],
+  ]);
+  tr.forEach(r => out.set('t:' + r.teacher_id, { id: r.teacher_id, name: r.full_name }));
+  sr.forEach(r => out.set('s:' + r.student_id, { id: r.student_id, name: r.student_name, detail: [r.class && 'Class ' + r.class, r.section, r.roll && 'Roll ' + r.roll].filter(Boolean).join(' · ') }));
+  askers.forEach(a => { if (!out.has(a)) out.set(a, { id: a.slice(2), name: '' }); });
+  return out;
+}
+const who = (m, a) => ({ asker: a, user_id: (m.get(a) || {}).id || a.slice(2), name: (m.get(a) || {}).name || '', detail: (m.get(a) || {}).detail || '' });
+
+const ACTIONS = {
+  // Everyone who has used the chat, most recent first (name, role, how many questions, last time).
+  async user_list(p) {
+    const since = new Date(Date.now() - 180 * 24 * 3600e3).toISOString();
+    const rows = await E.sb(`help_log?at=gte.${enc(since)}&select=asker,role_label,portal,at,source,rating&order=id.desc&limit=30000`);
+    const by = new Map();
+    for (const r of rows) {
+      const u = by.get(r.asker) || { asker: r.asker, role_label: r.role_label, portal: r.portal, count: 0, unknown: 0, not_helpful: 0, last_at: r.at };
+      u.count++; if (r.source === 'unknown') u.unknown++; if (r.rating === -1) u.not_helpful++;
+      by.set(r.asker, u);
+    }
+    const list = [...by.values()];
+    const names = await namesFor(list.map(u => u.asker));
+    let items = list.map(u => ({ ...u, ...who(names, u.asker) }));
+    const s = safeLike(p.search).toLowerCase();
+    if (s) items = items.filter(u => `${u.name} ${u.user_id} ${u.role_label} ${u.detail}`.toLowerCase().includes(s));
+    if (['teachers', 'students'].includes(p.portal)) items = items.filter(u => u.portal === p.portal);
+    return { items: items.slice(0, 300), total: items.length };
+  },
+
+  // One person's whole chat, oldest first. Lines they cleared from their own screen are included and marked.
+  async user_chat(p) {
+    const asker = clip(p.asker, 60);
+    if (!/^[ts]:[\w.-]+$/.test(asker)) throw new Refusal('Unknown person.');
+    const items = await E.sb(`help_log?asker=eq.${enc(asker)}&select=id,at,question,answer,source,rating,resolved,user_cleared,faq_id&order=id.asc&limit=1000`);
+    const names = await namesFor([asker]);
+    return { person: who(names, asker), items };
+  },
+
+  async stats() {
+    const since = new Date(Date.now() - 30 * 24 * 3600e3).toISOString();
+    const rows = await E.sb(`help_log?at=gte.${enc(since)}&select=source,rating,resolved,suggestion_status&limit=20000`);
+    const c = k => rows.filter(r => r.source === k).length;
+    const [faqs] = [await E.sb('help_faq?select=id,status,ask_count,served_count&limit=5000')];
+    return {
+      days: 30, questions: rows.length, from_saved: c('faq'), from_topic: c('topic'), from_ai: c('ai'),
+      suggestions: rows.filter(r => r.suggestion_status === 'new').length,
+      unknown: rows.filter(r => r.source === 'unknown' && !r.resolved).length, refused: c('refused'), limited: c('limit'),
+      helpful: rows.filter(r => r.rating === 1).length, not_helpful: rows.filter(r => r.rating === -1).length,
+      saved_answers: faqs.length, approved: faqs.filter(f => f.status === 'approved').length, blocked: faqs.filter(f => f.status === 'blocked').length,
+      served_without_ai: faqs.reduce((n, f) => n + (f.served_count || 0), 0),
+    };
+  },
+
+  // Everything people asked. filter: all | unknown | unhelpful | ai | faq | refused
+  async log_list(p) {
+    const limit = Math.min(num(p.limit) || 40, 100), offset = Math.max(Number(p.offset) || 0, 0);
+    const f = [];
+    if (p.filter === 'unknown') f.push('source=eq.unknown', 'resolved=eq.false');
+    else if (p.filter === 'unhelpful') f.push('rating=eq.-1');
+    else if (['ai', 'faq', 'topic', 'refused', 'limit'].includes(p.filter)) f.push(`source=eq.${p.filter}`);
+    if (['teachers', 'students'].includes(p.portal)) f.push(`portal=eq.${p.portal}`);
+    const s = safeLike(p.search);
+    if (s) f.push(`question=ilike.*${enc(s)}*`);
+    const items = await E.sb(`help_log?${f.concat(['select=id,at,portal,asker,role_label,question,answer,source,faq_id,rating,resolved', 'order=id.desc', `limit=${limit + 1}`, `offset=${offset}`]).join('&')}`);
+    const page = items.slice(0, limit);
+    const names = await namesFor([...new Set(page.map(r => r.asker))]);
+    return { items: page.map(r => ({ ...r, ...who(names, r.asker) })), more: items.length > limit };
+  },
+
+  // An unanswered question: write the answer here and it becomes an approved saved answer.
+  async answer_log(p, admin) {
+    const id = num(p.log_id), answer = clip(p.answer, 1800).trim();
+    if (answer.length < 3) throw new Refusal('Write the answer.');
+    const [log] = await E.sb(`help_log?id=eq.${id}&select=id,portal,question`);
+    if (!log) throw new Refusal('Question not found.', 404);
+    const [faq] = await E.sb('help_faq', { method: 'POST', body: { portal: log.portal, question: clip(log.question, 400), q_norm: H.normQuestion(log.question), answer, source: 'admin', status: 'approved' } });
+    await E.sb(`help_log?id=eq.${id}`, { method: 'PATCH', prefer: 'return=minimal', body: { resolved: true, faq_id: faq.id } });
+    E.forget();
+    return { faq };
+  },
+  async resolve_log(p) {
+    await E.sb(`help_log?id=eq.${num(p.log_id)}`, { method: 'PATCH', prefer: 'return=minimal', body: { resolved: true } });
+    return {};
+  },
+
+  // Ideas, complaints and feature requests people wrote in the chat. status: new | done | dismissed | all
+  async suggestion_list(p) {
+    const f = ['suggestion=not.is.null'];
+    if (['new', 'done', 'dismissed'].includes(p.status)) f.push(`suggestion_status=eq.${p.status}`);
+    const items = await E.sb(`help_log?${f.concat(['select=id,at,portal,asker,role_label,question,suggestion,suggestion_status,source', 'order=id.desc', 'limit=200']).join('&')}`);
+    const names = await namesFor([...new Set(items.map(r => r.asker))]);
+    return { items: items.map(r => ({ ...r, ...who(names, r.asker) })) };
+  },
+  async suggestion_status(p) {
+    if (!['new', 'done', 'dismissed'].includes(p.status)) throw new Refusal('Unknown status.');
+    await E.sb(`help_log?id=eq.${num(p.id)}&suggestion=not.is.null`, { method: 'PATCH', prefer: 'return=minimal', body: { suggestion_status: p.status } });
+    return {};
+  },
+  // What to improve, in plain words, written by AI from the ideas, unanswered and thumbs-down questions. Kept for later.
+  async advice_get() {
+    const [row] = await E.sb('ai_settings?key=eq.help_chat_advice&select=value');
+    return { advice: (row && row.value) || null };
+  },
+  async advice_run() {
+    const since = new Date(Date.now() - 60 * 24 * 3600e3).toISOString();
+    const [sug, unk, dis] = await Promise.all([
+      E.sb(`help_log?suggestion=not.is.null&suggestion_status=eq.new&select=suggestion&order=id.desc&limit=80`),
+      E.sb(`help_log?source=eq.unknown&resolved=eq.false&at=gte.${enc(since)}&select=question&order=id.desc&limit=60`),
+      E.sb(`help_log?rating=eq.-1&at=gte.${enc(since)}&select=question&order=id.desc&limit=40`),
+    ]);
+    const text = await E.advise({ suggestions: sug.map(r => r.suggestion), unknown: unk.map(r => r.question), disliked: dis.map(r => r.question) });
+    const value = { at: new Date().toISOString(), text, counts: { suggestions: sug.length, unknown: unk.length, disliked: dis.length } };
+    await E.sb('ai_settings?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { key: 'help_chat_advice', value, updated_at: value.at } });
+    return { advice: value };
+  },
+
+  // Saved answers. filter: all | auto | approved | blocked | disliked
+  async faq_list(p) {
+    const f = [];
+    if (['auto', 'approved', 'blocked'].includes(p.filter)) f.push(`status=eq.${p.filter}`);
+    if (p.filter === 'disliked') f.push('down=gt.0');
+    if (PORTALS.includes(p.portal) && p.portal !== 'both') f.push(`portal=eq.${p.portal}`);
+    const s = safeLike(p.search);
+    if (s) f.push(`or=(question.ilike.*${enc(s)}*,answer.ilike.*${enc(s)}*)`);
+    const items = await E.sb(`help_faq?${f.concat(['select=id,created_at,portal,question,answer,source,status,ask_count,served_count,up,down,last_asked_at', 'order=ask_count.desc,id.desc', 'limit=200']).join('&')}`);
+    return { items };
+  },
+  async faq_save(p) {
+    const question = clip(p.question, 400).trim(), answer = clip(p.answer, 1800).trim();
+    if (question.length < 3 || answer.length < 3) throw new Refusal('Write both the question and the answer.');
+    if (H.cleanAnswer(answer) === null) throw new Refusal('This answer mentions technical words (code, servers or keys). Rewrite it in plain language.');
+    const portal = PORTALS.includes(p.portal) ? p.portal : 'both';
+    const status = ['auto', 'approved', 'blocked'].includes(p.status) ? p.status : 'approved';
+    const row = { portal, question, q_norm: H.normQuestion(question), answer, status, updated_at: new Date().toISOString() };
+    let faq;
+    if (num(p.id)) [faq] = await E.sb(`help_faq?id=eq.${num(p.id)}`, { method: 'PATCH', body: row });
+    else [faq] = await E.sb('help_faq', { method: 'POST', body: { ...row, source: 'admin' } });
+    E.forget();
+    return { faq };
+  },
+  async faq_status(p) {
+    if (!['auto', 'approved', 'blocked'].includes(p.status)) throw new Refusal('Unknown status.');
+    await E.sb(`help_faq?id=eq.${num(p.id)}`, { method: 'PATCH', prefer: 'return=minimal', body: { status: p.status, updated_at: new Date().toISOString() } });
+    E.forget();
+    return {};
+  },
+  async faq_delete(p) {
+    await E.sb(`help_faq?id=eq.${num(p.id)}`, { method: 'DELETE', prefer: 'return=minimal' });
+    E.forget();
+    return {};
+  },
+
+  // Related questions of one saved answer (learned and admin-made)
+  async link_list(p) {
+    const links = await E.sb(`help_links?from_id=eq.${num(p.id)}&select=to_id,strength,manual,hidden&order=manual.desc,strength.desc&limit=30`);
+    if (!links.length) return { items: [] };
+    const qs = await E.sb(`help_faq?id=in.(${links.map(l => l.to_id).join(',')})&select=id,question`);
+    const name = new Map(qs.map(q => [q.id, q.question]));
+    return { items: links.map(l => ({ ...l, question: name.get(l.to_id) || '' })) };
+  },
+  async link_add(p) {
+    const a = num(p.from_id), b = num(p.to_id);
+    if (!a || !b || a === b) throw new Refusal('Choose two different questions.');
+    await E.sb('help_links?on_conflict=from_id,to_id', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: [
+      { from_id: a, to_id: b, manual: true, hidden: false, strength: 1 }, { from_id: b, to_id: a, manual: true, hidden: false, strength: 1 }] });
+    return {};
+  },
+  async link_hide(p) {
+    const a = num(p.from_id), b = num(p.to_id);
+    await E.sb(`help_links?or=(and(from_id.eq.${a},to_id.eq.${b}),and(from_id.eq.${b},to_id.eq.${a}))`, { method: 'PATCH', prefer: 'return=minimal', body: { hidden: !!p.hidden } });
+    return {};
+  },
+
+  // Help topics: the only facts the AI may use
+  async kb_list() {
+    return { items: await E.sb('help_kb?select=id,portal,topic,body,keywords,active,updated_at&order=portal.asc,topic.asc&limit=500') };
+  },
+  async kb_save(p) {
+    const topic = clip(p.topic, 120).trim(), body = clip(p.body, 3000).trim();
+    if (topic.length < 2 || body.length < 5) throw new Refusal('Write the topic name and its explanation.');
+    const row = { portal: PORTALS.includes(p.portal) ? p.portal : 'both', topic, body, keywords: clip(p.keywords, 400).trim(), active: p.active !== false, updated_at: new Date().toISOString() };
+    let kb;
+    if (num(p.id)) [kb] = await E.sb(`help_kb?id=eq.${num(p.id)}`, { method: 'PATCH', body: row });
+    else [kb] = await E.sb('help_kb', { method: 'POST', body: row });
+    E.forget();
+    return { kb };
+  },
+  async kb_delete(p) {
+    await E.sb(`help_kb?id=eq.${num(p.id)}`, { method: 'DELETE', prefer: 'return=minimal' });
+    E.forget();
+    return {};
+  },
+
+  async settings_get() {
+    return { rules: await E.loadRules() };
+  },
+  async settings_save(p) {
+    const r = p.rules || {};
+    const value = {
+      enabled: r.enabled !== false,
+      per_person_hour: Math.min(Math.max(Number(r.per_person_hour) || 20, 3), 200),
+      ai_daily_cap: Math.min(Math.max(Number(r.ai_daily_cap) || 400, 0), 5000),
+      reuse_after: Math.min(Math.max(Number(r.reuse_after) || 2, 1), 20),
+      match_min: Math.min(Math.max(Number(r.match_min) || 0.78, 0.5), 0.98),
+    };
+    await E.sb('ai_settings?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { key: 'help_chat', value, updated_at: new Date().toISOString() } });
+    E.forget();
+    return { rules: value };
+  },
+};
+
+export async function POST(request) {
+  try {
+    const body = await request.json();
+    const admin = await requireAdmin(body.user_id);
+    const handler = Object.prototype.hasOwnProperty.call(ACTIONS, body.action) ? ACTIONS[body.action] : null;
+    if (!handler) throw new Refusal('Unknown action.', 404);
+    return NextResponse.json({ result: 'success', ...(await handler(body.payload || {}, admin)) });
+  } catch (err) {
+    if (err instanceof Refusal) return NextResponse.json({ result: 'error', message: err.message }, { status: err.status });
+    console.error('help-admin error', err.message);
+    return NextResponse.json({ result: 'error', message: 'Something went wrong. Please try again.' }, { status: 500 });
+  }
+}
