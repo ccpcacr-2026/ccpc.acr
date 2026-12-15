@@ -40,7 +40,77 @@ async function namesFor(askers) {
 }
 const who = (m, a) => ({ asker: a, user_id: (m.get(a) || {}).id || a.slice(2), name: (m.get(a) || {}).name || '', detail: (m.get(a) || {}).detail || '' });
 
+const ASKER = /^[ts]:[\w.-]{1,40}$/;
+const limitOrNull = v => (v === '' || v == null ? null : Math.min(Math.max(Math.round(Number(v)), 0), 500));
+
 const ACTIONS = {
+  // Find any staff member or student to set their AI rules, even if they never used the chat.
+  async person_search(p) {
+    const s = safeLike(p.q);
+    if (s.length < 2) return { items: [] };
+    const [t, st] = await Promise.all([
+      E.sb(`users_profile?or=(full_name.ilike.*${enc(s)}*,teacher_id.eq.${enc(s)})&select=teacher_id,full_name&limit=8`, { schema: 'teacher_staff' }).catch(() => []),
+      E.sb(`students_data?or=(student_name.ilike.*${enc(s)}*,student_id.eq.${enc(s)})&select=student_id,student_name,class,section,roll&limit=8`, { schema: 'student' }).catch(() => []),
+    ]);
+    return { items: [
+      ...t.map(r => ({ asker: 't:' + r.teacher_id, user_id: r.teacher_id, name: r.full_name, detail: 'Staff' })),
+      ...st.map(r => ({ asker: 's:' + r.student_id, user_id: r.student_id, name: r.student_name, detail: ['Student', r.class && 'Class ' + r.class, r.section].filter(Boolean).join(' · ') })),
+    ] };
+  },
+
+  // Who uses the AI and who has personal rules: people with a rule, plus the heaviest users of the last 30 days.
+  async ai_user_list() {
+    const since = new Date(Date.now() - 30 * 24 * 3600e3).toISOString();
+    const [rules, chat, lesson] = await Promise.all([
+      E.sb('ai_user_rules?select=*&limit=500'),
+      E.sb(`help_log?at=gte.${enc(since)}&select=asker,source&limit=30000`),
+      E.sb(`ai_usage?at=gte.${enc(since)}&ok=eq.true&select=asker&limit=30000`),
+    ]);
+    const by = new Map();
+    const row = a => { if (!by.has(a)) by.set(a, { asker: a, chat_questions: 0, chat_ai: 0, lesson: 0, rule: null }); return by.get(a); };
+    chat.forEach(r => { const u = row(r.asker); u.chat_questions++; if (r.source === 'ai') u.chat_ai++; });
+    lesson.forEach(r => { row(r.asker).lesson++; });
+    rules.forEach(r => { row(r.asker).rule = r; });
+    const all = [...by.values()];
+    const top = all.filter(u => !u.rule).sort((a, b) => (b.chat_ai + b.lesson) - (a.chat_ai + a.lesson)).filter(u => u.chat_ai + u.lesson > 0).slice(0, 30);
+    const list = all.filter(u => u.rule).concat(top);
+    const names = await namesFor(list.map(u => u.asker));
+    return { items: list.map(u => ({ ...u, ...who(names, u.asker) })) };
+  },
+  async ai_rule_save(p, admin) {
+    const asker = clip(p.asker, 60);
+    if (!ASKER.test(asker)) throw new Refusal('Unknown person.');
+    const staff = asker.startsWith('t:');
+    const row = {
+      asker, chat_ai_blocked: !!p.chat_ai_blocked, chat_per_hour: limitOrNull(p.chat_per_hour),
+      lesson_blocked: staff && !!p.lesson_blocked, lesson_per_day: staff ? limitOrNull(p.lesson_per_day) : null,
+      note: clip(p.note, 200).trim() || null, updated_at: new Date().toISOString(), updated_by: admin,
+    };
+    const plain = !row.chat_ai_blocked && row.chat_per_hour === null && !row.lesson_blocked && row.lesson_per_day === null && !row.note;
+    if (plain) await E.sb(`ai_user_rules?asker=eq.${enc(asker)}`, { method: 'DELETE', prefer: 'return=minimal' });
+    else await E.sb('ai_user_rules?on_conflict=asker', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: row });
+    E.forget();
+    return { removed: plain };
+  },
+  async ai_rule_get(p) {
+    const asker = clip(p.asker, 60);
+    if (!ASKER.test(asker)) throw new Refusal('Unknown person.');
+    const since = new Date(Date.now() - 30 * 24 * 3600e3).toISOString();
+    const [[rule], chat, lesson, names, [def], [hl]] = await Promise.all([
+      E.sb(`ai_user_rules?asker=eq.${enc(asker)}&select=*`),
+      E.sb(`help_log?asker=eq.${enc(asker)}&at=gte.${enc(since)}&select=source&limit=5000`),
+      E.sb(`ai_usage?asker=eq.${enc(asker)}&ok=eq.true&at=gte.${enc(since)}&select=id&limit=5000`),
+      namesFor([asker]),
+      E.sb('ai_settings?key=eq.ai_use&select=value'),
+      E.sb('ai_settings?key=eq.help_chat&select=value'),
+    ]);
+    return {
+      person: who(names, asker), rule: rule || null,
+      usage: { chat_questions: chat.length, chat_ai: chat.filter(r => r.source === 'ai').length, lesson: lesson.length },
+      defaults: { lesson_per_day: Number(def && def.value && def.value.lesson_per_day) || 20, chat_per_hour: Number(hl && hl.value && hl.value.per_person_hour) || 20 },
+    };
+  },
+
   // Everyone who has used the chat, most recent first (name, role, how many questions, last time).
   async user_list(p) {
     const since = new Date(Date.now() - 180 * 24 * 3600e3).toISOString();
@@ -76,7 +146,7 @@ const ACTIONS = {
     const faqs = await E.sb('help_faq?select=id,status,ask_count,served_count&limit=5000');
     const [st] = await E.sb('ai_settings?key=eq.help_chat_status&select=value');
     return {
-      ai_status: (st && st.value) || null,
+      ai_status: (Array.isArray((await E.loadRules()).ai_order) && !(await E.loadRules()).ai_order.length) ? { off: true } : ((st && st.value) || null),
       days: 30, questions: rows.length, from_saved: c('faq'), from_topic: c('topic'), from_ai: c('ai'),
       suggestions: rows.filter(r => r.suggestion_status === 'new').length,
       unknown: rows.filter(r => r.source === 'unknown' && !r.resolved).length, refused: c('refused'), limited: c('limit'),
@@ -143,7 +213,9 @@ const ACTIONS = {
       E.sb(`help_log?source=eq.unknown&resolved=eq.false&at=gte.${enc(since)}&select=question&order=id.desc&limit=60`),
       E.sb(`help_log?rating=eq.-1&at=gte.${enc(since)}&select=question&order=id.desc&limit=40`),
     ]);
-    const text = await E.advise({ suggestions: sug.map(r => r.suggestion), unknown: unk.map(r => r.question), disliked: dis.map(r => r.question) });
+    let text;
+    try { text = await E.advise({ suggestions: sug.map(r => r.suggestion), unknown: unk.map(r => r.question), disliked: dis.map(r => r.question) }); }
+    catch (e) { throw new Refusal('No AI is available to write the summary. Check where AI is used and the keys under System > AI settings.'); }
     const value = { at: new Date().toISOString(), text, counts: { suggestions: sug.length, unknown: unk.length, disliked: dis.length } };
     await E.sb('ai_settings?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { key: 'help_chat_advice', value, updated_at: value.at } });
     return { advice: value };
@@ -237,7 +309,7 @@ const ACTIONS = {
       ai_daily_cap: Math.min(Math.max(Number(r.ai_daily_cap) || 400, 0), 5000),
       reuse_after: Math.min(Math.max(Number(r.reuse_after) || 2, 1), 20),
       match_min: Math.min(Math.max(Number(r.match_min) || 0.78, 0.5), 0.98),
-      ai_order: ({ both: ['claude-haiku', 'gemini-flash'], gemini_first: ['gemini-flash', 'claude-haiku'], haiku: ['claude-haiku'], gemini: ['gemini-flash'] })[r.ai_choice] || ['claude-haiku', 'gemini-flash'],
+      ai_order: ({ off: [], both: ['claude-haiku', 'gemini-flash'], gemini_first: ['gemini-flash', 'claude-haiku'], haiku: ['claude-haiku'], gemini: ['gemini-flash'] })[r.ai_choice] || ['claude-haiku', 'gemini-flash'],
     };
     await E.sb('ai_settings?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { key: 'help_chat', value, updated_at: new Date().toISOString() } });
     E.forget();

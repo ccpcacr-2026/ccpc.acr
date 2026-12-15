@@ -4364,7 +4364,7 @@ let allStaffCache = [];
         <!-- AI lesson-plan draft generator: active model + per-provider credentials -->
         ${adminOnly ? `
         <div id="sys-ai-settings" style="display:none;" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5">
-          <p class="font-black text-slate-800 text-sm">AI Lesson Plan Draft Generator</p>
+          <p class="font-black text-slate-800 text-sm">AI settings: where AI is used, and the keys</p>
           <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Pick the active model and set up its API key here — teachers just click Generate, no setup on their end. Adding a new provider later only needs a developer change; this panel just plugs a key into whichever ones already exist.</p>
           <div id="aiSettingsBody" class="space-y-4 mt-4">
             <p class="text-center text-slate-400 text-xs font-black uppercase tracking-widest py-8">Loading…</p>
@@ -4445,12 +4445,20 @@ let allStaffCache = [];
   // this panel can show "which providers are ready" without ever holding the
   // actual key material client-side.
   let _aiSettings = { active: null, enabled: [], providers: [] };
+  let _aiChatRules = null;   // the help chat's settings (Gyany), loaded from /api/help-admin
+
+  function _loadAiChatRules(done) {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    fetch('/api/help-admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'settings_get', user_id: String(myId || '') }) })
+      .then(r => r.json()).then(j => { _aiChatRules = (j && j.result === 'success') ? j.rules : null; })
+      .catch(() => { _aiChatRules = null; }).then(done);
+  }
 
   function loadAiSettingsPanel() {
     const myId = window.APP_USER && window.APP_USER.user_id;
     google.script.run.withSuccessHandler(res => {
       _aiSettings = (res && res.result === 'success') ? res : { active: null, enabled: [], providers: [] };
-      renderAiSettingsPanel();
+      _loadAiChatRules(renderAiSettingsPanel);
     }).withFailureHandler(() => { _aiSettings = { active: null, enabled: [], providers: [] }; renderAiSettingsPanel(); }).getAiModelSettings(myId);
     _loadAiUsageLog();
   }
@@ -4490,13 +4498,29 @@ let allStaffCache = [];
     if (!host) return;
     const s = _aiSettings;
     host.innerHTML = `
-      <div>
-        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Active Model</label>
-        <select id="aiActiveModel" class="w-full mt-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
-          <option value="">-- None (Generate button hidden from teachers) --</option>
-          ${s.providers.filter(p => p.configured).map(p => `<option value="${p.id}" ${p.id === s.active ? 'selected' : ''}>${_escHtml(p.label)}</option>`).join('')}
-        </select>
-        <p class="text-[10px] text-slate-400 font-bold mt-1">Only providers with a key set below can be picked as active.</p>
+      <div class="border border-slate-200 rounded-2xl p-3 space-y-3">
+        <p class="font-black text-slate-700 text-xs">Where AI is used</p>
+        <div>
+          <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Lesson plan draft (teachers press Generate)</label>
+          <select id="aiActiveModel" class="w-full mt-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
+            <option value="">-- Off (Generate button hidden from teachers) --</option>
+            ${s.providers.filter(p => p.configured).map(p => `<option value="${p.id}" ${p.id === s.active ? 'selected' : ''}>${_escHtml(p.label)}</option>`).join('')}
+          </select>
+          <p class="text-[10px] text-slate-400 font-bold mt-1">Only providers with a key set below can be picked.</p>
+        </div>
+        <div>
+          <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Help chat (Gyany)</label>
+          ${_aiChatRules ? (() => {
+            const o = _aiChatRules.ai_order || [];
+            const cur = !o.length ? 'off' : o.length === 1 ? (o[0] === 'gemini-flash' ? 'gemini' : 'haiku') : (o[0] === 'gemini-flash' ? 'gemini_first' : 'both');
+            return `<select id="aiChatChoice" class="w-full mt-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">${[['off', 'Off (saved answers and help topics only)'], ['both', 'Claude Haiku first, Gemini if it fails'], ['gemini_first', 'Gemini first, Claude Haiku if it fails'], ['haiku', 'Claude Haiku only'], ['gemini', 'Gemini only']].map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+          })() : '<p class="text-[10px] text-red-500 font-bold mt-1">The chat setting could not be loaded. Reload the page.</p>'}
+        </div>
+        <div>
+          <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">AI lesson drafts each teacher may make per day</label>
+          <input id="aiLessonPerDay" type="number" min="0" max="500" value="${s.lesson_per_day == null ? 20 : Number(s.lesson_per_day)}" class="w-full sm:w-40 mt-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
+          <p class="text-[10px] text-slate-400 font-bold mt-1">To block or limit one person, open Gyany Help Chat, then "AI by person".</p>
+        </div>
       </div>
       <div class="space-y-3">
         ${s.providers.map(p => `
@@ -4513,7 +4537,7 @@ let allStaffCache = [];
           </div>`).join('')}
       </div>
       <button id="aiSettingsSaveBtn" onclick="_saveAiActiveModel()" class="px-5 py-2.5 bg-blue-600 text-white text-[10px] font-black rounded-xl hover:bg-black transition-all uppercase tracking-widest shadow-lg shadow-blue-500/20 flex items-center gap-2 w-fit">
-        <i data-lucide="save" class="h-3.5 w-3.5"></i> Save Active Model
+        <i data-lucide="save" class="h-3.5 w-3.5"></i> Save AI settings
       </button>
       <div class="border-t border-slate-200 pt-4">
         <div class="flex items-center gap-2 mb-2">
@@ -4532,14 +4556,20 @@ let allStaffCache = [];
     const btn = document.getElementById('aiSettingsSaveBtn');
     if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
     google.script.run.withSuccessHandler(res => {
-      if (btn) { btn.disabled = false; btn.innerHTML = '<i data-lucide="save" class="h-3.5 w-3.5"></i> Save Active Model'; lucide.createIcons(); }
+      if (btn) { btn.disabled = false; btn.innerHTML = '<i data-lucide="save" class="h-3.5 w-3.5"></i> Save AI settings'; lucide.createIcons(); }
       if (!res || res.result !== 'success') { showToast((res && res.message) || 'Save failed', 'error'); return; }
       _aiSettings.active = active || null;
-      showToast('Active AI model saved');
+      const chatSel = document.getElementById('aiChatChoice');
+      if (chatSel && _aiChatRules) {
+        fetch('/api/help-admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'settings_save', user_id: String(myId || ''), payload: { rules: Object.assign({}, _aiChatRules, { ai_choice: chatSel.value }) } }) })
+          .then(r => r.json()).then(j => {
+            if (j && j.result === 'success') { _aiChatRules = j.rules; showToast('AI settings saved'); } else showToast((j && j.message) || 'The chat setting was not saved', 'error');
+          }).catch(() => showToast('The chat setting was not saved', 'error'));
+      } else showToast('AI settings saved');
     }).withFailureHandler(() => {
-      if (btn) { btn.disabled = false; btn.innerHTML = '<i data-lucide="save" class="h-3.5 w-3.5"></i> Save Active Model'; lucide.createIcons(); }
+      if (btn) { btn.disabled = false; btn.innerHTML = '<i data-lucide="save" class="h-3.5 w-3.5"></i> Save AI settings'; lucide.createIcons(); }
       showToast('Network error', 'error');
-    }).saveAiModelSettings(myId, { active: active || null, enabled: _aiSettings.providers.filter(p => p.configured).map(p => p.id) });
+    }).saveAiModelSettings(myId, { active: active || null, enabled: _aiSettings.providers.filter(p => p.configured).map(p => p.id), lesson_per_day: (document.getElementById('aiLessonPerDay') || {}).value });
   }
 
   function _saveAiProviderKey(providerId) {

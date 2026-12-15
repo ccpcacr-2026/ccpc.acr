@@ -47,7 +47,7 @@
   }
 
   // ── pages ──────────────────────────────────────────────────────────────────
-  const TABS = [['overview', 'Overview'], ['suggestions', 'Ideas to improve'], ['people', 'People & history'], ['questions', 'All questions'], ['answers', 'Saved answers'], ['topics', 'Help topics'], ['settings', 'Settings']];
+  const TABS = [['overview', 'Overview'], ['suggestions', 'Ideas to improve'], ['people', 'People & history'], ['aiusers', 'AI by person'], ['questions', 'All questions'], ['answers', 'Saved answers'], ['topics', 'Help topics'], ['settings', 'Settings']];
 
   function shell() {
     host.innerHTML = `<div class="max-w-6xl mx-auto">
@@ -65,6 +65,7 @@
       if (tab === 'overview') { S.stats = await api('stats'); drawOverview(); }
       else if (tab === 'suggestions') { await loadSuggestions(); }
       else if (tab === 'people') { await loadPeople(); }
+      else if (tab === 'aiusers') { await loadAiUsers(); }
       else if (tab === 'questions') { await loadLog(true); }
       else if (tab === 'answers') { await loadFaq(); }
       else if (tab === 'topics') { S.kb = (await api('kb_list')).items; drawTopics(); }
@@ -80,7 +81,7 @@
     const total = s.questions || 0, free = s.from_saved + s.from_topic;
     const ai = s.ai_status;
     const warn = ai && ai.ok === false ? `<div role="alert" class="rounded-2xl border border-rose-200 bg-rose-50 p-4 mb-4"><b class="text-sm font-black text-rose-800">The AI is not answering right now</b><p class="text-xs font-semibold text-rose-700 mt-1">${esc(ai.error || '')} (${when(ai.at)}).${/api[- ]?key|authentication|401/i.test(ai.error || '') ? ' The saved Claude key is not accepted. Open System, then "AI Lesson Plans", and save a working key for Claude Haiku or Gemini Flash (a Gemini key is free to create at Google AI Studio). This also fixes the lesson plan AI draft.' : ''} Until then Gyany only uses saved answers and help topics.</p></div>` : '';
-    page().innerHTML = `${warn}<p class="text-xs font-bold text-slate-500 mb-3">Gyany, the last ${s.days} days. Every question and answer is kept, and you can read each person's whole chat under "People &amp; history".</p>
+    page().innerHTML = `${warn}${ai && ai.off ? '<div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 mb-4 text-xs font-bold text-slate-600">AI is switched off for the help chat. Gyany answers from saved answers and help topics only. Change this under Settings or System, AI settings.</div>' : ''}<p class="text-xs font-bold text-slate-500 mb-3">Gyany, the last ${s.days} days. Every question and answer is kept, and you can read each person's whole chat under "People &amp; history".</p>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
         ${card(total, 'Questions asked', 'All people, both portals')}
         ${card(s.from_saved, 'Answered from saved answers', total ? Math.round(100 * free / total) + '% needed no AI' : 'No AI cost', 'text-emerald-700')}
@@ -129,6 +130,71 @@
     };
   }
 
+  // AI by person: who uses the AI, and the personal rules an Admin set
+  S.aiPeople = [];
+  async function loadAiUsers() { S.aiPeople = (await api('ai_user_list')).items; drawAiUsers(); }
+  function ruleBadges(r) {
+    if (!r) return '<span class="text-[11px] font-bold text-slate-300">Default limits</span>';
+    const b = [];
+    if (r.chat_ai_blocked) b.push(['Chat AI blocked', 'bg-rose-50 text-rose-700']);
+    if (r.chat_per_hour != null) b.push([`${r.chat_per_hour} questions/hour`, 'bg-sky-50 text-sky-700']);
+    if (r.lesson_blocked) b.push(['Lesson AI blocked', 'bg-rose-50 text-rose-700']);
+    if (r.lesson_per_day != null) b.push([`${r.lesson_per_day} lesson drafts/day`, 'bg-sky-50 text-sky-700']);
+    if (r.note) b.push([r.note, 'bg-slate-100 text-slate-600']);
+    return b.map(badge).join(' ');
+  }
+  function drawAiUsers() {
+    const rows = S.aiPeople;
+    const who = u => `<b class="text-slate-800">${esc(u.name || 'Unknown name')}</b><div class="text-[11px] font-bold text-slate-400">${u.asker.startsWith('t:') ? 'Staff' : 'Student'} · ID ${esc(u.user_id)}${u.detail ? ' · ' + esc(u.detail) : ''}</div>`;
+    page().innerHTML = `<p class="text-[11px] font-bold text-slate-400 mb-3">Block the AI for one person, or give them their own limit. Blocked people can still use saved answers and help topics. Shown here: people with personal rules, and the heaviest AI users of the last 30 days.</p>
+      <div class="relative mb-4 max-w-md"><label class="text-xs font-black text-slate-600" for="gh-find">Find any staff member or student</label><input id="gh-find" class="${INPUT} mt-1" placeholder="Type a name or ID…" autocomplete="off"><div data-found class="mt-1 rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 hidden"></div></div>
+      ${rows.length ? `<div class="hidden md:block rounded-2xl border border-slate-200 bg-white overflow-hidden"><table class="w-full text-sm"><thead class="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400"><tr><th class="text-left px-4 py-2.5">Person</th><th class="text-right px-3">AI chat answers</th><th class="text-right px-3">Lesson drafts</th><th class="text-left px-3">Personal rules</th><th></th></tr></thead><tbody class="divide-y divide-slate-100">
+        ${rows.map(u => `<tr><td class="px-4 py-2.5">${who(u)}</td><td class="px-3 text-right font-black">${u.chat_ai}</td><td class="px-3 text-right font-black">${u.lesson}</td><td class="px-3">${ruleBadges(u.rule)}</td><td class="px-3 text-right"><button type="button" class="${BTN}" data-limit="${esc(u.asker)}">Set limits</button></td></tr>`).join('')}</tbody></table></div>
+        <div class="md:hidden space-y-2">${rows.map(u => `<div class="rounded-2xl border border-slate-200 bg-white p-3"><div class="flex items-start justify-between gap-2"><div class="min-w-0">${who(u)}</div><button type="button" class="${BTN} shrink-0" data-limit="${esc(u.asker)}">Set limits</button></div>
+        <div class="flex gap-4 mt-2 text-xs font-bold text-slate-500"><span>${u.chat_ai} AI chat answers</span><span>${u.lesson} lesson drafts</span></div><div class="mt-1.5 flex flex-wrap gap-1">${ruleBadges(u.rule)}</div></div>`).join('')}</div>`
+        : '<div class="py-10 text-center text-sm font-bold text-slate-400">No AI use yet, and no personal rules.</div>'}`;
+    page().querySelectorAll('[data-limit]').forEach(b => b.addEventListener('click', () => limitsDialog(b.dataset.limit)));
+    const find = page().querySelector('#gh-find'), box = page().querySelector('[data-found]'); let t;
+    find.addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(async () => {
+        if (find.value.trim().length < 2) { box.classList.add('hidden'); return; }
+        try {
+          const r = await api('person_search', { q: find.value });
+          box.innerHTML = r.items.map(p => `<button type="button" class="block w-full text-left px-3 py-2 hover:bg-slate-50 min-h-[40px]" data-pick="${esc(p.asker)}"><b class="text-sm text-slate-800">${esc(p.name || p.user_id)}</b> <span class="text-[11px] font-bold text-slate-400">${esc(p.detail)} · ID ${esc(p.user_id)}</span></button>`).join('') || '<div class="px-3 py-2 text-sm font-bold text-slate-400">No one found.</div>';
+          box.classList.remove('hidden');
+          box.querySelectorAll('[data-pick]').forEach(b => b.addEventListener('click', () => { box.classList.add('hidden'); limitsDialog(b.dataset.pick); }));
+        } catch (e) { fail(e); }
+      }, 300);
+    });
+  }
+  async function limitsDialog(asker) {
+    try {
+      const r = await api('ai_rule_get', { asker });
+      const p = r.person, rule = r.rule || {}, staff = asker.startsWith('t:'), u = r.usage, d = r.defaults;
+      const m = modal(`AI limits · ${p.name || 'Unknown name'}`, `
+        <p class="text-xs font-bold text-slate-400 mb-3">${staff ? 'Staff' : 'Student'} · ID ${esc(p.user_id)}${p.detail ? ' · ' + esc(p.detail) : ''}<br>Last 30 days: ${u.chat_questions} chat questions (${u.chat_ai} answered by AI)${staff ? `, ${u.lesson} lesson drafts` : ''}.</p>
+        <div class="space-y-4">
+          <div class="rounded-2xl border border-slate-200 p-3"><b class="text-sm font-black text-slate-800">Help chat (Gyany)</b>
+            <label class="flex items-center gap-2 mt-2 text-sm font-bold text-slate-700"><input type="checkbox" id="gl-cb" ${rule.chat_ai_blocked ? 'checked' : ''}> Block AI answers for this person (saved answers and help topics still work)</label>
+            <label class="block mt-3 text-xs font-black text-slate-600" for="gl-ch">Questions per hour (empty = everyone's limit, now ${d.chat_per_hour})</label><input id="gl-ch" type="number" min="0" max="500" class="${INPUT} mt-1 md:max-w-[10rem]" value="${rule.chat_per_hour == null ? '' : esc(rule.chat_per_hour)}"></div>
+          ${staff ? `<div class="rounded-2xl border border-slate-200 p-3"><b class="text-sm font-black text-slate-800">Lesson plan AI draft</b>
+            <label class="flex items-center gap-2 mt-2 text-sm font-bold text-slate-700"><input type="checkbox" id="gl-lb" ${rule.lesson_blocked ? 'checked' : ''}> Block AI lesson drafts for this person</label>
+            <label class="block mt-3 text-xs font-black text-slate-600" for="gl-ld">Drafts per day (empty = everyone's limit, now ${d.lesson_per_day})</label><input id="gl-ld" type="number" min="0" max="500" class="${INPUT} mt-1 md:max-w-[10rem]" value="${rule.lesson_per_day == null ? '' : esc(rule.lesson_per_day)}"></div>` : ''}
+          <div><label class="text-xs font-black text-slate-600" for="gl-note">Note for admins (optional)</label><input id="gl-note" maxlength="200" class="${INPUT} mt-1" value="${esc(rule.note || '')}"></div>
+        </div>
+        <div class="flex justify-end gap-2 mt-4"><button type="button" class="${BTN}" data-x>Cancel</button><button type="button" class="${BTN_P}" data-save>Save</button></div>`);
+      const val = id => { const el = m.body.querySelector('#' + id); return el ? el.value : ''; };
+      m.body.querySelector('[data-save]').addEventListener('click', async () => {
+        try {
+          const res = await api('ai_rule_save', { asker, chat_ai_blocked: m.body.querySelector('#gl-cb').checked, chat_per_hour: val('gl-ch'), lesson_blocked: staff && m.body.querySelector('#gl-lb').checked, lesson_per_day: val('gl-ld'), note: val('gl-note') });
+          toast(res.removed ? 'Back to the default limits.' : 'Saved.'); m.close();
+          if (S.tab === 'aiusers') loadAiUsers().catch(fail);
+        } catch (e) { fail(e); }
+      });
+    } catch (e) { fail(e); }
+  }
+
   // People and history
   async function loadPeople() {
     const r = await api('user_list', { search: S.peopleQ, portal: S.peoplePortal });
@@ -140,10 +206,10 @@
       <th class="text-left px-4 py-2.5">Person</th><th class="text-left px-3">Portal</th><th class="text-right px-3">Questions</th><th class="text-right px-3">Not answered</th><th class="text-right px-3">👎</th><th class="text-left px-3">Last asked</th><th></th></tr></thead><tbody class="divide-y divide-slate-100">
       ${rows.map(u => `<tr><td class="px-4 py-2.5"><b class="text-slate-800">${esc(u.name || 'Unknown name')}</b><div class="text-[11px] font-bold text-slate-400">ID ${esc(u.user_id)}${u.detail ? ' · ' + esc(u.detail) : ''}</div></td>
       <td class="px-3 text-xs font-bold text-slate-600">${esc(u.role_label || '')}</td><td class="px-3 text-right font-black">${u.count}</td><td class="px-3 text-right font-black ${u.unknown ? 'text-amber-700' : 'text-slate-300'}">${u.unknown}</td><td class="px-3 text-right font-black ${u.not_helpful ? 'text-rose-700' : 'text-slate-300'}">${u.not_helpful}</td>
-      <td class="px-3 text-xs font-bold text-slate-500">${when(u.last_at)}</td><td class="px-3 text-right"><button type="button" class="${BTN}" data-chat="${esc(u.asker)}">Read chat</button></td></tr>`).join('')}</tbody></table></div>` : '';
+      <td class="px-3 text-xs font-bold text-slate-500">${when(u.last_at)}</td><td class="px-3 text-right whitespace-nowrap"><button type="button" class="${BTN}" data-chat="${esc(u.asker)}">Read chat</button> <button type="button" class="${BTN}" data-limit="${esc(u.asker)}">AI limits</button></td></tr>`).join('')}</tbody></table></div>` : '';
     const mobile = rows.length ? `<div class="md:hidden space-y-2">${rows.map(u => `<div class="rounded-2xl border border-slate-200 bg-white p-3">
       <div class="flex items-start justify-between gap-2"><div class="min-w-0"><b class="text-slate-800 text-sm">${esc(u.name || 'Unknown name')}</b><div class="text-[11px] font-bold text-slate-400">${esc(u.role_label || '')} · ID ${esc(u.user_id)}${u.detail ? '<br>' + esc(u.detail) : ''}</div></div>
-      <button type="button" class="${BTN} shrink-0" data-chat="${esc(u.asker)}">Read chat</button></div>
+      <div class="flex flex-col gap-1.5 shrink-0"><button type="button" class="${BTN}" data-chat="${esc(u.asker)}">Read chat</button><button type="button" class="${BTN}" data-limit="${esc(u.asker)}">AI limits</button></div></div>
       <div class="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs font-bold text-slate-500"><span>${u.count} questions</span>${u.unknown ? `<span class="text-amber-700">${u.unknown} not answered</span>` : ''}${u.not_helpful ? `<span class="text-rose-700">${u.not_helpful} 👎</span>` : ''}<span>${when(u.last_at)}</span></div></div>`).join('')}</div>` : '';
     page().innerHTML = `<div class="flex flex-wrap gap-2 mb-3"><input data-q class="${INPUT} md:max-w-xs" placeholder="Search name, ID, class…" value="${esc(S.peopleQ)}" aria-label="Search people">
       <select data-portal class="${INPUT} md:max-w-[11rem]" aria-label="Portal"><option value="">Both portals</option><option value="teachers"${S.peoplePortal === 'teachers' ? ' selected' : ''}>Staff portal</option><option value="students"${S.peoplePortal === 'students' ? ' selected' : ''}>Student portal</option></select></div>
@@ -153,6 +219,7 @@
     q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { S.peopleQ = q.value; loadPeople().catch(fail); }, 300); });
     page().querySelector('[data-portal]').addEventListener('change', e => { S.peoplePortal = e.target.value; loadPeople().catch(fail); });
     page().querySelectorAll('[data-chat]').forEach(b => b.addEventListener('click', () => openChat(b.dataset.chat)));
+    page().querySelectorAll('[data-limit]').forEach(b => b.addEventListener('click', () => limitsDialog(b.dataset.limit)));
   }
   async function openChat(asker) {
     try {
@@ -302,11 +369,11 @@
   function drawSettings() {
     const r = S.rules;
     const o = r.ai_order || [];
-    const aiChoice = o.length === 1 ? (o[0] === 'gemini-flash' ? 'gemini' : 'haiku') : o[0] === 'gemini-flash' ? 'gemini_first' : 'both';
+    const aiChoice = !o.length ? 'off' : o.length === 1 ? (o[0] === 'gemini-flash' ? 'gemini' : 'haiku') : o[0] === 'gemini-flash' ? 'gemini_first' : 'both';
     const num = (id, label, hint, v, min, max, step) => `<div><label class="text-xs font-black text-slate-600" for="${id}">${label}</label><input id="${id}" type="number" inputmode="decimal" min="${min}" max="${max}" step="${step || 1}" class="${INPUT} mt-1" value="${esc(v)}"><p class="text-[11px] font-semibold text-slate-400 mt-1">${hint}</p></div>`;
     page().innerHTML = `<div class="rounded-2xl border border-slate-200 bg-white p-4 max-w-xl space-y-4">
       <label class="flex items-center gap-2 text-sm font-black text-slate-800"><input type="checkbox" id="gs-on" ${r.enabled ? 'checked' : ''}> Gyany is switched on</label>
-      <div><label class="text-xs font-black text-slate-600" for="gs-ai">Which AI answers new questions</label><select id="gs-ai" class="${INPUT} mt-1">${[['both', 'Claude Haiku first, Gemini if it fails'], ['gemini_first', 'Gemini first, Claude Haiku if it fails'], ['haiku', 'Claude Haiku only'], ['gemini', 'Gemini only']].map(([v, l]) => `<option value="${v}"${aiChoice === v ? ' selected' : ''}>${l}</option>`).join('')}</select><p class="text-[11px] font-semibold text-slate-400 mt-1">Keys are saved in System, under "AI Lesson Plans". An AI without a key is skipped.</p></div>
+      <div><label class="text-xs font-black text-slate-600" for="gs-ai">Which AI answers new questions</label><select id="gs-ai" class="${INPUT} mt-1">${[['off', 'Off: saved answers and help topics only'], ['both', 'Claude Haiku first, Gemini if it fails'], ['gemini_first', 'Gemini first, Claude Haiku if it fails'], ['haiku', 'Claude Haiku only'], ['gemini', 'Gemini only']].map(([v, l]) => `<option value="${v}"${aiChoice === v ? ' selected' : ''}>${l}</option>`).join('')}</select><p class="text-[11px] font-semibold text-slate-400 mt-1">Keys are saved in System, under "AI Lesson Plans". An AI without a key is skipped.</p></div>
       ${num('gs-hour', 'Questions each person may ask per hour', 'Stops one person from using the chat too much.', r.per_person_hour, 3, 200)}
       ${num('gs-cap', 'AI answers allowed per day (all people)', 'A cost limit. After this, Gyany only uses saved answers and help topics.', r.ai_daily_cap, 0, 5000)}
       ${num('gs-reuse', 'Use a learned answer after it was asked this many times', 'Learned answers with no thumbs down are shown instead of asking AI again. Approved answers are always used.', r.reuse_after, 1, 20)}

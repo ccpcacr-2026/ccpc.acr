@@ -1100,15 +1100,42 @@ function _setPath(obj, path, value) {
   o[keys[keys.length - 1]] = value;
 }
 
+// AI use records and per-person AI rules live in schema public (tables: migration_ai_use_control.sql).
+async function _pub(path, method = 'GET', body) {
+  const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
+    method, cache: 'no-store', signal: AbortSignal.timeout(8000),
+    headers: { apikey: process.env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json', ...(method === 'GET' ? {} : { Prefer: 'return=minimal' }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(text.slice(0, 200));
+  return text ? JSON.parse(text) : [];
+}
+
 async function _logAiGeneration(userId, model, ctx, success, errorMessage) {
   try {
-    await supabaseRequest('ai_generation_log', 'post', [{
-      user_id: userId || null, model: model || null,
-      class_name: ctx.class_name || null, subject: ctx.subject || null,
-      chapter: ctx.chapter || null, version: ctx.version || null,
-      success: !!success, error_message: errorMessage || null,
+    await _pub('ai_usage', 'POST', [{
+      asker: 't:' + String(userId || ''), model: model || null, ok: !!success, error: errorMessage ? String(errorMessage).slice(0, 300) : null,
+      class_name: ctx.class_name || null, subject: ctx.subject || null, chapter: ctx.chapter || null,
     }]);
   } catch (_) { /* logging failures must never block generation */ }
+}
+
+// An Admin can block the lesson-plan AI for one person or give them their own daily limit; everyone else gets the default.
+async function _lessonAiAllowed(userId) {
+  const asker = 't:' + String(userId);
+  try {
+    const [rule] = await _pub(`ai_user_rules?asker=eq.${encodeURIComponent(asker)}&select=lesson_blocked,lesson_per_day`);
+    if (rule && rule.lesson_blocked) return 'AI lesson drafts are switched off for your account. Please ask an Admin.';
+    const [def] = await _pub('ai_settings?key=eq.ai_use&select=value');
+    const limit = rule && rule.lesson_per_day != null ? rule.lesson_per_day : Number(def && def.value && def.value.lesson_per_day);
+    if (Number.isFinite(limit)) {
+      const since = new Date(Date.now() - 24 * 3600e3).toISOString();
+      const used = await _pub(`ai_usage?asker=eq.${encodeURIComponent(asker)}&ok=eq.true&at=gte.${encodeURIComponent(since)}&select=id&limit=${limit + 1}`);
+      if (used.length >= limit) return `You have used your ${limit} AI lesson drafts for today. Please try again tomorrow, or ask an Admin to raise your limit.`;
+    }
+  } catch (_) { /* if the rules cannot be read, do not stop teachers working */ }
+  return null;
 }
 
 function _parseAiJson(text) {
@@ -2426,7 +2453,9 @@ const handlers = {
       configured: !!(storedKeys[id] || process.env[meta.envKey]),
       source: storedKeys[id] ? 'database' : (process.env[meta.envKey] ? 'env' : null),
     }));
-    return { result: 'success', active: modelSettings.active || 'claude-haiku', enabled: modelSettings.enabled && modelSettings.enabled.length ? modelSettings.enabled : Object.keys(AI_PROVIDERS), providers };
+    let lessonPerDay = 20;
+    try { const [u] = await _pub('ai_settings?key=eq.ai_use&select=value'); if (u && u.value && Number.isFinite(Number(u.value.lesson_per_day))) lessonPerDay = Number(u.value.lesson_per_day); } catch (_) { /* default */ }
+    return { result: 'success', active: modelSettings.active || 'claude-haiku', enabled: modelSettings.enabled && modelSettings.enabled.length ? modelSettings.enabled : Object.keys(AI_PROVIDERS), providers, lesson_per_day: lessonPerDay };
   },
 
   async saveAiModelSettings([callerId, settings]) {
@@ -2435,6 +2464,16 @@ const handlers = {
     const value = { active: s.active || null, enabled: Array.isArray(s.enabled) ? s.enabled : [] };
     const saved = await supabaseRequest('system_settings?on_conflict=key', 'post', [{ key: 'ai_model_settings', value }]);
     if (saved?.error) return { result: 'error', message: saved.details || saved.error };
+    if (s.lesson_per_day !== undefined && s.lesson_per_day !== null && s.lesson_per_day !== '') {
+      const n = Math.min(Math.max(Math.round(Number(s.lesson_per_day)), 0), 500);
+      if (!Number.isFinite(n)) return { result: 'error', message: 'The daily limit must be a number.' };
+      try {
+        const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/ai_settings?on_conflict=key`, { method: 'POST', cache: 'no-store',
+          headers: { apikey: process.env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({ key: 'ai_use', value: { lesson_per_day: n }, updated_at: new Date().toISOString() }) });
+        if (!res.ok) return { result: 'error', message: 'Could not save the daily limit.' };
+      } catch (_) { return { result: 'error', message: 'Could not save the daily limit.' }; }
+    }
     return { result: 'success' };
   },
 
@@ -2490,6 +2529,8 @@ const handlers = {
     const rows = await supabaseRequest(`system_settings?key=eq.ai_model_settings&select=value`);
     const active = (Array.isArray(rows) && rows[0] && rows[0].value && rows[0].value.active) || 'claude-haiku';
     const c = context || {};
+    const blocked = await _lessonAiAllowed(callerId);
+    if (blocked) return { result: 'error', message: blocked };
     if (!active || !AI_PROVIDER_FN[active]) {
       await _logAiGeneration(callerId, active, c, false, 'No AI model is set up yet');
       return { result: 'error', message: 'No AI model is set up yet — ask an Admin to configure one under Settings.' };
@@ -2515,12 +2556,12 @@ const handlers = {
     if (!(await _isAdmin(callerId))) return { result: 'error', message: 'Admin access required.' };
     const n = Math.min(Number(limit) || 50, 200);
     const [logRows, profiles] = await Promise.all([
-      supabaseRequest(`ai_generation_log?select=*&order=created_at.desc&limit=${n}`),
+      _pub(`ai_usage?select=*&order=id.desc&limit=${n}`).catch(() => []),
       supabaseRequest('users_profile?select=teacher_id,full_name'),
     ]);
     const nameMap = {};
     (Array.isArray(profiles) ? profiles : []).forEach(p => { nameMap[p.teacher_id] = p.full_name; });
-    const items = (Array.isArray(logRows) ? logRows : []).map(r => ({ ...r, user_name: nameMap[r.user_id] || r.user_id }));
+    const items = (Array.isArray(logRows) ? logRows : []).map(r => { const uid = String(r.asker || '').replace(/^t:/, ''); return { created_at: r.at, user_id: uid, user_name: nameMap[uid] || uid, model: r.model, class_name: r.class_name, subject: r.subject, chapter: r.chapter, success: r.ok, error_message: r.error }; });
     return { result: 'success', items };
   },
 
