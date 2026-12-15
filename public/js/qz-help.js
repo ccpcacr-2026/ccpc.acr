@@ -7,12 +7,12 @@
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = (m, t) => (typeof showToast === 'function' ? showToast(esc(m), t || 'success') : console.log(m));
   const SOURCE = {
-    suggestion: ['Idea', 'bg-violet-50 text-violet-700'], faq: ['Saved answer', 'bg-emerald-50 text-emerald-700'], ai: ['AI (Haiku)', 'bg-indigo-50 text-indigo-700'], topic: ['Help topic', 'bg-sky-50 text-sky-700'],
+    suggestion: ['Idea', 'bg-violet-50 text-violet-700'], faq: ['Saved answer', 'bg-emerald-50 text-emerald-700'], ai: ['AI', 'bg-indigo-50 text-indigo-700'], topic: ['Help topic', 'bg-sky-50 text-sky-700'],
     unknown: ['Not answered', 'bg-amber-50 text-amber-800'], refused: ['Not allowed', 'bg-rose-50 text-rose-700'], limit: ['Too many', 'bg-slate-100 text-slate-600'], error: ['Error', 'bg-slate-100 text-slate-600'],
   };
   const STATUS = { auto: ['Learned', 'bg-sky-50 text-sky-700'], approved: ['Approved', 'bg-emerald-50 text-emerald-700'], blocked: ['Blocked', 'bg-rose-50 text-rose-700'] };
   const PORTAL = { teachers: 'Staff portal', students: 'Student portal', both: 'Both portals' };
-  const srcOf = r => (r.source === 'ai' && r.ai_model === 'gemini-flash' ? ['AI (Gemini)', 'bg-indigo-50 text-indigo-700'] : r.source === 'ai' && r.ai_model === 'claude-haiku' ? ['AI (Haiku)', 'bg-indigo-50 text-indigo-700'] : srcOf(r));
+  const srcOf = r => (r.source === 'ai' && r.ai_model === 'gemini-flash' ? ['AI (Gemini)', 'bg-indigo-50 text-indigo-700'] : r.source === 'ai' && r.ai_model === 'claude-haiku' ? ['AI (Haiku)', 'bg-indigo-50 text-indigo-700'] : (SOURCE[r.source] || ['Other', 'bg-slate-100 text-slate-600']));
   const badge = ([label, cls]) => `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${cls}">${esc(label)}</span>`;
   const when = iso => { try { return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
   const rate = r => (r === 1 ? '<span title="Helpful">👍</span>' : r === -1 ? '<span title="Not helpful">👎</span>' : '');
@@ -85,7 +85,7 @@
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
         ${card(total, 'Questions asked', 'All people, both portals')}
         ${card(s.from_saved, 'Answered from saved answers', total ? Math.round(100 * free / total) + '% needed no AI' : 'No AI cost', 'text-emerald-700')}
-        ${card(s.from_ai, 'Answered by AI (Haiku)', 'New questions Gyany learned', 'text-indigo-700')}
+        ${card(s.from_ai, 'Answered by AI', 'New questions Gyany learned', 'text-indigo-700')}
         ${card(s.unknown, 'Waiting for your answer', 'Gyany did not know these', s.unknown ? 'text-amber-700' : 'text-slate-800')}
         ${card(s.suggestions, 'New ideas to improve', 'Suggestions and complaints from people', s.suggestions ? 'text-violet-700' : 'text-slate-800')}
         ${card(s.helpful, 'Thumbs up', 'People who said it helped', 'text-emerald-700')}
