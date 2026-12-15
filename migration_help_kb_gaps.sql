@@ -30,3 +30,8 @@ select 'teachers', 'Leave and absence',
 where not exists (select 1 from public.help_kb where topic = 'Leave and absence' and portal = 'teachers');
 
 commit;
+
+-- Counselling: spelling variants and the way people ask ("send a student for counselling").
+update public.help_kb set
+  keywords = keywords || ' counseling councelling counselor counsellor counciling refer referral send sent'
+where id = 129 and topic = 'Diary notes, counselling and discipline' and keywords not like '%councelling%';
