@@ -2053,8 +2053,7 @@ let allStaffCache = [];
       { id: 'sys-routine-settings', label: 'Routine Settings', icon: 'calendar-clock',    need: 'admin' },
       { id: 'adm-theme',            label: 'Appearance',       icon: 'palette',           need: 'admin' } ] },
   ];
-  const _HUB_ON  = 'bg-blue-600 text-white shadow-lg shadow-blue-500/20';
-  const _HUB_OFF = 'bg-white text-slate-400 border border-slate-200 hover:bg-slate-50';
+  const _HUB_ICONS = { 'People & access': 'users', 'School setup': 'settings-2' };
 
   function _hubAllowed(need) {
     const role = window.ACTIVE_ROLE;
@@ -2063,25 +2062,46 @@ let allStaffCache = [];
     return true;
   }
 
+  // Two levels, kept quiet: a segmented switch for the group (only when the person
+  // has more than one) and an underlined tab row for the tabs inside that group.
+  // The tab row scrolls sideways on phones instead of wrapping into a block of buttons.
   function _hubNavHtml(active) {
     const groups = _HUB_GROUPS
       .map(g => ({ title: g.title, tabs: g.tabs.filter(t => _hubAllowed(t.need)) }))
       .filter(g => g.tabs.length);
-    const labelled = groups.length > 1;
-    return `<div id="hub-nav" class="space-y-2 mt-4">${groups.map(g => `
-      <div class="flex flex-wrap items-center gap-2">
-        ${labelled ? `<span class="w-full md:w-32 shrink-0 text-[10px] font-black text-slate-400 uppercase tracking-widest">${g.title}</span>` : ''}
-        ${g.tabs.map(t => `<button type="button" onclick="hubGo('${t.id}')" data-hub="${t.id}"
-          class="hub-tab-btn flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all whitespace-nowrap ${t.id === active ? _HUB_ON : _HUB_OFF}">
-          <i data-lucide="${t.icon}" class="h-3.5 w-3.5"></i>${t.label}</button>`).join('')}
-      </div>`).join('')}</div>`;
+    if (!groups.length) return '';
+    const cur = groups.find(g => g.tabs.some(t => t.id === active)) || groups[0];
+    const switcher = groups.length > 1 ? `
+      <div class="inline-flex max-w-full gap-1 p-1 rounded-2xl bg-slate-100 border border-slate-200/80">
+        ${groups.map(g => {
+          const on = g === cur;
+          return `<button type="button" onclick="hubGo('${g.tabs[0].id}')" data-hub-group="${g.title}"
+            class="flex items-center gap-2 px-4 py-2 rounded-xl text-[13px] font-bold whitespace-nowrap transition-all ${on ? 'bg-white text-blue-600 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-800'}">
+            <i data-lucide="${_HUB_ICONS[g.title] || 'layout-grid'}" class="h-4 w-4"></i>${g.title}
+            <span class="px-1.5 py-0.5 rounded-md text-[10px] font-black ${on ? 'bg-blue-50 text-blue-600' : 'bg-slate-200/70 text-slate-500'}">${g.tabs.length}</span>
+          </button>`;
+        }).join('')}
+      </div>` : '';
+    const tabs = `
+      <div class="flex items-center gap-1 overflow-x-auto border-b border-slate-200" style="scrollbar-width:none;-webkit-overflow-scrolling:touch">
+        ${cur.tabs.map(t => {
+          const on = t.id === active;
+          return `<button type="button" onclick="hubGo('${t.id}')" data-hub="${t.id}"
+            class="hub-tab-btn relative flex items-center gap-2 px-3.5 py-2.5 -mb-px text-[13px] font-bold whitespace-nowrap border-b-2 transition-colors ${on ? 'border-blue-600 text-blue-700' : 'border-transparent text-slate-500 hover:text-slate-800 hover:border-slate-300'}">
+            <i data-lucide="${t.icon}" class="h-4 w-4"></i>${t.label}</button>`;
+        }).join('')}
+      </div>`;
+    return `<div id="hub-nav" class="mt-4 space-y-3">${switcher}${tabs}</div>`;
   }
 
+  // Redraw the bar for the tab now on screen (the group switch and the underline move together).
   function _hubMark(tabId) {
-    document.querySelectorAll('#hub-nav .hub-tab-btn').forEach(b => {
-      const on = b.getAttribute('data-hub') === tabId;
-      b.className = b.className.replace(_HUB_ON, '').replace(_HUB_OFF, '').replace(/\s+/g, ' ').trim() + ' ' + (on ? _HUB_ON : _HUB_OFF);
-    });
+    const nav = document.getElementById('hub-nav');
+    if (!nav) return;
+    const html = _hubNavHtml(tabId);
+    if (!html) return;
+    nav.outerHTML = html;
+    if (window.lucide) lucide.createIcons();
   }
 
   function _hubOpen(tabId) {
