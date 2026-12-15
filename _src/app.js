@@ -59321,6 +59321,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     Letter: { label: 'Letter (8.5 × 11 in)',         w: 215.9, h: 279.4, css: 'letter' },
     A3:     { label: 'A3 (297 × 420 mm)',            w: 297,   h: 420,   css: 'A3' },
   };
+  // 'multi' = keep the seat cards at their natural size and continue on the next page (rows are never cut in the middle);
+  // 'one' = squeeze every room onto a single page.
+  let _admSpLayPrintFit = (() => { try { return localStorage.getItem('admSpLayPrintFit') === 'one' ? 'one' : 'multi'; } catch (_) { return 'multi'; } })();
   let _admSpLayPrintPaper = (() => { try { const v = localStorage.getItem('admSpLayPrintPaper'); return ADM_SP_PAPER_SIZES[v] ? v : 'A4'; } catch (_) { return 'A4'; } })();
   let _admSpSeatInfoDraft = null;
   let _admSpPhotoCache = {};
@@ -62112,6 +62115,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admSpRenderStudio();
   }
   function _admSpLaySetPrintOrient(v) { _admSpLayPrintOrient = v || 'auto'; }
+  function _admSpLaySetPrintFit(v) {
+    _admSpLayPrintFit = v === 'one' ? 'one' : 'multi';
+    try { localStorage.setItem('admSpLayPrintFit', _admSpLayPrintFit); } catch (_) {}
+  }
   function _admSpLaySetPrintPaper(v) {
     _admSpLayPrintPaper = ADM_SP_PAPER_SIZES[v] ? v : 'A4';
     try { localStorage.setItem('admSpLayPrintPaper', _admSpLayPrintPaper); } catch (_) {}
@@ -62406,6 +62413,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                 <select onchange="_admSpLaySetPrintPaper(this.value)" title="Paper size for the printout" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-black">
                   ${Object.entries(ADM_SP_PAPER_SIZES).map(([k, p]) => `<option value="${k}" ${_admSpLayPrintPaper === k ? 'selected' : ''}>${_escHtml(p.label)}</option>`).join('')}
                 </select>
+                <select onchange="_admSpLaySetPrintFit(this.value)" title="One page = squeeze each room onto a single page. Relaxed = natural seat size, continues on the next page when needed (rows are never cut)." class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-black">
+                  <option value="multi" ${_admSpLayPrintFit === 'multi' ? 'selected' : ''}>Relaxed (multi-page)</option>
+                  <option value="one" ${_admSpLayPrintFit === 'one' ? 'selected' : ''}>Compress to 1 page</option>
+                </select>
                 <select onchange="_admSpLaySetPrintOrient(this.value)" title="Print orientation" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-black">
                   <option value="auto" ${_admSpLayPrintOrient === 'auto' ? 'selected' : ''}>Auto orientation</option>
                   <option value="portrait" ${_admSpLayPrintOrient === 'portrait' ? 'selected' : ''}>Portrait</option>
@@ -62594,7 +62605,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const pages = roomIds.map((rid, rIdx) => {
       const rs = comp.roomStates[rid];
       const room = rs ? rs.room : _admSpRooms.find(r => r.id === rid);
-      if (!room) return '';
+      if (!room) return [];
       const layout = _admSpGetRoomLayout(rid, room.capacity);
       if (layout.columns.length > maxColsAcross) maxColsAcross = layout.columns.length;
       const slots = _admSpGetLayoutSlots(layout);
@@ -62629,7 +62640,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const overheadPx = 95 + 74 + (legendPills ? 34 : 0) + 24 + 38 + 34 + 10
         + (fixtures.some(f => f.wall === 'top') ? 30 : 0) + (fixtures.some(f => f.wall === 'bottom') ? 30 : 0);
       const fitH = Math.floor((pageHpx - overheadPx) / Math.max(1, maxRows)) - 4;
-      const cardHn = Math.max(14, Math.min(nominalH, fitH));
+      const fitOne = _admSpLayPrintFit === 'one';
+      const cardHn = fitOne ? Math.max(14, Math.min(nominalH, fitH)) : nominalH;
       const tier = cardHn >= 38 ? 'full' : (cardHn >= 30 ? 'compact' : (cardHn >= 22 ? 'tight' : 'micro'));
       const cardPad = tier === 'full' && !compact ? '4px 6px' : (tier === 'tight' || tier === 'micro' ? '1px 3px' : '3px 4px');
       const idFont = tier === 'micro' ? '7.5pt' : (tier === 'tight' ? '8.5pt' : (compact || tier === 'compact' ? '9.5pt' : '11pt'));
@@ -62638,7 +62650,35 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const cardH = cardHn + 'px';
       const cellFlex = 'flex:0 1 auto;min-height:0;';
 
-      const colsHtml = layout.columns.map((col, ci) => {
+      // Which seat rows go on which page. "One page": all of them. "Relaxed": as many whole rows as fit the page at the
+      // natural card size; a room that needs more continues on the next page (every column repeats its header there).
+      const pitch = nominalH + 4;
+      const rowsFirst = Math.max(3, Math.floor((pageHpx - overheadPx) / pitch));
+      const overheadCont = 52 + 24 + 38 + 34 + 10 + (fixtures.some(f => f.wall === 'bottom') ? 30 : 0);
+      const rowsCont = Math.max(3, Math.floor((pageHpx - overheadCont) / pitch));
+      const chunks = [];
+      if (fitOne || maxRows <= rowsFirst) chunks.push([0, maxRows]);
+      else {
+        let at = 0;
+        chunks.push([0, rowsFirst]); at = rowsFirst;
+        while (at < maxRows) { chunks.push([at, Math.min(maxRows, at + rowsCont)]); at += rowsCont; }
+        const lastC = chunks[chunks.length - 1], prevC = chunks[chunks.length - 2];
+        if (chunks.length > 1 && lastC[1] - lastC[0] < 3 && prevC[1] - prevC[0] > 4) {
+          const move = Math.min(3 - (lastC[1] - lastC[0]), prevC[1] - prevC[0] - 3);
+          prevC[1] -= move; lastC[0] -= move;
+        }
+      }
+      // Left / right fixtures sit at a % of the room height: keep each on the page that holds that part of the room.
+      const fixturesFor = (r0, r1, first, last) => (fixtures || []).map(f => {
+        if (chunks.length === 1) return f;
+        if (f.wall === 'top') return first ? f : null;
+        if (f.wall === 'bottom') return last ? f : null;
+        const y = ((parseInt(f.pos, 10) || 50) / 100) * maxRows;
+        if (y >= r0 && (y < r1 || (last && y <= maxRows))) return Object.assign({}, f, { pos: Math.round(((y - r0) / Math.max(1, r1 - r0)) * 100) });
+        return null;
+      }).filter(Boolean);
+
+      const colsFor = (r0, r1) => layout.columns.map((col, ci) => {
         const colRows = parseInt(col.rows, 10) || 0;
         let colSub = '';
         if (mixCfg.mode === 'by_column' && groupMeta.length > 1) {
@@ -62647,7 +62687,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           if (gm) colSub = `<div style="font-size:7pt;font-weight:800;color:${gm.palette.text};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_escHtml(gm.label)}</div>`;
         }
         const cells = [];
-        for (let r = 0; r < maxRows; r++) {
+        for (let r = r0; r < r1; r++) {
           if (r >= colRows) {
             cells.push(`<div style="height:${cardH};${cellFlex}"></div>`);
             continue;
@@ -62692,15 +62732,19 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         </div>${aisleHtml}`;
       }).join('');
 
-      const isLast = rIdx === roomIds.length - 1;
-      return `<div style="${isLast ? '' : 'page-break-after:always;'}height:${pageHmm}mm;overflow:hidden;display:flex;flex-direction:column">
-        ${_gfPrintLetterheadHtml()}
+      return chunks.map(([r0, r1], k) => {
+        const first = k === 0, last = k === chunks.length - 1;
+        const isLastPage = last && rIdx === roomIds.length - 1;
+        const fx = fixturesFor(r0, r1, first, last);
+        const pageTag = chunks.length > 1 ? `Page ${k + 1} of ${chunks.length} · Rows ${r0 + 1}–${r1}` : '';
+        const head = first ? `${_gfPrintLetterheadHtml()}
         <!-- Attractive Dark Header Banner -->
         <div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#ffffff;border-radius:10px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;flex-shrink:0">
           <div>
             <div style="font-size:11.5pt;font-weight:900;letter-spacing:0.4px;text-transform:uppercase">${_escHtml(titleLine)}</div>
             <div style="font-size:8.5pt;opacity:0.88;margin-top:2px;font-weight:600">${_escHtml(examSub)}</div>
             ${groupMeta.length > 1 ? `<div style="font-size:7.5pt;opacity:0.8;margin-top:2px">Seating Mix: ${_escHtml(mixLabel)}</div>` : ''}
+            ${pageTag ? `<div style="font-size:8pt;opacity:0.9;margin-top:2px;font-weight:800">${pageTag}</div>` : ''}
           </div>
           <div style="background:#ffffff;color:#0f172a;border-radius:8px;padding:6px 14px;text-align:center;flex-shrink:0">
             <div style="font-size:7.5pt;font-weight:800;color:#475569;text-transform:uppercase">${_escHtml(rs ? rs.building : '')}</div>
@@ -62710,26 +62754,33 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         </div>
 
         <!-- Group Legend Bar -->
-        ${legendPills ? `<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:8px;flex-shrink:0">${legendPills}</div>` : ''}
+        ${legendPills ? `<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:8px;flex-shrink:0">${legendPills}</div>` : ''}`
+        : `<div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#ffffff;border-radius:10px;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;flex-shrink:0">
+          <div style="font-size:12pt;font-weight:900">${_escHtml(room.room_name)} <span style="font-size:8.5pt;opacity:0.85;font-weight:700">· ${_escHtml(rs ? rs.building : '')} · ${_escHtml(sched.name || '')}</span></div>
+          <div style="font-size:8.5pt;font-weight:800">${pageTag}</div>
+        </div>`;
+        return `<div style="${isLastPage ? '' : 'page-break-after:always;'}height:${pageHmm}mm;overflow:hidden;display:flex;flex-direction:column">
+        ${head}
 
-        <!-- Classroom Architectural Wall Frame (shrinks to the page so the seat grid is never split across pages) -->
+        <!-- Classroom Architectural Wall Frame -->
         <div style="flex:0 1 auto;min-height:0;display:flex;flex-direction:column;border:2.5px solid #0f172a;border-radius:12px;padding:8px 10px;background:#ffffff">
-          ${_admSpBuildRoomMapFixturesPrintHtml(layout.fixtures, 'top')}
+          ${_admSpBuildRoomMapFixturesPrintHtml(fx, 'top')}
           <div style="flex:0 1 auto;min-height:0;display:flex;align-items:stretch;gap:6px">
-            ${_admSpBuildRoomMapFixturesPrintHtml(layout.fixtures, 'left')}
-            <div style="flex:1;min-height:0;display:flex;align-items:stretch;gap:6px">${colsHtml}</div>
-            ${_admSpBuildRoomMapFixturesPrintHtml(layout.fixtures, 'right')}
+            ${_admSpBuildRoomMapFixturesPrintHtml(fx, 'left')}
+            <div style="flex:1;min-height:0;display:flex;align-items:stretch;gap:6px">${colsFor(r0, r1)}</div>
+            ${_admSpBuildRoomMapFixturesPrintHtml(fx, 'right')}
           </div>
-          ${_admSpBuildRoomMapFixturesPrintHtml(layout.fixtures, 'bottom')}
+          ${_admSpBuildRoomMapFixturesPrintHtml(fx, 'bottom')}
         </div>
 
         <!-- Footer -->
         <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;flex-shrink:0;font-size:8pt;color:#475569;font-weight:700">
-          <span>Hall Superintendent / Invigilator: ________________________</span>
-          <span>Room ${_escHtml(room.room_name)} · ${entries.length} Candidate(s) · Printed ${new Date().toLocaleDateString()}</span>
+          <span>${last ? 'Hall Superintendent / Invigilator: ________________________' : 'Continued on next page…'}</span>
+          <span>Room ${_escHtml(room.room_name)} · ${entries.length} Candidate(s)${pageTag ? ` · ${pageTag}` : ''} · Printed ${new Date().toLocaleDateString()}</span>
         </div>
       </div>`;
-    }).filter(Boolean);
+      });
+    }).flat().filter(Boolean);
 
     if (!pages.length) { showToast('No rooms to print', 'error'); return; }
     const css = `@page { size: ${pageSizeCss}; margin: 8mm; }
