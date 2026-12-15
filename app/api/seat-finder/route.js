@@ -174,8 +174,15 @@ export async function GET(req) {
   // Find matching exam schedule for Exam Date / Time
   const schedVal = Array.isArray(schedRows) && schedRows[0] && schedRows[0].value;
   const schedules = Array.isArray(schedVal?.schedules) ? schedVal.schedules : (Array.isArray(schedVal) ? schedVal : []);
-  const critKey = `${String(app.class || '').trim()}||${String(app.version || '').trim()}||${String(app.category || '').trim()}`;
-  const matchedSched = schedules.find(s => Array.isArray(s.included_criteria) && s.included_criteria.includes(critKey))
+  // A plan may combine categories into one named group (sched.category_groups), which changes its criteria keys.
+  const critKeyFor = (s) => {
+    let cat = String(app.category || '').trim();
+    const low = cat.toLowerCase();
+    const g = s && Array.isArray(s.category_groups) && s.category_groups.find(x => x && x.name && Array.isArray(x.categories) && x.categories.some(c => String(c || '').trim().toLowerCase() === low));
+    if (g) cat = String(g.name).trim();
+    return `${String(app.class || '').trim()}||${String(app.version || '').trim()}||${cat}`;
+  };
+  const matchedSched = schedules.find(s => Array.isArray(s.included_criteria) && s.included_criteria.includes(critKeyFor(s)))
     || schedules.find(s => Array.isArray(s.plan_rows) && s.plan_rows.some(r => String(r.room_id) === String(app.room_id)))
     || schedules[0] || null;
 

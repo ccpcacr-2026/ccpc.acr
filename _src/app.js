@@ -59369,6 +59369,20 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _admSpCritLabel(cls, version, category) {
     return [cls || '(No Class)', version || '', category || ''].filter(Boolean).join(' · ');
   }
+  // Category groups: an exam plan may combine several categories (e.g. Army + Retired Army + Defense + Teacher/Staff Child)
+  // under one name. Their students then form ONE list that is sorted together before seats are plotted.
+  function _admSpGroupCat(category, sched) {
+    const cat = String(category || '').trim();
+    const groups = sched && Array.isArray(sched.category_groups) ? sched.category_groups : [];
+    const low = cat.toLowerCase();
+    for (const g of groups) {
+      if (g && g.name && Array.isArray(g.categories) && g.categories.some(x => String(x || '').trim().toLowerCase() === low)) return String(g.name).trim();
+    }
+    return cat;
+  }
+  function _admSpCandKey(c, sched) {
+    return _admSpCritKey(c.class, c.version, _admSpGroupCat(c.category, sched));
+  }
   function _admSpRoomBuildingCode(room) {
     if (!room) return 'OTHER';
     const m = /^([A-Za-z]{2,4})[-_\s]/.exec(String(room.room_name || '').trim());
@@ -59552,6 +59566,111 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admSpFilterPanelOpen = !_admSpFilterPanelOpen;
     _admSpRenderStudio();
   }
+  // ---- Category groups (combine categories into one sorted list) ----
+  let _admSpGroupsOpen = false;
+  function _admSpToggleGroupsPanel() {
+    _admSpGroupsOpen = !_admSpGroupsOpen;
+    _admSpRenderStudio();
+  }
+  function _admSpMutateGroups(fn) {
+    const cur = _admSpActiveSchedule();
+    if (!cur || !_admSpCanEdit) return;
+    const oldSched = { category_groups: JSON.parse(JSON.stringify(cur.category_groups || [])) };
+    const oldInc = new Set(cur.included_criteria || []);
+    if (!Array.isArray(cur.category_groups)) cur.category_groups = [];
+    fn(cur);
+    cur.category_groups = cur.category_groups.filter(g => g && String(g.name || '').trim());
+    // A category can belong to one group only: the first group that lists it keeps it
+    const seen = new Set();
+    cur.category_groups.forEach(g => {
+      g.categories = (g.categories || []).filter(x => {
+        const k = String(x || '').trim().toLowerCase();
+        if (!k || seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+    });
+    // Re-point everything that was keyed by category: included groups and the room rows
+    const inc = new Set();
+    _admSpCandidates.forEach(c => {
+      if (!_admSpCandMatchesDynamicFilters(c, cur)) return;
+      if (oldInc.has(_admSpCandKey(c, oldSched))) inc.add(_admSpCandKey(c, cur));
+    });
+    cur.included_criteria = [...inc];
+    (cur.plan_rows || []).forEach(r => { r.category = _admSpGroupCat(r.category, cur); });
+    cur.updated_at = new Date().toISOString();
+    _admSpMarkDirty();
+    _admSpRenderStudio();
+  }
+  function _admSpAddCatGroup() {
+    const name = String(prompt('Name of the combined group (e.g. Army)', 'Army') || '').trim();
+    if (!name) return;
+    _admSpGroupsOpen = true;
+    _admSpMutateGroups(cur => {
+      if (cur.category_groups.some(g => String(g.name).trim().toLowerCase() === name.toLowerCase())) { showToast('A group with this name already exists', 'error'); return; }
+      cur.category_groups.push({ name, categories: [] });
+    });
+  }
+  function _admSpRenameCatGroup(gi, name) {
+    const nm = String(name || '').trim();
+    if (!nm) { _admSpRenderStudio(); return; }
+    _admSpMutateGroups(cur => { if (cur.category_groups[gi]) cur.category_groups[gi].name = nm; });
+  }
+  function _admSpToggleGroupCat(gi, cat) {
+    _admSpMutateGroups(cur => {
+      const g = cur.category_groups[gi];
+      if (!g) return;
+      const low = String(cat || '').trim().toLowerCase();
+      const has = (g.categories || []).some(x => String(x).trim().toLowerCase() === low);
+      if (has) g.categories = g.categories.filter(x => String(x).trim().toLowerCase() !== low);
+      else {
+        cur.category_groups.forEach(o => { o.categories = (o.categories || []).filter(x => String(x).trim().toLowerCase() !== low); });
+        g.categories = [...(g.categories || []), cat];
+      }
+    });
+  }
+  function _admSpRemoveCatGroup(gi) {
+    _admSpMutateGroups(cur => { cur.category_groups.splice(gi, 1); });
+  }
+  function _admSpGroupsPanelHtml(sched) {
+    const groups = Array.isArray(sched.category_groups) ? sched.category_groups : [];
+    const cats = [...new Set(_admSpCandidates.filter(c => _admSpCandMatchesDynamicFilters(c, sched)).map(c => String(c.category || '').trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b));
+    groups.forEach(g => (g.categories || []).forEach(x => { if (!cats.some(c => c.toLowerCase() === String(x).toLowerCase())) cats.push(x); }));
+    const canEdit = _admSpCanEdit;
+    const summary = groups.length
+      ? groups.map(g => `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">${_escHtml(g.name)} = ${_escHtml((g.categories || []).join(' + ') || 'none picked')}</span>`).join('')
+      : '<span class="text-[11px] text-slate-400 font-bold">No combined categories</span>';
+    const body = _admSpGroupsOpen ? `
+      <div class="mt-2 p-3 rounded-xl border border-emerald-200 bg-emerald-50/40">
+        <p class="text-[11px] font-bold text-slate-600 mb-2">Students of the ticked categories become one list (per class and version) and are sorted together by the “Sort Students By” field before seats are plotted.</p>
+        ${groups.map((g, gi) => `
+          <div class="mb-2.5 p-2.5 bg-white rounded-lg border border-slate-200">
+            <div class="flex items-center gap-2 mb-2">
+              <input type="text" value="${_escHtml(g.name)}" ${canEdit ? '' : 'disabled'} onchange="_admSpRenameCatGroup(${gi}, this.value)" class="flex-1 min-w-0 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-black">
+              ${canEdit ? `<button type="button" onclick="_admSpRemoveCatGroup(${gi})" class="px-2 py-1 border border-red-200 text-red-500 rounded-lg text-[10px] font-bold hover:bg-red-50">Remove</button>` : ''}
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${cats.map(cat => {
+                const on = (g.categories || []).some(x => String(x).trim().toLowerCase() === cat.toLowerCase());
+                return `<button type="button" ${canEdit ? '' : 'disabled'} onclick='_admSpToggleGroupCat(${gi}, ${JSON.stringify(cat)})' class="px-2.5 py-1 rounded-full font-black text-[10px] uppercase transition-all ${on ? 'bg-emerald-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'}">${on ? '✓ ' : ''}${_escHtml(cat)}</button>`;
+              }).join('')}
+            </div>
+          </div>`).join('')}
+        ${canEdit ? `<button type="button" onclick="_admSpAddCatGroup()" class="px-3 py-1.5 rounded-xl border border-dashed border-emerald-400 text-emerald-700 hover:bg-emerald-50 text-[11px] font-black">+ New combined group</button>` : ''}
+      </div>` : '';
+    return `<div class="mb-3">
+      <div class="flex items-center gap-2 flex-wrap">
+        <button type="button" onclick="_admSpToggleGroupsPanel()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-black transition-all ${_admSpGroupsOpen ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'}">
+          <span>Combine Categories</span>
+          ${groups.length ? `<span class="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-emerald-500 text-white">${groups.length}</span>` : ''}
+          <span class="text-[9px] opacity-70">${_admSpGroupsOpen ? '▲' : '▼'}</span>
+        </button>
+        ${summary}
+      </div>
+      ${body}
+    </div>`;
+  }
   function _admSpToggleDynFilter(dimKey, val) {
     const cur = _admSpActiveSchedule();
     if (!cur || !_admSpCanEdit) return;
@@ -59568,7 +59687,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // Sync included_criteria with newly matching groups so filtered classes are immediately ready to allocate
     const matchingKeys = [...new Set(_admSpCandidates
       .filter(c => _admSpCandMatchesDynamicFilters(c, cur))
-      .map(c => _admSpCritKey(c.class, c.version, c.category)))];
+      .map(c => _admSpCandKey(c, cur)))];
     cur.included_criteria = matchingKeys;
     _admSpMarkDirty();
     _admSpRenderStudio();
@@ -59583,7 +59702,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     cur.dynamic_filters = {};
     const matchingKeys = [...new Set(_admSpCandidates
       .filter(c => _admSpCandMatchesDynamicFilters(c, cur))
-      .map(c => _admSpCritKey(c.class, c.version, c.category)))];
+      .map(c => _admSpCandKey(c, cur)))];
     cur.included_criteria = matchingKeys;
     _admSpMarkDirty();
     _admSpRenderStudio();
@@ -59702,13 +59821,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const critBuckets = {};
     _admSpCandidates.forEach(c => {
       if (!_admSpCandMatchesDynamicFilters(c, sched)) return;
-      const ck = _admSpCritKey(c.class, c.version, c.category);
+      const ck = _admSpCandKey(c, sched);
       if (!critBuckets[ck]) {
         critBuckets[ck] = {
           key: ck,
           cls: String(c.class || '').trim(),
           version: String(c.version || '').trim(),
-          category: String(c.category || '').trim(),
+          category: _admSpGroupCat(c.category, sched),
           candidates: [],
         };
       }
@@ -59716,9 +59835,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     });
     // Ensure any criteria referenced in plan_rows exists in map (keep plan rows visible even if filtered out)
     (sched.plan_rows || []).forEach(r => {
-      const ck = _admSpCritKey(r.cls, r.version, r.category);
+      const rCat = _admSpGroupCat(r.category, sched);
+      const ck = _admSpCritKey(r.cls, r.version, rCat);
       if (!critBuckets[ck]) {
-        critBuckets[ck] = { key: ck, cls: r.cls || '', version: r.version || '', category: r.category || '', candidates: [] };
+        critBuckets[ck] = { key: ck, cls: r.cls || '', version: r.version || '', category: rCat, candidates: [] };
       }
     });
 
@@ -59767,7 +59887,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const assignments = [];
     const byRoom = {};
     const rows = (sched.plan_rows || []).map((row, idx) => {
-      const ck = _admSpCritKey(row.cls, row.version, row.category);
+      const ck = _admSpCritKey(row.cls, row.version, _admSpGroupCat(row.category, sched));
       const crit = criteriaMap[ck] || null;
       const roomId = parseInt(row.room_id, 10) || 0;
       const rState = roomId ? roomStates[roomId] : null;
@@ -60179,9 +60299,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admSpRooms.forEach(r => { roomById[r.id] = r; });
     const groups = {};
     seated.forEach(c => {
-      const ck = _admSpCritKey(c.class, c.version, c.category);
+      const gCat = _admSpGroupCat(c.category, cur);
+      const ck = _admSpCritKey(c.class, c.version, gCat);
       const gk = `${c.room_id}@@${ck}`;
-      if (!groups[gk]) groups[gk] = { room_id: c.room_id, ck, cls: c.class || '', version: c.version || '', category: c.category || '', count: 0, minSeat: parseInt(c.seat_no, 10) || 9999 };
+      if (!groups[gk]) groups[gk] = { room_id: c.room_id, ck, cls: c.class || '', version: c.version || '', category: gCat, count: 0, minSeat: parseInt(c.seat_no, 10) || 9999 };
       groups[gk].count++;
       const sn = parseInt(c.seat_no, 10) || 9999;
       if (sn < groups[gk].minSeat) groups[gk].minSeat = sn;
@@ -61321,6 +61442,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           ` : ''}
         </div>
         ${filterPanelHtml}
+        ${_admSpGroupsPanelHtml(sched)}
 
         <!-- Quick Exclude Status (when Status pill isn't pinned) -->
         <div class="flex items-center gap-3 flex-wrap text-xs mb-3 ${isFilterLocked ? 'opacity-60 pointer-events-none' : ''}">
