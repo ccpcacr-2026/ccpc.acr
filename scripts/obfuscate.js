@@ -561,7 +561,7 @@ const RESERVED = [
   '_admCandPullVortibdFile','_admCandSyncVortibdNow',
   '_admCandAddVortibdScheduleRow','_admCandRemoveVortibdScheduleRow','_admCandUpdateVortibdScheduleRow',
   // Diary "Cases" (committees, triage, referral, QR scan panel) -- Part 18
-  '_diarySelectCaseType','_diaryCommitteeFormOpen','_admCommManage','_admCommPanelClose','_admSpLayResetToShared','_admSpToggleGroupsPanel','_admSpAddCatGroup','_admSpRenameCatGroup','_admSpToggleGroupCat','_admSpRemoveCatGroup','_admSpLayMakeShared','_admSpLaySetPlanSeats','_diaryCommitteeDelete','_diaryCommitteeOpenMembers',
+  '_diarySelectCaseType','_diaryCommitteeFormOpen','_admCommManage','_admCommPanelClose','_admSpLayResetToShared','_admSpPickInput','_admSpPickOpenSet','_admSpPickToggle','_admSpPickSelectMatches','_admSpToggleGroupsPanel','_admSpAddCatGroup','_admSpRenameCatGroup','_admSpToggleGroupCat','_admSpRemoveCatGroup','_admSpLayMakeShared','_admSpLaySetPlanSeats','_diaryCommitteeDelete','_diaryCommitteeOpenMembers',
   '_diaryCommitteeOpenSubtypes','_diaryCommitteeOpenQueue','_diaryCommitteeOpenRules','_diaryRenderCommitteesOverview',
   '_diaryCommitteeFormSave','_diaryCommitteeMemberAdd','_diaryCommitteeMemberToggleChairman','_diaryCommitteeMemberToggleSorter','_diaryCaseCommitteeChanged','_diaryCaseTriageQuick','_diaryCommitteeMemberRemove',
   '_diarySubtypeSave','_diarySubtypeDelete','_diaryCaseTriageOpen','_diaryRuleFormOpen','_diaryRuleDuplicate',

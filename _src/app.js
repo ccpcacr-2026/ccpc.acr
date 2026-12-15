@@ -60143,14 +60143,137 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       indicator.textContent = _admSpCritLabel(p.cls, p.version, p.category);
     }
   }
+  // ---- Picked rooms: when some rooms are ticked / picked, + Row, Auto-Fill and Split Evenly use ONLY those rooms
+  //      (the building chips are ignored). Same set as the Room Pool checkboxes. ----
+  let _admSpPickQuery = '';
+  let _admSpPickOpen = false;
+  let _admSpPickMatchIds = [];
+  function _admSpSelectedRoomIds() {
+    return [..._admSpPoolSelectedIds].filter(id => _admSpRooms.some(r => r.id === id));
+  }
+  // Smart room search. Terms are ANDed, a comma means OR.
+  //   cb 2          -> name/building/floor contains both
+  //   202-209       -> any number in the room name from 202 to 209
+  //   free / empty / partial / full  -> by how many seats are used in this plan
+  //   >=80  <=70  >60  <90           -> by seat count
+  //   -cb           -> must NOT contain "cb"
+  function _admSpRoomSmartMatch(r, rs, qRaw) {
+    const q = String(qRaw || '').trim().toLowerCase();
+    if (!q) return true;
+    const bCode = _admSpRoomBuildingCode(r);
+    const bName = r.building || _admCandRoomBuildingLabel(r) || bCode;
+    const flr = _admRoomFloorLabel(r.room_name);
+    const cap = parseInt(r.capacity, 10) || 0;
+    const name = String(r.room_name || '');
+    const hay = `${name} ${bCode} ${bName} ${flr} ${cap}`.toLowerCase();
+    const nums = (name.match(/\d+/g) || []).map(Number);
+    return q.split(/[,;|]+/).some(alt => {
+      const terms = alt.trim().split(/\s+/).filter(Boolean);
+      if (!terms.length) return false;
+      return terms.every(t => {
+        let m = /^(\d+)(?:-|\.\.|to)(\d+)$/.exec(t);
+        if (m) { const lo = Math.min(+m[1], +m[2]), hi = Math.max(+m[1], +m[2]); return nums.some(n => n >= lo && n <= hi); }
+        m = /^(>=|<=|>|<)(\d+)$/.exec(t);
+        if (m) { const v = +m[2]; return m[1] === '>=' ? cap >= v : m[1] === '<=' ? cap <= v : m[1] === '>' ? cap > v : cap < v; }
+        if (t === 'free') return !!rs && rs.remaining > 0;
+        if (t === 'empty') return !!rs && rs.plannedUsed === 0;
+        if (t === 'partial') return !!rs && rs.plannedUsed > 0 && rs.remaining > 0;
+        if (t === 'full') return !!rs && rs.remaining <= 0 && rs.plannedUsed > 0;
+        if (t.length > 1 && t[0] === '-') return !hay.includes(t.slice(1));
+        return hay.includes(t);
+      });
+    });
+  }
   function _admSpPickNextFreeRoom(computed, buildingFilter) {
+    const sel = _admSpSelectedRoomIds();
     const candidates = _admSpRooms.filter(r => {
       const rs = computed.roomStates[r.id];
       if (!rs || rs.remaining <= 0) return false;
+      if (sel.length) return sel.includes(r.id);
       if (buildingFilter && buildingFilter !== 'ALL' && rs.code !== buildingFilter) return false;
       return true;
     });
     return candidates[0] || null;
+  }
+  function _admSpPickAfter() {
+    _admSpRenderStudio();
+    const el = document.getElementById('admSpPickInput');
+    if (el && _admSpPickOpen) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (_) {} }
+  }
+  function _admSpPickResultsRefresh() {
+    const host = document.getElementById('admSpPickResults');
+    if (!host) return;
+    const cur = _admSpActiveSchedule();
+    host.innerHTML = _admSpPickResultsHtml(_admSpCompute(cur));
+    host.classList.toggle('hidden', !_admSpPickOpen);
+  }
+  function _admSpPickInput(v) {
+    _admSpPickQuery = String(v || '');
+    _admSpPickOpen = true;
+    _admSpPickResultsRefresh();
+  }
+  function _admSpPickOpenSet(open) {
+    _admSpPickOpen = !!open;
+    _admSpPickResultsRefresh();
+  }
+  function _admSpPickToggle(roomId) {
+    if (_admSpPoolSelectedIds.has(roomId)) _admSpPoolSelectedIds.delete(roomId); else _admSpPoolSelectedIds.add(roomId);
+    _admSpPickAfter();
+  }
+  function _admSpPickSelectMatches(select) {
+    const ids = _admSpPickMatchIds.slice();
+    if (!ids.length) return;
+    ids.forEach(id => { select === false ? _admSpPoolSelectedIds.delete(id) : _admSpPoolSelectedIds.add(id); });
+    _admSpPickAfter();
+  }
+  function _admSpPickResultsHtml(comp) {
+    const list = _admSpRooms.filter(r => comp.roomStates[r.id] && _admSpRoomSmartMatch(r, comp.roomStates[r.id], _admSpPickQuery));
+    _admSpPickMatchIds = list.map(r => r.id);
+    const picked = list.filter(r => _admSpPoolSelectedIds.has(r.id)).length;
+    const head = `<div class="sticky top-0 z-10 flex items-center justify-between gap-2 flex-wrap px-2.5 py-1.5 bg-slate-50 border-b border-slate-200">
+      <span class="text-[10px] font-black text-slate-500">${list.length} room${list.length === 1 ? '' : 's'} match${_admSpPickQuery.trim() ? ` “${_escHtml(_admSpPickQuery.trim())}”` : ''} · ${picked} picked</span>
+      <span class="flex items-center gap-1.5">
+        ${list.length ? `<button type="button" onclick="_admSpPickSelectMatches(true)" class="px-2 py-0.5 rounded-md bg-indigo-600 text-white text-[9px] font-black uppercase hover:bg-black">Pick all ${list.length}</button>` : ''}
+        ${picked ? `<button type="button" onclick="_admSpPickSelectMatches(false)" class="px-2 py-0.5 rounded-md border border-slate-300 text-slate-600 text-[9px] font-black uppercase hover:bg-slate-100">Unpick these</button>` : ''}
+        <button type="button" onclick="_admSpPickOpenSet(false)" class="px-2 py-0.5 rounded-md border border-slate-300 text-slate-600 text-[9px] font-black uppercase hover:bg-slate-100">Done</button>
+      </span>
+    </div>`;
+    if (!list.length) return head + '<p class="text-[11px] text-slate-400 p-4 text-center">No room matches. Try “cb”, “202-209”, “free”, “&gt;=80” or “cb 3, sb 2”.</p>';
+    return head + list.map(r => {
+      const rs = comp.roomStates[r.id];
+      const on = _admSpPoolSelectedIds.has(r.id);
+      const free = rs.remaining;
+      const badge = free < 0 ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-black">+${Math.abs(free)} over</span>`
+        : free === 0 ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9px] font-black">Full</span>'
+        : `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px] font-black">${free} free</span>`;
+      return `<button type="button" onclick="_admSpPickToggle(${r.id})" class="w-full text-left px-2.5 py-1.5 border-b border-slate-100 flex items-center gap-2 ${on ? 'bg-indigo-50' : 'hover:bg-blue-50/60'}">
+        <span class="w-4 h-4 shrink-0 rounded border flex items-center justify-center text-[10px] font-black ${on ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-300 text-transparent'}">✓</span>
+        <span class="font-black text-xs text-slate-800 truncate">${_escHtml(r.room_name)}</span>
+        <span class="text-[10px] text-slate-400 truncate hidden sm:inline">${_escHtml(rs.building)} · ${_escHtml(_admRoomFloorLabel(r.room_name))}</span>
+        <span class="ml-auto flex items-center gap-1.5 shrink-0"><span class="text-[10px] font-bold text-slate-500">${rs.plannedUsed}/${rs.capacity}</span>${badge}</span>
+      </button>`;
+    }).join('');
+  }
+  function _admSpPickerHtml(comp) {
+    const sel = _admSpSelectedRoomIds();
+    const selRooms = _admSpRooms.filter(r => sel.includes(r.id));
+    const selCap = selRooms.reduce((s, r) => s + (comp.roomStates[r.id] ? comp.roomStates[r.id].capacity : 0), 0);
+    const selFree = selRooms.reduce((s, r) => s + Math.max(0, comp.roomStates[r.id] ? comp.roomStates[r.id].remaining : 0), 0);
+    const chips = selRooms.map(r => {
+      const rs = comp.roomStates[r.id];
+      const free = rs ? rs.remaining : 0;
+      return `<span class="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full text-[10px] font-black ${free > 0 ? 'bg-indigo-600 text-white' : 'bg-slate-400 text-white'}" title="${free > 0 ? free + ' free seats' : 'Full'}">${_escHtml(r.room_name)}<span class="opacity-75 font-bold">${free > 0 ? free : 'full'}</span><button type="button" ${_admSpCanEdit ? `onclick="_admSpPickToggle(${r.id})"` : 'disabled'} class="w-4 h-4 rounded-full hover:bg-white/30 leading-none" aria-label="Remove ${_escHtml(r.room_name)}">×</button></span>`;
+    }).join('');
+    return `<div id="admSpPicker" class="mt-3 pt-3 border-t border-slate-100">
+      <div class="flex items-center justify-between flex-wrap gap-x-3 gap-y-1 mb-1.5">
+        <p class="text-[10px] font-black uppercase tracking-wider text-slate-500">Pick rooms for + Row · Auto-Fill · Split Evenly
+          <span class="normal-case tracking-normal font-bold ${sel.length ? 'text-indigo-600' : 'text-slate-400'}">${sel.length ? '— only the picked rooms are used; building chips are ignored' : '— none picked, the building chips above decide'}</span></p>
+        ${sel.length ? `<span class="text-[10px] font-black text-indigo-700">${sel.length} room${sel.length === 1 ? '' : 's'} · ${selCap} seats · ${selFree} free <button type="button" onclick="_admSpPoolClearSelection()" class="ml-1 underline text-slate-500">Clear</button></span>` : ''}
+      </div>
+      ${chips ? `<div class="flex flex-wrap gap-1.5 mb-1.5">${chips}</div>` : ''}
+      ${_admSpCanEdit ? `<input id="admSpPickInput" type="text" autocomplete="off" value="${_escHtml(_admSpPickQuery)}" oninput="_admSpPickInput(this.value)" onfocus="_admSpPickOpenSet(true)" onkeydown="if(event.key==='Enter'){event.preventDefault();_admSpPickSelectMatches(true);}else if(event.key==='Escape'){_admSpPickOpenSet(false);}" placeholder="Search rooms to pick: cb 3 · 202-209 · free · &gt;=80 · cb, sb · -mb   (Enter picks all matches)" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+      <div id="admSpPickResults" class="${_admSpPickOpen ? '' : 'hidden'} mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm">${_admSpPickOpen ? _admSpPickResultsHtml(comp) : ''}</div>` : ''}
+    </div>`;
   }
   function _admSpAddRowForCriteria(critKey) {
     const cur = _admSpActiveSchedule();
@@ -60161,6 +60284,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const crit = comp.criteriaMap[critKey];
     const rem = crit ? Math.max(0, crit.eligibleCount - crit.plannedGiven) : 0;
     const nextRoom = _admSpPickNextFreeRoom(comp, _admSpRoomPoolFilter);
+    if (!nextRoom && _admSpSelectedRoomIds().length) { showToast('The picked rooms have no free seats left — pick more rooms', 'error'); return; }
     const nextRoomFree = nextRoom ? comp.roomStates[nextRoom.id].remaining : 0;
     const suggested = nextRoom ? Math.max(0, Math.min(nextRoomFree, rem)) : rem;
     cur.plan_rows.push({
@@ -60203,11 +60327,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       crit = comp.criteriaMap[critKey];
       rem = crit ? Math.max(0, crit.eligibleCount - crit.plannedGiven) : 0;
     }
-    if (!added) { showToast('No rooms with remaining capacity available', 'error'); return; }
+    const picked = _admSpSelectedRoomIds().length > 0;
+    if (!added) { showToast(picked ? 'The picked rooms have no free seats left — pick more rooms' : 'No rooms with remaining capacity available', 'error'); return; }
     _admSpSelectedCriteriaKey = critKey;
     _admSpMarkDirty();
     _admSpRenderStudio();
-    if (rem > 0) showToast(`Added ${added} room(s); ${rem} student(s) still remaining (add more rooms or overbook)`, 'error');
+    if (rem > 0) showToast(`Added ${added} room(s); ${rem} student(s) still remaining (${picked ? 'the picked rooms are full — pick more rooms' : 'add more rooms or overbook'})`, 'error');
     else showToast(`Auto-filled into ${added} room(s)`, 'success');
   }
   function _admSpSplitEvenlyCriteria(critKey) {
@@ -60219,16 +60344,18 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const crit = comp.criteriaMap[critKey];
     const rem = crit ? Math.max(0, crit.eligibleCount - crit.plannedGiven) : 0;
     if (rem <= 0) { showToast('No remaining students in this group to distribute', 'error'); return; }
+    const pickedIds = _admSpSelectedRoomIds();
     const poolRooms = _admSpRooms.filter(r => {
       const rs = comp.roomStates[r.id];
       if (!rs || rs.remaining <= 0) return false;
+      if (pickedIds.length) return pickedIds.includes(r.id);
       if (_admSpRoomPoolFilter && _admSpRoomPoolFilter !== 'ALL' && rs.code !== _admSpRoomPoolFilter) return false;
       return true;
     });
-    const availRooms = poolRooms.length ? poolRooms : _admSpRooms.filter(r => comp.roomStates[r.id]?.remaining > 0);
-    if (!availRooms.length) { showToast('No rooms with free seats available', 'error'); return; }
+    const availRooms = (poolRooms.length || pickedIds.length) ? poolRooms : _admSpRooms.filter(r => comp.roomStates[r.id]?.remaining > 0);
+    if (!availRooms.length) { showToast(pickedIds.length ? 'The picked rooms have no free seats left — pick more rooms' : 'No rooms with free seats available', 'error'); return; }
     const defaultN = Math.min(availRooms.length, Math.max(1, Math.ceil(rem / (availRooms[0].capacity || 40))));
-    const raw = prompt(`Split ${rem} remaining student(s) of "${_admSpCritLabel(p.cls, p.version, p.category)}" evenly across how many free rooms?\n(${availRooms.length} free room(s) available${_admSpRoomPoolFilter !== 'ALL' ? ' in ' + _admSpRoomPoolFilter : ''})`, String(defaultN));
+    const raw = prompt(`Split ${rem} remaining student(s) of "${_admSpCritLabel(p.cls, p.version, p.category)}" evenly across how many free rooms?\n(${availRooms.length} free room(s) available${pickedIds.length ? ' among the picked rooms' : (_admSpRoomPoolFilter !== 'ALL' ? ' in ' + _admSpRoomPoolFilter : '')})`, String(defaultN));
     if (raw === null) return;
     const k = Math.max(1, Math.min(availRooms.length, parseInt(raw, 10) || 0));
     if (!k) return;
@@ -60826,12 +60953,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }).join('');
   }
   function _admSpRenderRoomPoolRowsHtml(comp) {
-    const q = (_admSpRoomPoolSearch || '').trim().toLowerCase();
+    const q = (_admSpRoomPoolSearch || '').trim();
     const list = _admSpRooms.filter(r => {
       const rs = comp.roomStates[r.id];
       if (!rs) return false;
       if (_admSpRoomPoolFilter && _admSpRoomPoolFilter !== 'ALL' && rs.code !== _admSpRoomPoolFilter) return false;
-      return _admRoomMatchesDynamicFilters(r, _admSpPoolDynFilters, q, 0, 0, () => _admSpPoolStatusOf(rs));
+      if (q && !_admSpRoomSmartMatch(r, rs, q)) return false;
+      return _admRoomMatchesDynamicFilters(r, _admSpPoolDynFilters, '', 0, 0, () => _admSpPoolStatusOf(rs));
     });
     _admSpPoolFilteredIds = list.map(r => r.id);
     if (!list.length) return '<p class="text-[11px] text-slate-400 p-4 text-center">No rooms match filter.</p>';
@@ -61060,6 +61188,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <div id="admSpBuildingTotalsBar" class="flex items-center gap-1.5 flex-wrap mt-3 pt-3 border-t border-slate-100">
             ${_admSpRenderBuildingChipsHtml(comp)}
           </div>
+          ${_admSpPickerHtml(comp)}
         </div>
 
         <!-- Panels 2 & 3: Live Allocation Matrix + Room Availability Pool -->
@@ -61112,7 +61241,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                     </div>
                   </div>
                   <p class="text-[10px] text-slate-500">Target: <b id="admSpActiveCritIndicator" class="text-blue-700">${_escHtml(activeCritLabel)}</b></p>
-                  <input type="text" value="${_escHtml(_admSpRoomPoolSearch)}" oninput="_admSpRoomPoolSetFilter(null, this.value)" placeholder="Filter room / floor / seats…" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+                  <input type="text" value="${_escHtml(_admSpRoomPoolSearch)}" oninput="_admSpRoomPoolSetFilter(null, this.value)" placeholder="Search: cb 3 · 202-209 · free · &gt;=80 · cb, sb" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
                   ${_admSpPoolFilterOpen ? `<div class="p-2 bg-white border border-slate-200 rounded-xl space-y-1.5">${_admRenderDynamicRoomFilterPillsHtml(_admSpRooms, _admSpPoolDynFilters, '_admSpPoolDynToggle', 'pool', comp)}</div>` : ''}
                   <!-- Selected Room Seat Count + Bulk Allocation / Bulk Edit / Bulk Layout -->
                   <div class="p-2 rounded-xl border ${selIds.length ? 'bg-indigo-50 border-indigo-200' : 'bg-white border-slate-200'} space-y-1.5">
