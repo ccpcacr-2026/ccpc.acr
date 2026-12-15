@@ -12,6 +12,7 @@
   };
   const STATUS = { auto: ['Learned', 'bg-sky-50 text-sky-700'], approved: ['Approved', 'bg-emerald-50 text-emerald-700'], blocked: ['Blocked', 'bg-rose-50 text-rose-700'] };
   const PORTAL = { teachers: 'Staff portal', students: 'Student portal', both: 'Both portals' };
+  const srcOf = r => (r.source === 'ai' && r.ai_model === 'gemini-flash' ? ['AI (Gemini)', 'bg-indigo-50 text-indigo-700'] : r.source === 'ai' && r.ai_model === 'claude-haiku' ? ['AI (Haiku)', 'bg-indigo-50 text-indigo-700'] : srcOf(r));
   const badge = ([label, cls]) => `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${cls}">${esc(label)}</span>`;
   const when = iso => { try { return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
   const rate = r => (r === 1 ? '<span title="Helpful">👍</span>' : r === -1 ? '<span title="Not helpful">👎</span>' : '');
@@ -78,7 +79,7 @@
       <div class="text-xs font-black text-slate-700 mt-1">${label}</div><div class="text-[11px] font-semibold text-slate-400 mt-0.5">${hint}</div></div>`;
     const total = s.questions || 0, free = s.from_saved + s.from_topic;
     const ai = s.ai_status;
-    const warn = ai && ai.ok === false ? `<div role="alert" class="rounded-2xl border border-rose-200 bg-rose-50 p-4 mb-4"><b class="text-sm font-black text-rose-800">The AI is not answering right now</b><p class="text-xs font-semibold text-rose-700 mt-1">${esc(ai.error || '')} (${when(ai.at)}).${/api[- ]?key|authentication|401/i.test(ai.error || '') ? ' The saved Claude key is not accepted. Open System, then "AI Lesson Plans", and save a new Claude Haiku key. This also fixes the lesson plan AI draft.' : ''} Until then Gyany only uses saved answers and help topics.</p></div>` : '';
+    const warn = ai && ai.ok === false ? `<div role="alert" class="rounded-2xl border border-rose-200 bg-rose-50 p-4 mb-4"><b class="text-sm font-black text-rose-800">The AI is not answering right now</b><p class="text-xs font-semibold text-rose-700 mt-1">${esc(ai.error || '')} (${when(ai.at)}).${/api[- ]?key|authentication|401/i.test(ai.error || '') ? ' The saved Claude key is not accepted. Open System, then "AI Lesson Plans", and save a working key for Claude Haiku or Gemini Flash (a Gemini key is free to create at Google AI Studio). This also fixes the lesson plan AI draft.' : ''} Until then Gyany only uses saved answers and help topics.</p></div>` : '';
     page().innerHTML = `${warn}<p class="text-xs font-bold text-slate-500 mb-3">Gyany, the last ${s.days} days. Every question and answer is kept, and you can read each person's whole chat under "People &amp; history".</p>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
         ${card(total, 'Questions asked', 'All people, both portals')}
@@ -159,7 +160,7 @@
       const p = r.person;
       const m = modal(`${p.name || 'Unknown name'} · ID ${p.user_id}`, `<p class="text-[11px] font-bold text-slate-400 mb-3">${esc(p.detail || '')}${p.detail ? ' · ' : ''}${r.items.length} questions. Lines marked "cleared" were removed from the person's own screen only.</p>
         <div class="space-y-3">${r.items.map(h => `<div>
-          <div class="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1"><span>${when(h.at)}</span>${badge(SOURCE[h.source] || SOURCE.error)}${rate(h.rating)}${h.user_cleared ? '<span class="text-slate-400">cleared by person</span>' : ''}</div>
+          <div class="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1"><span>${when(h.at)}</span>${badge(srcOf(h))}${rate(h.rating)}${h.user_cleared ? '<span class="text-slate-400">cleared by person</span>' : ''}</div>
           <div class="rounded-2xl rounded-tl-md bg-blue-600 text-white px-3 py-2 text-sm font-semibold whitespace-pre-wrap break-words">${esc(h.question)}</div>
           <div class="rounded-2xl rounded-tl-md bg-slate-100 text-slate-700 px-3 py-2 text-sm mt-1 whitespace-pre-wrap break-words">${esc(h.answer || '')}</div></div>`).join('') || '<p class="text-sm font-bold text-slate-400">No questions.</p>'}</div>`, true);
       m.body.parentElement.scrollTop = 0;
@@ -182,8 +183,8 @@
       ${rows.length ? `<div class="hidden md:block rounded-2xl border border-slate-200 bg-white overflow-hidden"><table class="w-full text-sm"><thead class="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400"><tr><th class="text-left px-4 py-2.5 w-32">When</th><th class="text-left px-3">Person</th><th class="text-left px-3">Question and answer</th><th class="text-left px-3">How</th><th></th></tr></thead><tbody class="divide-y divide-slate-100">
       ${rows.map(r => `<tr class="align-top"><td class="px-4 py-2.5 text-xs font-bold text-slate-500">${when(r.at)}</td><td class="px-3 py-2.5">${who(r)}</td>
       <td class="px-3 py-2.5 max-w-md"><div class="font-bold text-slate-800 break-words">${esc(r.question)}</div><div class="text-xs text-slate-500 mt-1 line-clamp-3 break-words">${esc(r.answer || '')}</div></td>
-      <td class="px-3 py-2.5 whitespace-nowrap">${badge(SOURCE[r.source] || SOURCE.error)} ${rate(r.rating)}${r.resolved ? '<div class="text-[10px] font-black text-emerald-600 mt-1">ANSWERED</div>' : ''}</td><td class="px-3 py-2.5 text-right">${act(r)}</td></tr>`).join('')}</tbody></table></div>
-      <div class="md:hidden space-y-2">${rows.map(r => `<div class="rounded-2xl border border-slate-200 bg-white p-3"><div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-400"><span>${when(r.at)}</span><span>${badge(SOURCE[r.source] || SOURCE.error)} ${rate(r.rating)}</span></div>
+      <td class="px-3 py-2.5 whitespace-nowrap">${badge(srcOf(r))} ${rate(r.rating)}${r.resolved ? '<div class="text-[10px] font-black text-emerald-600 mt-1">ANSWERED</div>' : ''}</td><td class="px-3 py-2.5 text-right">${act(r)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="md:hidden space-y-2">${rows.map(r => `<div class="rounded-2xl border border-slate-200 bg-white p-3"><div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-400"><span>${when(r.at)}</span><span>${badge(srcOf(r))} ${rate(r.rating)}</span></div>
       <div class="mt-1 text-xs">${who(r)}</div><div class="font-bold text-slate-800 text-sm mt-1.5 break-words">${esc(r.question)}</div><div class="text-xs text-slate-500 mt-1 line-clamp-3 break-words">${esc(r.answer || '')}</div>${act(r) ? `<div class="mt-2">${act(r)}</div>` : ''}</div>`).join('')}</div>`
       : '<div class="py-12 text-center text-sm font-bold text-slate-400">Nothing here.</div>'}
       ${S.logMore ? `<div class="text-center mt-3"><button type="button" class="${BTN}" data-more>Show more</button></div>` : ''}`;
@@ -300,9 +301,12 @@
   // Settings
   function drawSettings() {
     const r = S.rules;
+    const o = r.ai_order || [];
+    const aiChoice = o.length === 1 ? (o[0] === 'gemini-flash' ? 'gemini' : 'haiku') : o[0] === 'gemini-flash' ? 'gemini_first' : 'both';
     const num = (id, label, hint, v, min, max, step) => `<div><label class="text-xs font-black text-slate-600" for="${id}">${label}</label><input id="${id}" type="number" inputmode="decimal" min="${min}" max="${max}" step="${step || 1}" class="${INPUT} mt-1" value="${esc(v)}"><p class="text-[11px] font-semibold text-slate-400 mt-1">${hint}</p></div>`;
     page().innerHTML = `<div class="rounded-2xl border border-slate-200 bg-white p-4 max-w-xl space-y-4">
       <label class="flex items-center gap-2 text-sm font-black text-slate-800"><input type="checkbox" id="gs-on" ${r.enabled ? 'checked' : ''}> Gyany is switched on</label>
+      <div><label class="text-xs font-black text-slate-600" for="gs-ai">Which AI answers new questions</label><select id="gs-ai" class="${INPUT} mt-1">${[['both', 'Claude Haiku first, Gemini if it fails'], ['gemini_first', 'Gemini first, Claude Haiku if it fails'], ['haiku', 'Claude Haiku only'], ['gemini', 'Gemini only']].map(([v, l]) => `<option value="${v}"${aiChoice === v ? ' selected' : ''}>${l}</option>`).join('')}</select><p class="text-[11px] font-semibold text-slate-400 mt-1">Keys are saved in System, under "AI Lesson Plans". An AI without a key is skipped.</p></div>
       ${num('gs-hour', 'Questions each person may ask per hour', 'Stops one person from using the chat too much.', r.per_person_hour, 3, 200)}
       ${num('gs-cap', 'AI answers allowed per day (all people)', 'A cost limit. After this, Gyany only uses saved answers and help topics.', r.ai_daily_cap, 0, 5000)}
       ${num('gs-reuse', 'Use a learned answer after it was asked this many times', 'Learned answers with no thumbs down are shown instead of asking AI again. Approved answers are always used.', r.reuse_after, 1, 20)}
@@ -311,7 +315,7 @@
     page().querySelector('[data-save]').addEventListener('click', async () => {
       const v = id => page().querySelector('#' + id).value;
       try {
-        S.rules = (await api('settings_save', { rules: { enabled: page().querySelector('#gs-on').checked, per_person_hour: v('gs-hour'), ai_daily_cap: v('gs-cap'), reuse_after: v('gs-reuse'), match_min: v('gs-match') } })).rules;
+        S.rules = (await api('settings_save', { rules: { enabled: page().querySelector('#gs-on').checked, per_person_hour: v('gs-hour'), ai_daily_cap: v('gs-cap'), reuse_after: v('gs-reuse'), match_min: v('gs-match'), ai_choice: v('gs-ai') } })).rules;
         toast('Settings saved.'); drawSettings();
       } catch (e) { fail(e); }
     });

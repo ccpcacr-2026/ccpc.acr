@@ -96,3 +96,7 @@ alter table public.help_log add constraint help_log_source_check
   check (source in ('faq','topic','ai','unknown','refused','limit','error','suggestion'));
 create index if not exists help_log_sug_idx on public.help_log (suggestion_status, id desc) where suggestion is not null;
 notify pgrst, 'reload schema';
+
+-- Which AI wrote an answer (claude-haiku | gemini-flash).
+alter table public.help_log add column if not exists ai_model text;
+notify pgrst, 'reload schema';

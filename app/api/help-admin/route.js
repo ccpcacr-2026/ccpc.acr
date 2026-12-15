@@ -64,7 +64,7 @@ const ACTIONS = {
   async user_chat(p) {
     const asker = clip(p.asker, 60);
     if (!/^[ts]:[\w.-]+$/.test(asker)) throw new Refusal('Unknown person.');
-    const items = await E.sb(`help_log?asker=eq.${enc(asker)}&select=id,at,question,answer,source,rating,resolved,user_cleared,faq_id&order=id.asc&limit=1000`);
+    const items = await E.sb(`help_log?asker=eq.${enc(asker)}&select=id,at,question,answer,source,ai_model,rating,resolved,user_cleared,faq_id&order=id.asc&limit=1000`);
     const names = await namesFor([asker]);
     return { person: who(names, asker), items };
   },
@@ -96,7 +96,7 @@ const ACTIONS = {
     if (['teachers', 'students'].includes(p.portal)) f.push(`portal=eq.${p.portal}`);
     const s = safeLike(p.search);
     if (s) f.push(`question=ilike.*${enc(s)}*`);
-    const items = await E.sb(`help_log?${f.concat(['select=id,at,portal,asker,role_label,question,answer,source,faq_id,rating,resolved', 'order=id.desc', `limit=${limit + 1}`, `offset=${offset}`]).join('&')}`);
+    const items = await E.sb(`help_log?${f.concat(['select=id,at,portal,asker,role_label,question,answer,source,ai_model,faq_id,rating,resolved', 'order=id.desc', `limit=${limit + 1}`, `offset=${offset}`]).join('&')}`);
     const page = items.slice(0, limit);
     const names = await namesFor([...new Set(page.map(r => r.asker))]);
     return { items: page.map(r => ({ ...r, ...who(names, r.asker) })), more: items.length > limit };
@@ -237,6 +237,7 @@ const ACTIONS = {
       ai_daily_cap: Math.min(Math.max(Number(r.ai_daily_cap) || 400, 0), 5000),
       reuse_after: Math.min(Math.max(Number(r.reuse_after) || 2, 1), 20),
       match_min: Math.min(Math.max(Number(r.match_min) || 0.78, 0.5), 0.98),
+      ai_order: ({ both: ['claude-haiku', 'gemini-flash'], gemini_first: ['gemini-flash', 'claude-haiku'], haiku: ['claude-haiku'], gemini: ['gemini-flash'] })[r.ai_choice] || ['claude-haiku', 'gemini-flash'],
     };
     await E.sb('ai_settings?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { key: 'help_chat', value, updated_at: new Date().toISOString() } });
     E.forget();
