@@ -73,8 +73,10 @@ const ACTIONS = {
     const since = new Date(Date.now() - 30 * 24 * 3600e3).toISOString();
     const rows = await E.sb(`help_log?at=gte.${enc(since)}&select=source,rating,resolved,suggestion_status&limit=20000`);
     const c = k => rows.filter(r => r.source === k).length;
-    const [faqs] = [await E.sb('help_faq?select=id,status,ask_count,served_count&limit=5000')];
+    const faqs = await E.sb('help_faq?select=id,status,ask_count,served_count&limit=5000');
+    const [st] = await E.sb('ai_settings?key=eq.help_chat_status&select=value');
     return {
+      ai_status: (st && st.value) || null,
       days: 30, questions: rows.length, from_saved: c('faq'), from_topic: c('topic'), from_ai: c('ai'),
       suggestions: rows.filter(r => r.suggestion_status === 'new').length,
       unknown: rows.filter(r => r.source === 'unknown' && !r.resolved).length, refused: c('refused'), limited: c('limit'),

@@ -77,7 +77,9 @@
     const card = (n, label, hint, tone) => `<div class="rounded-2xl border border-slate-200 bg-white p-4"><div class="text-2xl font-black ${tone || 'text-slate-800'}" style="font-variant-numeric:tabular-nums">${n}</div>
       <div class="text-xs font-black text-slate-700 mt-1">${label}</div><div class="text-[11px] font-semibold text-slate-400 mt-0.5">${hint}</div></div>`;
     const total = s.questions || 0, free = s.from_saved + s.from_topic;
-    page().innerHTML = `<p class="text-xs font-bold text-slate-500 mb-3">Gyany, the last ${s.days} days. Every question and answer is kept, and you can read each person's whole chat under "People &amp; history".</p>
+    const ai = s.ai_status;
+    const warn = ai && ai.ok === false ? `<div role="alert" class="rounded-2xl border border-rose-200 bg-rose-50 p-4 mb-4"><b class="text-sm font-black text-rose-800">The AI is not answering right now</b><p class="text-xs font-semibold text-rose-700 mt-1">${esc(ai.error || '')} (${when(ai.at)}).${/api[- ]?key|authentication|401/i.test(ai.error || '') ? ' The saved Claude key is not accepted. Open System, then "AI Lesson Plans", and save a new Claude Haiku key. This also fixes the lesson plan AI draft.' : ''} Until then Gyany only uses saved answers and help topics.</p></div>` : '';
+    page().innerHTML = `${warn}<p class="text-xs font-bold text-slate-500 mb-3">Gyany, the last ${s.days} days. Every question and answer is kept, and you can read each person's whole chat under "People &amp; history".</p>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
         ${card(total, 'Questions asked', 'All people, both portals')}
         ${card(s.from_saved, 'Answered from saved answers', total ? Math.round(100 * free / total) + '% needed no AI' : 'No AI cost', 'text-emerald-700')}
