@@ -4132,7 +4132,6 @@ let allStaffCache = [];
       ...(adminOnly ? [{ id: 'sys-user-perms', label: 'Per-Person Access', icon: 'user-cog' }] : []),
       ...(adminOnly ? [{ id: 'sys-profile-fields', label: 'Profile Privacy', icon: 'eye-off' }] : []),
       ...(adminOnly ? [{ id: 'sys-routine-settings', label: 'Routine Settings', icon: 'calendar-clock' }] : []),
-      ...(adminOnly ? [{ id: 'sys-ai-settings', label: 'AI Lesson Plans', icon: 'sparkles' }] : []),
     ];
     const firstTab = tabs[0].id;
 
@@ -4361,22 +4360,12 @@ let allStaffCache = [];
           </div>
         </div>` : ''}
 
-        <!-- AI lesson-plan draft generator: active model + per-provider credentials -->
-        ${adminOnly ? `
-        <div id="sys-ai-settings" style="display:none;" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5">
-          <p class="font-black text-slate-800 text-sm">AI settings: where AI is used, and the keys</p>
-          <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Pick the active model and set up its API key here — teachers just click Generate, no setup on their end. Adding a new provider later only needs a developer change; this panel just plugs a key into whichever ones already exist.</p>
-          <div id="aiSettingsBody" class="space-y-4 mt-4">
-            <p class="text-center text-slate-400 text-xs font-black uppercase tracking-widest py-8">Loading…</p>
-          </div>
-        </div>` : ''}
-
       </div><!-- /scroll area -->
     </div>`;
 
     lucide.createIcons();
     _ensureStaffCache(() => loadUserData_forSystem());
-    if (adminOnly) { loadModuleAccessPanel(); loadUserPermsPanel(); loadProfileFieldVisibilityPanel(); loadRoutineSettingsPanel(); loadAiSettingsPanel(); }
+    if (adminOnly) { loadModuleAccessPanel(); loadUserPermsPanel(); loadProfileFieldVisibilityPanel(); loadRoutineSettingsPanel(); }
   }
 
   let _routineSettingsConfig = null;
@@ -4519,7 +4508,7 @@ let allStaffCache = [];
         <div>
           <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">AI lesson drafts each teacher may make per day</label>
           <input id="aiLessonPerDay" type="number" min="0" max="500" value="${s.lesson_per_day == null ? 20 : Number(s.lesson_per_day)}" class="w-full sm:w-40 mt-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs">
-          <p class="text-[10px] text-slate-400 font-bold mt-1">To block or limit one person, open Gyany Help Chat, then "AI by person".</p>
+          <p class="text-[10px] text-slate-400 font-bold mt-1">To block or limit one person, open AI & Gyany, then "AI by person".</p>
         </div>
       </div>
       <div class="space-y-3">
@@ -4541,7 +4530,7 @@ let allStaffCache = [];
       </button>
       <div class="border-t border-slate-200 pt-4">
         <div class="flex items-center gap-2 mb-2">
-          <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest flex-1">Recent Usage — who's generating, with what model</label>
+          <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest flex-1">Recent lesson drafts: who made them, with which AI</label>
           <button type="button" onclick="_loadAiUsageLog()" class="p-1.5 text-slate-400 hover:bg-slate-100 rounded-lg" title="Refresh"><i data-lucide="refresh-cw" class="h-3.5 w-3.5"></i></button>
         </div>
         <div id="aiUsageLogBody" class="border border-slate-200 rounded-2xl p-1"></div>
@@ -4781,7 +4770,7 @@ let allStaffCache = [];
   }
 
   function switchSysTab(tabId) {
-    const tabs = ['sys-users','sys-register','sys-modules','sys-user-perms','sys-profile-fields','sys-routine-settings','sys-ai-settings'];
+    const tabs = ['sys-users','sys-register','sys-modules','sys-user-perms','sys-profile-fields','sys-routine-settings'];
     tabs.forEach(id => {
       const panel = document.getElementById(id);
       const hdr   = document.getElementById(id + '-hdr');
@@ -5911,8 +5900,10 @@ let allStaffCache = [];
     sc.onerror = () => { sc.remove(); _gyanyStarted = false; };
     document.head.appendChild(sc);
   }
+  // The AI & Gyany screen asks for the AI settings panel (it needs this file's keys and lesson-plan settings).
+  window.AI_CENTER = { mountSettings: () => loadAiSettingsPanel() };
   function loadHelpChatView() {
-    _openQuizPage('help_chat', 'nav-help-chat', 'Gyany Help Chat', 'message-circle', c => window.QZ.help.mount(c));
+    _openQuizPage('help_chat', 'nav-help-chat', 'AI & Gyany', 'sparkles', c => window.QZ.help.mount(c));
   }
 
   function loadAiAgentView() {
@@ -68881,7 +68872,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'challenges',       label: 'Challenges',         navId: 'nav-challenges' },
     { key: 'rewards',          label: 'Rewards Shop',       navId: 'nav-rewards' },
     { key: 'ai_agent',         label: 'AI Assistant',       navId: 'nav-ai-agent' },
-    { key: 'help_chat',        label: 'Gyany Help Chat',    navId: 'nav-help-chat' },
+    { key: 'help_chat',        label: 'AI & Gyany',         navId: 'nav-help-chat' },
     { key: 'study_reviews',    label: 'Study Material',     navId: 'nav-study-reviews' },
     { key: 'flashcards',       label: 'Flashcards',         navId: 'nav-flashcards' },
     { key: 'xp_board',         label: 'XP & Leaderboard',   navId: 'nav-xp-board' },

@@ -47,29 +47,46 @@
   }
 
   // ── pages ──────────────────────────────────────────────────────────────────
-  const TABS = [['overview', 'Overview'], ['suggestions', 'Ideas to improve'], ['people', 'People & history'], ['aiusers', 'AI by person'], ['questions', 'All questions'], ['answers', 'Saved answers'], ['topics', 'Help topics'], ['settings', 'Settings']];
+  // [key, label, adminOnly]. The side menu groups them; on a phone the same list is one scrolling strip.
+  const GROUPS = [
+    ['Questions', [['overview', 'Overview'], ['toanswer', 'To answer'], ['people', 'History by person'], ['questions', 'All questions'], ['suggestions', 'Ideas to improve']]],
+    ['AI', [['aisettings', 'AI settings', 1], ['limits', 'Chat limits', 1], ['aiusers', 'AI by person', 1]]],
+    ['Content', [['answers', 'Saved answers'], ['topics', 'Help topics', 1]]],
+    ['Access', [['access', 'Who can open this', 1]]],
+  ];
+  const ICON = { overview: '▦', toanswer: '❓', people: '👥', questions: '💬', suggestions: '💡', aisettings: '✨', limits: '⏱', aiusers: '🧑', answers: '✅', topics: '📘', access: '🔑' };
+  const visibleGroups = () => GROUPS.map(([g, items]) => [g, items.filter(t => S.admin || !t[2])]).filter(([, items]) => items.length);
 
   function shell() {
-    host.innerHTML = `<div class="max-w-6xl mx-auto">
-      <div class="flex gap-1.5 overflow-x-auto pb-2 mb-3" role="tablist">${TABS.map(([k, l]) =>
-        `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.tab === k}" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-black whitespace-nowrap min-h-[40px] ${S.tab === k ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}">${l}${(k === 'questions' && S.stats && S.stats.unknown) || (k === 'suggestions' && S.stats && S.stats.suggestions) ? ` <span class="ml-1 px-1.5 rounded-full bg-amber-400 text-amber-950">${k === 'questions' ? S.stats.unknown : S.stats.suggestions}</span>` : ''}</button>`).join('')}</div>
-      <div data-page></div></div>`;
-    host.querySelector('[role=tablist]').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); });
+    const badge = k => (k === 'toanswer' && S.stats && S.stats.unknown ? `<span class="ml-auto min-w-[20px] text-center px-1.5 rounded-full text-[10px] font-black bg-amber-500 text-white">${S.stats.unknown}</span>` : '');
+    const side = visibleGroups().map(([g, items]) => `<div class="mb-3"><div class="px-3 mb-1 text-[10px] font-black uppercase tracking-widest text-slate-400">${g}</div>${items.map(([k, l]) =>
+      `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.tab === k}" class="w-full flex items-center gap-2.5 text-left px-3 py-2 rounded-xl text-[13px] font-black min-h-[40px] ${S.tab === k ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'}"><span aria-hidden="true" class="w-5 text-center">${ICON[k]}</span><span>${l}</span>${badge(k)}</button>`).join('')}</div>`).join('');
+    const strip = visibleGroups().flatMap(([, items]) => items).map(([k, l]) =>
+      `<button type="button" role="tab" data-tab="${k}" aria-selected="${S.tab === k}" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-black whitespace-nowrap min-h-[40px] ${S.tab === k ? 'bg-indigo-600 text-white' : 'bg-white border border-slate-200 text-slate-600'}">${l}${S.stats && k === 'toanswer' && S.stats.unknown ? ` (${S.stats.unknown})` : ''}</button>`).join('');
+    host.innerHTML = `<div class="max-w-7xl mx-auto md:grid md:grid-cols-[230px_1fr] md:gap-6">
+      <nav class="hidden md:block self-start sticky top-2 rounded-2xl border border-slate-200 bg-white p-2" role="tablist" aria-label="AI and Gyany">${side}</nav>
+      <div class="md:hidden flex gap-1.5 overflow-x-auto pb-2 mb-3" role="tablist" aria-label="AI and Gyany">${strip}</div>
+      <div class="min-w-0" data-page></div></div>`;
+    host.onclick = e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); };
   }
   const page = () => host.querySelector('[data-page]');
   const loading = () => { page().innerHTML = '<div class="py-12 text-center text-xs font-black uppercase tracking-widest text-slate-400">Loading…</div>'; };
 
   async function go(tab) {
+    if (!S.admin && GROUPS.every(([, it]) => it.every(t => t[0] !== tab || t[2]))) tab = 'overview';
     S.tab = tab; shell(); loading();
     try {
-      if (tab === 'overview') { S.stats = await api('stats'); drawOverview(); }
+      if (tab === 'overview') { S.stats = await api('stats'); shell(); drawOverview(); }
       else if (tab === 'suggestions') { await loadSuggestions(); }
       else if (tab === 'people') { await loadPeople(); }
       else if (tab === 'aiusers') { await loadAiUsers(); }
-      else if (tab === 'questions') { await loadLog(true); }
+      else if (tab === 'toanswer') { S.logFilter = 'unknown'; await loadLog(true); }
+      else if (tab === 'questions') { if (S.logFilter === 'unknown') S.logFilter = 'all'; await loadLog(true); }
+      else if (tab === 'aisettings') { drawAiSettings(); }
+      else if (tab === 'access') { S.access = await api('access_get'); drawAccess(); }
       else if (tab === 'answers') { await loadFaq(); }
       else if (tab === 'topics') { S.kb = (await api('kb_list')).items; drawTopics(); }
-      else if (tab === 'settings') { S.rules = (await api('settings_get')).rules; drawSettings(); }
+      else if (tab === 'limits') { S.rules = (await api('settings_get')).rules; drawSettings(); }
     } catch (e) { if (host.isConnected) page().innerHTML = `<div class="py-12 text-center text-sm font-bold text-red-600">${esc(e.message)}</div>`; }
   }
 
@@ -80,8 +97,8 @@
       <div class="text-xs font-black text-slate-700 mt-1">${label}</div><div class="text-[11px] font-semibold text-slate-400 mt-0.5">${hint}</div></div>`;
     const total = s.questions || 0, free = s.from_saved + s.from_topic;
     const ai = s.ai_status;
-    const warn = ai && ai.ok === false ? `<div role="alert" class="rounded-2xl border border-rose-200 bg-rose-50 p-4 mb-4"><b class="text-sm font-black text-rose-800">The AI is not answering right now</b><p class="text-xs font-semibold text-rose-700 mt-1">${esc(ai.error || '')} (${when(ai.at)}).${/api[- ]?key|authentication|401/i.test(ai.error || '') ? ' The saved Claude key is not accepted. Open System, then "AI Lesson Plans", and save a working key for Claude Haiku or Gemini Flash (a Gemini key is free to create at Google AI Studio). This also fixes the lesson plan AI draft.' : ''} Until then Gyany only uses saved answers and help topics.</p></div>` : '';
-    page().innerHTML = `${warn}${ai && ai.off ? '<div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 mb-4 text-xs font-bold text-slate-600">AI is switched off for the help chat. Gyany answers from saved answers and help topics only. Change this under Settings or System, AI settings.</div>' : ''}<p class="text-xs font-bold text-slate-500 mb-3">Gyany, the last ${s.days} days. Every question and answer is kept, and you can read each person's whole chat under "People &amp; history".</p>
+    const warn = ai && ai.ok === false ? `<div role="alert" class="rounded-2xl border border-rose-200 bg-rose-50 p-4 mb-4"><b class="text-sm font-black text-rose-800">The AI is not answering right now</b><p class="text-xs font-semibold text-rose-700 mt-1">${esc(ai.error || '')} (${when(ai.at)}).${/api[- ]?key|authentication|401/i.test(ai.error || '') ? ' The saved Claude key is not accepted. Open "AI settings" in the menu on the left and save a working key for Claude Haiku or Gemini Flash (a Gemini key is free to create at Google AI Studio). This also fixes the lesson plan AI draft.' : ''} Until then Gyany only uses saved answers and help topics.</p></div>` : '';
+    page().innerHTML = `${warn}${ai && ai.off ? '<div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 mb-4 text-xs font-bold text-slate-600">AI is switched off for the help chat. Gyany answers from saved answers and help topics only. Change this under "AI settings".</div>' : ''}<p class="text-xs font-bold text-slate-500 mb-3">Gyany, the last ${s.days} days. Every question and answer is kept, and you can read each person's whole chat under "People &amp; history".</p>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
         ${card(total, 'Questions asked', 'All people, both portals')}
         ${card(s.from_saved, 'Answered from saved answers', total ? Math.round(100 * free / total) + '% needed no AI' : 'No AI cost', 'text-emerald-700')}
@@ -93,8 +110,8 @@
         ${card(s.saved_answers, 'Saved answers', `${s.approved} approved by you · ${s.blocked} blocked`)}
         ${card(s.served_without_ai, 'Free answers given', 'Saved answers shown instead of AI')}
       </div>
-      <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="${BTN_P}" data-go="questions">Answer waiting questions</button><button type="button" class="${BTN}" data-go="suggestions">Read the ideas</button><button type="button" class="${BTN}" data-go="people">Read people's chats</button><button type="button" class="${BTN}" data-go="answers">Review saved answers</button></div>`;
-    page().onclick = e => { const b = e.target.closest('[data-go]'); if (b) { if (b.dataset.go === 'questions') { S.logFilter = 'unknown'; } go(b.dataset.go); } };
+      <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="${BTN_P}" data-go="toanswer">Answer waiting questions</button><button type="button" class="${BTN}" data-go="suggestions">Read the ideas</button><button type="button" class="${BTN}" data-go="people">Read people's chats</button><button type="button" class="${BTN}" data-go="answers">Review saved answers</button></div>`;
+    page().onclick = e => { const b = e.target.closest('[data-go]'); if (b) { go(b.dataset.go); } };
   }
 
   // Ideas to improve
@@ -244,7 +261,9 @@
     const who = r => `<b class="text-slate-800">${esc(r.name || 'Unknown name')}</b> <span class="text-[11px] font-bold text-slate-400">${esc(r.role_label || '')} · ID ${esc(r.user_id)}</span>`;
     const act = r => (r.source === 'unknown' && !r.resolved ? `<button type="button" class="${BTN_P}" data-answer="${r.id}">Write answer</button>` : '');
     const rows = S.log;
-    page().innerHTML = `<div class="flex gap-1.5 overflow-x-auto pb-2">${F.map(([k, l]) => `<button type="button" data-f="${k}" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-black min-h-[36px] ${S.logFilter === k ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-600'}">${l}</button>`).join('')}</div>
+    const chips = S.tab === 'toanswer' ? '<p class="text-xs font-bold text-slate-500 mb-2">Gyany could not answer these. Write the answer once and Gyany will use it for everyone who asks again. Use "Not needed" for questions that need no answer.</p>'
+      : `<div class="flex gap-1.5 overflow-x-auto pb-2">${F.map(([k, l]) => `<button type="button" data-f="${k}" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-black min-h-[36px] ${S.logFilter === k ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-600'}">${l}</button>`).join('')}</div>`;
+    page().innerHTML = `${chips}
       <div class="flex flex-wrap gap-2 my-2"><input data-q class="${INPUT} md:max-w-xs" placeholder="Search the questions…" value="${esc(S.logQ)}" aria-label="Search questions">
       <select data-portal class="${INPUT} md:max-w-[11rem]" aria-label="Portal"><option value="">Both portals</option><option value="teachers"${S.logPortal === 'teachers' ? ' selected' : ''}>Staff portal</option><option value="students"${S.logPortal === 'students' ? ' selected' : ''}>Student portal</option></select></div>
       ${rows.length ? `<div class="hidden md:block rounded-2xl border border-slate-200 bg-white overflow-hidden"><table class="w-full text-sm"><thead class="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400"><tr><th class="text-left px-4 py-2.5 w-32">When</th><th class="text-left px-3">Person</th><th class="text-left px-3">Question and answer</th><th class="text-left px-3">How</th><th></th></tr></thead><tbody class="divide-y divide-slate-100">
@@ -373,7 +392,7 @@
     const num = (id, label, hint, v, min, max, step) => `<div><label class="text-xs font-black text-slate-600" for="${id}">${label}</label><input id="${id}" type="number" inputmode="decimal" min="${min}" max="${max}" step="${step || 1}" class="${INPUT} mt-1" value="${esc(v)}"><p class="text-[11px] font-semibold text-slate-400 mt-1">${hint}</p></div>`;
     page().innerHTML = `<div class="rounded-2xl border border-slate-200 bg-white p-4 max-w-xl space-y-4">
       <label class="flex items-center gap-2 text-sm font-black text-slate-800"><input type="checkbox" id="gs-on" ${r.enabled ? 'checked' : ''}> Gyany is switched on</label>
-      <div><label class="text-xs font-black text-slate-600" for="gs-ai">Which AI answers new questions</label><select id="gs-ai" class="${INPUT} mt-1">${[['off', 'Off: saved answers and help topics only'], ['both', 'Claude Haiku first, Gemini if it fails'], ['gemini_first', 'Gemini first, Claude Haiku if it fails'], ['haiku', 'Claude Haiku only'], ['gemini', 'Gemini only']].map(([v, l]) => `<option value="${v}"${aiChoice === v ? ' selected' : ''}>${l}</option>`).join('')}</select><p class="text-[11px] font-semibold text-slate-400 mt-1">Keys are saved in System, under "AI Lesson Plans". An AI without a key is skipped.</p></div>
+      <p class="text-[11px] font-semibold text-slate-500">Which AI answers, and the keys, are under "AI settings".</p>
       ${num('gs-hour', 'Questions each person may ask per hour', 'Stops one person from using the chat too much.', r.per_person_hour, 3, 200)}
       ${num('gs-cap', 'AI answers allowed per day (all people)', 'A cost limit. After this, Gyany only uses saved answers and help topics.', r.ai_daily_cap, 0, 5000)}
       ${num('gs-reuse', 'Use a learned answer after it was asked this many times', 'Learned answers with no thumbs down are shown instead of asking AI again. Approved answers are always used.', r.reuse_after, 1, 20)}
@@ -382,11 +401,55 @@
     page().querySelector('[data-save]').addEventListener('click', async () => {
       const v = id => page().querySelector('#' + id).value;
       try {
-        S.rules = (await api('settings_save', { rules: { enabled: page().querySelector('#gs-on').checked, per_person_hour: v('gs-hour'), ai_daily_cap: v('gs-cap'), reuse_after: v('gs-reuse'), match_min: v('gs-match'), ai_choice: v('gs-ai') } })).rules;
+        S.rules = (await api('settings_save', { rules: { enabled: page().querySelector('#gs-on').checked, per_person_hour: v('gs-hour'), ai_daily_cap: v('gs-cap'), reuse_after: v('gs-reuse'), match_min: v('gs-match'), ai_choice: aiChoice } })).rules;
         toast('Settings saved.'); drawSettings();
       } catch (e) { fail(e); }
     });
   }
 
-  QZ.help = { mount(el) { host = el; S.tab = 'overview'; go('overview'); } };
+  // AI settings: the same panel that used to sit in System. It lives in the portal's main script (it also needs the
+  // lesson-plan AI and the keys), so ask it to draw itself here.
+  function drawAiSettings() {
+    page().innerHTML = '<div class="max-w-3xl"><div class="rounded-3xl border border-slate-200 bg-white p-5"><p class="font-black text-slate-800 text-sm">Where AI is used, and the keys</p><p class="text-[11px] text-slate-400 font-bold mt-1 mb-4">Pick the AI for the help chat and for lesson plan drafts. Keys are saved here and never shown again.</p><div id="aiSettingsBody"></div></div></div>';
+    if (window.AI_CENTER && window.AI_CENTER.mountSettings) window.AI_CENTER.mountSettings(); else page().querySelector('#aiSettingsBody').innerHTML = '<p class="text-sm font-bold text-red-600">The AI settings could not load. Reload the page.</p>';
+  }
+
+  // Access: who may open this section. Roles here are the same list as System > Module Access.
+  function drawAccess() {
+    const a = S.access;
+    page().innerHTML = `<div class="max-w-3xl space-y-4">
+      <div class="rounded-2xl border border-slate-200 bg-white p-4"><b class="text-sm font-black text-slate-800">Admins</b><p class="text-xs font-semibold text-slate-500 mt-1">Admins can always open everything here. Everyone else you choose below can read the history and answer questions. Only Admins can change AI settings, help topics, limits and this list.</p></div>
+      <div class="rounded-2xl border border-slate-200 bg-white p-4"><b class="text-sm font-black text-slate-800">Whole roles</b><p class="text-xs font-semibold text-slate-500 mt-1 mb-3">Everyone with a ticked role can open this section.</p>
+        <div class="grid grid-cols-2 md:grid-cols-3 gap-2">${a.all_roles.map(r => `<label class="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-700 min-h-[40px]"><input type="checkbox" data-role="${esc(r)}" ${a.roles.includes(r) ? 'checked' : ''}> ${esc(r)}</label>`).join('')}</div>
+        <div class="flex justify-end mt-3"><button type="button" class="${BTN_P}" data-save-roles>Save roles</button></div></div>
+      <div class="rounded-2xl border border-slate-200 bg-white p-4"><b class="text-sm font-black text-slate-800">Named people</b><p class="text-xs font-semibold text-slate-500 mt-1 mb-3">Give one person access without changing their role.</p>
+        <div class="space-y-1.5 mb-3">${a.people.map(u => `<div class="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2"><div class="flex-1 min-w-0 text-sm font-bold text-slate-700 break-words">${esc(u.name || 'Unknown name')} <span class="text-[11px] text-slate-400">ID ${esc(u.user_id)}</span></div><button type="button" class="${BTN}" data-remove="${esc(u.user_id)}">Remove</button></div>`).join('') || '<p class="text-sm font-bold text-slate-400">No one has been named yet.</p>'}</div>
+        <label class="text-xs font-black text-slate-600" for="ga-q">Find a staff member (name or ID)</label><input id="ga-q" class="${INPUT} mt-1" autocomplete="off" placeholder="Type at least 2 letters"><div data-found class="mt-2 space-y-1.5"></div></div></div>`;
+    const save = async body => { S.access = await api('access_save', body); toast('Saved.'); drawAccess(); };
+    page().onclick = async e => {
+      const sr = e.target.closest('[data-save-roles]'), rm = e.target.closest('[data-remove]'), ad = e.target.closest('[data-add]');
+      try {
+        if (sr) await save({ roles: [...page().querySelectorAll('[data-role]:checked')].map(c => c.dataset.role) });
+        else if (rm) await save({ remove: rm.dataset.remove });
+        else if (ad) await save({ add: ad.dataset.add });
+      } catch (err) { fail(err); }
+    };
+    const q = page().querySelector('#ga-q'); let t;
+    q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(async () => {
+      const box = page().querySelector('[data-found]');
+      if (q.value.trim().length < 2) { box.innerHTML = ''; return; }
+      try {
+        const r = await api('person_search', { q: q.value });
+        const staff = r.items.filter(i => i.asker.startsWith('t:'));
+        box.innerHTML = staff.map(i => `<div class="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2"><div class="flex-1 min-w-0 text-sm font-bold text-slate-700 break-words">${esc(i.name)} <span class="text-[11px] text-slate-400">ID ${esc(i.user_id)}</span></div><button type="button" class="${BTN_P}" data-add="${esc(i.user_id)}">Give access</button></div>`).join('') || '<p class="text-xs font-bold text-slate-400">No staff member found.</p>';
+      } catch (err) { fail(err); }
+    }, 300); });
+  }
+
+  QZ.help = { async mount(el) {
+    host = el; S.admin = false; S.stats = null;
+    host.innerHTML = '<div class="py-16 text-center text-xs font-black uppercase tracking-widest text-slate-400">Loading…</div>';
+    try { const [me, st] = await Promise.all([api('me'), api('stats').catch(() => null)]); S.admin = !!me.admin; S.stats = st; } catch (e) { host.innerHTML = `<div class="py-16 text-center text-sm font-bold text-red-600">${esc(e.message)}</div>`; return; }
+    go('overview');
+  } };
 })();

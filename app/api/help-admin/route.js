@@ -1,5 +1,7 @@
 // Gyany admin screen: see every question people asked, fix or approve the saved answers, link related
-// questions, edit the help topics and the chat's limits. Only people with the Admin role may use it.
+// questions, edit the help topics and the chat's limits. Admins may do everything. Other people may only read the
+// history and answer questions when an Admin gave them access (System > Module Access, or a per-person grant on
+// "AI & Gyany"); settings, topics, AI limits and the access list stay Admin-only.
 import { NextResponse } from 'next/server';
 import * as H from '../../../lib/help-core.mjs';
 import * as E from '../../../lib/help-engine.mjs';
@@ -13,12 +15,29 @@ const PORTALS = ['teachers', 'students', 'both'];
 
 class Refusal extends Error { constructor(m, s = 400) { super(m); this.status = s; } }
 
-async function requireAdmin(userId) {
+const ALL_ROLES = ['Teacher', 'Staff', 'HR', 'Principal', 'VP', 'Admin', 'Cord', 'Admission Admin', 'Student Portal Admin', 'Canteen Admin', 'Inventory Admin', 'Accounts Admin', 'Class Teacher', 'Registration Admin', 'Study Zone Admin'];
+const MODULE = 'help_chat';
+// What a person with access (not an Admin) may do: read the history and deal with the questions.
+const REVIEW_ACTIONS = new Set(['me', 'stats', 'user_list', 'user_chat', 'log_list', 'answer_log', 'resolve_log', 'suggestion_list', 'suggestion_status', 'advice_get', 'faq_list', 'faq_save', 'faq_status', 'link_list']);
+const SETTING = async keys => {
+  const rows = await E.sb(`system_settings?key=in.(${keys.join(',')})&select=key,value`, { schema: 'teacher_staff' }).catch(() => []);
+  const out = {}; (rows || []).forEach(r => { out[r.key] = r.value || {}; });
+  return out;
+};
+
+// Who is asking, and may they do this? Checked fresh on every call: hiding the menu link is only a convenience.
+async function requireAccess(userId, action) {
   const id = String(userId || '').trim().slice(0, 40);
   if (!id) throw new Refusal('Please sign in.', 401);
   const [row] = await E.sb(`app_users?user_id=eq.${enc(id)}&select=role`, { schema: 'teacher_staff' });
-  if (!row || !String(row.role || '').split(',').map(r => r.trim()).includes('Admin')) throw new Refusal('Admin access required.', 403);
-  return id;
+  const roles = row ? String(row.role || '').split(',').map(r => r.trim()).filter(Boolean) : [];
+  if (roles.includes('Admin')) return { id, admin: true };
+  if (!row || !REVIEW_ACTIONS.has(action)) throw new Refusal('Admin access required.', 403);
+  const st = await SETTING(['module_visibility', 'user_module_permissions']);
+  const allowedRoles = Array.isArray((st.module_visibility || {})[MODULE]) ? st.module_visibility[MODULE] : ['Admin'];
+  const grant = ((st.user_module_permissions || {})[id] || {})[MODULE];
+  if (roles.some(r => allowedRoles.includes(r)) || (grant && grant.view)) return { id, admin: false };
+  throw new Refusal('You do not have access to this. Ask an Admin to give you access.', 403);
 }
 
 // Strip what a column filter must never contain (the value goes inside a PostgREST filter).
@@ -44,6 +63,40 @@ const ASKER = /^[ts]:[\w.-]{1,40}$/;
 const limitOrNull = v => (v === '' || v == null ? null : Math.min(Math.max(Math.round(Number(v)), 0), 500));
 
 const ACTIONS = {
+  // Lets the screen show only what this person may use.
+  async me(p, id, acc) { return { admin: !!acc.admin }; },
+
+  // Who may open the AI & Gyany section: roles from the Module Access list plus people given access one by one.
+  async access_get() {
+    const st = await SETTING(['module_visibility', 'user_module_permissions']);
+    const roles = (Array.isArray((st.module_visibility || {})[MODULE]) ? st.module_visibility[MODULE] : ['Admin']).filter(r => r !== 'Admin' && ALL_ROLES.includes(r));
+    const ids = Object.entries(st.user_module_permissions || {}).filter(([, m]) => m && m[MODULE] && m[MODULE].view).map(([k]) => k).filter(k => /^[\w.-]{1,40}$/.test(k));
+    const names = ids.length ? await E.sb(`users_profile?teacher_id=in.(${ids.join(',')})&select=teacher_id,full_name`, { schema: 'teacher_staff' }).catch(() => []) : [];
+    const nm = new Map(names.map(r => [String(r.teacher_id), r.full_name]));
+    return { roles, all_roles: ALL_ROLES.filter(r => r !== 'Admin'), people: ids.map(k => ({ user_id: k, name: nm.get(k) || '' })) };
+  },
+  async access_save(p, adminId) {
+    const st = await SETTING(['module_visibility', 'user_module_permissions']);
+    const put = (key, value) => E.sb('system_settings?on_conflict=key', { schema: 'teacher_staff', method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { key, value } });
+    if (Array.isArray(p.roles)) {
+      const roles = [...new Set(p.roles.map(r => String(r)).filter(r => ALL_ROLES.includes(r) && r !== 'Admin'))];
+      await put('module_visibility', { ...(st.module_visibility || {}), [MODULE]: ['Admin', ...roles] });
+    }
+    const add = String(p.add || '').trim(), remove = String(p.remove || '').trim();
+    if (add || remove) {
+      const perms = { ...(st.user_module_permissions || {}) };
+      if (add) {
+        if (!/^[\w.-]{1,40}$/.test(add)) throw new Refusal('That user ID does not look right.');
+        const [u] = await E.sb(`app_users?user_id=eq.${enc(add)}&select=user_id`, { schema: 'teacher_staff' });
+        if (!u) throw new Refusal('No staff member has that user ID.');
+        perms[add] = { ...(perms[add] || {}), [MODULE]: { view: true, edit: false, delete: false } };
+      }
+      if (remove && perms[remove]) { const m = { ...perms[remove] }; delete m[MODULE]; perms[remove] = m; }
+      await put('user_module_permissions', perms);
+    }
+    return ACTIONS.access_get();
+  },
+
   // Find any staff member or student to set their AI rules, even if they never used the chat.
   async person_search(p) {
     const s = safeLike(p.q);
@@ -215,7 +268,7 @@ const ACTIONS = {
     ]);
     let text;
     try { text = await E.advise({ suggestions: sug.map(r => r.suggestion), unknown: unk.map(r => r.question), disliked: dis.map(r => r.question) }); }
-    catch (e) { throw new Refusal('No AI is available to write the summary. Check where AI is used and the keys under System > AI settings.'); }
+    catch (e) { throw new Refusal('No AI is available to write the summary. Check where AI is used and the keys under AI & Gyany > AI settings.'); }
     const value = { at: new Date().toISOString(), text, counts: { suggestions: sug.length, unknown: unk.length, disliked: dis.length } };
     await E.sb('ai_settings?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { key: 'help_chat_advice', value, updated_at: value.at } });
     return { advice: value };
@@ -320,10 +373,10 @@ const ACTIONS = {
 export async function POST(request) {
   try {
     const body = await request.json();
-    const admin = await requireAdmin(body.user_id);
     const handler = Object.prototype.hasOwnProperty.call(ACTIONS, body.action) ? ACTIONS[body.action] : null;
     if (!handler) throw new Refusal('Unknown action.', 404);
-    return NextResponse.json({ result: 'success', ...(await handler(body.payload || {}, admin)) });
+    const acc = await requireAccess(body.user_id, body.action);
+    return NextResponse.json({ result: 'success', ...(await handler(body.payload || {}, acc.id, acc)) });
   } catch (err) {
     if (err instanceof Refusal) return NextResponse.json({ result: 'error', message: err.message }, { status: err.status });
     console.error('help-admin error', err.message);
