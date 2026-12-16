@@ -1919,7 +1919,7 @@ let allStaffCache = [];
       <!-- Header + Tab bar -->
       <div>
         <h2 class="text-2xl font-black text-slate-800 tracking-tight">Administration</h2>
-        <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">People, access and school setup</p>
+        <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">People, access and school/college setup</p>
         ${_hubNavHtml('adm-committees')}
       </div>
 
@@ -2049,13 +2049,13 @@ let allStaffCache = [];
       { id: 'sys-access-map',     label: 'Who has access',    icon: 'key-round',    need: 'admin' },
       { id: 'sys-profile-fields', label: 'Profile Privacy',   icon: 'eye-off',      need: 'admin' },
       { id: 'sys-view-as',        label: 'View as user',      icon: 'eye',          need: 'admin' } ] },
-    { title: 'School setup', tabs: [
+    { title: 'School/College Setup', tabs: [
       { id: 'adm-committees',       label: 'Committees',       icon: 'shield-check',      need: 'admin' },
       { id: 'adm-params',           label: 'Parameters',       icon: 'sliders-horizontal', need: 'admin' },
       { id: 'sys-routine-settings', label: 'Routine Settings', icon: 'calendar-clock',    need: 'admin' },
       { id: 'adm-theme',            label: 'Appearance',       icon: 'palette',           need: 'admin' } ] },
   ];
-  const _HUB_ICONS = { 'People & access': 'users', 'School setup': 'settings-2' };
+  const _HUB_ICONS = { 'People & access': 'users', 'School/College Setup': 'settings-2' };
 
   function _hubAllowed(need) {
     const role = window.ACTIVE_ROLE;
@@ -4240,7 +4240,7 @@ let allStaffCache = [];
         <!-- Title + subtitle -->
         <h2 class="text-2xl font-black text-slate-800 tracking-tight">${hubTitle}</h2>
         <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">
-          ${role === 'Admin' ? 'People, access and school setup' : role === 'Principal' ? 'View users' : 'Manage users and access'}
+          ${role === 'Admin' ? 'People, access and school/college setup' : role === 'Principal' ? 'View users' : 'Manage users and access'}
         </p>
         <!-- Tab buttons -->
         ${_hubNavHtml(firstTab)}
