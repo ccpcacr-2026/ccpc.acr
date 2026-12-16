@@ -2046,6 +2046,7 @@ let allStaffCache = [];
       { id: 'sys-register',       label: 'Register',          icon: 'user-plus',    need: 'edit' },
       { id: 'sys-modules',        label: 'Module Access',     icon: 'layout-grid',  need: 'admin' },
       { id: 'sys-user-perms',     label: 'Per-Person Access', icon: 'user-cog',     need: 'admin' },
+      { id: 'sys-access-map',     label: 'Who has access',    icon: 'key-round',    need: 'admin' },
       { id: 'sys-profile-fields', label: 'Profile Privacy',   icon: 'eye-off',      need: 'admin' },
       { id: 'sys-view-as',        label: 'View as user',      icon: 'eye',          need: 'admin' } ] },
     { title: 'School setup', tabs: [
@@ -4424,6 +4425,9 @@ let allStaffCache = [];
         <!-- View the portal as another person (public/js/view-as.js) -->
         ${adminOnly ? `<div id="sys-view-as" style="display:none;"></div>` : ''}
 
+        <!-- Which staff can open and edit each module (public/js/access-map.js) -->
+        ${adminOnly ? `<div id="sys-access-map" style="display:none;"></div>` : ''}
+
         <!-- Routine sheet/GAS addresses per section -->
         ${adminOnly ? `
         <div id="sys-routine-settings" style="display:none;" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5">
@@ -4851,7 +4855,7 @@ let allStaffCache = [];
   }
 
   function switchSysTab(tabId) {
-    const tabs = ['sys-users','sys-register','sys-modules','sys-user-perms','sys-profile-fields','sys-routine-settings','sys-view-as'];
+    const tabs = ['sys-users','sys-register','sys-modules','sys-user-perms','sys-profile-fields','sys-routine-settings','sys-view-as','sys-access-map'];
     tabs.forEach(id => {
       const panel = document.getElementById(id);
       const hdr   = document.getElementById(id + '-hdr');
@@ -4868,7 +4872,27 @@ let allStaffCache = [];
     });
     if (tabId === 'sys-register') refreshProfileList();
     if (tabId === 'sys-view-as' && window.CCPCViewAs) window.CCPCViewAs.mount(document.getElementById('sys-view-as'));
+    if (tabId === 'sys-access-map') _mountAccessMap();
     _hubMark(tabId);
+  }
+
+  let _accessMapScript = null;
+  function _mountAccessMap() {
+    const el = document.getElementById('sys-access-map');
+    if (!el) return;
+    if (!_accessMapScript) {
+      _accessMapScript = new Promise((resolve, reject) => {
+        const appScript = document.querySelector('script[src^="/app.js"]');
+        const sc = document.createElement('script');
+        sc.src = '/js/access-map.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+        sc.onload = resolve;
+        sc.onerror = () => { sc.remove(); _accessMapScript = null; reject(new Error('Could not load this page — check your connection and retry.')); };
+        document.head.appendChild(sc);
+      });
+    }
+    _accessMapScript
+      .then(() => window.CCPCAccessMap.mount(el, { registry: MODULE_REGISTRY, defaults: MODULE_DEFAULTS, allRoles: ALL_ROLES }))
+      .catch(err => { el.innerHTML = '<p class="py-16 text-center text-sm font-bold text-red-600">' + _escHtml(err.message) + '</p>'; });
   }
 
   function loadMyCommittees() {
