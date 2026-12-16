@@ -8,8 +8,10 @@
 
   const R = '#profileRoot.pm';
   const CSS = `
-  #pmHead{display:none}
+  #pmHead,#pmFab{display:none}
   @media screen and (max-width:767px){
+    #pmFab:not([hidden]){position:fixed;right:14px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:9980;display:flex;align-items:center;gap:7px;height:48px;padding:0 18px;border:0;border-radius:99px;background:#1d4ed8;color:#fff;font-size:14px;font-weight:700;box-shadow:0 8px 22px rgba(29,78,216,.4)}
+    #pmFab:active{transform:scale(.97)}
     ${R} #profileTitleBlock,${R} #photoHeader,${R} #profileLockBanner{display:none !important}
     ${R}{padding-bottom:5.5rem}
     ${R} #pmHead{display:block;order:-2;background:#fff;border:1px solid #e5e7eb;border-radius:14px;overflow:hidden;margin-bottom:8px}
@@ -72,9 +74,78 @@
     ${R} .pf-input.pf-system{background:#f3f4f6 !important;border-color:#e5e7eb !important}
     ${R} #teacherForm.form-locked .pf-wrap{padding:5px 14px !important}
     ${R} #teacherForm.form-locked .pf-input{background:transparent !important;border:0 !important;border-bottom:1px solid #f0f2f5 !important;border-radius:0 !important;min-height:30px !important;height:auto !important;font-size:14.5px !important;font-weight:600 !important;color:#111827 !important;padding:2px 0 6px !important;-webkit-appearance:none;appearance:none;background-image:none !important}
-    ${R} #teacherForm.form-locked .pf-input::placeholder{color:transparent !important}
+    ${R} #teacherForm.form-locked .pf-input::placeholder{color:transparent !important;-webkit-text-fill-color:transparent !important;opacity:0 !important}
     ${R} #teacherForm.form-locked .pf-input::-webkit-calendar-picker-indicator{display:none}
-  }`;
+  }
+
+  /* Desktop: a profile header with cover and photo, then an "About" layout: sections on the left, details on the right. */
+  @media screen and (min-width:768px){
+    ${R}{display:block !important;max-width:1120px !important;padding-bottom:6rem}
+    ${R} #profileTitleBlock,${R} #photoHeader,${R} #profileLockBanner{display:none !important}
+    #pmFab:not([hidden]){position:fixed;right:5.5rem;bottom:1rem;z-index:9980;display:flex;align-items:center;gap:8px;height:56px;padding:0 24px;border:0;border-radius:99px;background:#1d4ed8;color:#fff;font-size:14px;font-weight:700;box-shadow:0 10px 28px rgba(29,78,216,.38);cursor:pointer;transition:transform .15s}
+    #pmFab:hover{transform:translateY(-2px)}
+    ${R} #pmHead{display:block;position:relative;background:#fff;border:1px solid #e8ebf0;border-radius:20px;overflow:hidden;margin-bottom:16px;box-shadow:0 1px 2px rgba(15,23,42,.04),0 12px 32px -18px rgba(15,23,42,.22)}
+    ${R} #xpCard:not(.pm-open){display:none}
+    ${R} #xpCard{margin-bottom:16px}
+    ${R} #xpCard > button{display:none !important}
+    ${R} #xpCard [data-xp-detail]{margin-top:0;border-radius:16px}
+    #pmHead [hidden]{display:none !important}
+    #pmHead .pm-cover{height:184px;background:radial-gradient(70% 150% at 88% -10%,rgba(250,204,21,.42) 0%,rgba(250,204,21,0) 58%),radial-gradient(60% 120% at 8% 115%,rgba(45,212,191,.35) 0%,rgba(45,212,191,0) 60%),linear-gradient(115deg,#0f1f4d 0%,#1d4ed8 58%,#38bdf8 100%)}
+    #pmHead .pm-body{position:relative;display:grid;grid-template-columns:184px minmax(0,1fr) auto;column-gap:26px;align-content:start;padding:0 32px 24px}
+    #pmHead .pm-top{display:contents}
+    #pmHead .pm-photo{grid-column:1;grid-row:1 / span 6;position:relative;width:184px;height:184px;margin-top:-92px;border-radius:50%;padding:4px;border:0;cursor:pointer;background:conic-gradient(#16a34a calc(var(--pm-pct,0)*1%),#e5e7eb 0);box-shadow:0 8px 24px rgba(15,23,42,.16)}
+    #pmHead .pm-face{position:absolute;inset:4px;border-radius:50%;border:5px solid #fff;background:#e2e8f0;overflow:hidden;display:grid;place-items:center}
+    #pmHead .pm-face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+    #pmHead .pm-ini{font-size:54px;font-weight:700;color:#64748b}
+    #pmHead .pm-cam{position:absolute;right:10px;bottom:12px;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#1d4ed8;border:1px solid #dbe3ef;box-shadow:0 2px 6px rgba(15,23,42,.16)}
+    #pmHead .pm-cam svg{width:19px;height:19px}
+    #pmHead .pm-name{grid-column:2;margin:18px 0 0;font-size:30px;line-height:1.15;font-weight:750;color:#0f172a;letter-spacing:-.02em;overflow-wrap:anywhere;text-wrap:balance}
+    #pmHead .pm-bn{grid-column:2;margin:3px 0 0;font-size:16px;color:#475569}
+    #pmHead .pm-role{grid-column:2;margin:5px 0 0;font-size:16px;line-height:1.35;color:#1e293b}
+    #pmHead .pm-meta{grid-column:2;margin:3px 0 0;font-size:13px;color:#64748b}
+    #pmHead .pm-chips{grid-column:2;display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+    #pmHead .pm-chip{display:flex;align-items:center;gap:6px;height:32px;padding:0 13px;border-radius:99px;background:#f1f5f9;color:#334155;font-size:13px;font-weight:600}
+    #pmHead .pm-chip svg{color:#1d4ed8}
+    #pmHead .pm-stats{grid-column:3;grid-row:3 / span 4;justify-self:end;align-self:start;display:flex;gap:4px;margin-top:12px}
+    #pmHead .pm-stat{min-width:84px;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:14px;border:0;background:#f8fafc;cursor:pointer;transition:background .15s}
+    #pmHead .pm-stat:hover{background:#eef2f7}
+    #pmHead .pm-stat b{font-size:20px;line-height:1.1;font-weight:750;color:#0f172a;font-variant-numeric:tabular-nums}
+    #pmHead .pm-stat small{margin-top:2px;font-size:11.5px;font-weight:600;color:#64748b}
+    #pmHead .pm-acts{grid-column:3;grid-row:1 / span 2;justify-self:end;align-self:start;display:flex;gap:8px;margin-top:18px}
+    #pmHead .pm-btn{height:40px;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 18px;border-radius:11px;border:1px solid transparent;background:#f1f5f9;color:#1e293b;font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer;transition:background .15s}
+    #pmHead .pm-btn:hover{background:#e2e8f0}
+    #pmHead .pm-btn.pm-main{background:#1d4ed8;color:#fff}
+    #pmHead .pm-btn.pm-main:hover{background:#1e40af}
+    #pmHead .pm-btn.pm-dots{width:40px;padding:0}
+    #pmHead .pm-more{position:absolute;right:32px;top:66px;z-index:5;display:flex;align-items:center;gap:6px;padding:8px 10px;border-radius:14px;background:#fff;border:1px solid #e2e8f0;box-shadow:0 12px 28px -10px rgba(15,23,42,.25)}
+    #pmHead .pm-more span{font-size:12px;font-weight:600;color:#475569;margin-right:4px}
+    #pmHead .pm-more button{width:36px;height:36px;border-radius:10px;border:1px solid #dbe3ef;background:#fff;color:#374151;font-weight:700;cursor:pointer}
+    #pmHead .pm-more button.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+
+    ${R} #profileEditMode:not(.hidden){display:grid !important;grid-template-columns:252px minmax(0,1fr);gap:16px;align-items:start}
+    ${R} #profileTabBar{grid-column:1;position:sticky !important;top:12px !important;overflow:visible !important;margin:0 !important;padding:10px !important;background:#fff !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;border:1px solid #e8ebf0 !important;border-radius:18px !important;box-shadow:0 1px 2px rgba(15,23,42,.04) !important}
+    ${R} #profileTabBar::before{content:"About";display:block;padding:4px 10px 10px;font-size:20px;font-weight:750;color:#0f172a;letter-spacing:-.01em}
+    ${R} #profileTabBar > div{flex-direction:column !important;gap:2px !important;min-width:0 !important}
+    ${R} .ptab-btn{width:100% !important;min-width:0 !important;height:auto !important;min-height:46px !important;padding:9px 12px !important;border-radius:11px !important;border:0 !important;background:transparent !important;box-shadow:none !important;color:#475569 !important;font-size:14.5px !important;font-weight:600 !important;text-transform:none !important;letter-spacing:0 !important;text-align:left;transition:background .15s,color .15s}
+    ${R} .ptab-btn:hover{background:#f1f5f9 !important}
+    ${R} .ptab-btn.active-ptab{background:#e8f0fe !important;color:#1d4ed8 !important}
+    ${R} .ptab-btn.active-ptab span{color:#1d4ed8 !important}
+    ${R} .ptab-btn .tab-bar-wrap{display:none}
+    ${R} .ptab-btn .tab-pct{font-size:11.5px !important;font-weight:600 !important;opacity:.75}
+    ${R} #teacherForm{grid-column:2;min-width:0}
+    ${R} .pcard{background:#fff !important;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;border:1px solid #e8ebf0 !important;border-radius:18px !important;box-shadow:0 1px 2px rgba(15,23,42,.04) !important;overflow:hidden}
+    ${R} .pcard-hdr{background:#fff !important;border:0 !important;padding:20px 24px 8px !important;font-size:17px !important;font-weight:700 !important;text-transform:none !important;letter-spacing:-.005em !important;color:#0f172a !important}
+    ${R} #teacherForm .pf-rows{padding-bottom:10px}
+    ${R} #teacherForm.form-locked .pf-wrap{display:grid !important;grid-template-columns:230px minmax(0,1fr) !important;gap:18px !important;align-items:baseline !important;padding:11px 24px !important;border:0 !important;background:transparent !important}
+    ${R} #teacherForm.form-locked .pf-wrap[data-cond-hidden][style*="none"]{display:none !important}
+    ${R} #teacherForm.form-locked .pf-wrap:hover{background:#f8fafc !important}
+    ${R} #teacherForm.form-locked .pf-lbl{margin:0 !important;font-size:13.5px !important;font-weight:500 !important;text-transform:none !important;letter-spacing:0 !important;color:#64748b !important;line-height:1.4 !important}
+    ${R} #teacherForm.form-locked .pf-input{background:transparent !important;border:0 !important;border-radius:0 !important;box-shadow:none !important;min-height:22px !important;height:auto !important;padding:0 !important;font-size:15px !important;font-weight:600 !important;color:#0f172a !important;-webkit-appearance:none;appearance:none;background-image:none !important}
+    ${R} #teacherForm.form-locked .pf-input::placeholder{color:transparent !important;-webkit-text-fill-color:transparent !important;opacity:0 !important}
+    ${R} #teacherForm.form-locked .pf-input::-webkit-calendar-picker-indicator{display:none}
+    ${R} #profilePreviewMode{background:#fff;border:1px solid #e8ebf0;border-radius:18px;padding:16px}
+  }
+  @media (prefers-reduced-motion:reduce){#pmFab,#pmHead *{transition:none !important}}`;
 
   const style = document.createElement('style');
   style.textContent = CSS;
@@ -118,7 +189,8 @@
           <button type="button" class="pm-btn pm-dots" data-pm="more" aria-label="Text size" aria-expanded="false">${icon(I.dots)}</button>
         </div>
         <div class="pm-more" hidden><span>Text size</span>${[1, 2, 3, 4, 5].map(n => `<button type="button" data-pm-size="${n}" aria-label="Text size ${n}">${n}</button>`).join('')}</div>
-      </div>`;
+      </div>
+      <button type="button" id="pmFab" data-pm="edit" hidden>${icon(I.edit)}<span>Edit</span></button>`;
     head.addEventListener('click', e => {
       const size = e.target.closest('[data-pm-size]');
       if (size) { window.setProfileFontSize(+size.dataset.pmSize); sync(root, head); return; }
@@ -222,7 +294,8 @@
     }
     box.hidden = !chips.length;
 
-    const edit = q('[data-pm="edit"]'), isEd = editing();
+    const edit = q('.pm-main'), isEd = editing();
+    q('#pmFab').hidden = isEd || previewing();
     if (edit.dataset.on !== String(isEd)) {
       edit.dataset.on = String(isEd);
       edit.innerHTML = isEd ? 'Cancel' : icon(I.edit) + '<span>Edit</span>';
@@ -239,6 +312,6 @@
     if (!root) return;
     let head = document.getElementById('pmHead');
     if (!head || head.parentElement !== root) { if (head) head.remove(); head = build(root); }
-    if (window.innerWidth < 768) sync(root, head);
+    sync(root, head);
   }, 300);
 })();

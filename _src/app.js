@@ -6050,7 +6050,7 @@ let allStaffCache = [];
 
   function loadAiAgentView() {
     if (!_hasModuleAccess('ai_agent')) { showToast('Not available in current role', 'error'); return; }
-    _loadAiWidgetScript().then(() => window.AIW.open()).catch(err => showToast(err.message, 'error'));
+    _loadAiWidgetScript().then(() => window.AIW.open('ask')).catch(err => showToast(err.message, 'error'));
   }
 
   function loadChallengesView() {

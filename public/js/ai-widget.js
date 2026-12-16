@@ -10,7 +10,7 @@
   const token = () => sessionStorage.getItem(KEY) || '';
   const fmt = t => esc(t).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/`([^`\n]+)`/g, '<code>$1</code>');
   let win, btn, body, input, timer = null, jobs = [], worker = { online: false }, scope = ['teachers'], unread = false, sending = false, startAfter = 0;
-  let mode = 'ask', modelPick = null, models = ['haiku', 'sonnet', 'opus'], defaults = { ask: 'haiku', change: 'sonnet' };
+  let mode = 'ask', gyany = false, modelPick = null, models = ['haiku', 'sonnet', 'opus'], defaults = { ask: 'haiku', change: 'sonnet' };
   const ui = {};   // per request: { diff, ask: 'approve'|'undo', err }
   const MODEL_LABEL = { haiku: 'Haiku · fast', sonnet: 'Sonnet · balanced', opus: 'Opus · strongest' };
   const BUSY = ['queued', 'running', 'approved', 'deploying', 'revert_requested', 'reverting'];
@@ -61,9 +61,12 @@
   .aiw-sug{display:flex;flex-wrap:wrap;gap:.4rem}
   .aiw-sug button{border:1px solid #ddd6fe;background:#fff;color:#5b21b6;font-size:12px;font-weight:800;padding:.4rem .7rem;border-radius:999px;cursor:pointer;text-align:left}
   #aiw-foot{border-top:1px solid #e2e8f0;background:#fff;padding:.6rem .7rem .7rem}
+  #aiw-tabs{display:flex;gap:.3rem;padding:.4rem .6rem;background:#fff;border-bottom:1px solid #e2e8f0}
+  #aiw-tabs .md{flex:1;min-height:38px;border-radius:11px;border:1px solid transparent;background:#f8fafc;color:#64748b;cursor:pointer;font-family:inherit;font-size:12px;font-weight:800}
+  #aiw-tabs .md.on{background:#ede9fe;border-color:#c4b5fd;color:#5b21b6}
+  #aiw-tabs .md[hidden]{display:none}
+  #aiw-gy{display:none;flex-direction:column;flex:1;min-height:0;color:#334155}
   #aiw-modes{display:flex;gap:.4rem;align-items:center;margin-bottom:.45rem;font-size:11px;font-weight:800;color:#64748b;flex-wrap:wrap}
-  #aiw-modes .md{padding:.25rem .7rem;border-radius:999px;border:1px solid #e2e8f0;background:#fff;color:#64748b;cursor:pointer;font-family:inherit;font-size:11px;font-weight:800}
-  #aiw-modes .md.on{background:#ede9fe;border-color:#c4b5fd;color:#5b21b6}
   #aiw-modes select{border:1px solid #e2e8f0;border-radius:8px;padding:.2rem .3rem;font-size:11px;font-weight:800;color:#475569;background:#fff}
   #aiw-modes #aiw-model{margin-left:auto}
   #aiw-row{display:flex;gap:.5rem;align-items:flex-end}
@@ -151,7 +154,7 @@
     if (!win) return;
     const { title } = pageInfo();
     win.querySelector('#aiw-chip').textContent = '📍 You are on: ' + title;
-    win.querySelector('.s').innerHTML = `<i class="${worker.online ? 'on' : ''}"></i>${worker.online ? 'Your PC is online' : 'Your PC is offline — requests wait'}`;
+    win.querySelector('.s').innerHTML = mode === 'help' ? 'How to use the portal' : `<i class="${worker.online ? 'on' : ''}"></i>${worker.online ? 'Your PC is online' : 'Your PC is offline — requests wait'}`;
     const stick = atBottom();
     const out = [];
     if (!jobs.length) {
@@ -230,6 +233,7 @@
   }
 
   function showLogin(note) {
+    if (mode === 'help') return;   // Gyany needs no extra sign-in
     const uid = (window.APP_USER && window.APP_USER.user_id) || '';
     win.querySelector('#aiw-main').style.display = 'none';
     let l = win.querySelector('#aiw-login'); if (l) l.remove();
@@ -249,7 +253,7 @@
   }
 
   function fillModels() {
-    const sel = win && win.querySelector('#aiw-model'); if (!sel) return;
+    const sel = win && win.querySelector('#aiw-model'); if (!sel || mode === 'help') return;
     const want = modelPick || defaults[mode];
     sel.innerHTML = models.map(m => `<option value="${m}" ${m === want ? 'selected' : ''}>${esc(MODEL_LABEL[m] || m)}${m === defaults[mode] ? ' (default)' : ''}</option>`).join('');
   }
@@ -259,10 +263,37 @@
     fillModels();
   }
 
-  function open() {
-    win.classList.add('open'); unread = false; btn.classList.remove('unread');
-    if (!token()) showLogin(''); else { win.querySelector('#aiw-login') && win.querySelector('#aiw-login').remove(); win.querySelector('#aiw-main').style.display = 'flex'; refresh(); setTimeout(() => input.focus(), 50); }
+  // Puts the right part of the window on screen for the current tab: Gyany, the sign-in form, or the AI chat.
+  function show() {
+    const help = mode === 'help', login = win.querySelector('#aiw-login');
+    win.querySelector('#aiw-gy').style.display = help ? 'flex' : 'none';
+    win.querySelector('#aiw-chip').style.display = help ? 'none' : '';
+    if (help) {
+      if (login) login.remove();
+      win.querySelector('#aiw-main').style.display = 'none';
+      if (win.classList.contains('open')) window.GYANY.shown();
+    } else if (!token()) showLogin('');
+    else {
+      if (login) login.remove();
+      win.querySelector('#aiw-main').style.display = 'flex';
+      if (win.classList.contains('open')) { refresh(); setTimeout(() => input.focus(), 50); }
+    }
     render();
+  }
+  function open(wanted) {
+    win.classList.add('open'); unread = false; btn.classList.remove('unread');
+    if (wanted && wanted !== mode) { mode = wanted; modelPick = null; applyMode(); }
+    show();
+  }
+  function takeInGyany(tries) {
+    const G = window.GYANY;
+    if (G && G.dock && G.dock(win.querySelector('#aiw-gy'), { open: () => open('help'), close })) {
+      gyany = true;
+      win.querySelector('[data-mode=help]').hidden = false;
+      win.querySelector('header .t').textContent = 'Gyany + AI Assistant';
+      btn.title = 'Gyany + AI Assistant'; btn.setAttribute('aria-label', 'Open Gyany and the AI assistant');
+      if (!win.classList.contains('open')) { mode = 'help'; applyMode(); }
+    } else if (tries > 0) setTimeout(() => takeInGyany(tries - 1), 500);
   }
   const close = () => { win.classList.remove('open'); win.style.height = win.style.top = win.style.bottom = ''; };
 
@@ -273,11 +304,13 @@
     win = document.createElement('div'); win.id = 'aiw-win'; win.setAttribute('role', 'dialog'); win.setAttribute('aria-label', 'AI assistant');
     win.innerHTML = `<header><div style="flex:1"><div class="t">AI Assistant</div><div class="s"></div></div>
         <button id="aiw-new" title="New chat" aria-label="New chat">${NEW}</button><button id="aiw-x" title="Close" aria-label="Close">${X}</button></header>
+      <div id="aiw-tabs"><button class="md" data-mode="help" hidden title="Gyany explains how to use the portal.">Help</button><button class="md on" data-mode="ask" title="Explains. Cannot change anything.">Ask AI</button><button class="md" data-mode="change" title="Edits the software. You approve before it goes live.">Change</button></div>
       <div id="aiw-chip"></div>
+      <div id="aiw-gy"></div>
       <div id="aiw-main" style="display:flex;flex-direction:column;flex:1;min-height:0">
         <div id="aiw-body"></div>
         <div id="aiw-foot">
-          <div id="aiw-modes"><button class="md on" data-mode="ask" title="Explains. Cannot change anything.">Ask</button><button class="md" data-mode="change" title="Edits the software. You approve before it goes live.">Change</button>
+          <div id="aiw-modes">
             <select id="aiw-model" aria-label="Which AI model"></select>
             <select id="aiw-scope" aria-label="Which app to look at" style="margin-left:0"><option value="t">Teachers app</option><option value="ts">Teachers + Students</option></select></div>
           <div id="aiw-row"><textarea id="aiw-in" rows="1" placeholder="Ask about this page…"></textarea><button id="aiw-send" aria-label="Send">${SEND}</button></div>
@@ -286,7 +319,7 @@
     body = win.querySelector('#aiw-body'); input = win.querySelector('#aiw-in');
     btn.onclick = () => (win.classList.contains('open') ? close() : open());
     win.querySelector('#aiw-x').onclick = close;
-    win.querySelector('#aiw-new').onclick = () => { startAfter = jobs.reduce((m, j) => Math.max(m, j.id), startAfter); jobs = []; render(); };   // fresh chat; past requests stay on the server
+    win.querySelector('#aiw-new').onclick = () => { if (mode === 'help') return window.GYANY.clear(); startAfter = jobs.reduce((m, j) => Math.max(m, j.id), startAfter); jobs = []; render(); };   // fresh chat; past requests stay on the server
     const sendBtn = win.querySelector('#aiw-send');
     sendBtn.onclick = send;
     // Tapping Send must not pull focus off the text box: on a phone that closes the keyboard,
@@ -302,7 +335,7 @@
       };
       vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); win.addEventListener('focusin', () => setTimeout(fit, 50));
     }
-    win.querySelectorAll('[data-mode]').forEach(m => m.onclick = () => { mode = m.dataset.mode; modelPick = null; applyMode(); render(); });
+    win.querySelectorAll('[data-mode]').forEach(m => m.onclick = () => { mode = m.dataset.mode; modelPick = null; applyMode(); show(); });
     win.querySelector('#aiw-model').onchange = e => { modelPick = e.target.value; };
     applyMode(); fillModels();
     win.querySelector('#aiw-scope').onchange = e => { scope = e.target.value === 'ts' ? ['teachers', 'students'] : ['teachers']; };
@@ -312,5 +345,6 @@
     window.addEventListener('hashchange', () => { if (win.classList.contains('open')) win.querySelector('#aiw-chip').textContent = '📍 You are on: ' + pageInfo().title; });
   }
 
-  window.AIW = { start() { if (!btn) build(); }, open: () => { if (!btn) build(); open(); } };
+  const start = () => { if (!btn) { build(); takeInGyany(40); } };
+  window.AIW = { start, open: wanted => { start(); open(wanted); } };
 })();

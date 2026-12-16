@@ -92,6 +92,12 @@
         if (sameOrigin && (path === '/api/help-chat' || path === '/api/ai-agent')) return deny('Chat and AI helpers are switched off while viewing as someone else.', path);
         if (sameOrigin && path === '/api/xp' && !['status', 'details', 'history'].includes(String(name))) return deny('XP is not changed while viewing as someone else.', name);
         if (ALWAYS.test(String(name))) return deny('Activity tracking is paused while viewing as someone else.', name);
+        if (sameOrigin && name === 'feedApi') {
+          const what = String((body.args || [])[1] || '');
+          // never recorded as the viewed person, in either mode
+          if (what === 'seen' || what === 'views') return Promise.resolve(new Response('{"result":"success"}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+          if (['boot', 'unread', 'list', 'one', 'comments', 'profile'].includes(what)) return realFetch(input, init);
+        }
 
         if (state.mode === 'edit') return realFetch(input, init);
         if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return realFetch(input, init);
