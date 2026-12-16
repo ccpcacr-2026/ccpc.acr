@@ -688,11 +688,15 @@ async function _isAnyClassTeacher(userId) {
 // Who may post/view a given club's notice feed: that club's own Club
 // Teacher, ANY class teacher, or Admin/VP/Cord -- confirmed via
 // AskUserQuestion (broader than the roster-view gate on purpose).
-async function _canManageClubNotices(userId, clubId) {
-  if (!userId) return false;
-  if (await _isClubLockAdmin(userId)) return true;
-  if (await _isClubTeacherOf(userId, clubId)) return true;
-  return _isAnyClassTeacher(userId);
+// Which of a club's notices this person may read, write and remove: 'all' of them (Admin, VP, Cord,
+// a whole-club teacher), a Set of branch ids (a teacher of those branches), or null (none).
+async function _clubNoticeScope(userId, clubId) {
+  if (!userId || !clubId) return null;
+  if (await _isClubLockAdmin(userId)) return 'all';
+  const rows = await supabaseRequest(`club_teachers?club_id=eq.${encodeURIComponent(clubId)}&user_id=eq.${encodeURIComponent(userId)}&select=branch_id`);
+  if (!Array.isArray(rows) || !rows.length) return null;
+  if (rows.some(r => r.branch_id == null)) return 'all';
+  return new Set(rows.map(r => String(r.branch_id)));
 }
 
 // ── DIARY COMMITTEE helpers ──────────────────────────────────────────────
@@ -4701,10 +4705,14 @@ const handlers = {
       supabaseRequest('club_branches?select=id,club_id,name&order=name.asc'),
       supabaseRequest(`club_teachers?user_id=eq.${encodeURIComponent(callerId)}&select=club_id,branch_id`),
     ]);
-    const list = Array.isArray(clubs) ? clubs : [];
+    const rows = Array.isArray(mine) ? mine : [];
+    const everyClub = await _isClubLockAdmin(callerId);
+    const list = (Array.isArray(clubs) ? clubs : []).filter(c => everyClub || rows.some(r => r.club_id === c.id));
     list.forEach(c => {
-      c.branches = (Array.isArray(branches) ? branches : []).filter(b => b.club_id === c.id).map(b => ({ id: b.id, name: b.name }));
-      c.my_branch_ids = (Array.isArray(mine) ? mine : []).filter(r => r.club_id === c.id && r.branch_id).map(r => r.branch_id);
+      const own = rows.filter(r => r.club_id === c.id);
+      const whole = everyClub || own.some(r => r.branch_id == null);
+      c.branches = (Array.isArray(branches) ? branches : []).filter(b => b.club_id === c.id && (whole || own.some(r => r.branch_id === b.id))).map(b => ({ id: b.id, name: b.name }));
+      c.my_branch_ids = own.filter(r => r.branch_id).map(r => r.branch_id);
     });
     return { result: 'success', clubs: list };
   },
@@ -4712,11 +4720,10 @@ const handlers = {
   async listClubNotices([callerId, clubId]) {
     if (!callerId) return { result: 'error', message: 'Not signed in.' };
     if (!clubId) return { result: 'error', message: 'Missing club id.' };
-    if (!(await _canManageClubNotices(callerId, clubId))) {
-      return { result: 'error', message: 'Only a Club Teacher, Class Teacher, or Admin/VP/Cord can view this club\'s notices.' };
-    }
+    const scope = await _clubNoticeScope(callerId, clubId);
+    if (!scope) return { result: 'error', message: 'Only this club\'s teachers, VP, Cord or an Admin can view its notices.' };
     const rows = await supabaseRequest(`club_notices?club_id=eq.${encodeURIComponent(clubId)}&select=*&order=created_at.desc`);
-    const list = Array.isArray(rows) ? rows : [];
+    const list = (Array.isArray(rows) ? rows : []).filter(n => scope === 'all' || n.branch_id == null || scope.has(String(n.branch_id)));
     if (list.length) {
       const ids = [...new Set(list.map(n => n.posted_by).filter(Boolean))];
       if (ids.length) {
@@ -4731,9 +4738,9 @@ const handlers = {
 
   async postClubNotice([callerId, payload]) {
     const p = payload || {};
-    if (!(await _canManageClubNotices(callerId, p.club_id))) {
-      return { result: 'error', message: 'Only a Club Teacher, Class Teacher, or Admin/VP/Cord can post a notice for this club.' };
-    }
+    const scope = await _clubNoticeScope(callerId, p.club_id);
+    if (!scope) return { result: 'error', message: 'Only this club\'s teachers, VP, Cord or an Admin can post a notice for this club.' };
+    if (scope !== 'all' && !scope.has(String(p.branch_id || ''))) return { result: 'error', message: 'You can post only in the branch you teach. Choose your branch.' };
     const message = String(p.message || '').trim();
     if (!message) return { result: 'error', message: 'Write a message first.' };
     // No branch = for the whole club.
@@ -4756,10 +4763,11 @@ const handlers = {
   async deleteClubNotice([callerId, id]) {
     if (!callerId) return { result: 'error', message: 'Not signed in.' };
     if (!id) return { result: 'error', message: 'Missing notice id.' };
-    const rows = await supabaseRequest(`club_notices?id=eq.${encodeURIComponent(id)}&select=club_id,posted_by`);
+    const rows = await supabaseRequest(`club_notices?id=eq.${encodeURIComponent(id)}&select=club_id,branch_id,posted_by`);
     const notice = Array.isArray(rows) && rows[0];
     if (!notice) return { result: 'error', message: 'Notice not found.' };
-    if (notice.posted_by !== callerId && !(await _canManageClubNotices(callerId, notice.club_id))) {
+    const scope = notice.posted_by === callerId ? 'all' : await _clubNoticeScope(callerId, notice.club_id);
+    if (!scope || (scope !== 'all' && !scope.has(String(notice.branch_id)))) {
       return { result: 'error', message: 'You cannot delete this notice.' };
     }
     const deleted = await supabaseRequest(`club_notices?id=eq.${encodeURIComponent(id)}`, 'delete');
@@ -6140,10 +6148,8 @@ const handlers = {
     const posts = await supabaseRequest(path);
     if (posts?.error) return { result: 'error', message: posts.details || posts.error };
     let list = Array.isArray(posts) ? posts : [];
-    if (wantSection === 'student') {
-      list = await _forumFilterStudentVisible(callerId, list);
-      list = list.slice(0, f.limit || 20);
-    }
+    list = await _forumFilterStudentVisible(callerId, list);
+    if (wantSection === 'student') list = list.slice(0, f.limit || 20);
     return { result: 'success', posts: await _forumWithAuthors(list) };
   },
 

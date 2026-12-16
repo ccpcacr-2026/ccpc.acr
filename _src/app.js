@@ -73252,6 +73252,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (d.diary_entry_id) return () => _diaryCaseOpenFromNotification(d.diary_entry_id);
     if (d.feed_post_id) return () => loadNewsfeedView(String(d.feed_post_id));
     if (d.club_notice_id) return () => loadNewsfeedView('club-' + d.club_notice_id);
+    if (d.club_tab) return () => loadNewsfeedView(null, 'club');
     if (d.post_id) return () => _forumOpenPostFromNotification(d.post_id);
     if (d.committee_id) return () => openCommChat(d.committee_id, d.committee_name);
     if (n && n.type === 'class_adjusted') return () => loadRoutineView();
