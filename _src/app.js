@@ -672,6 +672,7 @@ let allStaffCache = [];
     sms_export:    () => loadSmsExportView(),
     myclass:       () => loadMyClassView(),
     lesson_plan:   () => loadLessonPlanView(),
+    syllabus:      () => loadSyllabusView(),
     question_bank: () => loadQuestionBankView(),
     quizzes:       () => loadQuizzesView(),
     challenges:    () => loadChallengesView(),
@@ -6030,6 +6031,30 @@ let allStaffCache = [];
       })
       .catch(() => {});
   };
+
+  // Syllabus (chapters and lessons of every book). The screen itself is public/js/syllabus.js.
+  let _syllabusScript = null;
+  function loadSyllabusView() {
+    if (!_hasModuleAccess('syllabus')) { showToast('Not available in current role', 'error'); return; }
+    _setViewHash('syllabus');
+    setActiveNavLink('nav-syllabus');
+    setContentHeader('Syllabus', 'book-marked');
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    container.innerHTML = '<div class="py-16 text-center text-xs font-black uppercase tracking-widest text-slate-400">Loading…</div>';
+    const placeholder = container.firstElementChild;
+    if (!_syllabusScript) _syllabusScript = new Promise((resolve, reject) => {
+      const appScript = document.querySelector('script[src^="/app.js"]');
+      const sc = document.createElement('script');
+      sc.src = '/js/syllabus.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+      sc.onload = resolve;
+      sc.onerror = () => { sc.remove(); _syllabusScript = null; reject(new Error('Could not load the syllabus screen. Check your connection and try again.')); };
+      document.head.appendChild(sc);
+    });
+    _syllabusScript
+      .then(() => { if (placeholder.isConnected) window.CCPCSyllabus.mount(container); })
+      .catch(err => { if (placeholder.isConnected) container.innerHTML = '<div class="py-16 text-center text-sm font-bold text-red-600">' + _escHtml(err.message) + '</div>'; });
+  }
 
   function loadLessonPlanView() {
     _setViewHash('lesson_plan');
@@ -69000,6 +69025,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     { key: 'ssc_result_analysis', label: 'Analyse SSC Result', navId: 'nav-ssc-result-analysis' },
     { key: 'committees',       label: 'My Assignments',     navId: 'nav-my-committees' },
     { key: 'lesson_plan',      label: 'My Lesson Plan',     navId: 'nav-lesson-plan' },
+    { key: 'syllabus',         label: 'Syllabus',           navId: 'nav-syllabus' },
     { key: 'question_bank',    label: 'Question Bank',      navId: 'nav-question-bank' },
     { key: 'quizzes',          label: 'Quizzes',            navId: 'nav-quizzes' },
     { key: 'challenges',       label: 'Challenges',         navId: 'nav-challenges' },
@@ -69066,6 +69092,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     ssc_result_analysis: ['Admin','HR','Principal','VP'],
     committees:    ['Teacher','Staff'],
     lesson_plan:   ['Teacher'],
+    syllabus:      ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     question_bank: ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     quizzes:       ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     challenges:    ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
