@@ -1258,7 +1258,7 @@ let allStaffCache = [];
       const icon = el.querySelector('.nav-icon')?.getAttribute('data-lucide') || 'layout-grid';
       const label = el.querySelector('.nav-text')?.textContent || '';
       const isStudentPortal = el.id === 'nav-student-portal';
-      const onclick = el === profileLink ? 'openMyProfile()' : isStudentPortal ? '_openStudentPortalMobileMenu()' : `document.getElementById('${el.id}').click()`;
+      const onclick = el === profileLink ? 'openMyHome()' : isStudentPortal ? '_openStudentPortalMobileMenu()' : `document.getElementById('${el.id}').click()`;
       const accent = _homeAccents[_tileIdx++ % _homeAccents.length];
       return `
         <button onclick="${onclick}" class="flex flex-col items-center justify-center gap-2.5 p-4 bg-white rounded-3xl shadow-sm hover:shadow-md active:scale-95 transition-all duration-150">
@@ -1418,12 +1418,13 @@ let allStaffCache = [];
   // included, is still a personnel record underneath its role.
   function openMyProfile() {
     _setViewHash('profile');
-    setActiveNavLink();
+    setActiveNavLink('nav-my-home');
     showLoading(true);
     fetch('/views/TeacherView.html')
       .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
       .then(html => {
         document.getElementById('view-container').innerHTML = html;
+        _feedDetailsBar();
         setContentHeader('My Profile', 'user');
         lucide.createIcons();
         const email = window.APP_USER ? window.APP_USER.email   : '';
@@ -7289,21 +7290,39 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const myId = window.APP_USER && window.APP_USER.user_id;
     return fetch('/api/exec', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn: 'feedApi', args: [myId, action, payload] }) }).then(r => r.json());
   }
-  function loadNewsfeedView(postId) {
+  function loadNewsfeedView(postId, feedView) {
     _setViewHash('newsfeed');
-    setActiveNavLink('nav-newsfeed');
-    setContentHeader('Newsfeed', 'newspaper');
+    setActiveNavLink('nav-my-home');
+    setContentHeader('Newsfeed & Profile', 'newspaper');
     const container = document.getElementById('view-container');
     if (!container || !window.CCPCFeed) return;
     container.innerHTML = '<div id="newsfeedRoot"></div>';
-    window.CCPCFeed.mount(document.getElementById('newsfeedRoot'), { call: _feedCall, post: typeof postId === 'string' ? postId : null });
+    window.CCPCFeed.mount(document.getElementById('newsfeedRoot'), { call: _feedCall, post: typeof postId === 'string' ? postId : null, view: feedView || null, details: () => openMyProfile() });
   }
-  // The menu item shows once the server says this person may see the newsfeed.
+  // Newsfeed and profile are one entry at the top of the menu. Until the server
+  // says this person may see the newsfeed, that entry is just their profile.
+  function openMyHome() {
+    if (window._feedOn) loadNewsfeedView(); else openMyProfile();
+  }
+  function _feedDetailsBar() {
+    const c = document.getElementById('view-container');
+    if (!window._feedOn || !window.CCPCFeed || !c || document.getElementById('feedDetailsBar')) return;
+    if (window.location.hash.slice(1).split('?')[0] !== 'profile') return;
+    const bar = document.createElement('div');
+    bar.id = 'feedDetailsBar';
+    c.insertBefore(bar, c.firstChild);
+    window.CCPCFeed.switcher(bar, v => loadNewsfeedView(null, v));
+  }
   function _feedNavSync() {
-    _feedCall('boot').then(r => {
-      const el = document.getElementById('nav-newsfeed');
-      if (el) el.style.display = r && r.me ? '' : 'none';
-    }, () => {});
+    const set = on => {
+      window._feedOn = on;
+      const t = document.querySelector('#nav-my-home .nav-text');
+      if (t) t.textContent = on ? 'Newsfeed & Profile' : 'Profile';
+      _feedDetailsBar();
+      _refreshHomeGridIfVisible();
+    };
+    window._feedOn = false;
+    _feedCall('boot').then(r => set(!!(r && r.me)), () => {});
   }
 
   function loadForumView() {
