@@ -51466,41 +51466,25 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <button onclick="_admExportCsv()" class="flex items-center gap-1.5 px-4 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
             <i data-lucide="download" class="h-3.5 w-3.5"></i> Export CSV
           </button>
-          <button onclick="_admExportCsvConfigureColumns()" title="Choose which columns Export CSV includes" class="flex items-center gap-1.5 px-3 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
-            <i data-lucide="sliders-horizontal" class="h-3.5 w-3.5"></i> Columns
-          </button>
-          <button onclick="_admOpenFieldCombinesModal()" title="Merge several raw values of a column (e.g. Army + Retired Army + Defence) into one display value, everywhere that column is shown" class="flex items-center gap-1.5 px-3 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
-            <i data-lucide="git-merge" class="h-3.5 w-3.5"></i> Combine Values
-          </button>
-          <label title="Include active filter columns (status, source) in Export CSV" class="flex items-center gap-1.5 px-2.5 py-2 bg-white border border-slate-200 text-slate-600 text-[10px] font-bold rounded-xl cursor-pointer select-none">
-            <input type="checkbox" id="admExportIncludeFilteredCols" class="rounded border-slate-300">
-            <span>Include filtered col</span>
-          </label>
-          <button onclick="_admPrintFilteredApps()" class="flex items-center gap-1.5 px-4 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
-            <i data-lucide="printer" class="h-3.5 w-3.5"></i> Print
-          </button>
-          <button onclick="_admOpenExportTemplates()" title="Named, server-saved export templates with column merging and print formatting" class="flex items-center gap-1.5 px-4 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
-            <i data-lucide="layout-template" class="h-3.5 w-3.5"></i> Templates
-          </button>
-          <button onclick="_admOpenTokenDesignerModal()" title="Drag-and-drop lottery token designer with custom borders, QR codes, and auto-fit page grid" class="flex items-center gap-1.5 px-4 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
-            <i data-lucide="ticket" class="h-3.5 w-3.5"></i> Lottery Tokens
-          </button>
-          <button onclick="_admOpenTopPageModal()" title="Full-page A4/Legal/Letter written copy top page coder with tables, curved text, slices, QR, and photos" class="flex items-center gap-1.5 px-4 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
-            <i data-lucide="file-text" class="h-3.5 w-3.5"></i> Top Page Coder
-          </button>
-          <button onclick="_admOpenCustomColsModal()" title="Create custom applicant columns by merging custom text, column values, and portions of column values" class="flex items-center gap-1.5 px-4 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
-            <i data-lucide="plus-square" class="h-3.5 w-3.5"></i> Custom Columns
-          </button>
-          <label title="Hide active-filter columns and show filter value on top in Print and Export CSV" class="flex items-center gap-1.5 px-3 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl cursor-pointer select-none hover:bg-slate-50 transition-all">
-            <input type="checkbox" id="admHideFilteredColChk" ${_admHideFilteredCol ? 'checked' : ''} onchange="_admToggleHideFilteredCol(this.checked)">
-            <span>Hide Filtered Col</span>
-          </label>
-          <button id="adm-columns-btn" onclick="_admAppColumnsToggleEditor()" class="hidden flex items-center gap-1.5 px-4 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
-            <i data-lucide="columns" class="h-3.5 w-3.5"></i> Configure Columns
-          </button>
-          <button onclick="_admDupesToggle()" class="flex items-center gap-1.5 px-4 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all">
-            <i data-lucide="copy" class="h-3.5 w-3.5"></i> Find Duplicates
-          </button>
+          <details class="adm-more relative">
+            <summary class="list-none cursor-pointer select-none flex items-center gap-1.5 px-3 py-2.5 bg-white border border-slate-200 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-xl hover:bg-slate-50 transition-all"><i data-lucide="layout-grid" class="h-3.5 w-3.5"></i> More tools <i data-lucide="chevron-down" class="h-3 w-3"></i></summary>
+            <div class="absolute right-0 z-30 mt-2 w-72 max-w-[85vw] bg-white border border-slate-200 rounded-2xl shadow-xl p-2" onclick="if(event.target.closest('button')) this.closest('details').removeAttribute('open')">
+              <p class="px-3 pt-2 pb-1 text-[10px] font-black text-slate-400 uppercase tracking-widest">Export & print</p>
+              <button type="button" onclick="_admPrintFilteredApps()" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="printer" class="h-4 w-4 text-slate-400 shrink-0"></i>Print this list</button>
+              <button type="button" onclick="_admExportCsvConfigureColumns()" title="Choose which columns Export CSV includes" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="sliders-horizontal" class="h-4 w-4 text-slate-400 shrink-0"></i>Choose export columns</button>
+              <button type="button" onclick="_admOpenExportTemplates()" title="Named, server-saved export templates with column merging and print formatting" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="layout-template" class="h-4 w-4 text-slate-400 shrink-0"></i>Export templates</button>
+              <label title="Include active filter columns (status, source) in Export CSV" class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer select-none"><input type="checkbox" id="admExportIncludeFilteredCols" class="rounded border-slate-300"><span>Include filtered columns in export</span></label>
+              <label title="Hide active-filter columns and show filter value on top in Print and Export CSV" class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer select-none"><input type="checkbox" id="admHideFilteredColChk" ${_admHideFilteredCol ? 'checked' : ''} onchange="_admToggleHideFilteredCol(this.checked)"><span>Hide filtered columns in print</span></label>
+              <p class="px-3 pt-2 pb-1 text-[10px] font-black text-slate-400 uppercase tracking-widest">Table & data</p>
+              <button type="button" onclick="_admOpenCustomColsModal()" title="Create custom applicant columns by merging custom text, column values, and portions of column values" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="plus-square" class="h-4 w-4 text-slate-400 shrink-0"></i>Custom columns</button>
+              <button type="button" onclick="_admOpenFieldCombinesModal()" title="Merge several raw values of a column (e.g. Army + Retired Army + Defence) into one display value, everywhere that column is shown" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="git-merge" class="h-4 w-4 text-slate-400 shrink-0"></i>Combine values</button>
+              <button type="button" id="adm-columns-btn" onclick="_admAppColumnsToggleEditor()" class="hidden w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="columns" class="h-4 w-4 text-slate-400 shrink-0"></i>Configure columns</button>
+              <button type="button" onclick="_admDupesToggle()" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="copy" class="h-4 w-4 text-slate-400 shrink-0"></i>Find duplicates</button>
+              <p class="px-3 pt-2 pb-1 text-[10px] font-black text-slate-400 uppercase tracking-widest">Admission day</p>
+              <button type="button" onclick="_admOpenTokenDesignerModal()" title="Drag-and-drop lottery token designer with custom borders, QR codes, and auto-fit page grid" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="ticket" class="h-4 w-4 text-slate-400 shrink-0"></i>Lottery tokens</button>
+              <button type="button" onclick="_admOpenTopPageModal()" title="Full-page A4/Legal/Letter written copy top page coder with tables, curved text, slices, QR, and photos" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-xs font-bold text-slate-700 hover:bg-slate-50"><i data-lucide="file-text" class="h-4 w-4 text-slate-400 shrink-0"></i>Top page coder</button>
+            </div>
+          </details>
         </div>
         <div id="admFilterPanel" class="hidden mb-3 p-4 bg-slate-50 rounded-2xl border border-slate-200"></div>
         <div id="admAppColumnsEditor" class="hidden mb-3 p-4 bg-slate-50 rounded-2xl border border-slate-200"></div>
@@ -51925,7 +51909,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (o.behavior === 'form') { dims.push({ key: 'opt:' + o.key, label: o.label, values: ['__has__', '__none__'] }); return; }
       // tag
       const cfg = o.config || {};
-      const values = cfg.type === 'toggle' ? ['yes'] : cfg.type === 'dropdown' ? (cfg.options || []) : distinct(a => (a.scan_values || {})[o.key]);
+      // Always a fresh copy: pushing straight onto cfg.options used to add one more
+      // "no value" pill to the saved list on EVERY re-render (each click on a filter).
+      const saved = distinct(a => { const v = (a.scan_values || {})[o.key]; return v === true ? 'yes' : (v == null ? '' : String(v)); });
+      const base = cfg.type === 'toggle' ? ['yes']
+        : cfg.type === 'dropdown' ? [...new Set([...(cfg.options || []), ...saved])]
+        : saved;
+      const values = base.filter(v => v !== '__none__');
       values.push('__none__');
       dims.push({ key: 'opt:' + o.key, label: o.label, values });
     });
@@ -51966,6 +51956,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       });
     }
     _admFilterPanelOnChange(panelKey);
+    _admRenderFilterPanel(panelKey);
   }
   function _admToggleFilterPanel(panelKey) {
     panelKey = panelKey || 'app';
@@ -52036,7 +52027,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // only the internal sentinel values used by the opt:/status pills need
   // translating; every other pill value (a class name, a tag's dropdown
   // option, ...) is already real data and displayed as-is.
-  const ADM_FILTER_VALUE_LABELS = { done: 'Done', pending: 'Pending', yes: 'Yes', __has__: 'Has value', __none__: 'No value yet' };
+  const ADM_FILTER_VALUE_LABELS = { done: 'Done', pending: 'Pending', yes: 'Yes', __has__: 'Filled', __none__: 'Not set' };
   function _admFilterValueLabel(v) { return ADM_FILTER_VALUE_LABELS[v] || v; }
   function _admActiveFormFieldDims(st) {
     return _admFormFieldFilterDims().filter(({ optKey, field }) => {
@@ -52111,46 +52102,103 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // plain JSON.stringify puts raw " in the attribute and cuts the handler off (a syntax
   // error on every click), so the quotes are escaped as &quot;.
   const _admJsArg = v => JSON.stringify(v).replace(/"/g, '&quot;');
+  // "More tools" menus close when you click anywhere else.
+  document.addEventListener('click', e => {
+    document.querySelectorAll('details.adm-more[open]').forEach(d => { if (!d.contains(e.target)) d.removeAttribute('open'); });
+  });
+  // Which parts of the panel the person opened/closed by hand (kept across re-renders so a
+  // click on a filter doesn't snap the "Scan data" group shut or open again).
+  const _admFilterSecOpen = {};
+  function _admFilterSecToggle(panelKey, open) { _admFilterSecOpen[panelKey] = !!open; }
+  // Removes ONE typed filter (a date, a min/max, a "contains") from its little "x" chip.
+  function _admClearFilterKey(panelKey, key) {
+    _admFilterPanelState(panelKey)[key] = '';
+    _admRenderFilterPanel(panelKey);
+    _admFilterPanelOnChange(panelKey);
+  }
+  // The value an application holds for one filter group -- same rules _admMatchesFilterState
+  // uses, so the little counts on the pills agree with what the table then shows.
+  function _admDimValue(a, dimKey) {
+    if (dimKey === 'source') return a.source || 'native';
+    if (!dimKey.startsWith('opt:')) return a[dimKey];
+    const optKey = dimKey.slice(4);
+    const opt = (_admCandScanOptions || []).find(o => o.key === optKey);
+    const raw = (a.scan_values || {})[optKey];
+    if (opt && opt.behavior === 'status') return (raw && raw.done) ? 'done' : 'pending';
+    if (opt && opt.behavior === 'form') return (raw && Object.keys(raw).length) ? '__has__' : '__none__';
+    return (raw === undefined || raw === null || raw === '') ? '__none__' : (raw === true ? 'yes' : String(raw));
+  }
   function _admRenderFilterPanel(panelKey) {
     panelKey = panelKey || 'app';
     const host = document.getElementById(_admFilterPanelHostId(panelKey));
     if (!host || host.classList.contains('hidden')) { _admUpdateFilterBadge(panelKey); return; }
     const st = _admFilterPanelState(panelKey);
-    const dims = _admFilterDims().filter(d => d.values.length);
-    const scanRangeHtml = `<div class="mb-3 last:mb-0">
-        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Scanned Between (any option)</p>
-        <div class="flex items-center gap-2">
-          <input type="date" data-filter-key="scanFrom" value="${_escHtml(st.scanFrom || '')}" oninput="_admSetScanDateFilter(${_admJsArg(panelKey)}, 'scanFrom', this.value)" onchange="_admSetScanDateFilter(${_admJsArg(panelKey)}, 'scanFrom', this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
-          <span class="text-slate-300 text-xs">to</span>
-          <input type="date" data-filter-key="scanTo" value="${_escHtml(st.scanTo || '')}" oninput="_admSetScanDateFilter(${_admJsArg(panelKey)}, 'scanTo', this.value)" onchange="_admSetScanDateFilter(${_admJsArg(panelKey)}, 'scanTo', this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
-          <button type="button" onclick="_admApplyFilters(${_admJsArg(panelKey)})" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase tracking-wide hover:bg-indigo-700">Apply</button>
-        </div>
-      </div>`;
-    // One date-range row PER Scan Option (e.g. "Marks Entry -- Scanned
-    // Between", "Remarks -- Scanned Between") -- distinct from the single
-    // global row above, since that one reflects whichever option was
-    // scanned most recently regardless of which option, so it can't isolate
-    // "scanned under Marks Entry between these dates" on its own.
-    const scanOptionRangeHtml = (_admCandScanOptions || []).map(opt => {
-      const fromKey = `scanOpt:${opt.key}:from`, toKey = `scanOpt:${opt.key}:to`;
-      return `<div class="mb-3 last:mb-0">
-        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">${_escHtml(opt.label)} — Scanned Between</p>
-        <div class="flex items-center gap-2">
-          <input type="date" data-filter-key="${_escHtml(fromKey)}" value="${_escHtml(st[fromKey] || '')}" oninput="_admSetScanDateFilter(${_admJsArg(panelKey)}, ${_admJsArg(fromKey)}, this.value)" onchange="_admSetScanDateFilter(${_admJsArg(panelKey)}, ${_admJsArg(fromKey)}, this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
-          <span class="text-slate-300 text-xs">to</span>
-          <input type="date" data-filter-key="${_escHtml(toKey)}" value="${_escHtml(st[toKey] || '')}" oninput="_admSetScanDateFilter(${_admJsArg(panelKey)}, ${_admJsArg(toKey)}, this.value)" onchange="_admSetScanDateFilter(${_admJsArg(panelKey)}, ${_admJsArg(toKey)}, this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold">
-          <button type="button" onclick="_admApplyFilters(${_admJsArg(panelKey)})" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase tracking-wide hover:bg-indigo-700">Apply</button>
-        </div>
-      </div>`;
-    }).join('');
-    const pk = _admJsArg(panelKey);
-    const applyBtn = `<button type="button" onclick="_admApplyFilters(${pk})" class="px-2.5 py-1.5 bg-indigo-600 text-white rounded-lg text-[10px] font-black uppercase tracking-wide hover:bg-indigo-700">Apply</button>`;
-    // Distinct saved values per scan field, so a value (e.g. Board 6) is one click.
-    // Skipped for fields with too many different values (marks 0-100) -- use the boxes.
+    const ja = v => _escHtml(JSON.stringify(v));      // safe inside a double-quoted onclick="..."
+    const pk = ja(panelKey);
+    const allDims = _admFilterDims().filter(d => d.values.length);
+    const basicDims = allDims.filter(d => !d.key.startsWith('opt:'));
+    const optDimByKey = {};
+    allDims.filter(d => d.key.startsWith('opt:')).forEach(d => { optDimByKey[d.key] = d; });
     const formDims = _admFormFieldFilterDims();
+    const scanOpts = _admCandScanOptions || [];
+
+    // How many applications sit behind each pill.
+    const counts = {};
+    allDims.forEach(d => { counts[d.key] = {}; });
+    _admAllApps.forEach(a => allDims.forEach(d => {
+      const v = _admDimValue(a, d.key);
+      if (v !== undefined && v !== null && v !== '') counts[d.key][v] = (counts[d.key][v] || 0) + 1;
+    }));
+
+    const LBL = 'text-[11px] font-bold text-slate-500 mb-1.5';
+    const pill = (dimKey, v, label, on, n, soft) => `<button type="button" onclick="toggleAdmFilter(${pk}, ${ja(dimKey)}, ${ja(v)})" class="px-2.5 py-1 rounded-full font-bold text-[11px] inline-flex items-center gap-1.5 ${on ? 'bg-slate-800 text-white border border-slate-800' : soft ? 'border border-dashed border-slate-300 text-slate-400 hover:bg-slate-50' : 'border border-slate-200 text-slate-600 hover:bg-slate-100'}">${_escHtml(label)}${n != null ? `<span class="font-semibold ${on ? 'text-slate-300' : 'text-slate-400'}">${n}</span>` : ''}</button>`;
+    const dimPills = d => {
+      const sel = st[d.key] || new Set();
+      return d.values.map(v => pill(d.key, v, _admFilterValueLabel(v), sel.has(v), counts[d.key][v] || 0, v === '__none__' || v === '__has__')).join('');
+    };
+    const dateRow = (fromKey, toKey) => `<div class="flex items-center gap-2 flex-wrap">
+        <input type="date" data-filter-key="${_escHtml(fromKey)}" value="${_escHtml(st[fromKey] || '')}" oninput="_admSetScanDateFilter(${pk}, ${ja(fromKey)}, this.value)" onchange="_admSetScanDateFilter(${pk}, ${ja(fromKey)}, this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold">
+        <span class="text-slate-400 text-xs">to</span>
+        <input type="date" data-filter-key="${_escHtml(toKey)}" value="${_escHtml(st[toKey] || '')}" oninput="_admSetScanDateFilter(${pk}, ${ja(toKey)}, this.value)" onchange="_admSetScanDateFilter(${pk}, ${ja(toKey)}, this.value)" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-semibold">
+      </div>`;
+
+    // ---- the chips of what is switched on right now (each one removable) ----
+    const labelOf = {};
+    allDims.forEach(d => { labelOf[d.key] = d.label; });
+    formDims.forEach(({ optKey, optLabel, field }) => { labelOf[`formf:${optKey}:${field.key}:in`] = `${optLabel} — ${field.label}`; });
+    const optLabelOf = k => (scanOpts.find(o => o.key === k) || {}).label || k;
+    const typedText = (k, v) => {
+      if (k === 'scanFrom') return `Scanned from ${v}`;
+      if (k === 'scanTo') return `Scanned until ${v}`;
+      let m = k.match(/^scanOpt:(.+):(from|to)$/);
+      if (m) return `${optLabelOf(m[1])}: ${m[2] === 'from' ? 'from' : 'until'} ${v}`;
+      m = k.match(/^formf:(.+):([^:]+):(min|max|contains)$/);
+      if (m) {
+        const f = formDims.find(x => x.optKey === m[1] && x.field.key === m[2]);
+        const nm = f ? `${f.optLabel} — ${f.field.label}` : k;
+        return `${nm}: ${m[3] === 'contains' ? 'contains “' + v + '”' : m[3] + ' ' + v}`;
+      }
+      return `${k}: ${v}`;
+    };
+    const chips = [];
+    Object.entries(st).forEach(([k, v]) => {
+      if (v instanceof Set) v.forEach(val => chips.push({ text: `${labelOf[k] || k}: ${_admFilterValueLabel(val)}`, on: `toggleAdmFilter(${pk}, ${ja(k)}, ${ja(val)})` }));
+      else if (v) chips.push({ text: typedText(k, v), on: `_admClearFilterKey(${pk}, ${ja(k)})` });
+    });
+    const chipsHtml = chips.length ? `<div class="flex items-center gap-1.5 flex-wrap mb-3 pb-3 border-b border-slate-100">
+        <span class="text-[11px] font-bold text-slate-500 mr-1">Showing only:</span>
+        ${chips.map(c => `<span class="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold">${_escHtml(c.text)}<button type="button" aria-label="Remove this filter" onclick="${c.on}" class="w-5 h-5 rounded-full hover:bg-indigo-100 inline-flex items-center justify-center text-sm leading-none">×</button></span>`).join('')}
+        <button type="button" onclick="clearAdmFilters(${pk})" class="ml-auto text-[11px] font-bold text-red-600 hover:underline">Clear all</button>
+        ${panelKey === 'app' ? `<button type="button" onclick="_admCreateCustomCountFromFilters()" class="text-[11px] font-bold text-blue-600 hover:underline">Save as custom count</button>` : ''}
+      </div>` : '';
+
+    // ---- the everyday filters ----
+    const basicHtml = `<div class="space-y-3">${basicDims.map(d => `<div><p class="${LBL}">${_escHtml(d.label)}</p><div class="flex flex-wrap gap-1.5">${dimPills(d)}</div></div>`).join('')}</div>`;
+
+    // ---- scan data: one small card per scan option (its values, its dates, its fields) ----
     const distinctByField = {};
     formDims.forEach(({ optKey, field }) => { distinctByField[`${optKey}:${field.key}`] = new Set(); });
-    _admAllApps.forEach(a => {
+    if (formDims.length) _admAllApps.forEach(a => {
       const sv = a.scan_values || {};
       formDims.forEach(({ optKey, field }) => {
         const raw = sv[optKey]; const v = raw && typeof raw === 'object' ? raw[field.key] : undefined;
@@ -52159,40 +52207,44 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         if (set.size <= 40) set.add(String(v).trim());
       });
     });
-    const formFieldsHtml = formDims.map(({ optKey, optLabel, field }) => {
+    const fieldHtml = ({ optKey, field }) => {
       const base = `formf:${optKey}:${field.key}`;
-      const ek = k => JSON.stringify(k).replace(/"/g, '&quot;');
       const control = field.input_type === 'number'
         ? `<div class="flex items-center gap-2">
-            <input type="number" placeholder="Min" data-filter-key="${_escHtml(base)}:min" value="${_escHtml(st[base + ':min'] || '')}" oninput="_admFormFilterTyped(${pk}, ${ek(base + ':min')}, this.value)" onchange="_admSetScanDateFilter(${pk}, ${ek(base + ':min')}, this.value)" class="w-20 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
-            <span class="text-slate-300 text-xs">–</span>
-            <input type="number" placeholder="Max" data-filter-key="${_escHtml(base)}:max" value="${_escHtml(st[base + ':max'] || '')}" oninput="_admFormFilterTyped(${pk}, ${ek(base + ':max')}, this.value)" onchange="_admSetScanDateFilter(${pk}, ${ek(base + ':max')}, this.value)" class="w-20 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
-            ${applyBtn}
+            <input type="number" placeholder="Min" data-filter-key="${_escHtml(base)}:min" value="${_escHtml(st[base + ':min'] || '')}" oninput="_admFormFilterTyped(${pk}, ${ja(base + ':min')}, this.value)" onchange="_admSetScanDateFilter(${pk}, ${ja(base + ':min')}, this.value)" class="w-20 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+            <span class="text-slate-400 text-xs">to</span>
+            <input type="number" placeholder="Max" data-filter-key="${_escHtml(base)}:max" value="${_escHtml(st[base + ':max'] || '')}" oninput="_admFormFilterTyped(${pk}, ${ja(base + ':max')}, this.value)" onchange="_admSetScanDateFilter(${pk}, ${ja(base + ':max')}, this.value)" class="w-20 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
           </div>`
-        : `<div class="flex items-center gap-2"><input type="text" placeholder="Contains…" data-filter-key="${_escHtml(base)}:contains" value="${_escHtml(st[base + ':contains'] || '')}" oninput="_admFormFilterTyped(${pk}, ${ek(base + ':contains')}, this.value)" onchange="_admSetScanDateFilter(${pk}, ${ek(base + ':contains')}, this.value)" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">${applyBtn}</div>`;
-      const vals = [...distinctByField[`${optKey}:${field.key}`]];
+        : `<input type="text" placeholder="Contains…" data-filter-key="${_escHtml(base)}:contains" value="${_escHtml(st[base + ':contains'] || '')}" oninput="_admFormFilterTyped(${pk}, ${ja(base + ':contains')}, this.value)" onchange="_admSetScanDateFilter(${pk}, ${ja(base + ':contains')}, this.value)" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">`;
+      const vals = [...distinctByField[`${optKey}:${field.key}`]].sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
       const pillSel = st[base + ':in'] || new Set();
-      const pills = vals.length && vals.length <= 40
-        ? `<div class="flex flex-wrap gap-1.5 mb-2">${vals.sort((x, y) => x.localeCompare(y, undefined, { numeric: true })).map(v => `<button type="button" onclick="toggleAdmFilter(${pk}, ${ek(base + ':in')}, ${ek(v)})" class="px-2.5 py-1 rounded-full font-black text-[10px] ${pillSel.has(v) ? 'bg-slate-800 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-100'}">${_escHtml(v)}</button>`).join('')}</div>`
-        : '';
-      return `<div class="mb-3 last:mb-0">
-        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">${_escHtml(optLabel)} — ${_escHtml(field.label)}</p>
-        ${pills}${control}
+      const pills = vals.length ? `<div class="flex flex-wrap gap-1.5 mb-1.5">${vals.map(v => pill(base + ':in', v, v, pillSel.has(v), null, false)).join('')}</div>` : '';
+      return `<div class="mt-2.5"><p class="text-[11px] font-semibold text-slate-400 mb-1">${_escHtml(field.label)}</p>${pills}${control}</div>`;
+    };
+    const optCards = scanOpts.map(o => {
+      const d = optDimByKey['opt:' + o.key];
+      const fromKey = `scanOpt:${o.key}:from`, toKey = `scanOpt:${o.key}:to`;
+      return `<div class="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+        <p class="text-xs font-black text-slate-700 mb-2">${_escHtml(o.label)}</p>
+        ${d ? `<div class="flex flex-wrap gap-1.5">${dimPills(d)}</div>` : ''}
+        ${formDims.filter(f => f.optKey === o.key).map(fieldHtml).join('')}
+        <p class="text-[11px] font-semibold text-slate-400 mt-2.5 mb-1">Scanned between</p>
+        ${dateRow(fromKey, toKey)}
       </div>`;
     }).join('');
-    host.innerHTML = dims.map(d => {
-      const sel = st[d.key] || new Set();
-      return `<div class="mb-3 last:mb-0">
-        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">${_escHtml(d.label)}</p>
-        <div class="flex flex-wrap gap-1.5">
-          ${d.values.map(v => `<button type="button" onclick='toggleAdmFilter(${_admJsArg(panelKey)}, ${JSON.stringify(d.key)}, ${JSON.stringify(v)})' class="px-2.5 py-1 rounded-full font-black text-[10px] uppercase ${sel.has(v) ? 'bg-slate-800 text-white' : 'border border-slate-200 text-slate-600 hover:bg-slate-100'}">${_escHtml(_admFilterValueLabel(v))}</button>`).join('')}
+    const scanKeys = Object.keys(st).filter(k => k.startsWith('opt:') || k.startsWith('scanOpt:') || k.startsWith('formf:') || k === 'scanFrom' || k === 'scanTo');
+    const scanActive = scanKeys.reduce((n, k) => n + (st[k] instanceof Set ? st[k].size : (st[k] ? 1 : 0)), 0);
+    const scanOpen = _admFilterSecOpen[panelKey] !== undefined ? _admFilterSecOpen[panelKey] : scanActive > 0;
+    const scanHtml = scanOpts.length ? `<details class="mt-3 pt-3 border-t border-slate-100" ${scanOpen ? 'open' : ''} ontoggle="_admFilterSecToggle(${pk}, this.open)">
+        <summary class="cursor-pointer select-none text-xs font-black text-slate-700 flex items-center gap-2">Scan data filters${scanActive ? `<span class="px-1.5 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black">${scanActive}</span>` : ''}<span class="text-[11px] font-semibold text-slate-400">what was scanned, and when</span></summary>
+        <div class="mt-3 space-y-3">
+          <div><p class="${LBL}">Any scan, between</p>${dateRow('scanFrom', 'scanTo')}</div>
+          <div class="grid gap-3 sm:grid-cols-2">${optCards}</div>
+          <button type="button" onclick="_admApplyFilters(${pk})" class="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-[11px] font-bold hover:bg-indigo-700">Apply typed values</button>
         </div>
-      </div>`;
-    }).join('') + scanRangeHtml + scanOptionRangeHtml + formFieldsHtml + (_admFilterActiveCount(panelKey) ? `
-      <div class="flex items-center gap-3 flex-wrap">
-        <button type="button" onclick="clearAdmFilters(${_admJsArg(panelKey)})" class="text-[10px] font-black text-red-600 uppercase hover:underline">Clear all filters</button>
-        ${panelKey === 'app' ? `<button type="button" onclick="_admCreateCustomCountFromFilters()" class="text-[10px] font-black text-blue-600 uppercase hover:underline">Use as Custom Count</button>` : ''}
-      </div>` : '');
+      </details>` : '';
+
+    host.innerHTML = chipsHtml + basicHtml + scanHtml;
     _admUpdateFilterBadge(panelKey);
   }
   // Status tile colors reuse the exact same amber/blue/emerald/red families

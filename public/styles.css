@@ -1542,8 +1542,15 @@ button { user-select: none; }
 /* Admission Admin — application editor's section tab bar (Application/
    Student/Father/Mother/Guardian/Tables), same shape as ccpc-admission's
    own .ftab/.ftab.active it was ported from. */
-.adm-ftab { padding: 8px 16px; border-radius: 10px; font-weight: 900; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #64748b; background: #f8fafc; border: 1px solid #e2e8f0; white-space: nowrap; cursor: pointer; }
-.adm-ftab.adm-ftab-on { background: #2563eb; color: #fff; border-color: #2563eb; }
+/* Tab bars (Admission Admin top bar, its Settings / editor sub-tabs, History, ...):
+   quiet underlined tabs on a thin rule instead of a row of boxed buttons. One class
+   drives every bar, so they all change together. The bar scrolls sideways on phones. */
+.adm-ftab { position: relative; padding: 10px 14px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-weight: 700; font-size: 13px; text-transform: none; letter-spacing: 0; color: #64748b; background: transparent; white-space: nowrap; cursor: pointer; transition: color .15s, border-color .15s; }
+.adm-ftab:hover { color: #0f172a; border-bottom-color: #cbd5e1; }
+.adm-ftab.adm-ftab-on { color: #1d4ed8; border-bottom-color: #2563eb; background: transparent; }
+.adm-ftab:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; border-radius: 6px; }
+div:has(> .adm-ftab) { border-bottom: 1px solid #e2e8f0; padding-bottom: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+div:has(> .adm-ftab)::-webkit-scrollbar { display: none; }
 
 /* Applications tab, view-only committee grant ('applications':'view' but
    not 'edit') -- hide the bulk-select checkboxes, status-change select, and
@@ -1714,3 +1721,6 @@ button { user-select: none; }
   background: linear-gradient(90deg, #db2777, #7c3aed 55%, #2563eb); -webkit-background-clip: text; background-clip: text;
 }
 @media (min-width: 768px) { #content-header-title { font-size: 15px !important; } }
+
+details.adm-more > summary::-webkit-details-marker{display:none}
+details.adm-more > summary{list-style:none}

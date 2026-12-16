@@ -459,7 +459,7 @@ const RESERVED = [
   'loadAdmissionAdminView','_admShowView','_admShowTopTab','_admShowSection','_admFilterApps','_admFilterAppsDebounced',
   '_admLoadNewApplication','_admLoadForm','_admEditApp','_admEnterEditMode','_admRefreshApps','_admDeleteApp','_admChangeStatus',
   '_admToggleRowSelect','_admToggleSelectAll','_admClearBulkSelection','_admApplyBulkStatus','_admBulkDeleteSelected','_admTableGoPage',
-  '_admToggleFilterPanel','toggleAdmFilter','clearAdmFilters','_admClearStatusFilter','_admSetScanDateFilter','_admApplyFilters','_admCreateCustomCountFromFilters',
+  '_admToggleFilterPanel','toggleAdmFilter','_admFilterSecToggle','_admClearFilterKey','clearAdmFilters','_admClearStatusFilter','_admSetScanDateFilter','_admApplyFilters','_admCreateCustomCountFromFilters',
   '_ccpcCsvPickerCancel','_ccpcCsvPickerConfirm','_ccpcCsvPickerToggle','_ccpcCsvPickerSelectAll','_ccpcCsvPickerSelectNone','_ccpcCsvPickerSetFilter',
   '_admExportCsvConfigureColumns','_admCandExportCsvConfigureColumns',
   '_admOpenFieldCombinesModal','_admFieldCombineHeaderChange','_admFieldCombineAdd','_admFieldCombineRemove',
