@@ -195,6 +195,8 @@
   const socialCss = document.createElement('style');
   socialCss.textContent = `
     #profileRoot.pm #pmHead .pm-btn.pm-main{display:none !important}
+    /* the portal's older floating Edit: it used to show for a moment before this page took over */
+    #profileEditFab{display:none !important}
     #pmTabs{display:flex;background:#fff;border:1px solid #e3e6ea;border-radius:10px;margin-bottom:12px;padding:0 6px}
     #pmTabs button{min-height:44px;padding:0 16px;border:0;background:none;color:#5f6670;font-size:14.5px;font-weight:500;cursor:pointer;box-shadow:inset 0 -2px 0 transparent}
     #pmTabs button.on{color:#17191c;font-weight:600;box-shadow:inset 0 -2px 0 #1f3f8f}

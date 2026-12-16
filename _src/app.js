@@ -7454,7 +7454,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     lucide.createIcons();
     _ensureStaffCache(() => {});
     _forumMaybeCleanup();
-    if (spaceCfg) window.CCPCFeed.spaces(document.getElementById('forumSpacesBar'), spaceCfg, { student: 'class', teacher: 'staff', system: 'activity' }[_forumSection]);
+    if (spaceCfg) {
+      window.CCPCFeed.spaces(document.getElementById('forumSpacesBar'), spaceCfg, { student: 'class', teacher: 'staff', system: 'activity' }[_forumSection]);
+      if (window.CCPCFeed.side) window.CCPCFeed.side(container.firstElementChild, _feedCall, v => (v === 'profile' ? openMyProfile() : loadNewsfeedView(null, v)));
+    }
     _forumSetupInfiniteScroll();
     if (_forumSection === 'system') document.querySelectorAll('.forum-filter-chip').forEach(el => { if (el.dataset.type) el.style.display = 'none'; });
     _forumLoadMore();
