@@ -24,6 +24,7 @@
     { title: 'School/College', icon: 'school', color: '#2563eb', items: [
       I('committees', 'Committees', 'Create committees and choose their members', activeAdmin, 'nav-dashboard', hub('adm-committees')),
       I('parameters', 'Parameters', 'Weights and limits for committee evaluation', activeAdmin, 'nav-dashboard', hub('adm-params')),
+      I('club-management', 'Club management', 'Clubs, branches, club teachers, members and self-assignment', () => roles().some(r => r === 'Admin' || r === 'Cord'), 'nav-clubs', call('loadClubsView'), ['#clubsTabs [data-club-tab="manage"]'], 'clubs activity members'),
       I('routine-settings', 'Routine settings', 'Sheet links behind the class routines', activeAdmin, 'nav-dashboard', hub('sys-routine-settings')),
       I('appearance', 'Appearance', 'Colours of the portal for everyone', activeAdmin, 'nav-dashboard', hub('adm-theme'), [], 'theme color'),
       I('db-backups', 'Database backups', 'Daily backup and manual backup', has('db_backup'), 'nav-db-backup', call('loadDbBackupView')),
@@ -153,6 +154,7 @@
     '#invAdminTab_settings', `button[onclick*="_invOpenMobileSection('settings')"]`,
     '#adm-top-tabs [data-id="settings"]', '#adm-top-tabs [data-id="adm-cand-setup"]',
     '[data-sp="class-teachers"]',
+    '#clubsTabs [data-club-tab="manage"]',
   ].map(s => 'body:not([data-setup-item]) ' + s)
     .concat(['settings'].map(t => `body[data-view-nav="nav-rewards"]:not([data-setup-item]) #view-container [role="tablist"] [data-tab="${t}"]`))
     .concat(['aisettings', 'menus', 'limits', 'topics'].map(t => `body[data-view-nav="nav-help-chat"]:not([data-setup-item]) #view-container [role="tablist"] [data-tab="${t}"]`));
@@ -160,7 +162,7 @@
   const TAB_BARS = [
     '[id^="prtab-"]', '[id^="trtab-"]', '[id^="attab-"]', '[id^="extab-"]', '[id^="fsetab-"]', '[id^="invAdminTab_"]',
     '#invAdminMobileBack', '#invAdminMobileGrid', '#adm-top-tabs', '#adm-cand-setup-tabs', '[data-setup-tabs]', '#hub-nav',
-    '.ac-side', '#view-container [aria-label="AI and Gyany"]',
+    '.ac-side', '#view-container [aria-label="AI and Gyany"]', '#clubsTabs',
   ].map(s => 'body[data-setup-item]:not([data-setup-item="home"]) ' + s)
     .concat(['body[data-setup-item="rewards-settings"] #view-container [role="tablist"]']);
 
@@ -379,6 +381,7 @@
     'db-backups': 'Backups hold the whole database, so this stays with the Admin role.',
     'ai-settings': 'This screen holds the AI keys, so it stays with the Admin role.',
     'late-fees': 'Late fee rules stay with the main Admin account.',
+    'club-management': 'Club management stays with the Admin and Cord roles.',
   };
   const ADMISSION_NOTE = 'Admission has its own access list. Open "Admission committee" and add the person there.';
   const LEVEL_NAMES = [['view', 'View'], ['edit', 'View & edit'], ['none', 'No access']];

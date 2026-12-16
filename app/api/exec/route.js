@@ -909,6 +909,33 @@ async function _forumNotify(recipientIds, notif) {
   await supabaseRequest('notifications', 'post', rows);
 }
 
+// A new club notice tells that club's members, its club teachers (a branch notice stays with
+// that branch) and every VP and Cord. Never allowed to fail the post itself.
+async function _notifyClubNotice(callerId, notice) {
+  try {
+    const club = encodeURIComponent(notice.club_id);
+    const branch = notice.branch_id == null ? null : encodeURIComponent(notice.branch_id);
+    const [clubs, branches, teachers, leaders, members] = await Promise.all([
+      supabaseRequest(`clubs?id=eq.${club}&select=name`),
+      branch ? supabaseRequest(`club_branches?id=eq.${branch}&select=name`) : [],
+      supabaseRequest(`club_teachers?club_id=eq.${club}&select=user_id,branch_id`),
+      supabaseRequest('app_users?or=(role.ilike.*VP*,role.ilike.*Cord*)&select=user_id,role'),
+      _sbStudent(`club_memberships?club_id=eq.${club}${branch ? `&branch_id=eq.${branch}` : ''}&select=student_id`),
+    ]);
+    const rows = v => (Array.isArray(v) ? v : []);
+    const ids = [
+      ...rows(members).map(m => 'student:' + m.student_id),
+      ...rows(teachers).filter(t => !branch || t.branch_id == null || String(t.branch_id) === String(notice.branch_id)).map(t => String(t.user_id)),
+      ...rows(leaders).filter(u => String(u.role || '').split(',').some(r => ['VP', 'Cord'].includes(r.trim()))).map(u => String(u.user_id)),
+    ].filter(id => id !== String(callerId));
+    const name = [rows(clubs)[0]?.name || 'Club', rows(branches)[0]?.name].filter(Boolean).join(' · ');
+    await _forumNotify(ids, {
+      type: 'club_notice', title: `${name}: new notice`, message: String(notice.message || '').slice(0, 180),
+      data: { club_notice_id: String(notice.id) },
+    });
+  } catch (e) { console.error('[clubs] notify', e.message); }
+}
+
 // System posts (auto-generated when a lesson plan is created/imported/
 // exported) are attributed to the real teacher who triggered them
 // (is_system:true styles them distinctly client-side) but deliberately
@@ -4719,6 +4746,7 @@ const handlers = {
     }
     const created = await supabaseRequest('club_notices', 'post', { club_id: p.club_id, branch_id: branchId, posted_by: callerId, message });
     if (created?.error) return { result: 'error', message: created.details || created.error };
+    if (created[0]) await _notifyClubNotice(callerId, created[0]);
     return { result: 'success', notice: created[0] };
   },
 

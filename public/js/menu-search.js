@@ -62,7 +62,6 @@
     ],
     'nav-clubs': [
       ['Club Notices', ['Club Notices']],
-      ['Manage Clubs', ['Manage Clubs'], { if: () => has(['Admin', 'Cord']) }],
     ],
     'nav-id-card-process': [
       ['Scan & Bind', ['Scan & Bind'], { words: 'nfc qr' }],

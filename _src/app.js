@@ -1152,17 +1152,17 @@ let allStaffCache = [];
     _trackMobileHomeGuard(key === 'home' || key === '');
   }
 
-  // Mobile top-bar icon button doubles as "open menu" (on the app-launcher
-  // home grid) and "back to home" (inside any module) — one dispatcher
-  // instead of swapping the onclick attribute itself.
+  // Mobile top-bar icon button: the three-dash on Home and a back arrow inside
+  // any module — one dispatcher instead of swapping the onclick attribute itself.
   function _mobileTopBarNavClick() {
     const key = location.hash.slice(1).split('?')[0] || '';
-    // Home is the aggregating Dashboard (news/events + an embedded tile
-    // section), not the standalone module grid — but the menu-icon button,
-    // shown only while already on Home, opens the dedicated full tile grid
-    // (renderMobileHomeGrid) rather than a sliding drawer. From any other
-    // screen the same button is a back-arrow to Home/Dashboard instead.
-    if (key === 'home' || key === '') renderMobileHomeGrid();
+    // The three-dash opens the Dashboard (news/events plus the Quick Access
+    // tiles). Already there, it brings the tiles into view.
+    if (key === 'home' || key === '') {
+      const tiles = document.getElementById('dashTiles');
+      if (_homeSubView === 'dashboard' && tiles) tiles.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else loadMainDashboard();
+    }
     // Any individual Student Portal sub-view (Setup, Data, Access, …) shares
     // this same hash — back should return to the sub-menu of destinations,
     // not jump all the way past it to Home.
@@ -68276,7 +68276,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     google.script.run
       .withSuccessHandler(res => {
         _clubsMyTeacherClubs = (res && res.result === 'success' && res.clubs) || [];
-        _clubsActiveTab = _clubsMyTeacherClubs.length ? 'my_club' : 'manage';
+        _clubsActiveTab = _clubsMyTeacherClubs.length ? 'my_club' : 'notices';
         _renderClubsTabs(isAdmin);
         _renderClubsBody(isAdmin);
       })
@@ -68287,6 +68287,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _renderClubsLockBanner() {
     const el = document.getElementById('clubsLockBanner');
     if (!el || !_isClubLockRole()) return;
+    // Admin and Cord have this switch in Administration with the rest of club management; a VP keeps it here.
+    if (_forumIsAdmin() && !(window.CCPCSetup && window.CCPCSetup.on())) { el.innerHTML = ''; return; }
     el.innerHTML = `
       <div class="flex items-center justify-between gap-3 bg-white border border-slate-100 rounded-2xl px-4 py-3">
         <div>
@@ -68318,7 +68320,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     items.push(['notices', 'Club Notices']);
     if (isAdmin) items.push(['manage', 'Manage Clubs']);
     tabs.innerHTML = items.map(([key, label]) => `
-      <button onclick="_clubsShowTab('${key}')" class="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${_clubsActiveTab === key ? 'bg-blue-600 text-white' : 'bg-white text-slate-400 border border-slate-200 hover:bg-slate-50'}">${label}</button>`).join('');
+      <button data-club-tab="${key}" onclick="_clubsShowTab('${key}')" class="px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${_clubsActiveTab === key ? 'bg-blue-600 text-white' : 'bg-white text-slate-400 border border-slate-200 hover:bg-slate-50'}">${label}</button>`).join('');
   }
 
   function _clubsShowTab(key) {
@@ -73246,6 +73248,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // routes to; diary_entry_id is the unambiguous signal for this feature.
     if (d.diary_entry_id) return () => _diaryCaseOpenFromNotification(d.diary_entry_id);
     if (d.feed_post_id) return () => loadNewsfeedView(String(d.feed_post_id));
+    if (d.club_notice_id) return () => loadNewsfeedView('club-' + d.club_notice_id);
     if (d.post_id) return () => _forumOpenPostFromNotification(d.post_id);
     if (d.committee_id) return () => openCommChat(d.committee_id, d.committee_name);
     if (n && n.type === 'class_adjusted') return () => loadRoutineView();
