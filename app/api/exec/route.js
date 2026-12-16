@@ -2,6 +2,12 @@ import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailabl
 import { NextResponse } from 'next/server';
 import { supabaseRequest, castToArray, supabaseStorageUpload, supabaseStoragePublicUrl, supabaseStorageRemove, supabaseCreateSignedUploadUrl } from '@/lib/supabase';
 
+// A "#" in a query path would silently drop every filter after it.
+function _restUrl(path) {
+  if (String(path).includes('#')) throw new Error('Invalid characters in request.');
+  return `${process.env.SUPABASE_URL}/rest/v1/${path}`;
+}
+
 // Roll numbers live in a text column, so the database sorts them as text
 // ("10" before "2"). Every roster is re-sorted with this instead.
 function _rollCompare(a, b) {
@@ -313,7 +319,7 @@ async function _fetchCsvByGid(sheetId, gid) {
 // instead of silently pretending 500 is everything.
 async function _countRows(path) {
   try {
-    const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
+    const res = await fetch(_restUrl(path), {
       headers: {
         apikey: process.env.SUPABASE_SERVICE_KEY,
         Authorization: `Bearer ${process.env.SUPABASE_SERVICE_KEY}`,
@@ -364,7 +370,7 @@ async function _forumWithAuthors(rows) {
 }
 
 async function _sbStudent(path) {
-  const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
+  const res = await fetch(_restUrl(path), {
     headers: { apikey: process.env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_KEY}`, 'Accept-Profile': 'student' },
   });
   return res.ok ? res.json() : [];
@@ -382,7 +388,7 @@ async function _sbStudentAllRows(path) {
   let all = [];
   let offset = 0;
   while (true) {
-    const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
+    const res = await fetch(_restUrl(path), {
       headers: {
         apikey: process.env.SUPABASE_SERVICE_KEY,
         Authorization: `Bearer ${process.env.SUPABASE_SERVICE_KEY}`,
@@ -406,7 +412,7 @@ async function _sbStudentAllRows(path) {
 // happens on every single tap, so shaving it to one call (plus the
 // authorization check) is the difference between "instant" and "laggy".
 async function _sbStudentUpsert(path, payload) {
-  const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
+  const res = await fetch(_restUrl(path), {
     method: 'POST',
     headers: {
       apikey: process.env.SUPABASE_SERVICE_KEY,
@@ -427,7 +433,7 @@ async function _sbStudentUpsert(path, payload) {
 // applyClassTeacherSync below, the only exec/route.js handler that writes
 // into the `student` schema directly rather than through student-admin/route.js.
 async function _sbStudentWrite(path, method, payload) {
-  const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
+  const res = await fetch(_restUrl(path), {
     method,
     headers: {
       apikey: process.env.SUPABASE_SERVICE_KEY,
@@ -701,7 +707,7 @@ async function _diaryCommitteeRole(userId, committeeId) {
 // owned by supabase_admin). Fails closed: any error means "not a sorter".
 async function _pubReq(path, method = 'GET', body = null, prefer = 'return=representation,resolution=merge-duplicates') {
   try {
-    const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
+    const res = await fetch(_restUrl(path), {
       method,
       headers: {
         apikey: process.env.SUPABASE_SERVICE_KEY,
@@ -752,7 +758,7 @@ async function _diarySyncCommittees() {
       const row = Array.isArray(created) && created[0];
       if (!row) continue;
       const linked = await _pubReq('diary_committee_links', 'POST', { group_id: g.id, diary_committee_id: row.id }, 'return=representation');
-      if (linked && linked.error) { await supabaseRequest(`diary_committees?id=eq.${row.id}`, 'delete'); continue; } // lost a race: someone else linked it
+      if (linked && linked.error) { await supabaseRequest(`diary_committees?id=eq.${encodeURIComponent(row.id)}`, 'delete'); continue; } // lost a race: someone else linked it
       linkOf[g.id] = Number(row.id);
     }
     const linkedGroups = groups.filter(g => linkOf[g.id]);
@@ -766,7 +772,7 @@ async function _diarySyncCommittees() {
     for (const g of linkedGroups) {
       const did = linkOf[g.id];
       const dc = dcs.find(x => Number(x.id) === did);
-      if (dc && dc.name !== g.committee_name) await supabaseRequest(`diary_committees?id=eq.${did}`, 'patch', { name: g.committee_name });
+      if (dc && dc.name !== g.committee_name) await supabaseRequest(`diary_committees?id=eq.${encodeURIComponent(did)}`, 'patch', { name: g.committee_name });
       const want = {};
       (Array.isArray(g.members_list) ? g.members_list : []).forEach(m => { if (m && m.user_id) want[String(m.user_id)] = (want[String(m.user_id)] || false) || m.role === 'chairman'; });
       const have = dms.filter(m => Number(m.committee_id) === did);
@@ -774,13 +780,13 @@ async function _diarySyncCommittees() {
       for (const uid of Object.keys(want)) {
         const cur = haveBy[uid];
         if (!cur) await supabaseRequest('diary_committee_members', 'post', { committee_id: did, user_id: uid, is_chairman: want[uid] });
-        else if (!!cur.is_chairman !== want[uid]) await supabaseRequest(`diary_committee_members?id=eq.${cur.id}`, 'patch', { is_chairman: want[uid] });
+        else if (!!cur.is_chairman !== want[uid]) await supabaseRequest(`diary_committee_members?id=eq.${encodeURIComponent(cur.id)}`, 'patch', { is_chairman: want[uid] });
       }
       if (Object.keys(want).length) {
         for (const m of have) {
           if (want[m.user_id] === undefined) {
-            await supabaseRequest(`diary_committee_members?id=eq.${m.id}`, 'delete');
-            await _pubReq(`diary_committee_sorters?committee_id=eq.${did}&user_id=eq.${encodeURIComponent(m.user_id)}`, 'DELETE');
+            await supabaseRequest(`diary_committee_members?id=eq.${encodeURIComponent(m.id)}`, 'delete');
+            await _pubReq(`diary_committee_sorters?committee_id=eq.${encodeURIComponent(did)}&user_id=eq.${encodeURIComponent(m.user_id)}`, 'DELETE');
           }
         }
       }
@@ -795,7 +801,7 @@ async function _diaryGroupIdFor(diaryCommitteeId) {
 async function _diaryGroupWriteback(diaryCommitteeId, userId, change) { // change: 'chairman' | 'member' | 'remove'
   const gid = await _diaryGroupIdFor(diaryCommitteeId);
   if (!gid) return;
-  const rows = await supabaseRequest(`committee_groups?id=eq.${gid}&select=members_list`);
+  const rows = await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(gid)}&select=members_list`);
   const group = Array.isArray(rows) && rows[0];
   if (!group) return;
   let list = Array.isArray(group.members_list) ? group.members_list.slice() : [];
@@ -809,7 +815,7 @@ async function _diaryGroupWriteback(diaryCommitteeId, userId, change) { // chang
       list.push({ name: p0 ? (p0.designation ? `${p0.full_name} — ${p0.designation}` : p0.full_name) : userId, role: change, user_id: userId });
     }
   }
-  await supabaseRequest(`committee_groups?id=eq.${gid}`, 'patch', { members_list: list });
+  await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(gid)}`, 'patch', { members_list: list });
 }
 
 // Suggested subtype + handler for each case, from the committee's assignment
@@ -1103,7 +1109,7 @@ function _setPath(obj, path, value) {
 
 // AI use records and per-person AI rules live in schema public (tables: migration_ai_use_control.sql).
 async function _pub(path, method = 'GET', body) {
-  const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
+  const res = await fetch(_restUrl(path), {
     method, cache: 'no-store', signal: AbortSignal.timeout(8000),
     headers: { apikey: process.env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json', ...(method === 'GET' ? {} : { Prefer: 'return=minimal' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -1254,7 +1260,7 @@ async function _resolveShortnamesForSection(sectionKey, shortnames) {
 async function _buildRoutineBoard(sectionKey, dateStr) {
   let dayRow;
   if (dateStr) {
-    const rows = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&adjustment_date=eq.${dateStr}&select=*`);
+    const rows = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&adjustment_date=eq.${encodeURIComponent(dateStr)}&select=*`);
     dayRow = Array.isArray(rows) && rows[0];
     if (!dayRow) return { error: 'Could not find that date in the archive.' };
   } else {
@@ -1265,8 +1271,8 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
 
   const dayIdx = WEEKDAYS.indexOf(dayRow.weekday);
   const [slotsRes, adjRes] = await Promise.all([
-    supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&day_of_week=eq.${dayIdx}&select=*`),
-    supabaseRequest(`routine_adjustments?day_id=eq.${dayRow.id}&select=*`),
+    supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&day_of_week=eq.${encodeURIComponent(dayIdx)}&select=*`),
+    supabaseRequest(`routine_adjustments?day_id=eq.${encodeURIComponent(dayRow.id)}&select=*`),
   ]);
   const slots = Array.isArray(slotsRes) ? slotsRes : [];
   const adjustments = Array.isArray(adjRes) ? adjRes : [];
@@ -1366,7 +1372,7 @@ async function _notifyAdjustment({ originalShortname, substituteShortname, perio
 // {fn:"_invReq", args:[...]} from the client. Only the actual action
 // handlers below (which validate their own inputs) may call it.
 async function _invReq(path, method = 'GET', body = null) {
-  const res = await fetch(`${process.env.SUPABASE_URL}/rest/v1/${path}`, {
+  const res = await fetch(_restUrl(path), {
     method,
     headers: {
       apikey: process.env.SUPABASE_SERVICE_KEY,
@@ -1394,11 +1400,11 @@ async function _invReq(path, method = 'GET', body = null) {
 // own reference_id, student/others -> no ccpc-teachers identity.
 async function _invResolveReceiver(consumer) {
   if (consumer.type === 'committee') {
-    const rows = await _invReq(`committees?id=eq.${consumer.reference_id}&select=chairman_user_id`);
+    const rows = await _invReq(`committees?id=eq.${encodeURIComponent(consumer.reference_id)}&select=chairman_user_id`);
     return (Array.isArray(rows) && rows[0]?.chairman_user_id) || null;
   }
   if (consumer.type === 'room' || consumer.type === 'building') {
-    const rows = await _invReq(`distributor_assignments?holder_type=eq.${consumer.type}&holder_id=eq.${consumer.reference_id}&select=assignee_user_id&limit=1`);
+    const rows = await _invReq(`distributor_assignments?holder_type=eq.${encodeURIComponent(consumer.type)}&holder_id=eq.${encodeURIComponent(consumer.reference_id)}&select=assignee_user_id&limit=1`);
     return (Array.isArray(rows) && rows[0]?.assignee_user_id) || null;
   }
   if (consumer.type === 'teacher' || consumer.type === 'staff') return consumer.reference_id || null;
@@ -1436,13 +1442,13 @@ async function _syncGoogleHolidaysCore(triggeredBy) {
   if (!holidays.length) throw new Error('No events parsed from the Google feed — it may have changed format.');
   let added = 0, corrected = 0;
   for (const h of holidays) {
-    const existing = await supabaseRequest(`calendar_events?event_date=eq.${h.event_date}&title=eq.${encodeURIComponent(h.title)}&select=id,is_observance`);
+    const existing = await supabaseRequest(`calendar_events?event_date=eq.${encodeURIComponent(h.event_date)}&title=eq.${encodeURIComponent(h.title)}&select=id,is_observance`);
     if (Array.isArray(existing) && existing.length) {
       // Self-heals rows imported by an earlier version of this sync, before
       // is_observance existed — everything back then landed as a plain
       // holiday regardless of what the feed actually said about it.
       if (!!existing[0].is_observance !== h.is_observance) {
-        await supabaseRequest(`calendar_events?id=eq.${existing[0].id}`, 'patch', { is_observance: h.is_observance });
+        await supabaseRequest(`calendar_events?id=eq.${encodeURIComponent(existing[0].id)}`, 'patch', { is_observance: h.is_observance });
         corrected++;
       }
       continue;
@@ -1482,7 +1488,8 @@ const handlers = {
   async attemptLogin([idOrEmail, password]) {
     const clean = String(idOrEmail).trim();
     const cleanPass = String(password).trim();
-    const res = await supabaseRequest(`app_users?or=(user_id.eq.${clean},email.eq.${clean})`);
+    if (/[,()"\\&#*]/.test(clean)) return { success: false };
+    const res = await supabaseRequest(`app_users?or=(user_id.eq.${encodeURIComponent(clean)},email.eq.${encodeURIComponent(clean)})`);
     if (Array.isArray(res) && res.length) {
       const user = res[0];
       if (String(user.password).trim() === cleanPass) {
@@ -1566,30 +1573,30 @@ const handlers = {
   },
 
   async toggleEvaluatable([teacherId, status]) {
-    return supabaseRequest(`users_profile?teacher_id=eq.${teacherId}`, 'patch', { is_evaluatable: status });
+    return supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(teacherId)}`, 'patch', { is_evaluatable: status });
   },
 
   async deleteAppUser([userId]) {
-    return supabaseRequest(`app_users?user_id=eq.${userId}`, 'delete');
+    return supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(userId)}`, 'delete');
   },
 
   async updateAppUserPassword([userId, newPassword]) {
-    const result = await supabaseRequest(`app_users?user_id=eq.${userId}`, 'patch', { password: newPassword });
+    const result = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(userId)}`, 'patch', { password: newPassword });
     if (result && result.error) throw new Error(result.details || 'Password update failed');
     return result;
   },
 
   async changeMyPassword([userId, currentPassword, newPassword]) {
-    const rows = await supabaseRequest(`app_users?user_id=eq.${userId}&select=password`);
+    const rows = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(userId)}&select=password`);
     if (!rows || rows.error || !rows.length) return { success: false, reason: 'user_not_found' };
     if (String(rows[0].password).trim() !== String(currentPassword).trim()) return { success: false, reason: 'wrong_password' };
-    const result = await supabaseRequest(`app_users?user_id=eq.${userId}`, 'patch', { password: newPassword });
+    const result = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(userId)}`, 'patch', { password: newPassword });
     if (result && result.error) return { success: false, reason: 'update_failed' };
     return { success: true };
   },
 
   async updateAppUserRole([userId, newRole]) {
-    return supabaseRequest(`app_users?user_id=eq.${userId}`, 'patch', { role: newRole });
+    return supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(userId)}`, 'patch', { role: newRole });
   },
 
   // How many rows in each linked table hold this exact user_id/teacher_id
@@ -1663,7 +1670,8 @@ const handlers = {
   async loginAndGetProfile([idOrEmail, password]) {
     const clean     = String(idOrEmail).trim();
     const cleanPass = String(password).trim();
-    const userRes   = await supabaseRequest(`app_users?or=(user_id.eq.${clean},email.eq.${clean})`);
+    if (/[,()"\\&#*]/.test(clean)) return { success: false };
+    const userRes   = await supabaseRequest(`app_users?or=(user_id.eq.${encodeURIComponent(clean)},email.eq.${encodeURIComponent(clean)})`);
     if (!Array.isArray(userRes) || !userRes.length) return { success: false };
     const user = userRes[0];
     if (String(user.password).trim() !== cleanPass)  return { success: false };
@@ -1681,7 +1689,7 @@ const handlers = {
     if (rolesArr.some(r => ['Teacher','Staff'].includes(r))) {
       let pRes = await supabaseRequest(`users_profile?select=*&email=eq.${encodeURIComponent(user.email)}`);
       if (!Array.isArray(pRes) || !pRes.length) {
-        pRes = await supabaseRequest(`users_profile?select=*&teacher_id=eq.${user.user_id}`);
+        pRes = await supabaseRequest(`users_profile?select=*&teacher_id=eq.${encodeURIComponent(user.user_id)}`);
       }
       auth.profile = (Array.isArray(pRes) && pRes.length) ? pRes[0] : null;
     }
@@ -1694,7 +1702,7 @@ const handlers = {
   async getMyProfile([userEmail, userId]) {
     let res = await supabaseRequest(`users_profile?select=*&email=eq.${encodeURIComponent(userEmail)}`);
     if ((!Array.isArray(res) || !res.length) && userId) {
-      res = await supabaseRequest(`users_profile?select=*&teacher_id=eq.${userId}`);
+      res = await supabaseRequest(`users_profile?select=*&teacher_id=eq.${encodeURIComponent(userId)}`);
     }
     return (Array.isArray(res) && res.length > 0) ? res[0] : null;
   },
@@ -1706,7 +1714,7 @@ const handlers = {
       'language_skills(*)', 'siblings_info(*)', 'spouse_details(*)',
       'children_info(*)', 'chronic_diseases(*)', 'education_records(*)'
     ].join(',');
-    const res = await supabaseRequest(`users_profile?select=${sel}&teacher_id=eq.${teacherId}`);
+    const res = await supabaseRequest(`users_profile?select=${sel}&teacher_id=eq.${encodeURIComponent(teacherId)}`);
     // A failed query must not look like "no saved details": the form would then save
     // empty sections over the real ones. Report it so the client keeps saving locked.
     if (!Array.isArray(res)) return { error: (res && (res.error || res.details)) ? String(res.error || res.details) : 'Could not load profile sections' };
@@ -1853,16 +1861,16 @@ const handlers = {
       const newEmail = String(data.email || '').trim();
       if (newEmail) {
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) return { error: 'Enter a valid email address.' };
-        const dupe = await supabaseRequest(`app_users?email=eq.${encodeURIComponent(newEmail)}&user_id=neq.${tid}&select=user_id`);
+        const dupe = await supabaseRequest(`app_users?email=eq.${encodeURIComponent(newEmail)}&user_id=neq.${encodeURIComponent(tid)}&select=user_id`);
         if (Array.isArray(dupe) && dupe.length) return { error: 'That email is already used by another account.' };
       }
       const acctPayload = { email: newEmail || null };
       if (data.phone !== undefined) acctPayload.phone = String(data.phone || '').trim() || null;
-      const acctRes = await supabaseRequest(`app_users?user_id=eq.${tid}`, 'patch', acctPayload);
+      const acctRes = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(tid)}`, 'patch', acctPayload);
       const acctErr = sbErr(acctRes);
       if (acctErr) return { error: 'DB error saving account info: ' + acctErr };
     } else if (data.phone !== undefined) {
-      const acctRes = await supabaseRequest(`app_users?user_id=eq.${tid}`, 'patch', { phone: String(data.phone || '').trim() || null });
+      const acctRes = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(tid)}`, 'patch', { phone: String(data.phone || '').trim() || null });
       const acctErr = sbErr(acctRes);
       if (acctErr) return { error: 'DB error saving account info: ' + acctErr };
     }
@@ -1938,12 +1946,12 @@ const handlers = {
     };
     // Use PATCH (UPDATE) rather than upsert POST — avoids firing any legacy INSERT
     // trigger in the database that might reference the old "teachers_profile" table.
-    const upsertRes = await supabaseRequest(`users_profile?teacher_id=eq.${tid}`, 'patch', profilePayload);
+    const upsertRes = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(tid)}`, 'patch', profilePayload);
     const upsertErr = sbErr(upsertRes);
     if (upsertErr) return { error: 'DB error saving profile: ' + upsertErr };
 
     // 2. family_details
-    await supabaseRequest(`family_details?teacher_id=eq.${tid}`, 'delete');
+    await supabaseRequest(`family_details?teacher_id=eq.${encodeURIComponent(tid)}`, 'delete');
     if (data['fam_type[]']) {
       const types = castToArray(data['fam_type[]']);
       const names = castToArray(data['fam_name[]']);
@@ -1956,7 +1964,7 @@ const handlers = {
     }
 
     // 3. faculty_attributes
-    await supabaseRequest(`faculty_attributes?teacher_id=eq.${tid}`, 'delete');
+    await supabaseRequest(`faculty_attributes?teacher_id=eq.${encodeURIComponent(tid)}`, 'delete');
     if (data['attr_header[]']) {
       const headers = castToArray(data['attr_header[]']);
       const subheaders = castToArray(data['attr_subheader[]']);
@@ -1973,7 +1981,7 @@ const handlers = {
     // database every time (and the refusal was ignored): the spouse details never saved. Replace the row
     // the same way the other sections do, and report a failure instead of hiding it.
     if (data.spouse_name_en || data.spouse_name_bn) {
-      await supabaseRequest(`spouse_details?teacher_id=eq.${tid}`, 'delete');
+      await supabaseRequest(`spouse_details?teacher_id=eq.${encodeURIComponent(tid)}`, 'delete');
       const spouseRes = await supabaseRequest('spouse_details', 'post', {
         teacher_id: tid,
         name_english: data.spouse_name_en || null,
@@ -2001,7 +2009,7 @@ const handlers = {
     const dc = key => { const a = castToArray(data[key] || []); return i => d(a[i]); };
 
     const saveRows = async (table, firstKey, buildRow) => {
-      await supabaseRequest(`${table}?teacher_id=eq.${tid}`, 'delete');
+      await supabaseRequest(`${table}?teacher_id=eq.${encodeURIComponent(tid)}`, 'delete');
       const anchors = castToArray(data[firstKey] || []);
       const rows = [];
       for (let i = 0; i < anchors.length; i++) {
@@ -2064,7 +2072,7 @@ const handlers = {
   },
 
   async getStaffDetails([teacherId]) {
-    const res = await supabaseRequest(`users_profile?select=*,family_details(*),faculty_attributes(*)&teacher_id=eq.${teacherId}`);
+    const res = await supabaseRequest(`users_profile?select=*,family_details(*),faculty_attributes(*)&teacher_id=eq.${encodeURIComponent(teacherId)}`);
     return (Array.isArray(res) && res.length > 0) ? res[0] : null;
   },
 
@@ -2090,7 +2098,7 @@ const handlers = {
     const n = String(name || '').trim();
     if (!n) return { result: 'error', message: 'Name is required.' };
     const res = id
-      ? await supabaseRequest(`staff_category_groups?id=eq.${id}`, 'patch', { name: n })
+      ? await supabaseRequest(`staff_category_groups?id=eq.${encodeURIComponent(id)}`, 'patch', { name: n })
       : await supabaseRequest('staff_category_groups', 'post', { name: n, sort_order: 0 });
     if (res && res.error) return { result: 'error', message: res.details || res.error };
     return { result: 'success' };
@@ -2098,7 +2106,7 @@ const handlers = {
 
   async deleteStaffCategoryGroup([id]) {
     if (!id) return { result: 'error', message: 'id required.' };
-    const res = await supabaseRequest(`staff_category_groups?id=eq.${id}`, 'delete');
+    const res = await supabaseRequest(`staff_category_groups?id=eq.${encodeURIComponent(id)}`, 'delete');
     if (res && res.error) return { result: 'error', message: res.details || res.error };
     return { result: 'success' };
   },
@@ -2108,7 +2116,7 @@ const handlers = {
     const n = String(name || '').trim();
     if (!n) return { result: 'error', message: 'Name is required.' };
     if (id) {
-      const res = await supabaseRequest(`staff_category_subgroups?id=eq.${id}`, 'patch', { name: n });
+      const res = await supabaseRequest(`staff_category_subgroups?id=eq.${encodeURIComponent(id)}`, 'patch', { name: n });
       if (res && res.error) return { result: 'error', message: res.details || res.error };
       return { result: 'success' };
     }
@@ -2120,7 +2128,7 @@ const handlers = {
 
   async deleteStaffCategorySubgroup([id]) {
     if (!id) return { result: 'error', message: 'id required.' };
-    const res = await supabaseRequest(`staff_category_subgroups?id=eq.${id}`, 'delete');
+    const res = await supabaseRequest(`staff_category_subgroups?id=eq.${encodeURIComponent(id)}`, 'delete');
     if (res && res.error) return { result: 'error', message: res.details || res.error };
     return { result: 'success' };
   },
@@ -2172,7 +2180,7 @@ const handlers = {
   },
 
   async getTeacherAcr([teacherId]) {
-    return (await supabaseRequest(`yearly_acr?teacher_id=eq.${teacherId}&order=year_num.asc`)) || [];
+    return (await supabaseRequest(`yearly_acr?teacher_id=eq.${encodeURIComponent(teacherId)}&order=year_num.asc`)) || [];
   },
 
   async updateMarks([teacherId, marks, field]) {
@@ -2190,14 +2198,14 @@ const handlers = {
   async getTeacherTraceReport([teacherId]) {
     const [profile, acrYears, courses, committeeOld, bonusPenalty, settingsRaw, committeeGroups, evaluations] =
       await Promise.all([
-        supabaseRequest(`users_profile?teacher_id=eq.${teacherId}`),
-        supabaseRequest(`yearly_acr?teacher_id=eq.${teacherId}&order=year_num.asc`),
-        supabaseRequest(`course_marks?teacher_id=eq.${teacherId}`),
-        supabaseRequest(`committee_eval?teacher_id=eq.${teacherId}`),
-        supabaseRequest(`bonus_penalty?teacher_id=eq.${teacherId}`),
+        supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(teacherId)}`),
+        supabaseRequest(`yearly_acr?teacher_id=eq.${encodeURIComponent(teacherId)}&order=year_num.asc`),
+        supabaseRequest(`course_marks?teacher_id=eq.${encodeURIComponent(teacherId)}`),
+        supabaseRequest(`committee_eval?teacher_id=eq.${encodeURIComponent(teacherId)}`),
+        supabaseRequest(`bonus_penalty?teacher_id=eq.${encodeURIComponent(teacherId)}`),
         supabaseRequest('system_settings'),
         supabaseRequest('committee_groups?select=*'),
-        supabaseRequest(`committee_evaluations_new?evaluated_id=eq.${teacherId}`)
+        supabaseRequest(`committee_evaluations_new?evaluated_id=eq.${encodeURIComponent(teacherId)}`)
       ]);
 
     const settings = {};
@@ -2318,10 +2326,11 @@ const handlers = {
   async getCalendarEvents([callerId, { from_date, to_date }]) {
     await _ensureGoogleHolidaysFresh(callerId);
     const from = from_date, to = to_date;
+    if (![from, to].every(v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')))) throw new Error('Bad date range.');
     const [manual, homework, announcements, caller] = await Promise.all([
       supabaseRequest(`calendar_events?or=(and(event_date.gte.${from},event_date.lte.${to}),and(end_date.gte.${from},event_date.lte.${to}))&order=event_date.asc`),
-      supabaseRequest(`student_diary_entries?due_date=gte.${from}&due_date=lte.${to}&entry_type=eq.homework&select=id,subject,message,due_date,audience`),
-      fetch(`${process.env.SUPABASE_URL}/rest/v1/announcements?event_date=gte.${from}&event_date=lte.${to}&active=eq.true&select=id,title,body,announcement_type,event_date`, {
+      supabaseRequest(`student_diary_entries?due_date=gte.${encodeURIComponent(from)}&due_date=lte.${encodeURIComponent(to)}&entry_type=eq.homework&select=id,subject,message,due_date,audience`),
+      fetch(`${process.env.SUPABASE_URL}/rest/v1/announcements?event_date=gte.${encodeURIComponent(from)}&event_date=lte.${encodeURIComponent(to)}&active=eq.true&select=id,title,body,announcement_type,event_date`, {
         headers: { apikey: process.env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_KEY}` },
       }).then(r => r.ok ? r.json() : []).catch(() => []),
       supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(callerId)}&select=role`),
@@ -2406,7 +2415,7 @@ const handlers = {
       color: payload.color || null, created_by: callerId,
     };
     const res = payload.id
-      ? await supabaseRequest(`calendar_events?id=eq.${payload.id}`, 'patch', row)
+      ? await supabaseRequest(`calendar_events?id=eq.${encodeURIComponent(payload.id)}`, 'patch', row)
       : await supabaseRequest('calendar_events', 'post', row);
     if (res?.error) return { result: 'error', message: res.details || res.error };
     return { result: 'success', event: Array.isArray(res) ? res[0] : res };
@@ -2414,7 +2423,7 @@ const handlers = {
 
   async deleteCalendarEvent([callerId, id]) {
     if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin/VP/Cord only.' };
-    await supabaseRequest(`calendar_events?id=eq.${id}`, 'delete');
+    await supabaseRequest(`calendar_events?id=eq.${encodeURIComponent(id)}`, 'delete');
     return { result: 'success' };
   },
 
@@ -2579,11 +2588,11 @@ const handlers = {
   },
 
   async updateCommittee([id, data]) {
-    return supabaseRequest(`committee_groups?id=eq.${id}`, 'patch', data);
+    return supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(id)}`, 'patch', data);
   },
 
   async deleteCommittee([id]) {
-    return supabaseRequest(`committee_groups?id=eq.${id}`, 'delete');
+    return supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(id)}`, 'delete');
   },
 
   async getUserCommittees() {
@@ -2607,7 +2616,7 @@ const handlers = {
   },
 
   async getCommitteeChat([committeeId]) {
-    const res = await supabaseRequest(`committee_groups?id=eq.${committeeId}&select=chat_messages,member_aliases,members_list,status`);
+    const res = await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(committeeId)}&select=chat_messages,member_aliases,members_list,status`);
     if (!Array.isArray(res) || !res.length) return { chat_messages: [], member_aliases: {}, members_list: [], status: 'active' };
     return res[0];
   },
@@ -2620,14 +2629,14 @@ const handlers = {
     }
     const msgs = Array.isArray(data.chat_messages) ? data.chat_messages : [];
     msgs.push(msg);
-    const result = await supabaseRequest(`committee_groups?id=eq.${committeeId}`, 'patch', { chat_messages: msgs });
+    const result = await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(committeeId)}`, 'patch', { chat_messages: msgs });
 
     // Notify any @mentioned members (mentions = array of user_ids resolved on the client)
     if (Array.isArray(mentions) && mentions.length) {
       const senderId = msg && msg.user_id;
       const recips = [...new Set(mentions.filter(id => id && id !== senderId))];
       if (recips.length) {
-        const c = await supabaseRequest(`committee_groups?id=eq.${committeeId}&select=committee_name`);
+        const c = await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(committeeId)}&select=committee_name`);
         const commName = (Array.isArray(c) && c[0]) ? c[0].committee_name : 'a committee';
         const who = senderName || senderId || 'Someone';
         const preview = String((msg && msg.text) || '').slice(0, 120);
@@ -2652,23 +2661,23 @@ const handlers = {
     for (let i = msgs.length - 1; i >= 0; i--) {
       if (msgs[i].user_id === userId) { msgs.splice(i, 1); break; }
     }
-    return supabaseRequest(`committee_groups?id=eq.${committeeId}`, 'patch', { chat_messages: msgs });
+    return supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(committeeId)}`, 'patch', { chat_messages: msgs });
   },
 
   async updateMemberAliases([committeeId, aliases]) {
-    return supabaseRequest(`committee_groups?id=eq.${committeeId}`, 'patch', { member_aliases: aliases });
+    return supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(committeeId)}`, 'patch', { member_aliases: aliases });
   },
 
   async closeCommitteeActivity([id]) {
     // 1. Mark committee as closed
-    const result = await supabaseRequest(`committee_groups?id=eq.${id}`, 'patch', {
+    const result = await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(id)}`, 'patch', {
       status: 'closed',
       closed_at: new Date().toISOString()
     });
 
     // 2. Fetch committee details and all users
     const [comm, allUsers] = await Promise.all([
-      supabaseRequest(`committee_groups?id=eq.${id}&select=committee_name,members_list`),
+      supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(id)}&select=committee_name,members_list`),
       supabaseRequest('app_users?select=user_id,role')
     ]);
 
@@ -2701,34 +2710,34 @@ const handlers = {
 
   // Archive a closed committee (admins) — moves it out of the active list for later review
   async archiveCommittee([id]) {
-    return supabaseRequest(`committee_groups?id=eq.${id}`, 'patch', { status: 'archived' });
+    return supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(id)}`, 'patch', { status: 'archived' });
   },
 
   // Restore an archived committee back to closed state
   async unarchiveCommittee([id]) {
-    return supabaseRequest(`committee_groups?id=eq.${id}`, 'patch', { status: 'closed' });
+    return supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(id)}`, 'patch', { status: 'closed' });
   },
 
   // ── NOTIFICATIONS ────────────────────────────────────────────────────────────
 
   async getMyNotifications([userId]) {
-    const result = await supabaseRequest(`notifications?user_id=eq.${userId}&order=created_at.desc&limit=50`);
+    const result = await supabaseRequest(`notifications?user_id=eq.${encodeURIComponent(userId)}&order=created_at.desc&limit=50`);
     return Array.isArray(result) ? result : [];
   },
 
   async markNotificationRead([id]) {
-    return supabaseRequest(`notifications?id=eq.${id}`, 'patch', { is_read: true });
+    return supabaseRequest(`notifications?id=eq.${encodeURIComponent(id)}`, 'patch', { is_read: true });
   },
 
   async markAllNotificationsRead([userId]) {
-    return supabaseRequest(`notifications?user_id=eq.${userId}&is_read=eq.false`, 'patch', { is_read: true });
+    return supabaseRequest(`notifications?user_id=eq.${encodeURIComponent(userId)}&is_read=eq.false`, 'patch', { is_read: true });
   },
 
   // ── PRESENCE ────────────────────────────────────────────────────────────────
 
   async updateLastActive([userId]) {
     try {
-      return await supabaseRequest(`app_users?user_id=eq.${userId}`, 'patch', {
+      return await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(userId)}`, 'patch', {
         last_active: new Date().toISOString()
       });
     } catch { return null; } // column may not exist yet — fail silently
@@ -2802,7 +2811,7 @@ const handlers = {
   },
 
   async deleteCourseMark([id]) {
-    return supabaseRequest(`course_marks?id=eq.${id}`, 'delete');
+    return supabaseRequest(`course_marks?id=eq.${encodeURIComponent(id)}`, 'delete');
   },
 
   async saveCommitteeEval([data]) {
@@ -2814,15 +2823,15 @@ const handlers = {
   },
 
   async deleteBonusPenalty([id]) {
-    return supabaseRequest(`bonus_penalty?id=eq.${id}`, 'delete');
+    return supabaseRequest(`bonus_penalty?id=eq.${encodeURIComponent(id)}`, 'delete');
   },
 
   async getCourseMarks([teacherId]) {
-    return (await supabaseRequest(`course_marks?teacher_id=eq.${teacherId}&order=id.asc`)) || [];
+    return (await supabaseRequest(`course_marks?teacher_id=eq.${encodeURIComponent(teacherId)}&order=id.asc`)) || [];
   },
 
   async getBonusPenalty([teacherId]) {
-    return (await supabaseRequest(`bonus_penalty?teacher_id=eq.${teacherId}&order=id.asc`)) || [];
+    return (await supabaseRequest(`bonus_penalty?teacher_id=eq.${encodeURIComponent(teacherId)}&order=id.asc`)) || [];
   },
 
   // ── PHOTO UPLOAD ─────────────────────────────────────────────────────────────
@@ -2856,7 +2865,7 @@ const handlers = {
     // Cache-bust the stored URL so the freshly overwritten image is shown instead of a CDN-cached one.
     const publicUrl = `${SB_URL}/storage/v1/object/public/teacher_staff/${fileName}?v=${Date.now()}`;
     if (teacherId) {
-      await supabaseRequest(`users_profile?teacher_id=eq.${teacherId}`, 'patch', { photo_url: publicUrl });
+      await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(teacherId)}`, 'patch', { photo_url: publicUrl });
     }
     return { success: true, fileId: publicUrl };
   },
@@ -2971,7 +2980,7 @@ const handlers = {
       }
       committeeId = parseInt(p.committee_id, 10) || null;
       if (!committeeId) return { result: 'error', message: 'Pick a committee for this case.' };
-      const committeeRows = await supabaseRequest(`diary_committees?id=eq.${committeeId}&select=id`);
+      const committeeRows = await supabaseRequest(`diary_committees?id=eq.${encodeURIComponent(committeeId)}&select=id`);
       if (!Array.isArray(committeeRows) || !committeeRows.length) return { result: 'error', message: 'That committee no longer exists.' };
     }
     const row = {
@@ -3059,7 +3068,7 @@ const handlers = {
     // "untriaged" case is ever discovered; no one is polling the queue
     // blind.
     if (caseType === 'committee') {
-      const chairmen = await supabaseRequest(`diary_committee_members?committee_id=eq.${committeeId}&is_chairman=eq.true&select=user_id`);
+      const chairmen = await supabaseRequest(`diary_committee_members?committee_id=eq.${encodeURIComponent(committeeId)}&is_chairman=eq.true&select=user_id`);
       const sorterRows = await _pubReq(`diary_committee_sorters?committee_id=eq.${encodeURIComponent(committeeId)}&select=user_id`);
       const chairmanIds = [...new Set([...(Array.isArray(chairmen) ? chairmen : []), ...(Array.isArray(sorterRows) ? sorterRows : [])].map(c => c.user_id))].filter(id => id !== callerId);
       if (chairmanIds.length) {
@@ -3384,8 +3393,8 @@ const handlers = {
     const g = Array.isArray(group) && group[0];
     const linked = g ? await _pubReq('diary_committee_links', 'POST', { group_id: g.id, diary_committee_id: created[0].id }, 'return=representation') : { error: 'x' };
     if (!g || (linked && linked.error)) {
-      if (g) await supabaseRequest(`committee_groups?id=eq.${g.id}`, 'delete');
-      await supabaseRequest(`diary_committees?id=eq.${created[0].id}`, 'delete');
+      if (g) await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(g.id)}`, 'delete');
+      await supabaseRequest(`diary_committees?id=eq.${encodeURIComponent(created[0].id)}`, 'delete');
       return { result: 'error', message: 'Could not create the committee in Administration.' };
     }
     return { result: 'success', committee: created[0] };
@@ -3400,7 +3409,7 @@ const handlers = {
     const updated = await supabaseRequest(`diary_committees?id=eq.${encodeURIComponent(p.id)}`, 'patch', { name });
     if (updated?.error) return { result: 'error', message: updated.details || updated.error };
     const gid = await _diaryGroupIdFor(p.id);
-    if (gid) await supabaseRequest(`committee_groups?id=eq.${gid}`, 'patch', { committee_name: name });
+    if (gid) await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(gid)}`, 'patch', { committee_name: name });
     return { result: 'success', committee: updated[0] };
   },
 
@@ -3409,9 +3418,9 @@ const handlers = {
     if (!id) return { result: 'error', message: 'Missing committee id.' };
     const gid = await _diaryGroupIdFor(id);
     if (gid) {
-      const grp = await supabaseRequest(`committee_groups?id=eq.${gid}&select=id`);
+      const grp = await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(gid)}&select=id`);
       if (Array.isArray(grp) && grp.length) return { result: 'error', message: 'This committee is managed in Administration. Close or delete it there.' };
-      await _pubReq(`diary_committee_links?group_id=eq.${gid}`, 'DELETE');
+      await _pubReq(`diary_committee_links?group_id=eq.${encodeURIComponent(gid)}`, 'DELETE');
     }
     const deleted = await supabaseRequest(`diary_committees?id=eq.${encodeURIComponent(id)}`, 'delete');
     if (deleted?.error) return { result: 'error', message: deleted.details || deleted.error };
@@ -3454,7 +3463,7 @@ const handlers = {
     const data = { committee_id: p.committee_id, user_id: p.user_id, is_chairman: !!p.is_chairman };
     let result;
     if (Array.isArray(existing) && existing.length) {
-      const updated = await supabaseRequest(`diary_committee_members?id=eq.${existing[0].id}`, 'patch', { is_chairman: data.is_chairman });
+      const updated = await supabaseRequest(`diary_committee_members?id=eq.${encodeURIComponent(existing[0].id)}`, 'patch', { is_chairman: data.is_chairman });
       if (updated?.error) return { result: 'error', message: updated.details || updated.error };
       result = { result: 'success', member: updated[0] };
     } else {
@@ -3749,8 +3758,8 @@ const handlers = {
     if (!entry) return { result: 'error', message: 'Case not found.' };
     if (entry.committee_id) {
       const [committeeRows, subtypeRows] = await Promise.all([
-        supabaseRequest(`diary_committees?id=eq.${entry.committee_id}&select=name`),
-        entry.subtype_id ? supabaseRequest(`diary_committee_subtypes?id=eq.${entry.subtype_id}&select=label`) : null,
+        supabaseRequest(`diary_committees?id=eq.${encodeURIComponent(entry.committee_id)}&select=name`),
+        entry.subtype_id ? supabaseRequest(`diary_committee_subtypes?id=eq.${encodeURIComponent(entry.subtype_id)}&select=label`) : null,
       ]);
       entry.committee_name = Array.isArray(committeeRows) && committeeRows[0] ? committeeRows[0].name : null;
       entry.can_sort = await _diaryCanSort(callerId, entry.committee_id);
@@ -3863,6 +3872,7 @@ const handlers = {
   },
 
   async getConversation([userId, otherId]) {
+    if (![userId, otherId].every(v => /^[\w:.@-]+$/.test(String(v || '')))) return [];
     const res = await supabaseRequest(
       `direct_messages?or=(and(sender_id.eq.${userId},recipient_id.eq.${otherId}),and(sender_id.eq.${otherId},recipient_id.eq.${userId}))&order=created_at.asc&limit=100`
     );
@@ -3885,13 +3895,13 @@ const handlers = {
 
   async markDmRead([myId, otherId]) {
     return supabaseRequest(
-      `direct_messages?sender_id=eq.${otherId}&recipient_id=eq.${myId}&is_read=eq.false`,
+      `direct_messages?sender_id=eq.${encodeURIComponent(otherId)}&recipient_id=eq.${encodeURIComponent(myId)}&is_read=eq.false`,
       'patch', { is_read: true }
     );
   },
 
   async countUnreadDms([userId]) {
-    const res = await supabaseRequest(`direct_messages?recipient_id=eq.${userId}&is_read=eq.false&select=id`);
+    const res = await supabaseRequest(`direct_messages?recipient_id=eq.${encodeURIComponent(userId)}&is_read=eq.false&select=id`);
     return Array.isArray(res) ? res.length : 0;
   },
 
@@ -3972,7 +3982,7 @@ const handlers = {
 
   async deleteDirectMessage([msgId, userId]) {
     // only the sender can delete their own message
-    return supabaseRequest(`direct_messages?id=eq.${msgId}&sender_id=eq.${userId}`, 'delete');
+    return supabaseRequest(`direct_messages?id=eq.${encodeURIComponent(msgId)}&sender_id=eq.${encodeURIComponent(userId)}`, 'delete');
   },
 
   // ── ROUTINE / CLASS ADJUSTMENT ("Cut & Toss") ───────────────────────────────
@@ -4082,7 +4092,7 @@ const handlers = {
       }
     });
 
-    const delRes = await supabaseRequest(`routine_slots?section=eq.${section}`, 'DELETE', null, 20000);
+    const delRes = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(section)}`, 'DELETE', null, 20000);
     if (delRes && delRes.error) return { success: false, message: 'Could not clear the old routine: ' + (delRes.details || delRes.error) };
     const CHUNK = 500;
     for (let i = 0; i < slots.length; i += CHUNK) {
@@ -4184,7 +4194,7 @@ const handlers = {
     const sto = String(substituteValue || '').split(' (')[0].trim();
     if (!sto) return { success: false, message: 'No substitute selected.' };
 
-    const dayRows = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&adjustment_date=eq.${board.isoDate}&select=id`);
+    const dayRows = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&adjustment_date=eq.${encodeURIComponent(board.isoDate)}&select=id`);
     const dayId = Array.isArray(dayRows) && dayRows[0] && dayRows[0].id;
     if (!dayId) return { success: false, message: "Could not resolve today's set-up day — try Setup New Day again." };
 
@@ -4211,7 +4221,7 @@ const handlers = {
     const d = new Date(date + 'T00:00:00');
     if (isNaN(d)) return { success: false, message: 'Invalid date.' };
     const weekday = WEEKDAYS[d.getDay()];
-    const existing = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&adjustment_date=eq.${date}&select=id`);
+    const existing = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&adjustment_date=eq.${encodeURIComponent(date)}&select=id`);
     if (Array.isArray(existing) && existing.length) return { success: true, message: 'Already set up for this date.' };
     const res = await supabaseRequest('routine_adjustment_days', 'POST', { section: sectionKey, adjustment_date: date, weekday, setup_by: callerId });
     if (res && res.error) return { success: false, message: res.details || res.error };
@@ -4859,8 +4869,8 @@ const handlers = {
     // count can exceed that, silently dropping whichever classes' rows
     // didn't make the cut and showing them as entirely absent).
     const [presentRows, overrideRows] = await Promise.all([
-      _sbStudentAllRows(`attendance_records?date=eq.${today}&select=student_id,pass`),
-      _sbStudentAllRows(`manual_attendance_overrides?date=eq.${today}&select=student_id,status`),
+      _sbStudentAllRows(`attendance_records?date=eq.${encodeURIComponent(today)}&select=student_id,pass`),
+      _sbStudentAllRows(`manual_attendance_overrides?date=eq.${encodeURIComponent(today)}&select=student_id,status`),
     ]);
     const presentByStudent = {};
     (Array.isArray(presentRows) ? presentRows : []).forEach(p => { presentByStudent[p.student_id] = p; });
@@ -4923,9 +4933,9 @@ const handlers = {
       if (!studentId) return { studentId, ok: false };
       if (!(await _isCallerStudentAuthorized(userId, studentId))) return { studentId, ok: false };
       if (status === '__revert__') {
-        const r = await _sbStudentWrite(`manual_attendance_overrides?student_id=eq.${encodeURIComponent(studentId)}&date=eq.${today}`, 'DELETE');
+        const r = await _sbStudentWrite(`manual_attendance_overrides?student_id=eq.${encodeURIComponent(studentId)}&date=eq.${encodeURIComponent(today)}`, 'DELETE');
         if (r && r.error) return { studentId, ok: false };
-        const presentRows = await _sbStudent(`attendance_records?date=eq.${today}&student_id=eq.${encodeURIComponent(studentId)}&select=student_id`);
+        const presentRows = await _sbStudent(`attendance_records?date=eq.${encodeURIComponent(today)}&student_id=eq.${encodeURIComponent(studentId)}&select=student_id`);
         return { studentId, ok: true, status: (Array.isArray(presentRows) && presentRows.length) ? 'present' : 'absent' };
       }
       if (!MY_CLASS_ATTENDANCE_STATUSES.has(status)) return { studentId, ok: false };
@@ -4942,9 +4952,9 @@ const handlers = {
     if (!userId || !studentId) return { success: false, message: 'Missing student.' };
     if (!(await _isCallerStudentAuthorized(userId, studentId))) return { success: false, message: 'Not your student.' };
     const today = _todayBdIso();
-    const r = await _sbStudentWrite(`manual_attendance_overrides?student_id=eq.${encodeURIComponent(studentId)}&date=eq.${today}`, 'DELETE');
+    const r = await _sbStudentWrite(`manual_attendance_overrides?student_id=eq.${encodeURIComponent(studentId)}&date=eq.${encodeURIComponent(today)}`, 'DELETE');
     if (r && r.error) return { success: false, message: r.error };
-    const presentRows = await _sbStudent(`attendance_records?date=eq.${today}&student_id=eq.${encodeURIComponent(studentId)}&select=student_id`);
+    const presentRows = await _sbStudent(`attendance_records?date=eq.${encodeURIComponent(today)}&student_id=eq.${encodeURIComponent(studentId)}&select=student_id`);
     return { success: true, status: (Array.isArray(presentRows) && presentRows.length) ? 'present' : 'absent' };
   },
 
@@ -5306,7 +5316,7 @@ const handlers = {
     if (!Array.isArray(consumerRows) || !consumerRows.length) return { holdings: [] };
     const consumerId = consumerRows[0].id;
     const holdings = await _invReq(
-      `holder_stock?consumer_id=eq.${consumerId}&quantity=gt.0&select=*,products(name,code,unit_id)`
+      `holder_stock?consumer_id=eq.${encodeURIComponent(consumerId)}&quantity=gt.0&select=*,products(name,code,unit_id)`
     );
     return { holdings: Array.isArray(holdings) ? holdings : [], consumerId };
   },
@@ -5329,11 +5339,11 @@ const handlers = {
 
     const holders = await Promise.all(assignments.map(async (a) => {
       const consumerRows = await _invReq(
-        `consumers?type=eq.${a.holder_type}&reference_id=eq.${encodeURIComponent(String(a.holder_id))}&select=id,name`
+        `consumers?type=eq.${encodeURIComponent(a.holder_type)}&reference_id=eq.${encodeURIComponent(String(a.holder_id))}&select=id,name`
       );
       const consumer = Array.isArray(consumerRows) && consumerRows[0];
       if (!consumer) return { ...a, consumer_id: null, name: null, holdings: [] };
-      const holdings = await _invReq(`holder_stock?consumer_id=eq.${consumer.id}&quantity=gt.0&select=*,products(name,code)`);
+      const holdings = await _invReq(`holder_stock?consumer_id=eq.${encodeURIComponent(consumer.id)}&quantity=gt.0&select=*,products(name,code)`);
       return { ...a, consumer_id: consumer.id, name: consumer.name, holdings: Array.isArray(holdings) ? holdings : [] };
     }));
     return { holders };
@@ -5374,24 +5384,24 @@ const handlers = {
       fromConsumerId = own[0].id;
     } else {
       const assigned = await _invReq(
-        `distributor_assignments?assignee_user_id=eq.${encodeURIComponent(userId)}&holder_type=eq.${fromHolderType}&holder_id=eq.${fromHolderId}&select=id&limit=1`
+        `distributor_assignments?assignee_user_id=eq.${encodeURIComponent(userId)}&holder_type=eq.${encodeURIComponent(fromHolderType)}&holder_id=eq.${encodeURIComponent(fromHolderId)}&select=id&limit=1`
       );
       if (!Array.isArray(assigned) || !assigned.length) return { result: 'error', message: 'You are not an assigned distributor for that holder.' };
-      const consumerRows = await _invReq(`consumers?type=eq.${fromHolderType}&reference_id=eq.${encodeURIComponent(String(fromHolderId))}&select=id`);
+      const consumerRows = await _invReq(`consumers?type=eq.${encodeURIComponent(fromHolderType)}&reference_id=eq.${encodeURIComponent(String(fromHolderId))}&select=id`);
       if (!Array.isArray(consumerRows) || !consumerRows.length) return { result: 'error', message: 'That holder has no inventory record yet.' };
       fromConsumerId = consumerRows[0].id;
     }
 
-    const stockRows = await _invReq(`holder_stock?consumer_id=eq.${fromConsumerId}&product_id=eq.${productId}&select=*`);
+    const stockRows = await _invReq(`holder_stock?consumer_id=eq.${encodeURIComponent(fromConsumerId)}&product_id=eq.${encodeURIComponent(productId)}&select=*`);
     const stock = Array.isArray(stockRows) && stockRows[0];
     const available = Number(stock?.quantity || 0);
     if (available < qty) return { result: 'error', message: `Only ${available} on hand — cannot distribute ${qty}.` };
 
-    const toConsumerRows = await _invReq(`consumers?id=eq.${toConsumerId}&select=*`);
+    const toConsumerRows = await _invReq(`consumers?id=eq.${encodeURIComponent(toConsumerId)}&select=*`);
     const toConsumer = Array.isArray(toConsumerRows) && toConsumerRows[0];
     if (!toConsumer) return { result: 'error', message: 'Recipient not found.' };
     const receiverUserId = await _invResolveReceiver(toConsumer);
-    const productRows = await _invReq(`products?id=eq.${productId}&select=name`);
+    const productRows = await _invReq(`products?id=eq.${encodeURIComponent(productId)}&select=name`);
     const productName = (Array.isArray(productRows) && productRows[0]?.name) || 'item';
 
     const distribution = await _invReq('distributions', 'POST', {
@@ -5405,11 +5415,11 @@ const handlers = {
     const distributionId = distribution[0].id;
 
     await _invReq('distribution_items', 'POST', { distribution_id: distributionId, product_id: productId, quantity: qty });
-    await _invReq(`holder_stock?id=eq.${stock.id}`, 'PATCH', { quantity: available - qty, updated_at: new Date().toISOString() });
+    await _invReq(`holder_stock?id=eq.${encodeURIComponent(stock.id)}`, 'PATCH', { quantity: available - qty, updated_at: new Date().toISOString() });
 
-    const toExisting = await _invReq(`holder_stock?consumer_id=eq.${toConsumerId}&product_id=eq.${productId}&select=*`);
+    const toExisting = await _invReq(`holder_stock?consumer_id=eq.${encodeURIComponent(toConsumerId)}&product_id=eq.${encodeURIComponent(productId)}&select=*`);
     if (Array.isArray(toExisting) && toExisting.length) {
-      await _invReq(`holder_stock?id=eq.${toExisting[0].id}`, 'PATCH', { quantity: Number(toExisting[0].quantity) + qty, updated_at: new Date().toISOString() });
+      await _invReq(`holder_stock?id=eq.${encodeURIComponent(toExisting[0].id)}`, 'PATCH', { quantity: Number(toExisting[0].quantity) + qty, updated_at: new Date().toISOString() });
     } else {
       await _invReq('holder_stock', 'POST', { consumer_id: toConsumerId, product_id: productId, quantity: qty });
     }
@@ -5440,7 +5450,7 @@ const handlers = {
 
   async markInventoryNotificationRead([id]) {
     if (!id) return { result: 'error' };
-    const r = await _invReq(`inventory_notifications?id=eq.${id}`, 'PATCH', { is_read: true });
+    const r = await _invReq(`inventory_notifications?id=eq.${encodeURIComponent(id)}`, 'PATCH', { is_read: true });
     return { result: r?.error ? 'error' : 'success' };
   },
 
@@ -6070,7 +6080,7 @@ const handlers = {
     const cutoff = new Date(Date.now() - 122 * 24 * 60 * 60 * 1000).toISOString(); // ~4 months
     const wantSection = f.section || null;
     const fetchLimit = wantSection === 'student' ? (f.limit || 20) * 3 : (f.limit || 20); // over-fetch since some rows get filtered out by visibility
-    let path = `forum_posts?last_activity_at=gte.${cutoff}&select=*&limit=${fetchLimit}`;
+    let path = `forum_posts?last_activity_at=gte.${encodeURIComponent(cutoff)}&select=*&limit=${fetchLimit}`;
     if (f.post_type) path += `&post_type=eq.${encodeURIComponent(f.post_type)}`;
     if (wantSection) path += `&section=eq.${encodeURIComponent(wantSection)}`;
     if (f.q) path += `&body=ilike.*${encodeURIComponent(String(f.q).replace(/[*]/g, ''))}*`;
@@ -6200,7 +6210,7 @@ const handlers = {
     const since = new Date(Date.now() - 30 * day).toISOString();
     const [marks, posts] = await Promise.all([
       supabaseRequest(`forum_seen?user_id=eq.${encodeURIComponent(callerId)}&select=segment,seen_at`),
-      supabaseRequest(`forum_posts?created_at=gte.${since}&author_id=neq.${encodeURIComponent(callerId)}&select=section,post_type,author_id,audience,created_at&order=created_at.desc&limit=500`),
+      supabaseRequest(`forum_posts?created_at=gte.${encodeURIComponent(since)}&author_id=neq.${encodeURIComponent(callerId)}&select=section,post_type,author_id,audience,created_at&order=created_at.desc&limit=500`),
     ]);
     const seen = new Map((Array.isArray(marks) ? marks : []).map(m => [m.segment, Date.parse(m.seen_at)]));
     const visible = await _forumFilterStudentVisible(callerId, Array.isArray(posts) ? posts : []);
@@ -6322,7 +6332,7 @@ const handlers = {
 
     // Pass 1: whole posts past the 4-month inactivity cutoff — delete the
     // post (cascades to its replies/reactions) and every photo/file it held.
-    const expired = await supabaseRequest(`forum_posts?last_activity_at=lt.${postCutoff}&select=id,photo_urls,file_attachments`);
+    const expired = await supabaseRequest(`forum_posts?last_activity_at=lt.${encodeURIComponent(postCutoff)}&select=id,photo_urls,file_attachments`);
     let removedPosts = 0;
     if (Array.isArray(expired) && expired.length) {
       const allPaths = expired.flatMap(p => [...(p.photo_urls || []), ...(p.file_attachments || [])].map(u => (u.path || u)).filter(x => typeof x === 'string'));
@@ -6336,7 +6346,7 @@ const handlers = {
     // and remove the object from Storage, leaving the rest of the post
     // (text, photos, replies) intact. Photos are exempt — they follow the
     // post's own 4-month activity clock, handled in Pass 1 above.
-    const activePosts = await supabaseRequest(`forum_posts?last_activity_at=gte.${postCutoff}&select=id,file_attachments`);
+    const activePosts = await supabaseRequest(`forum_posts?last_activity_at=gte.${encodeURIComponent(postCutoff)}&select=id,file_attachments`);
     const withFiles = (Array.isArray(activePosts) ? activePosts : []).filter(p => Array.isArray(p.file_attachments) && p.file_attachments.length);
     let removedFiles = 0;
     for (const post of withFiles) {
@@ -6544,6 +6554,14 @@ async function _execRefusal(fn, args, session) {
       if (!session.has(['HR', 'VP', 'Principal', 'Cord'])) return 'You can only edit your own profile.';
       return await targetIsAdmin(tid) ? noAdmin : null;
     }
+    case 'uploadPhoto':
+    case 'uploadPhotoToDrive': {
+      const tid = String(args[2] || '');
+      if (!/^[\w.-]+$/.test(tid) || String(args[1]) !== `photo_${tid}.jpg`) return 'That photo cannot be saved.';
+      if (tid === session.id) return null;
+      if (!session.has(['HR', 'VP', 'Principal', 'Cord'])) return 'You can only change your own photo.';
+      return await targetIsAdmin(tid) ? noAdmin : null;
+    }
     case 'updateSystemSettings': {
       const keys = Object.keys(args[0] || {});
       if (session.has(['Admission Admin']) && keys.length === 1 && keys[0] === 'user_module_permissions') return null;
@@ -6551,6 +6569,54 @@ async function _execRefusal(fn, args, session) {
     }
     default:
       return null;
+  }
+}
+
+// Which argument of each function says who is calling. The browser fills these in, so for anyone
+// but an Admin they are overwritten with the id from the signed token (Admin keeps theirs: View as user).
+// A new function that takes the caller's id as an argument must be added here.
+const CALLER_ARG = {
+  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, saveCalendarEvent: 0,
+  deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
+  translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,
+  markAllNotificationsRead: 0, updateLastActive: 0, getProfileCompletionList: 0, getStudentMessageThreads: 0, getStudentMessageThread: 0,
+  createDiaryEntry: 0, updateDiaryEntry: 0, getDiaryEntries: 0, deleteDiaryEntry: 0, getStudentForScan: 0, getStudentByNfcUid: 0,
+  getStudentDiaryHistory: 0, getStudentForIdCardScan: 0, bindNfcToStudent: 0, listIdCardAdmins: 0, addIdCardAdmin: 0, removeIdCardAdmin: 0,
+  pullIdCardAdminsFromCommittees: 0, listDiaryCommittees: 0, createDiaryCommittee: 0, updateDiaryCommittee: 0, deleteDiaryCommittee: 0,
+  listDiaryCommitteeMembers: 0, saveDiaryCommitteeMember: 0, setDiaryCommitteeSorter: 0, removeDiaryCommitteeMember: 0, listCommitteeActivityLog: 0,
+  listDiaryCommitteeSubtypes: 0, saveDiaryCommitteeSubtype: 0, deleteDiaryCommitteeSubtype: 0, listAssignmentRules: 0, saveAssignmentRule: 0,
+  deleteAssignmentRule: 0, suggestHandlersForCase: 0, getIncomingCommitteeCases: 0, triageCase: 0, referCase: 0, closeCase: 0,
+  getCaseReferralTrail: 0, getCaseDetail: 0, getMyCommitteeCases: 0, addDiaryEntryReply: 0, getDiaryEntryReplies: 0, sendDirectMessage: 0,
+  getConversation: 0, getMyDmInbox: 0, markDmRead: 0, countUnreadDms: 0, getMessagingOverview: 0, deleteDirectMessage: 1, publishRoutineImport: 0,
+  exportRoutineRows: 0, submitClassAdjustment: 1, runDailyRoutineSetup: 1, getMyTabDataAccess: 0, getTabDataForUser: 0, getMyClassAssignments: 0,
+  getMyClassRoster: 0, listClubs: 0, saveClubBranch: 0, deleteClubBranch: 0, setClubSelfAssignLock: 0, createClub: 0, updateClub: 0, deleteClub: 0,
+  assignClubTeacher: 0, removeClubTeacher: 0, getMyClubTeacherClubs: 0, listAllClubsBasic: 0, listClubNotices: 0, postClubNotice: 0,
+  deleteClubNotice: 0, getClubRoster: 0, assignStudentToClub: 0, removeStudentFromClub: 0, getMyClassTodayAttendance: 0,
+  setMyClassStudentAttendance: 0, setMyClassBulkAttendance: 0, revertMyClassStudentAttendance: 0, setMyClassAllPresent: 0,
+  getMyClassAttendanceReport: 0, applyClassTeacherSync: 0, getMyClassTabTable: 0, getStudentDetail: 0, getMyHolderStock: 0,
+  getMyDistributionHistory: 0, getAssignedHolders: 0, createDistribution: 0, getMyInventoryNotifications: 0, getLessonPlans: 0,
+  getLessonPlanOwners: 0, reassignLessonPlanOwner: 0, getLessonPlanDuplicates: 0, getLessonPlan: 0, getLessonPlanFieldOptions: 0,
+  getLessonPlanFilterOptions: 0, cleanupLessonPlanReferenceNumbers: 0, getChapterOptions: 0, saveLessonPlan: 0, deleteLessonPlan: 0,
+  deleteLessonPlansBulk: 0, bulkImportLessonPlans: 0, getForumFileUploadUrl: 0, searchStudentsForAudience: 0, getClassSectionOptions: 0,
+  uploadForumPhoto: 0, createForumPost: 0, editForumPost: 0, deleteForumPost: 0, pinForumPost: 0, getForumPosts: 0, getPersonCard: 0,
+  getMySubjects: 0, getForumUnread: 0, createForumReply: 0, editForumReply: 0, deleteForumReply: 0, toggleForumReaction: 0, logLessonPlanExport: 0,
+  getLessonCurricula: 0, saveLessonCurriculum: 0, deleteLessonCurriculum: 0, toggleLessonFavorite: 0, getMyLessonFavorites: 0,
+};
+
+async function _asCaller(fn, args, session) {
+  if (Object.prototype.hasOwnProperty.call(CALLER_ARG, fn)) {
+    const i = CALLER_ARG[fn];
+    if (!session.isAdmin || args[i] == null || args[i] === '') args[i] = session.id;
+    return;
+  }
+  if (session.isAdmin) return;
+  if (fn === 'getMyProfile') {
+    args[0] = session.email || '-';
+    args[1] = session.id;
+  } else if (fn === 'sendCommitteeMessage') {
+    args[1] = { ...(args[1] || {}), user_id: session.id };
+    const rows = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(session.id)}&select=full_name`);
+    args[3] = (Array.isArray(rows) && rows[0] && rows[0].full_name) || session.id;
   }
 }
 
@@ -6582,6 +6648,7 @@ export async function POST(request) {
       if (!session) return signInRequired();
       const refused = await _execRefusal(fn, list, session);
       if (refused) return forbidden(refused);
+      await _asCaller(fn, list, session);
     }
     let result = await handler(list);
     if (PUBLIC_FNS.has(fn) && result && result.success && result.user_id) {
@@ -6653,7 +6720,7 @@ export async function GET(req) {
   }
   try {
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const rows = await supabaseRequest(`student_diary_entries?due_date=eq.${tomorrow}&entry_type=neq.counselling&select=*`);
+    const rows = await supabaseRequest(`student_diary_entries?due_date=eq.${encodeURIComponent(tomorrow)}&entry_type=neq.counselling&select=*`);
     if (!Array.isArray(rows)) return NextResponse.json({ result: 'error', message: rows?.error || 'Query failed' }, { status: 500 });
 
     const entriesByStudent = new Map();

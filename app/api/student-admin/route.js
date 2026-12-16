@@ -7033,4 +7033,5 @@ export async function GET(req) {
   }
 }
 
-export const POST = guarded(_POST);
+// Attendance devices post their punches unattended and authenticate with their own credentials.
+export const POST = guarded(_POST, { exempt: b => !!b && b.action === 'ingest_punch_log' });
