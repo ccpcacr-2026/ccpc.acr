@@ -7297,7 +7297,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const container = document.getElementById('view-container');
     if (!container || !window.CCPCFeed) return;
     container.innerHTML = '<div id="newsfeedRoot"></div>';
-    window.CCPCFeed.mount(document.getElementById('newsfeedRoot'), { call: _feedCall, post: typeof postId === 'string' ? postId : null, view: feedView || null, details: () => openMyProfile(), spaces: _feedSpaces(true) });
+    window.CCPCFeed.mount(document.getElementById('newsfeedRoot'), { call: _feedCall, post: typeof postId === 'string' ? postId : null, view: feedView || null, arg: window._feedOpenArg || null, details: () => openMyProfile(), spaces: _feedSpaces(true) });
+    window._feedOpenArg = null;
   }
   // The Forum's three sections are spaces next to the newsfeed, for people who have the Forum.
   const FEED_SPACE_SECTION = { class: 'student', staff: 'teacher', activity: 'system' };
@@ -72066,9 +72067,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const previewEl = document.getElementById('profilePreviewMode');
     if (!editEl || !previewEl) return;
     if (mode === 'preview') {
-      buildProfilePreview();
-      editEl.classList.add('hidden');
-      previewEl.classList.remove('hidden');
+      printPersonnelForm(true);
+      return;
     } else {
       previewEl.classList.add('hidden');
       editEl.classList.remove('hidden');
@@ -72556,7 +72556,55 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   //  PRINT / PDF - 5-PAGE CCPC PERSONNEL FORM
   // =========================================================
 
-  function printPersonnelForm() {
+  // Shows the personnel form full screen, exactly as it prints. No pop-up window,
+  // which browsers block. autoPrint opens the print dialog once the photo has loaded.
+  function _profileDocOpen(html, autoPrint, name) {
+    const old = document.getElementById('profileDocView');
+    if (old) old.remove();
+    const o = document.createElement('div');
+    o.id = 'profileDocView';
+    o.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#f0f0f0;display:flex;flex-direction:column';
+    const btn = 'min-height:42px;padding:0 14px;border-radius:8px;border:1px solid #e3e6ea;background:#fff;color:#17191c;font:600 14px system-ui,sans-serif;cursor:pointer';
+    o.innerHTML = `<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;padding-top:calc(8px + env(safe-area-inset-top));background:#fff;border-bottom:1px solid #e3e6ea">
+        <button type="button" data-a="close" style="${btn}">Close</button>
+        <div style="flex:1;min-width:0"></div>
+        <button type="button" data-a="save" style="${btn}">Download</button>
+        <button type="button" data-a="print" disabled style="${btn};background:#1f3f8f;border-color:#1f3f8f;color:#fff">Print</button>
+      </div>`;
+    const frame = document.createElement('iframe');
+    frame.title = 'Personnel record';
+    frame.style.cssText = 'flex:1;width:100%;border:0;background:#f0f0f0';
+    const printBtn = o.querySelector('[data-a=print]');
+    // An Android app's web view has no print dialog; there the form is downloaded or shared.
+    if (window.Capacitor || /; wv\)/.test(navigator.userAgent)) { printBtn.style.display = 'none'; autoPrint = false; }
+    const close = () => { o.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    const print = () => { frame.contentWindow.focus(); frame.contentWindow.print(); };
+    frame.addEventListener('load', () => {
+      const d = frame.contentDocument;
+      if (!d || !d.body || !d.body.firstElementChild) return;
+      const zoom = Math.min(1, frame.clientWidth / 870);
+      if (zoom < 1) d.head.insertAdjacentHTML('beforeend', `<style>@media screen{body{zoom:${zoom};padding:4mm !important}}</style>`);
+      const waits = [...d.images].map(img => img.complete ? null : new Promise(r => { img.addEventListener('load', r); img.addEventListener('error', r); }));
+      Promise.race([Promise.all(waits), new Promise(r => setTimeout(r, 4000))]).then(() => {
+        printBtn.disabled = false;
+        if (autoPrint && o.isConnected) print();
+      });
+    });
+    o.addEventListener('click', e => {
+      const b = e.target.closest('[data-a]');
+      if (!b) return;
+      if (b.dataset.a === 'close') close();
+      else if (b.dataset.a === 'print') print();
+      else _ccpcShareOrDownload(name + '.html', 'text/html;charset=utf-8', new Blob([html], { type: 'text/html;charset=utf-8' }));
+    });
+    document.addEventListener('keydown', onKey);
+    frame.srcdoc = html;
+    o.appendChild(frame);
+    document.body.appendChild(o);
+  }
+
+  function printPersonnelForm(previewOnly) {
     const f = document.getElementById('teacherForm');
     if (!f) { showToast('Profile form not found', 'error'); return; }
 
@@ -73052,16 +73100,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       <title>Personnel Record &mdash; ${v('full_name') || v('teacher_id') || 'CCPC'}</title>
       <style>${css}</style></head><body>${p1}${p2}${p3}${p4}${p5}</body></html>`;
 
-    const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const win = window.open(url, '_blank', 'width=900,height=700');
-    if (!win) {
-      _ccpcShareOrDownload(`Personnel Record — ${v('full_name') || v('teacher_id') || 'CCPC'}.html`, 'text/html;charset=utf-8', blob);
-      URL.revokeObjectURL(url);
-      return;
-    }
-    win.focus();
-    setTimeout(function() { win.print(); setTimeout(function() { URL.revokeObjectURL(url); }, 1000); }, 800);
+    _profileDocOpen(fullHtml, previewOnly !== true, `Personnel Record — ${v('full_name') || v('teacher_id') || 'CCPC'}`);
   }
 
   // ═══════════════════════════════════════════════════════

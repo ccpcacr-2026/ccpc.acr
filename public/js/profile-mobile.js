@@ -147,6 +147,63 @@
   }
   @media (prefers-reduced-motion:reduce){#pmFab,#pmHead *{transition:none !important}}`;
 
+  // Details, Posts, Photos and About as tabs of one profile page, once the newsfeed is on.
+  const SOCIAL = [['details', 'Details'], ['posts', 'Posts'], ['photos', 'Photos'], ['about', 'About']];
+  let socialTab = 'details';
+  function feedCall(action, payload) {
+    const id = window.APP_USER && window.APP_USER.user_id;
+    return fetch('/api/exec', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn: 'feedApi', args: [id, action, payload] }) }).then(r => r.json());
+  }
+  function showSocial(root, key) {
+    socialTab = key;
+    root.classList.toggle('pm-social', key !== 'details');
+    root.querySelectorAll('#pmTabs button').forEach(b => { b.classList.toggle('on', b.dataset.t === key); b.setAttribute('aria-selected', b.dataset.t === key); });
+    let box = document.getElementById('pmFeed');
+    if (box) box.remove();
+    if (key === 'details') return;
+    box = document.createElement('div');
+    box.id = 'pmFeed';
+    document.getElementById('pmTabs').after(box);
+    window.CCPCFeed.embed(box, {
+      call: feedCall,
+      tab: () => socialTab,
+      open: (view, arg) => {
+        window._feedOpenArg = view === 'one' ? null : arg;
+        window.loadNewsfeedView(view === 'one' ? arg : null, view);
+      }
+    });
+  }
+  function socialTabs(root, head) {
+    let bar = document.getElementById('pmTabs');
+    const on = window._feedOn && window.CCPCFeed && window.CCPCFeed.embed;
+    if (!on) { if (bar) { bar.remove(); root.classList.remove('pm-social'); document.getElementById('pmFeed')?.remove(); } return; }
+    if (bar && root.contains(bar)) return;
+    socialTab = 'details';
+    root.classList.remove('pm-social');
+    bar = document.createElement('div');
+    bar.id = 'pmTabs';
+    bar.setAttribute('role', 'tablist');
+    bar.innerHTML = SOCIAL.map(t => `<button type="button" role="tab" data-t="${t[0]}" class="${t[0] === 'details' ? 'on' : ''}" aria-selected="${t[0] === 'details'}">${t[1]}</button>`).join('');
+    bar.addEventListener('click', e => {
+      const b = e.target.closest('[data-t]');
+      if (b && b.dataset.t !== socialTab) showSocial(root, b.dataset.t);
+    });
+    head.after(bar);
+  }
+  const socialCss = document.createElement('style');
+  socialCss.textContent = `
+    #pmTabs{display:flex;background:#fff;border:1px solid #e3e6ea;border-radius:10px;margin-bottom:12px;padding:0 6px}
+    #pmTabs button{min-height:44px;padding:0 16px;border:0;background:none;color:#5f6670;font-size:14.5px;font-weight:500;cursor:pointer;box-shadow:inset 0 -2px 0 transparent}
+    #pmTabs button.on{color:#17191c;font-weight:600;box-shadow:inset 0 -2px 0 #1f3f8f}
+    @media (max-width:767px){#pmTabs{padding:0}#pmTabs button{flex:1;padding:0 4px;font-size:13.5px}}
+    html.ccpc-dark #pmTabs{background:#1b1e23;border-color:#2d3239}
+    html.ccpc-dark #pmTabs button.on{color:#e6e8eb}
+    #profileRoot.pm-social > :not(#pmHead):not(#pmTabs):not(#pmFeed){display:none !important}
+    #profileRoot.pm-social #pmFab{display:none !important}
+    #profileRoot.pm-social #profileEditMode,#profileRoot.pm-social #profilePreviewMode,#profileRoot.pm-social #profileSaveBar{display:none !important}
+  `;
+  document.head.appendChild(socialCss);
+
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.appendChild(style);
@@ -313,5 +370,6 @@
     let head = document.getElementById('pmHead');
     if (!head || head.parentElement !== root) { if (head) head.remove(); head = build(root); }
     sync(root, head);
+    socialTabs(root, head);
   }, 300);
 })();
