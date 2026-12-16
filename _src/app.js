@@ -4902,7 +4902,7 @@ let allStaffCache = [];
       });
     }
     _accessMapScript
-      .then(() => window.CCPCAccessMap.mount(el, { registry: MODULE_REGISTRY, defaults: MODULE_DEFAULTS, allRoles: ALL_ROLES }))
+      .then(() => window.CCPCAccessMap.mount(el, { registry: MODULE_REGISTRY, defaults: MODULE_DEFAULTS, allRoles: ALL_ROLES, onPermissions: p => { _userModulePermissions = p; } }))
       .catch(err => { el.innerHTML = '<p class="py-16 text-center text-sm font-bold text-red-600">' + _escHtml(err.message) + '</p>'; });
   }
 

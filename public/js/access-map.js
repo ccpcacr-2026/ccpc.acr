@@ -197,20 +197,21 @@
       <div class="max-md:hidden overflow-x-auto border border-slate-200 rounded-2xl bg-white">
         <table class="w-full text-left">
           <thead class="bg-slate-50 text-[11px] text-slate-500"><tr>
-            <th class="px-4 py-2.5 font-bold">Name</th><th class="px-4 py-2.5 font-bold">Designation</th><th class="px-4 py-2.5 font-bold">Access</th><th class="px-4 py-2.5 font-bold">Why</th>
+            <th class="px-4 py-2.5 font-bold">Name</th><th class="px-4 py-2.5 font-bold">Designation</th><th class="px-4 py-2.5 font-bold">Access</th><th class="px-4 py-2.5 font-bold">Why</th><th></th>
           </tr></thead>
           <tbody class="divide-y divide-slate-100">${rows.map(r => `
-            <tr>
+            <tr data-person="${esc(r.u.id)}" class="cursor-pointer hover:bg-blue-50/60 transition-colors">
               <td class="px-4 py-2.5"><span class="block text-[13px] font-bold text-slate-800">${esc(r.u.name)}</span><span class="block text-[11px] text-slate-400">${esc(r.u.id)}</span></td>
               <td class="px-4 py-2.5 text-[12px] text-slate-600">${esc(r.u.designation)}</td>
               <td class="px-4 py-2.5">${badge(r.level)}</td>
               <td class="px-4 py-2.5 text-[12px] text-slate-600">${esc(r.why || (r.u.roles.join(', ') || 'No role'))}</td>
+              <td class="px-3 py-2.5 text-right"><button type="button" class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-[12px] font-bold text-blue-600 hover:border-blue-300" aria-label="Change access for ${esc(r.u.name)}">Change</button></td>
             </tr>`).join('')}</tbody>
         </table>
       </div>`;
     const cards = `
       <div class="md:hidden space-y-2">${rows.map(r => `
-        <div class="bg-white border border-slate-200 rounded-2xl p-3">
+        <div data-person="${esc(r.u.id)}" role="button" tabindex="0" class="bg-white border border-slate-200 rounded-2xl p-3 cursor-pointer active:bg-blue-50">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <p class="text-[13px] font-bold text-slate-800">${esc(r.u.name)}</p>
@@ -219,6 +220,7 @@
             ${badge(r.level)}
           </div>
           <p class="text-[12px] text-slate-600 mt-1.5">${esc(r.why || (r.u.roles.join(', ') || 'No role'))}</p>
+          <p class="text-[12px] font-bold text-blue-600 mt-2">Change access ›</p>
         </div>`).join('')}</div>`;
     return table + cards;
   }
@@ -236,18 +238,165 @@
       <h3 class="text-lg font-black text-slate-800">${esc(m.label)}</h3>
       ${m.text ? `<p class="text-[13px] text-slate-600 mt-1">${esc(m.text)}</p>` : ''}
       <div class="flex flex-wrap gap-2 mt-3" data-chips>${chipsHtml(m)}</div>
-      <input type="search" data-q value="${esc(q)}" placeholder="Search a name, ID or role" autocomplete="off" class="w-full mt-3 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-[13px] outline-none focus:ring-2 focus:ring-blue-600">
+      <div class="flex flex-col md:flex-row gap-2 mt-3">
+        <input type="search" data-q value="${esc(q)}" placeholder="Search a name, ID or role" autocomplete="off" class="w-full md:flex-1 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-[13px] outline-none focus:ring-2 focus:ring-blue-600">
+        ${m.id === 'student_data' ? '' : '<button type="button" data-add class="px-4 min-h-[42px] rounded-xl bg-blue-600 text-white text-[12px] font-bold whitespace-nowrap hover:bg-blue-700">+ Give access to someone</button>'}
+      </div>
       <div class="mt-3" data-people>${peopleHtml(m)}</div>`;
+  }
+
+  // ── change one person's access, from any list on this page ────────────────
+  const me = () => String((window.APP_USER && window.APP_USER.user_id) || '');
+  const toast = (msg, kind) => { if (window.showToast) window.showToast(msg, kind); };
+
+  async function exec(fn, args) {
+    const r = await fetch('/api/exec', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn, args }) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || (j && j.error)) throw new Error((j && (j.message || (typeof j.error === 'string' && j.error))) || 'Could not save. Try again.');
+    return j;
+  }
+  async function portalApi(action, payload) {
+    const r = await fetch('/api/student-admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, user_id: me(), payload: payload || {} }) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j || j.result !== 'success') throw new Error((j && j.message) || 'Could not save. Try again.');
+    return j;
+  }
+
+  // Reads the saved value again just before writing, so a change made elsewhere is not lost.
+  async function setModuleGrant(uid, key, on) {
+    const settings = await exec('getSystemSettings', []);
+    const next = JSON.parse(JSON.stringify((settings && settings.user_module_permissions) || {}));
+    const mine = next[uid] = next[uid] || {};
+    if (on) mine[key] = Object.assign({ edit: false, delete: false }, mine[key], { view: true });
+    else delete mine[key];
+    if (!Object.keys(mine).length) delete next[uid];
+    await exec('updateSystemSettings', [{ user_module_permissions: next }]);
+    if (cfg.onPermissions) cfg.onPermissions(next);
+  }
+  async function setTabGrant(uid, tab, on) {
+    const cur = (await portalApi('get_admin_tab_user_grants')).matrix || {};
+    const list = (cur[tab] || []).map(String).filter(x => x !== uid);
+    if (on) list.push(uid);
+    await portalApi('save_admin_tab_user_grants', { matrix: Object.assign({}, cur, { [tab]: list }) });
+  }
+
+  function openPerson(uid) {
+    const u = data.users.find(x => x.id === uid);
+    const m = modules.find(x => x.id === sel);
+    if (!u || !m) return;
+    const isTab = m.id.startsWith('tab:'), tab = isTab ? m.id.slice(4) : '';
+    const isData = m.id === 'student_data';
+    const rule = EDIT[m.id] || {};
+    const openers = isData ? [] : isTab ? (data.tab_roles[tab] || []) : moduleRoles(m.id).concat(ALSO_VIEW[m.id] || []);
+    const editors = isTab || isData ? [] : (rule.only || rule.roles || []);
+    const had = isData ? false : isTab
+      ? ((data.tab_grants || {})[tab] || []).map(String).includes(uid)
+      : !!((((data.user_module_permissions || {})[uid] || {})[m.id] || {}).view);
+    const portalOpen = !isTab || openWhy(u, 'student_portal').length > 0;
+    const state = { grant: had, roles: new Set(u.roles), busy: false, error: '' };
+
+    const box = document.createElement('div');
+    box.className = 'fixed inset-0 z-[10050] flex items-end md:items-center justify-center bg-slate-900/50 md:p-4';
+    const roleList = [...new Set(cfg.allRoles.concat(u.roles))];
+
+    function changes() {
+      const rolesChanged = state.roles.size !== u.roles.length || u.roles.some(r => !state.roles.has(r));
+      return { rolesChanged, grantChanged: !isData && state.grant !== had };
+    }
+    function paint() {
+      const c = changes();
+      const via = [...state.roles].filter(r => r === A || openers.includes(r));
+      const makesAdmin = state.roles.has(A) && !u.roles.includes(A);
+      let block = '';
+      if (isData) {
+        block = '<p class="text-[13px] text-slate-600">Student Data is given class by class or field by field. Change it in <b>Student Portal › Access</b>.</p>';
+      } else {
+        block = `
+          ${via.length ? `<p class="mb-2 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-800 text-[12px]">Already has this through the role <b>${esc(via.join(', '))}</b>.${state.roles.has(A) ? ' Admin opens everything.' : ' To take it away, untick that role below.'}</p>` : ''}
+          <label style="flex-wrap:nowrap" class="flex items-center justify-between gap-3 p-3 rounded-2xl border ${state.grant ? 'border-blue-300 bg-blue-50' : 'border-slate-200 bg-white'} cursor-pointer min-h-[56px]">
+            <span><span class="block text-[13px] font-bold text-slate-800">Give it to this person only</span>
+            <span class="block text-[11px] text-slate-500 mt-0.5">Their roles stay the same and nobody else is affected.</span></span>
+            <input type="checkbox" data-grant ${state.grant ? 'checked' : ''} style="width:24px;height:24px;min-width:24px;min-height:0;padding:0" class="shrink-0 accent-blue-600">
+          </label>
+          ${isTab && !portalOpen ? '<p class="mt-2 text-[12px] text-amber-700">They also need the <b>Student Portal</b> module, otherwise the menu stays hidden for them.</p>' : ''}
+          ${rule.only && ![...state.roles].some(r => rule.only.includes(r)) ? `<p class="mt-2 px-3 py-2 rounded-xl bg-amber-50 text-amber-800 text-[12px]">This module only works for the role <b>${esc(rule.only.filter(r => r !== A).join(' or ') || A)}</b>. Giving it to them alone shows the menu but the module will refuse them: tick that role below instead.</p>`
+            : editors.length ? `<p class="mt-2 text-[12px] text-slate-500">Editing here depends on the role: <b>${esc(editors.join(', '))}</b>.</p>` : ''}`;
+      }
+      box.innerHTML = `
+        <div role="dialog" aria-modal="true" aria-label="Change access" class="bg-white w-full md:max-w-lg max-h-[92dvh] flex flex-col rounded-t-3xl md:rounded-3xl shadow-2xl">
+          <div class="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-100">
+            <div class="min-w-0"><p class="text-[15px] font-black text-slate-800">${esc(u.name)}</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">${esc([u.id, u.designation].filter(Boolean).join(' · '))}</p></div>
+            <button type="button" data-close class="w-10 h-10 shrink-0 rounded-xl bg-slate-100 text-slate-600 font-black" aria-label="Close">✕</button>
+          </div>
+          <div class="flex-1 overflow-y-auto px-5 py-4" data-scroll>
+            <p class="text-[11px] font-black uppercase tracking-wider text-slate-400 mb-2">${esc(m.label)}</p>
+            ${block}
+            <p class="text-[11px] font-black uppercase tracking-wider text-slate-400 mt-6 mb-1">Roles</p>
+            <p class="text-[11px] text-slate-500 mb-2">A role changes every module that uses it.${isData ? '' : ' A green dot marks the roles that open this one.'}</p>
+            <div class="grid grid-cols-2 gap-2">${roleList.map(r => {
+              const on = state.roles.has(r);
+              const dot = !isData && (r === A || openers.includes(r));
+              return `<label style="flex-wrap:nowrap" class="flex items-center gap-2 px-3 py-2 rounded-xl border min-h-[44px] cursor-pointer ${on ? 'border-blue-300 bg-blue-50' : 'border-slate-200 bg-white'}">
+                <input type="checkbox" data-role="${esc(r)}" ${on ? 'checked' : ''} style="width:20px;height:20px;min-width:20px;min-height:0;padding:0" class="shrink-0 accent-blue-600">
+                <span class="text-[12px] font-bold text-slate-700 leading-tight flex-1">${esc(r)}</span>
+                ${dot ? '<span class="w-2 h-2 rounded-full bg-emerald-500 shrink-0" title="Opens this module"></span>' : ''}</label>`;
+            }).join('')}</div>
+            ${makesAdmin ? '<p role="alert" class="mt-3 px-3 py-2 rounded-xl bg-rose-50 text-rose-700 text-[12px]"><b>This makes them a full Admin.</b> An Admin can see and change everything in the portal, including salaries and other people\'s access.</p>' : ''}
+            ${state.error ? `<p role="alert" class="mt-3 px-3 py-2 rounded-xl bg-rose-50 text-rose-700 text-[12px]">${esc(state.error)}</p>` : ''}
+          </div>
+          <div class="flex gap-2 px-5 py-4 border-t border-slate-100">
+            <button type="button" data-close class="px-4 min-h-[46px] rounded-xl bg-slate-100 text-slate-600 text-[13px] font-bold">Cancel</button>
+            <button type="button" data-save ${state.busy || !(c.rolesChanged || c.grantChanged) ? 'disabled' : ''} class="flex-1 min-h-[46px] rounded-xl text-white text-[13px] font-bold disabled:opacity-40 ${makesAdmin ? 'bg-rose-600' : 'bg-blue-600'}">${state.busy ? 'Saving…' : makesAdmin ? 'Save and make Admin' : 'Save'}</button>
+          </div>
+        </div>`;
+    }
+    function repaint() {
+      const top = box.querySelector('[data-scroll]')?.scrollTop || 0;
+      paint();
+      box.querySelector('[data-scroll]').scrollTop = top;
+    }
+    const close = () => { box.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = e => { if (e.key === 'Escape' && !state.busy) close(); };
+
+    async function save() {
+      const c = changes();
+      state.error = '';
+      if (c.rolesChanged && !state.roles.size) { state.error = 'Keep at least one role for this person.'; return repaint(); }
+      if (c.rolesChanged && uid === me() && u.roles.includes(A) && !state.roles.has(A)) { state.error = 'You cannot remove your own Admin role. Ask another Admin to do it.'; return repaint(); }
+      state.busy = true; repaint();
+      try {
+        if (c.grantChanged) await (isTab ? setTabGrant(uid, tab, state.grant) : setModuleGrant(uid, m.id, state.grant));
+        if (c.rolesChanged) await exec('updateAppUserRole', [uid, roleList.filter(r => state.roles.has(r)).join(',')]);
+        close();
+        toast('Access updated for ' + u.name);
+        load(true);
+      } catch (e) {
+        state.busy = false; state.error = e.message; repaint();
+      }
+    }
+    box.addEventListener('click', e => {
+      if (state.busy) return;
+      if (e.target === box || e.target.closest('[data-close]')) close();
+      else if (e.target.closest('[data-save]')) save();
+    });
+    box.addEventListener('change', e => {
+      if (e.target.matches('[data-grant]')) state.grant = e.target.checked;
+      else if (e.target.matches('[data-role]')) { if (e.target.checked) state.roles.add(e.target.dataset.role); else state.roles.delete(e.target.dataset.role); }
+      repaint();
+    });
+    document.addEventListener('keydown', onKey);
+    paint();
+    document.body.appendChild(box);
   }
 
   function draw() {
     host.innerHTML = `
       <div class="pt-4 pb-10">
         ${data.failed.length ? `<p class="mb-3 px-3 py-2 rounded-xl bg-amber-50 text-amber-800 text-[12px]">Could not read: ${esc(data.failed.join(', '))}. Those grants are missing from the lists below.</p>` : ''}
-        <p class="mb-3 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[12px] text-slate-600">This page only shows access. To change it use
-          <button type="button" data-go="sys-modules" class="font-bold text-blue-600 underline">Module Access</button> (by role) or
-          <button type="button" data-go="sys-user-perms" class="font-bold text-blue-600 underline">Per-Person Access</button> (one person).
-          The Edit and Delete ticks in Per-Person Access are not checked by any module yet, so only its View tick counts here.</p>
+        <p class="mb-3 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[12px] text-slate-600">Tap a person to give or remove their access, or to change their roles.
+          To change what a whole role can open, use
+          <button type="button" data-go="sys-modules" class="font-bold text-blue-600 underline">Module Access</button>.</p>
         <div class="grid grid-cols-1 md:grid-cols-[280px_minmax(0,1fr)] gap-4">
           <div class="${detailOpen ? 'max-md:hidden' : ''}">
             <input type="search" data-mq value="${esc(mq)}" placeholder="Search a module" autocomplete="off" class="w-full mb-2 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-[13px] outline-none focus:ring-2 focus:ring-blue-600">
@@ -259,9 +408,18 @@
   }
 
   function onClick(e) {
-    const t = e.target.closest('[data-mod],[data-filter],[data-back],[data-go],[data-retry]');
+    const t = e.target.closest('[data-mod],[data-filter],[data-back],[data-go],[data-retry],[data-person],[data-add]');
     if (!t || !host.contains(t)) return;
-    if (t.dataset.mod) { sel = t.dataset.mod; filter = 'open'; q = ''; detailOpen = true; draw(); }
+    if (t.dataset.person) openPerson(t.dataset.person);
+    else if ('add' in t.dataset) {
+      filter = 'none'; q = '';
+      const m = modules.find(x => x.id === sel);
+      host.querySelector('[data-chips]').innerHTML = chipsHtml(m);
+      host.querySelector('[data-people]').innerHTML = peopleHtml(m);
+      const input = host.querySelector('[data-q]');
+      input.value = ''; input.placeholder = 'Type the name of the person'; input.focus();
+    }
+    else if (t.dataset.mod) { sel = t.dataset.mod; filter = 'open'; q = ''; detailOpen = true; draw(); }
     else if (t.dataset.filter) {
       filter = t.dataset.filter;
       const m = modules.find(x => x.id === sel);
@@ -271,6 +429,9 @@
     else if ('back' in t.dataset) { detailOpen = false; draw(); }
     else if (t.dataset.go && window.hubGo) window.hubGo(t.dataset.go);
     else if ('retry' in t.dataset) load();
+  }
+  function onKeydown(e) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('div[data-person]')) { e.preventDefault(); openPerson(e.target.dataset.person); }
   }
   function onInput(e) {
     if (e.target.matches('[data-q]')) {
@@ -282,8 +443,8 @@
     }
   }
 
-  function load() {
-    host.innerHTML = '<p class="py-16 text-center text-sm text-slate-400">Loading…</p>';
+  function load(quiet) {
+    if (quiet !== true) host.innerHTML = '<p class="py-16 text-center text-sm text-slate-400">Loading…</p>';
     const id = window.APP_USER && window.APP_USER.user_id;
     fetch('/api/access-map', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -306,6 +467,7 @@
         host = el;
         el.addEventListener('click', onClick);
         el.addEventListener('input', onInput);
+        el.addEventListener('keydown', onKeydown);
       }
       load();   // re-read every time the tab is opened, so a change made a moment ago shows
     },
