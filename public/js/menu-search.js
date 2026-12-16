@@ -25,10 +25,6 @@
       ['Who has access', hub('sys-access-map'), { if: activeAdmin, words: 'permission view edit' }],
       ['Profile Privacy', hub('sys-profile-fields'), { if: activeAdmin }],
       ['View as user', hub('sys-view-as'), { if: activeAdmin, words: 'impersonate check' }],
-      ['Committees', hub('adm-committees'), { if: activeAdmin }],
-      ['Parameters', hub('adm-params'), { if: activeAdmin }],
-      ['Routine Settings', hub('sys-routine-settings'), { if: activeAdmin }],
-      ['Appearance', hub('adm-theme'), { if: activeAdmin, words: 'theme color' }],
     ],
     'nav-admission-admin': [
       ['Dashboard', ['#adm-top-tabs [data-id="dashboard"]']],
@@ -38,33 +34,22 @@
       ['Seat Allocation', ['#adm-top-tabs [data-id="adm-cand-alloc"]'], { words: 'seat plan' }],
       ['Scan', ['#adm-top-tabs [data-id="adm-cand-scan"]'], { words: 'qr' }],
       ['Marks Sheet', ['#adm-top-tabs [data-id="adm-cand-marks"]'], { words: 'result' }],
-      ['Circular Setup', ['#adm-top-tabs [data-id="adm-cand-setup"]']],
-      ['Template Setup', ['#adm-top-tabs [data-id="adm-cand-setup"]', '#adm-cand-setup-tabs [data-id="adm-cand-templates"]']],
-      ['Committee Setup', ['#adm-top-tabs [data-id="adm-cand-setup"]', '#adm-cand-setup-tabs [data-id="adm-cand-committee"]']],
-      ['Printing', ['#adm-top-tabs [data-id="adm-cand-setup"]', '#adm-cand-setup-tabs [data-id="adm-cand-print"]'], { words: 'admit card' }],
-      ['Photos', ['#adm-top-tabs [data-id="adm-cand-setup"]', '#adm-cand-setup-tabs [data-id="adm-cand-photos"]']],
-      ['Settings', ['#adm-top-tabs [data-id="settings"]']],
     ],
     'nav-payroll': [
-      ['Fields', ['Fields']], ['Grades', ['Grades'], { words: 'pay scale' }], ['People Setup', ['People Setup']], ['Sections', ['Sections']],
       ['MPO', ['MPO'], { words: 'bill' }], ['Run & Payslips', ['Run & Payslips'], { words: 'salary sheet' }], ['Export', ['Export']],
-      ['Remarks Log', ['Remarks Log']], ['Income Tax (AIT)', ['Income Tax (AIT)']], ['Audit Log', ['Audit Log']],
+      ['Remarks Log', ['Remarks Log']], ['Audit Log', ['Audit Log']],
     ],
     'nav-accounts-admin': [
       ['Chart of Accounts', ['Chart of Accounts'], { words: 'ledger' }], ['Chequebooks', ['Chequebooks'], { words: 'cheque check' }],
-      ['Fees', ['Fees']], ['Fee Heads', ['Fees', '#fsetab-fees-types'], { words: 'fee types' }], ['Fee Chart', ['Fees', '#fsetab-fees-structures'], { words: 'fee structure' }],
-      ['Generate Fees', ['Fees', '#fsetab-fees-generate'], { if: superAdmin }], ['Late Fee Rules', ['Fees', '#fsetab-fees-late'], { if: superAdmin, words: 'fine' }],
+      ['Fees', ['Fees']],
+      ['Generate Fees', ['Fees', '#fsetab-fees-generate'], { if: superAdmin }],
       ['Student Fees / Discounts', ['Fees', '#fsetab-fees-student'], { if: superAdmin, words: 'waiver remission' }],
       ['New Voucher', ['New Voucher'], { words: 'payment receipt journal' }], ['New Bill', ['New Bill']], ['Day Book', ['Day Book']],
       ['Trial Balance', ['Trial Balance']], ['Profit & Loss', ['Profit & Loss']], ['Balance Sheet', ['Balance Sheet']], ['Ledger Statement', ['Ledger Statement']],
     ],
     'nav-inventory-admin': [
       ['Stock', ['#invAdminTab_stock']], ['Registry', ['#invAdminTab_registry']], ['Distribute', ['#invAdminTab_distribute']],
-      ['Settings', ['#invAdminTab_settings']], ['Reports', ['#invAdminTab_reports']], ['History', ['#invAdminTab_history']],
-    ],
-    'nav-transport': [
-      ['Routes & Fees', ['Routes & Fees']], ['Bus / GPS Config', ['Bus / GPS Config']],
-      ['Stoppages & Fares', ['Stoppages & Fares']], ['Staff-Child Bus Fare', ['Staff-Child Bus Fare']],
+      ['Reports', ['#invAdminTab_reports']], ['History', ['#invAdminTab_history']],
     ],
     'nav-announcements': [
       ['Class Device', ['.ann-type-tab[data-type="device"]'], { words: 'speaker' }],
@@ -97,17 +82,12 @@
       ['My questions', ['My questions']], ['My sets', ['My sets']], ['Shared by others', ['Shared by others']],
     ],
     'nav-rewards': [
-      ['Orders', ['[data-tab="orders"]']], ['Rewards', ['[data-tab="rewards"]'], { words: 'items prizes' }], ['Settings', ['[data-tab="settings"]']],
-    ],
-    'nav-xp-settings': [
-      ['Points', ['Points'], { words: 'xp rules' }], ['Badges', ['Badges']], ['Crowns', ['Crowns']], ['Reviewers', ['Reviewers']],
+      ['Orders', ['[data-tab="orders"]']], ['Rewards', ['[data-tab="rewards"]'], { words: 'items prizes' }],
     ],
     'nav-help-chat': [
       ['Overview', ['[data-tab="overview"]']], ['To answer', ['[data-tab="toanswer"]']], ['History by person', ['[data-tab="people"]']],
       ['All questions', ['[data-tab="questions"]']], ['Ideas to improve', ['[data-tab="suggestions"]']], ['Saved answers', ['[data-tab="answers"]'], { words: 'faq' }],
-      ['AI settings', ['[data-tab="aisettings"]'], { if: isAdmin }], ['Menu access', ['[data-tab="menus"]'], { if: isAdmin }],
-      ['Chat limits', ['[data-tab="limits"]'], { if: isAdmin }], ['AI by person', ['[data-tab="aiusers"]'], { if: isAdmin }],
-      ['Help topics', ['[data-tab="topics"]'], { if: isAdmin }], ['Who can open this', ['[data-tab="access"]'], { if: isAdmin }],
+      ['AI by person', ['[data-tab="aiusers"]'], { if: isAdmin }], ['Who can open this', ['[data-tab="access"]'], { if: isAdmin }],
     ],
     'nav-study-reviews': [
       ['Waiting', ['[data-study] [data-view="waiting"]'], { words: 'approve review' }], ['Checked', ['[data-study] [data-view="done"]']],
@@ -121,11 +101,10 @@
       ['Bus list', ['#bt-tab-btn-list']], ['Route history', ['#bt-tab-btn-route']],
     ],
     'nav-erp-attendance': [
-      ['Today', ['Today']], ['Daily Report', ['Daily Report']], ['Devices', ['Devices']], ['Punch Log', ['Punch Log']],
+      ['Today', ['Today']], ['Daily Report', ['Daily Report']], ['Punch Log', ['Punch Log']],
     ],
     'nav-erp-exams': [
-      ['Subject Setup', ['#extab-ex-subjects']], ['Marks Entry Teachers', ['#extab-ex-teachers']], ['Term / Exam Setup', ['#extab-ex-setup']],
-      ['Marks Entry', ['#extab-ex-marks'], { words: 'number result' }], ['Result Process', ['#extab-ex-process']], ['Grade Setup', ['#extab-ex-grades'], { words: 'gpa' }],
+      ['Marks Entry', ['#extab-ex-marks'], { words: 'number result' }], ['Result Process', ['#extab-ex-process']],
       ['Board Exam Records', ['#extab-ex-board'], { words: 'ssc hsc' }], ['Seat Plan', ['#extab-ex-seatplan']], ['Timetable', ['#extab-ex-timetable'], { words: 'exam routine' }],
     ],
     'nav-erp-student_diary': [
@@ -148,14 +127,7 @@
       ['Edit many students at once', ['>#stuBulkEditBtn'], { words: 'bulk' }],
     ],
     'nav-erp-access': [
-      ['Sync class teachers from Google Sheet', ['>Sync from Google Sheet']], ['New field category', ['>+ New Category'], { words: 'add student data access' }],
-    ],
-    'nav-erp-setup': [
-      ['House colors', ['>Save House Colors']], ['Reset student PIN', ['>Reset PIN'], { words: 'password' }], ['Fields students can edit', ['>Save Editable Fields'], { words: 'profile' }],
-    ],
-    'nav-erp-exams': [
-      ['Add Subject', ['#extab-ex-subjects', '>+ Add Subject'], { words: 'new create' }], ['Subject Codes', ['#extab-ex-subjects', '>Subject Codes']],
-      ['Exam Parts', ['#extab-ex-subjects', '>Exam Parts'], { words: 'mcq cq practical' }], ['Create Term', ['#extab-ex-setup', '>Create Term'], { words: 'add new' }],
+      ['New field category', ['>+ New Category'], { words: 'add student data access' }],
     ],
     'nav-erp-student_diary': [['Write a diary entry', ['>#diarySubmitBtn'], { words: 'homework add new complaint' }]],
   };
@@ -200,6 +172,9 @@
         if (opt && opt.if && !opt.if()) return;
         out.push({ label: name, path: path ? path + ' › ' + label : label, link, steps, words: (opt && opt.words) || '' });
       });
+    });
+    if (window.CCPCSetup && window.CCPC_APP) window.CCPCSetup.items().forEach(s => {
+      out.push({ label: s.label, path: 'Setup › ' + s.group, steps: () => window.CCPCSetup.go(s.id), words: 'setup settings ' + s.words });
     });
     return out;
   }

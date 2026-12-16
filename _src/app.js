@@ -701,6 +701,7 @@ let allStaffCache = [];
     registration_admin: () => loadRegistrationAdminView(),
     omr_results:   () => loadOmrResultsView(),
     db_backup:     () => loadDbBackupView(),
+    setup:         () => window.CCPCSetup.route(),
     id_card_process: () => loadIdCardProcessView()
   };
 
@@ -862,6 +863,10 @@ let allStaffCache = [];
     // Admin reaches Users / Module Access / ... from inside Administration (one hub).
     const _sysNav = document.getElementById('nav-system');
     if (_sysNav && activeRole === 'Admin') _sysNav.style.display = 'none';
+    // What public/js/setup-hub.js needs from in here.
+    window.CCPC_APP = { hasModule: _hasModuleAccess, superAdmin: _isSuperAdmin, hub: _hubOpen, hubNav: _hubNavHtml,
+      header: setContentHeader, nav: setActiveNavLink, openFees: loadAdminFeesView };
+    if (window.CCPCSetup) window.CCPCSetup.refresh();
     if (window._studyBadge) window._studyBadge();
     // Hide a nav section's group container/label if every link inside it is hidden
     // (nav-sublink items under #erp-links are excluded — they're not gated
@@ -1090,6 +1095,7 @@ let allStaffCache = [];
       // this alone decides sidebar visibility for every subnav item.
       window._adminTabAccess = erpTabs;
       window._hasErpTabAccess = erpTabs.length > 0 || hasTabData; // loadStudentPortalView's own role gate checks this too
+      if (window.CCPCSetup && window.CCPC_APP) window.CCPCSetup.refresh();
       // Payroll's nav link visibility is now handled generically by the
       // MODULE_REGISTRY/_hasModuleAccess sidebar loop (payroll_admin key) —
       // no special-casing needed here any more.
@@ -1112,7 +1118,8 @@ let allStaffCache = [];
       // erpTabs like the admin_tab_visibility-gated items above, since a
       // plain Teacher browsing Student Portal typically has none of those.
       const showPortalShortcuts = _hasModuleAccess('student_portal') || hasTabData;
-      const items = ADMIN_SUBNAV_ITEMS.filter(i => roleVisibleKeys.includes(i.key) || (i.key === 'my_data' && hasTabData) || (['student_forum', 'student_message_history', 'student_diary'].includes(i.key) && showPortalShortcuts) || (i.key === 'group_form_reviews' && (showPortalShortcuts || hasReviewerRules)));
+      // Setup and + Add Custom Form live in School/College Setup now.
+      const items = ADMIN_SUBNAV_ITEMS.filter(i => i.key !== 'setup' && i.key !== 'add_custom_form').filter(i => roleVisibleKeys.includes(i.key) || (i.key === 'my_data' && hasTabData) || (['student_forum', 'student_message_history', 'student_diary'].includes(i.key) && showPortalShortcuts) || (i.key === 'group_form_reviews' && (showPortalShortcuts || hasReviewerRules)));
       if (!items.length) { host.innerHTML = ''; host.classList.add('hidden'); return; }
       host.innerHTML = items.map(i =>
         `<a href="javascript:void(0)" onclick="${i.action.fn}(); closeMobileSidebar();" class="nav-link nav-sublink" id="nav-erp-${i.key}"><div class="nav-icon-box"><i data-lucide="${i.icon}" class="nav-icon"></i></div><span class="nav-text">${i.label}</span></a>`
@@ -1125,6 +1132,7 @@ let allStaffCache = [];
   }
 
   function setActiveNavLink(id) {
+    if (window.CCPCSetup) window.CCPCSetup.onNav(id);
     // Called by literally every module loader with no exceptions (see the
     // comment below) — the one universal choke point to tear down the
     // Accounts Admin module's global keydown listener/resize listener/
@@ -2050,10 +2058,7 @@ let allStaffCache = [];
       { id: 'sys-profile-fields', label: 'Profile Privacy',   icon: 'eye-off',      need: 'admin' },
       { id: 'sys-view-as',        label: 'View as user',      icon: 'eye',          need: 'admin' } ] },
     { title: 'School/College Setup', tabs: [
-      { id: 'adm-committees',       label: 'Committees',       icon: 'shield-check',      need: 'admin' },
-      { id: 'adm-params',           label: 'Parameters',       icon: 'sliders-horizontal', need: 'admin' },
-      { id: 'sys-routine-settings', label: 'Routine Settings', icon: 'calendar-clock',    need: 'admin' },
-      { id: 'adm-theme',            label: 'Appearance',       icon: 'palette',           need: 'admin' } ] },
+      { id: 'setup-home', label: 'All setup', icon: 'layout-grid', need: 'admin' } ] },
   ];
   const _HUB_ICONS = { 'People & access': 'users', 'School/College Setup': 'settings-2' };
 
@@ -2080,11 +2085,11 @@ let allStaffCache = [];
           return `<button type="button" onclick="hubGo('${g.tabs[0].id}')" data-hub-group="${g.title}"
             class="flex items-center gap-2 px-4 py-2 rounded-xl text-[13px] font-bold whitespace-nowrap transition-all ${on ? 'bg-white text-blue-600 shadow-sm ring-1 ring-slate-200' : 'text-slate-500 hover:text-slate-800'}">
             <i data-lucide="${_HUB_ICONS[g.title] || 'layout-grid'}" class="h-4 w-4"></i>${g.title}
-            <span class="px-1.5 py-0.5 rounded-md text-[10px] font-black ${on ? 'bg-blue-50 text-blue-600' : 'bg-slate-200/70 text-slate-500'}">${g.tabs.length}</span>
+            ${g.tabs.length > 1 ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-black ${on ? 'bg-blue-50 text-blue-600' : 'bg-slate-200/70 text-slate-500'}">${g.tabs.length}</span>` : ''}
           </button>`;
         }).join('')}
       </div>` : '';
-    const tabs = `
+    const tabs = cur.tabs.length < 2 ? '' : `
       <div class="flex items-center gap-1 overflow-x-auto border-b border-slate-200" style="scrollbar-width:none;-webkit-overflow-scrolling:touch">
         ${cur.tabs.map(t => {
           const on = t.id === active;
@@ -2107,6 +2112,7 @@ let allStaffCache = [];
   }
 
   function _hubOpen(tabId) {
+    if (tabId === 'setup-home') { window.CCPCSetup.home(); return; }
     const role = window.ACTIVE_ROLE;
     const adm = tabId.indexOf('adm-') === 0;
     if (role === 'Admin') { _setViewHash(adm ? 'dashboard' : 'system'); setActiveNavLink('nav-dashboard'); }
@@ -12782,7 +12788,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function loadStudentPortalView() {
     const myRoles = window.USER_ROLES || [window.ACTIVE_ROLE];
     const isFullAdmin = myRoles.includes('Admin') || myRoles.includes('Student Portal Admin');
-    if (isFullAdmin) { _expandStudentPortalSubnav(); loadAdminSetupView(); return; }
+    if (isFullAdmin) { _expandStudentPortalSubnav(); loadAdminStudentsView(); return; }
     if (_hasModuleAccess('student_portal')) {
       // Role-based grant (e.g. HR) — land on the first of the 5 ERP tabs
       // this account actually holds.
@@ -12898,12 +12904,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!container) return;
     container.innerHTML = `
       <div class="space-y-5 pb-10">
-        <div>
+        <div data-sp="access">
           <h2 class="text-2xl font-black text-slate-800 tracking-tight">Access</h2>
           <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Module access, field categories, viewer grants</p>
         </div>
 
-        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6" id="tabAccessCard">
+        <div data-sp="access" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6" id="tabAccessCard">
           <div class="flex items-center justify-between mb-1">
             <p class="font-black text-slate-800 text-sm flex items-center gap-2"><i data-lucide="toggle-right" class="h-4 w-4 text-blue-600"></i>Admin Console Module Access</p>
             <button onclick="saveAdminTabVisibility()" id="tabAccessSaveBtn" class="px-4 py-2 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Save</button>
@@ -12917,7 +12923,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </div>
         </div>
 
-        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
+        <div data-sp="access" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
           <div class="flex items-center justify-between mb-1">
             <p class="font-black text-slate-800 text-sm flex items-center gap-2"><i data-lucide="folder" class="h-4 w-4 text-blue-600"></i>Field Categories</p>
             <button onclick="openFieldCategoryEditor(null)" class="px-4 py-2 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">+ New Category</button>
@@ -12926,7 +12932,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <div id="fieldCategoriesList" class="flex flex-col gap-2"><span class="text-xs text-slate-400 font-bold italic">Loading…</span></div>
         </div>
 
-        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
+        <div data-sp="access" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
           <p class="font-black text-slate-800 text-sm flex items-center gap-2 mb-1"><i data-lucide="user-cog" class="h-4 w-4 text-blue-600"></i>Staff Access &amp; Roles</p>
           <p class="text-xs text-slate-400 font-bold mt-1 mb-4">Search for a staff member once, then manage everything about their access in one place: which Field Categories they can view, full Class-Wide Access (with edit rights), and whether they're a Class Teacher for any class/section combination.</p>
           <div class="grid md:grid-cols-2 gap-0 border border-slate-200 rounded-2xl overflow-hidden" style="min-height:420px">
@@ -12942,7 +12948,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </div>
         </div>
 
-        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
+        <div data-sp="class-teachers" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
           <div class="flex items-center justify-between mb-1">
             <p class="font-black text-slate-800 text-sm flex items-center gap-2"><i data-lucide="refresh-cw" class="h-4 w-4 text-blue-600"></i>Class Teacher Sync</p>
             <div class="flex gap-2">
@@ -14815,6 +14821,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _feesSetupTab(id) {
     const tabs = _feesAllTabs().map(t => t.id);
     if (!tabs.includes(id)) id = tabs[0];
+    if (window.CCPCSetup && !window.CCPCSetup.on() && ['fees-types', 'fees-structures', 'fees-late'].includes(id)) {
+      id = tabs.find(t => !['fees-types', 'fees-structures', 'fees-late'].includes(t)) || id;
+    }
     _feesSetupActive = id;
     tabs.forEach(t => {
       const panel = document.getElementById(t);
@@ -14831,6 +14840,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }
   }
   function _acRenderFeesSetup(host) {
+    if (window.CCPCSetup && !window.CCPCSetup.on() && !_isSuperAdmin()) {
+      host.innerHTML = `<div class="bg-white rounded-2xl border border-slate-200 p-8 text-center">
+        <p class="text-sm font-black text-slate-800">Fee heads and the fee chart are in School/College Setup</p>
+        <button onclick="CCPCSetup.go('fee-chart')" class="mt-4 px-5 py-2.5 bg-blue-600 text-white rounded-xl text-xs font-black">Open the fee chart</button></div>`;
+      return;
+    }
     host.innerHTML = `<div style="padding:6px 2px">${_feesSetupHtml()}</div>`;
     lucide.createIcons();
     loadFeeTypes();
@@ -15969,7 +15984,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="bg-white border border-slate-200 rounded-2xl p-4">
           <div class="flex items-center justify-between mb-2">
             <p class="font-black text-slate-800 text-sm flex items-center gap-2"><i data-lucide="wifi" class="h-4 w-4 text-emerald-600"></i>Device Health</p>
-            <button onclick="switchAttendanceTab('att-devices')" class="text-[10px] font-black text-blue-600 uppercase tracking-widest hover:text-black">Manage devices →</button>
+            <button onclick="CCPCSetup.go('attendance-devices')" class="text-[10px] font-black text-blue-600 uppercase tracking-widest hover:text-black">Manage devices →</button>
           </div>
           <div class="text-xs font-bold flex flex-col gap-1">
             <div>NFC terminals: ${deviceSummary(res.nfc_devices)}</div>
@@ -16870,7 +16885,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     lucide.createIcons();
     _loadClassPatternsList();
     loadExamTerms(); // Exam Setup's term picker needs the list whichever tab opens
-    switchExamsTab(EXAMS_SUBTABS[0].id);
+    switchExamsTab(window.CCPCSetup && window.CCPCSetup.on() ? EXAMS_SUBTABS[0].id : 'ex-marks');
   }
 
   function switchExamsTab(tabId) {
@@ -23797,6 +23812,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     `;
     lucide.createIcons();
     loadPayrollFields();
+    if (!(window.CCPCSetup && window.CCPCSetup.on())) switchPayrollTab('pr-run');
   }
 
   function switchPayrollTab(tabId) {
@@ -34554,7 +34570,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Profile fields, permanent tabs, login settings — use "+ Add Custom Form" to build or edit a tab</p>
       </div>
 
-      <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 mb-5">
+      <div data-sp="fields" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 mb-5">
         <div class="flex items-center justify-between mb-2 flex-wrap gap-2">
           <p class="font-black text-slate-800 text-sm flex items-center gap-2"><i data-lucide="square-pen" class="h-4 w-4 text-blue-600"></i>Student-Editable Profile Fields</p>
           <div class="flex items-center gap-3">
@@ -34566,7 +34582,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div id="editableFieldsList" class="flex flex-wrap gap-2"><span class="text-xs text-slate-400 font-bold italic">Loading profile columns…</span></div>
       </div>
 
-      <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 mb-5">
+      <div data-sp="house" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 mb-5">
         <div class="flex items-center justify-between mb-2 flex-wrap gap-2">
           <p class="font-black text-slate-800 text-sm flex items-center gap-2"><i data-lucide="palette" class="h-4 w-4 text-blue-600"></i>House Colors</p>
           <button onclick="saveHouseColorsAdmin()" class="px-4 py-2 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Save House Colors</button>
@@ -34575,13 +34591,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div id="houseColorsList" class="flex flex-wrap gap-3"><span class="text-xs text-slate-400 font-bold italic">Loading houses…</span></div>
       </div>
 
-      <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 mb-5">
+      <div data-sp="forms" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 mb-5">
         <p class="font-black text-slate-800 text-sm flex items-center gap-2 mb-1"><i data-lucide="pin" class="h-4 w-4 text-blue-600"></i>Permanent Tabs</p>
         <p class="text-xs text-slate-400 font-bold mb-3">These built-in tabs aren't made in the builder above — turn any of them off to hide it from every student without deleting anything. Personal Hub is always on.</p>
         <div id="permanentTabsList" class="grid md:grid-cols-2 gap-3"></div>
       </div>
 
-      <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 mb-5">
+      <div data-sp="login" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 mb-5">
         <p class="font-black text-slate-800 text-sm flex items-center gap-2 mb-1"><i data-lucide="shield-check" class="h-4 w-4 text-blue-600"></i>Login Settings</p>
         <p class="text-xs text-slate-400 font-bold mb-3">Choose which phone number(s) a student can log in with, alongside their Student ID. Untick a column to stop accepting it — at least one must stay checked.</p>
         <div id="loginPasswordColumnsList" class="flex flex-wrap gap-4"></div>
@@ -34595,8 +34611,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         </div>
       </div>
 
-      <hr class="border-slate-100 my-6">
-      <div id="adminTabsList" class="grid md:grid-cols-2 gap-4"></div>
+      <div id="adminTabsList" data-sp="forms" class="grid md:grid-cols-2 gap-4"></div>
     `;
     lucide.createIcons();
     loadAdminTabs();
@@ -49727,7 +49742,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       return `<button onclick='_invRecreateDistribution(${JSON.stringify(r.details.snapshots[0]).replace(/'/g, "&apos;")})' class="text-[10px] font-black text-emerald-600 uppercase tracking-widest hover:text-black">Recreate</button>`;
     }
     if (r.entity && ['products', 'groups', 'units', 'consumers'].includes(r.entity)) {
-      return `<button onclick="switchInvAdminTab('settings')" class="text-[10px] font-black text-slate-500 uppercase tracking-widest hover:text-black">Open Settings</button>`;
+      return `<button onclick="CCPCSetup.go('inventory-settings')" class="text-[10px] font-black text-slate-500 uppercase tracking-widest hover:text-black">Open Settings</button>`;
     }
     return '—';
   }
