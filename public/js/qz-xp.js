@@ -6,12 +6,22 @@
   const num = v => Math.round(Number(v) || 0).toLocaleString('en-US');
   const day = v => new Date(`${v}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
-  function html(data, own) {
+  // tiny: on a phone the card is one slim line, so the profile below it gets the screen.
+  function html(data, own, tiny) {
     const level = data.level;
     const rules = data.rules || [];
     const label = Object.fromEntries(rules.map(r => [r.key, r.label]));
-    return `
-      <div class="rounded-3xl p-4 md:p-5 text-white shadow-lg" style="background:linear-gradient(135deg,#24124A,#6A3FD8)">
+    const slim = !tiny ? '' : `
+      <button type="button" data-xp-more aria-expanded="false" aria-label="${own ? 'How I earn XP' : 'How this XP was earned'}" class="md:hidden w-full flex items-center gap-2 rounded-2xl text-white shadow" style="min-height:44px;padding:6px 12px 6px 7px;background:linear-gradient(135deg,#24124A,#6A3FD8)">
+        <span class="grid place-items-center text-xs font-black shrink-0" style="width:30px;height:30px;border-radius:10px;background:#FACC15;color:#422006" aria-hidden="true">${level.number}</span>
+        <span class="flex-1 min-w-0 text-left">
+          <span class="flex items-baseline justify-between gap-2"><b class="text-xs font-black min-w-0">${esc(level.name)}</b><b class="text-xs font-black shrink-0" style="font-variant-numeric:tabular-nums">${num(data.total)} XP</b></span>
+          <span class="block rounded-full overflow-hidden" style="height:4px;margin-top:3px;background:rgba(255,255,255,.22)"><span class="block h-full rounded-full" style="width:${level.progress}%;background:linear-gradient(90deg,#FACC15,#4ade80)"></span></span>
+        </span>
+        <span class="shrink-0 text-xs" style="opacity:.8" aria-hidden="true">▾</span>
+      </button>`;
+    return `${slim}
+      <div class="${tiny ? 'max-md:hidden ' : ''}rounded-3xl p-4 md:p-5 text-white shadow-lg" style="background:linear-gradient(135deg,#24124A,#6A3FD8)">
         <div class="flex items-center gap-3">
           <div class="w-14 h-14 rounded-2xl grid place-items-center text-2xl font-black shrink-0" style="background:#FACC15;color:#422006" aria-hidden="true">${level.number}</div>
           <div class="flex-1 min-w-0">
@@ -53,12 +63,13 @@
       const data = await res.json();
       if (!el.isConnected) return;
       if (data.result !== 'success') { el.remove(); return; }
-      el.innerHTML = html(data, String(teacherId) === String(me));
-      el.querySelector('[data-xp-more]').addEventListener('click', e => {
+      const tiny = el.id === 'xpCard';
+      el.innerHTML = html(data, String(teacherId) === String(me), tiny);
+      el.querySelectorAll('[data-xp-more]').forEach(b => b.addEventListener('click', () => {
         const detail = el.querySelector('[data-xp-detail]');
         detail.classList.toggle('hidden');
-        e.currentTarget.setAttribute('aria-expanded', String(!detail.classList.contains('hidden')));
-      });
+        el.querySelectorAll('[data-xp-more]').forEach(x => x.setAttribute('aria-expanded', String(!detail.classList.contains('hidden'))));
+      }));
     } catch (err) {
       console.error(err);
       el.remove(); // the profile itself must never depend on this card
