@@ -1233,7 +1233,7 @@ let allStaffCache = [];
       if (node.classList.contains('nav-section-label-text')) {
         if (current.links.length) groups.push(current);
         current = { label: node.textContent, links: [] };
-      } else if (node.style.display !== 'none') {
+      } else if (node.style.display !== 'none' && !(node.id === 'nav-forum' && document.body.classList.contains('feed-merged'))) {
         current.links.push(node);
       }
     });
@@ -7297,7 +7297,33 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const container = document.getElementById('view-container');
     if (!container || !window.CCPCFeed) return;
     container.innerHTML = '<div id="newsfeedRoot"></div>';
-    window.CCPCFeed.mount(document.getElementById('newsfeedRoot'), { call: _feedCall, post: typeof postId === 'string' ? postId : null, view: feedView || null, details: () => openMyProfile() });
+    window.CCPCFeed.mount(document.getElementById('newsfeedRoot'), { call: _feedCall, post: typeof postId === 'string' ? postId : null, view: feedView || null, details: () => openMyProfile(), spaces: _feedSpaces(true) });
+  }
+  // The Forum's three sections are spaces next to the newsfeed, for people who have the Forum.
+  const FEED_SPACE_SECTION = { class: 'student', staff: 'teacher', activity: 'system' };
+  function _feedSpaces(inFeed) {
+    const nav = document.getElementById('nav-forum');
+    if ((!window._feedOn && !inFeed) || !nav || nav.style.display === 'none' || nav.classList.contains('hidden')) return null;
+    return {
+      keys: ['school', 'class', 'staff', 'activity'],
+      go: key => {
+        if (key === 'school') { loadNewsfeedView(); return; }
+        _forumSection = FEED_SPACE_SECTION[key];
+        _forumFilterType = key === 'activity' ? '' : 'post';
+        document.getElementById('view-container').innerHTML = '';
+        loadForumView();
+      },
+      counts: () => new Promise(done => {
+        const myId = window.APP_USER && window.APP_USER.user_id;
+        google.script.run.withSuccessHandler(res => done(res && res.result === 'success' ? _feedSpaceCounts(res.counts) : {}))
+          .withFailureHandler(() => done({})).getForumUnread(myId, _forumSection, _forumFilterType);
+      })
+    };
+  }
+  function _feedSpaceCounts(counts) {
+    const out = {};
+    Object.keys(FEED_SPACE_SECTION).forEach(k => { out[k] = (counts[FEED_SPACE_SECTION[k]] || {}).total || 0; });
+    return out;
   }
   // Newsfeed and profile are one entry at the top of the menu. Until the server
   // says this person may see the newsfeed, that entry is just their profile.
@@ -7318,6 +7344,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       window._feedOn = on;
       const t = document.querySelector('#nav-my-home .nav-text');
       if (t) t.textContent = on ? 'Newsfeed & Profile' : 'Profile';
+      document.body.classList.toggle('feed-merged', on);
+      if (!document.getElementById('feedMergedStyle')) document.head.insertAdjacentHTML('beforeend', '<style id="feedMergedStyle">body.feed-merged #nav-forum,body.feed-merged button[onclick^="loadForumView"],body.feed-merged #forumSectionRow{display:none !important}</style>');
       _feedDetailsBar();
       _refreshHomeGridIfVisible();
       if (window.CCPCFeed) { if (on) window.CCPCFeed.watch(_feedCall, '#nav-my-home, button[onclick="openMyHome()"]'); else window.CCPCFeed.unwatch(); }
@@ -7328,8 +7356,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   function loadForumView() {
     _setViewHash('forum');
-    setActiveNavLink('nav-forum');
-    setContentHeader('Forum', 'messages-square');
+    const spaceCfg = window.CCPCFeed ? _feedSpaces() : null;
+    setActiveNavLink(spaceCfg ? 'nav-my-home' : 'nav-forum');
+    if (spaceCfg) setContentHeader('Newsfeed & Profile', 'newspaper'); else setContentHeader('Forum', 'messages-square');
     const container = document.getElementById('view-container');
     if (!container) return;
     if (!document.getElementById('forumFeed')) _forumFilterType = _forumSection === 'system' ? '' : 'post';
@@ -7337,7 +7366,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     container.innerHTML = `
       <div class="pt-4 max-w-2xl mx-auto pb-16">
         <style>.forum-unread{display:inline-block;min-width:16px;margin-left:5px;padding:0 4px;border-radius:99px;background:#ef4444;color:#fff;font-size:9px;font-weight:900;line-height:16px;text-align:center;letter-spacing:0}</style>
-        <div class="flex gap-2 mb-4 bg-slate-100 rounded-2xl p-1">
+        <div id="forumSpacesBar"></div>
+        <div id="forumSectionRow" class="flex gap-2 mb-4 bg-slate-100 rounded-2xl p-1">
           ${FORUM_SECTIONS.map(s => `<button onclick="_forumSetSection('${s.key}')" id="forumSectionBtn-${s.key}" class="flex-1 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${_forumSection === s.key ? 'bg-white shadow text-slate-800' : 'text-slate-400 hover:text-slate-600'}">${s.emoji} ${_escHtml(s.label)}</button>`).join('')}
         </div>
 
@@ -7423,6 +7453,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     lucide.createIcons();
     _ensureStaffCache(() => {});
     _forumMaybeCleanup();
+    if (spaceCfg) window.CCPCFeed.spaces(document.getElementById('forumSpacesBar'), spaceCfg, { student: 'class', teacher: 'staff', system: 'activity' }[_forumSection]);
     _forumSetupInfiniteScroll();
     if (_forumSection === 'system') document.querySelectorAll('.forum-filter-chip').forEach(el => { if (el.dataset.type) el.style.display = 'none'; });
     _forumLoadMore();
@@ -7465,6 +7496,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         if (n) button.insertAdjacentHTML('beforeend', `<span class="forum-unread" aria-label="${n} unread">${n > 99 ? '99+' : n}</span>`);
       };
       FORUM_SECTIONS.forEach(s => badge(document.getElementById(`forumSectionBtn-${s.key}`), (res.counts[s.key] || {}).total));
+      if (window.CCPCFeed && window.CCPCFeed.setSpaceCounts) window.CCPCFeed.setSpaceCounts(_feedSpaceCounts(res.counts));
       const here = res.counts[_forumSection] || {};
       document.querySelectorAll('.forum-filter-chip').forEach(el => badge(el, el.dataset.type ? here[el.dataset.type] : here.total));
     }).withFailureHandler(() => {}).getForumUnread(myId, _forumSection, _forumFilterType);
