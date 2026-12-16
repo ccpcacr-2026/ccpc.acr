@@ -307,7 +307,89 @@
       #main-sidebar.sidebar-collapsed nav{display:block !important}}
   `;
 
+  // ── on a phone: a search button in the top bar, opening a full-screen list ──
+  const GLASS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>';
+  // the id ends in "Overlay" on purpose: the app closes anything named so on the
+  // phone's Back button (see _modalBackStack in app.js), so there is no history code here
+  let sheet = null;
+
+  function closeSheet(then) {
+    if (sheet) sheet.remove();
+    sheet = null;
+    if (then) then();
+  }
+
+  function openSheet() {
+    if (!aside()) return;
+    if (sheet && sheet.isConnected && !sheet.classList.contains('hidden')) return;
+    if (sheet) sheet.remove();
+    sheet = document.createElement('div');
+    sheet.id = 'menuSearchOverlay';
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-label', 'Search the menu');
+    sheet.innerHTML = `<div class="ms-top">
+        <button type="button" class="ms-back" aria-label="Close search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
+        <label>${GLASS}<input type="search" placeholder="Search menu, pages, settings…" aria-label="Search menu" autocomplete="off" spellcheck="false" enterkeyhint="search" name="ccpc-menu-search-phone"></label>
+      </div><div class="ms-body"></div>`;
+    document.body.appendChild(sheet);
+    const box = sheet.querySelector('input'), body = sheet.querySelector('.ms-body');
+    let shown = [];
+    const paint = () => {
+      const q = box.value.trim();
+      shown = (q ? search(q) : buildIndex().filter(it => it.link && !it.steps)).filter(it => !it.expand);
+      body.innerHTML = (q ? '' : '<p class="ms-head">All menus</p>') + (shown.length
+        ? shown.map((r, i) => `<button type="button" class="ms-item" data-i="${i}"><span>${esc(r.label)}</span>${r.path ? `<small>${esc(r.path)}</small>` : ''}</button>`).join('')
+        : '<p class="ms-none">Nothing found. Try another word.</p>');
+      body.scrollTop = 0;
+    };
+    box.addEventListener('input', paint);
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.isComposing && box.value.trim() && shown[0]) { e.preventDefault(); const it = shown[0]; closeSheet(() => open(it)); }
+    });
+    sheet.addEventListener('click', e => {
+      if (e.target.closest('.ms-back')) { closeSheet(); return; }
+      const b = e.target.closest('.ms-item');
+      if (b) { const it = shown[Number(b.dataset.i)]; closeSheet(() => open(it)); }
+    });
+    paint();
+    box.focus();
+  }
+
+  function addPhoneButton() {
+    const nav = document.getElementById('mobileTopBarNavBtn');
+    if (!nav || document.getElementById('ms-phone-btn')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'ms-phone-btn';
+    b.className = nav.className + ' md:hidden';
+    b.setAttribute('aria-label', 'Search the menu');
+    b.innerHTML = GLASS;
+    b.addEventListener('click', openSheet);
+    nav.after(b);
+    const style = document.createElement('style');
+    style.textContent = `
+      #ms-phone-btn svg{width:17px;height:17px}
+      @media (max-width:419px){#mobileTopBarNavBtn ~ div:has(> h1){display:none !important}}
+      #menuSearchOverlay{position:fixed;inset:0;z-index:2147483100;display:flex;flex-direction:column;background:#f8fafc}
+      #menuSearchOverlay .ms-top{display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 10px 10px;background:#fff;border-bottom:1px solid #e2e8f0}
+      #menuSearchOverlay .ms-back{width:44px;height:44px;flex-shrink:0;display:flex;align-items:center;justify-content:center;border-radius:12px;background:#f1f5f9;color:#334155}
+      #menuSearchOverlay .ms-back svg{width:20px;height:20px}
+      #menuSearchOverlay label{position:relative;flex:1;min-width:0;margin:0}
+      #menuSearchOverlay label svg{position:absolute;left:13px;top:14px;width:17px;height:17px;color:#64748b;pointer-events:none}
+      #menuSearchOverlay input{width:100%;height:45px;padding:0 12px 0 40px !important;border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc;color:#0f172a;font-size:16px;font-weight:600;outline:none}
+      #menuSearchOverlay input:focus{border-color:#2563eb;background:#fff}
+      #menuSearchOverlay .ms-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px 10px calc(24px + env(safe-area-inset-bottom))}
+      #menuSearchOverlay .ms-head{margin:4px 6px 8px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
+      #menuSearchOverlay .ms-none{padding:40px 10px;text-align:center;font-size:14px;font-weight:600;color:#94a3b8}
+      #menuSearchOverlay .ms-item{display:flex;flex-direction:column;justify-content:center;width:100%;min-height:50px;margin-bottom:6px;padding:8px 14px;text-align:left;background:#fff;border:1px solid #e2e8f0;border-radius:12px}
+      #menuSearchOverlay .ms-item:active{background:#eff6ff;border-color:#93c5fd}
+      #menuSearchOverlay .ms-item span{font-size:14.5px;font-weight:700;color:#1e293b;line-height:1.3}
+      #menuSearchOverlay .ms-item small{font-size:11.5px;font-weight:600;color:#2563eb;margin-top:2px}`;
+    document.head.appendChild(style);
+  }
+
   function init() {
+    addPhoneButton();
     const side = aside();
     nav = side && side.querySelector('nav');
     if (!nav || document.getElementById('menu-search')) return;

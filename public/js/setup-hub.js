@@ -225,6 +225,11 @@
       #hub-nav div:has(> [data-hub-group]){display:flex;width:100%}
       #hub-nav [data-hub-group]{flex:1 1 0;min-width:0;justify-content:center;gap:6px;padding:8px 6px;white-space:normal;line-height:1.2;text-align:center}
       #hub-nav [data-hub-group] svg{display:none}
+      /* the group's screens: a grid of buttons, not one squeezed line */
+      #hub-nav div:has(> .hub-tab-btn){display:grid;grid-template-columns:1fr 1fr;gap:6px;overflow:visible;border-bottom:0}
+      #hub-nav .hub-tab-btn{min-width:0;min-height:46px;margin:0;padding:6px 10px;gap:8px;justify-content:flex-start;text-align:left;white-space:normal;line-height:1.2;font-size:12.5px;background:#fff;border:1px solid #e2e8f0;border-radius:12px}
+      #hub-nav .hub-tab-btn.border-blue-600{background:#eff6ff;border-color:#2563eb}
+      #hub-nav .hub-tab-btn svg{display:block;width:17px;height:17px;flex-shrink:0}
       #setup-bar .sb-group,#setup-bar .sb-chip{display:none}
       #setup-bar select{display:block;flex:1;min-width:0;height:40px;padding:0 10px;border-radius:11px;border:1px solid #e2e8f0;background:#f8fafc;font-size:16px;font-weight:700;color:#1e293b}
     }
