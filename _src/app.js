@@ -2794,7 +2794,7 @@ let allStaffCache = [];
       ['Professional bachelor', ['B.Ed', 'BPEd', 'BSc in Engineering', 'BSc in Agriculture', 'BSc in Nursing', 'B.Pharm', 'MBBS', 'BDS', 'DVM', 'B.Arch', 'LLB (Pass)', 'BLIS']],
       ['Masters', ['Masters (Preli)', 'MA', 'MSS', 'MSc', 'MCom', 'MBS', 'MBA', 'EMBA', 'LLM', 'MFA', 'Kamil']],
       ['Professional masters', ['M.Ed', 'MPEd', 'MSc in Engineering', 'MS', 'M.Pharm', 'M.Arch', 'MPH', 'MLIS', 'Postgraduate Diploma (PGD)', 'PGD in Education']],
-      ['Research & doctoral', ['MPhil Fellow', 'MPhil', 'PhD Fellow', 'PhD', 'Postdoctoral']],
+      ['Research & doctoral', ['MPhil', 'PhD', 'Postdoctoral']],
     ];
     const levels = levelGroups.reduce((a, g) => a.concat(g[1]), []);
     const opts = ['<option value="">Select...</option>']
