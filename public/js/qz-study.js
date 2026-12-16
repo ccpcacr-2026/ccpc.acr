@@ -77,8 +77,8 @@
       </article>`;
   }
 
-  const isFile = m => m.kind !== 'youtube';
-  const kindName = { pdf: 'PDF', video: 'Video', youtube: 'YouTube' };
+  const isFile = m => m.kind === 'pdf' || m.kind === 'video';
+  const kindName = { pdf: 'PDF', video: 'Video', youtube: 'YouTube', link: 'Video link' };
   const safeLink = u => (/^https?:\/\//i.test(String(u || '')) ? String(u) : '');
   // data-opened: opening a colleague's material earns them XP
   const openLink = m => `<a class="qz-btn qz-btn-plain" data-opened="${m.id}" href="${esc(safeLink(m.url))}" target="_blank" rel="noopener">${QZ.icon('external-link', 'h-3.5 w-3.5')} Open</a>`;
@@ -237,6 +237,103 @@
     paint();
   }
 
+  // The filed list has one look per level: a dark bar for the class, a tinted header for the subject,
+  // a small grey line for chapter and topic, and a file-type tile for each item.
+  const CLASS_ORDER = ['play', 'nursery', 'kg', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+  const classRank = name => {
+    const i = CLASS_ORDER.indexOf(String(name || '').trim().toLowerCase());
+    return i < 0 ? CLASS_ORDER.length : i;
+  };
+  const SUBJECT_COLORS = ['#1d4ed8', '#a16207', '#047857', '#be123c', '#6d28d9', '#0e7490', '#c2410c', '#4d7c0f'];
+  function subjectColor(name) {
+    let h = 0;
+    for (const ch of String(name || '').trim().toLowerCase()) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    return SUBJECT_COLORS[h % SUBJECT_COLORS.length];
+  }
+  const classLabel = m => `Class ${m.class_name}${m.session ? ` (${m.session})` : ''}${m.version ? ` · ${m.version}` : ''}`;
+  const FILED_CSS = `
+    .qzf-class{margin-top:22px}
+    .qzf-class:first-child{margin-top:6px}
+    .qzf-classbar{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#1c2c5b;color:#fff;border-radius:10px;padding:10px 14px;font-size:15px;font-weight:800;line-height:1.3}
+    .qzf-classbar small{font-size:11px;font-weight:700;color:#c7d2fe;white-space:nowrap}
+    .qzf-subject{margin-top:10px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden}
+    .qzf-subname{display:flex;align-items:center;gap:9px;padding:9px 14px;color:var(--qzf);background:#f8fafc;background:color-mix(in srgb,var(--qzf) 8%,#fff);border-bottom:1px solid #e2e8f0;font-size:13.5px;font-weight:900;line-height:1.3}
+    .qzf-subname i{width:10px;height:10px;border-radius:3px;background:var(--qzf);flex:none}
+    .qzf-subname small{margin-left:auto;font-size:11px;font-weight:700;color:#64748b;white-space:nowrap}
+    .qzf-topic{display:flex;flex-wrap:wrap;gap:3px 14px;padding:11px 14px 3px;font-size:11.5px;color:#334155;font-weight:800;overflow-wrap:anywhere}
+    .qzf-topic em{font-style:normal;font-weight:700;color:#94a3b8;margin-right:4px}
+    .qzf-item+.qzf-topic,.qzf-cards+.qzf-topic{border-top:1px solid #eef2f7;margin-top:6px}
+    .qzf-item{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;padding:8px 14px}
+    .qzf-kind{width:40px;height:40px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none;font-size:10px;font-weight:900;letter-spacing:.04em}
+    .qzf-kind[data-kind=pdf]{background:#fee2e2;color:#b91c1c}
+    .qzf-kind[data-kind=video]{background:#e0e7ff;color:#3730a3}
+    .qzf-kind[data-kind=youtube]{background:#dc2626;color:#fff}
+    .qzf-kind[data-kind=link]{background:#cffafe;color:#0e7490}
+    .qzf-name{min-width:0;flex:1 1 160px}
+    .qzf-acts{display:flex;gap:8px;flex:none}
+    .qzf-cards{display:grid;gap:8px;padding:6px 10px 10px}
+    @media (max-width:767px){.qzf-acts{flex:1 1 100%}.qzf-acts>*{flex:1;justify-content:center}}
+  `;
+  function filedCss() {
+    if (document.getElementById('qzf-css')) return;
+    const st = document.createElement('style');
+    st.id = 'qzf-css';
+    st.textContent = FILED_CSS;
+    document.head.appendChild(st);
+  }
+  const KIND_TILE = { pdf: 'PDF', video: '▶', youtube: '▶', link: '▶' };
+  function materialRow(m) {
+    const mayRemove = canSeeAll || String(m.teacher_id) === String(me);
+    return `
+      <article class="qzf-item">
+        <span class="qzf-kind" data-kind="${esc(m.kind)}" aria-hidden="true">${KIND_TILE[m.kind] || ''}</span>
+        <div class="qzf-name">
+          <p class="font-black text-slate-800 text-sm break-words">${esc(m.title)}</p>
+          <p class="text-xs font-bold text-slate-500 break-words">${kindName[m.kind]} · ${esc(m.owner_name)}${m.owner_type === 'student' ? ` · ${esc(m.owner_class)}` : ''}</p>
+        </div>
+        <div class="qzf-acts">${openLink(m)}
+          ${mayRemove ? `<button type="button" class="qz-btn qz-btn-plain" data-drop-material="${m.id}">${QZ.icon('eye-off', 'h-3.5 w-3.5')} Remove</button>` : ''}
+        </div>
+      </article>`;
+  }
+  const topicLine = m => `<p class="qzf-topic"><span><em>Chapter</em>${esc(m.chapter)}</span><span><em>Topic</em>${esc(m.topic)}</span></p>`;
+  const manyOf = n => `${n} ${view === 'cards' ? (n === 1 ? 'flashcard' : 'flashcards') : (n === 1 ? 'file' : 'files')}`;
+
+  function filedHtml(found) {
+    const order = found.map((m, i) => [m, i]).sort(([a, i], [b, j]) =>
+      classRank(a.class_name) - classRank(b.class_name)
+      || classLabel(a).localeCompare(classLabel(b))
+      || String(a.subject).localeCompare(String(b.subject))
+      || String(a.chapter).localeCompare(String(b.chapter), undefined, { numeric: true })
+      || String(a.topic).localeCompare(String(b.topic), undefined, { numeric: true })
+      || i - j);
+    const classes = new Map();
+    for (const [m] of order) {
+      const c = classLabel(m);
+      if (!classes.has(c)) classes.set(c, new Map());
+      const subjects = classes.get(c);
+      if (!subjects.has(m.subject)) subjects.set(m.subject, []);
+      subjects.get(m.subject).push(m);
+    }
+    return [...classes].map(([label, subjects]) => {
+      const count = [...subjects.values()].reduce((n, list) => n + list.length, 0);
+      const body = [...subjects].map(([subject, list]) => {
+        const topics = new Map();
+        for (const m of list) {
+          const key = `${m.chapter}\u0000${m.topic}`;
+          if (!topics.has(key)) topics.set(key, []);
+          topics.get(key).push(m);
+        }
+        const inner = [...topics.values()].map(rows => topicLine(rows[0]) + (view === 'cards'
+          ? `<div class="qzf-cards">${rows.map(cardHtml).join('')}</div>`
+          : rows.map(materialRow).join(''))).join('');
+        return `<div class="qzf-subject" style="--qzf:${subjectColor(subject)}">
+          <h4 class="qzf-subname"><i></i>${esc(subject)}<small>${manyOf(list.length)}</small></h4>${inner}</div>`;
+      }).join('');
+      return `<section class="qzf-class"><h3 class="qzf-classbar">${esc(label)}<small>${manyOf(count)}</small></h3>${body}</section>`;
+    }).join('');
+  }
+
   function sharedRows() {
     let found = sharedMatches();
     // One version only: a card whose twin is the chosen version steps aside
@@ -247,24 +344,15 @@
     lastFound = view === 'cards' ? found : [];
     const none = view === 'cards' ? (allCards ? 'No flashcards yet.' : 'You have not written a flashcard yet. Press New flashcard.') : 'No material yet. Add the first under My material.';
     if (!found.length) return `<div class="py-10 text-center text-sm font-bold text-slate-500">${materials.length ? 'Nothing matches.' : none}</div>`;
-    let group = '';
+    filedCss();
     const previewAll = view === 'cards' ? `<div class="flex items-center justify-between gap-2"><p class="text-xs font-black text-slate-500 qz-num">${found.length} flashcard${found.length === 1 ? '' : 's'}${pick.q ? ' · best match first' : ''}</p><button type="button" class="qz-btn qz-btn-primary" data-prevall>${QZ.icon('play', 'h-3.5 w-3.5')} Preview as students see them</button></div>` : '';
-    const searching = QZ.fuzzy.query(pick.q || '').length > 0;   // best match first: every result names its topic
-    return previewAll + found.map(m => {
-      const heading = !searching && tags(m) === group ? '' : `<h4 class="pt-2 text-xs font-black text-slate-600 break-words">${esc(group = tags(m))}</h4>`;
-      if (view === 'cards') return heading + cardHtml(m);
-      const mayRemove = canSeeAll || String(m.teacher_id) === String(me);
-      return `${heading}
-        <article class="bg-white rounded-2xl border-2 border-slate-200 p-3 flex flex-col md:flex-row md:items-center gap-2">
-          <div class="min-w-0 grow">
-            <p class="font-black text-slate-800 text-sm break-words">${esc(m.title)}</p>
-            <p class="text-xs font-bold text-slate-500 break-words">${kindName[m.kind]} · ${esc(m.owner_name)}${m.owner_type === 'student' ? ` · ${esc(m.owner_class)}` : ''}</p>
-          </div>
-          <div class="flex gap-2 md:shrink-0">${openLink(m)}
-            ${mayRemove ? `<button type="button" class="qz-btn qz-btn-plain" data-drop-material="${m.id}">${QZ.icon('eye-off', 'h-3.5 w-3.5')} Remove</button>` : ''}
-          </div>
-        </article>`;
-    }).join('');
+    if (!QZ.fuzzy.query(pick.q || '').length) return `${previewAll}<div>${filedHtml(found)}</div>`;
+    // Searching: best match first, so every result carries its own class, subject, chapter and topic
+    return previewAll + found.map(m => `
+      <div class="qzf-subject" style="--qzf:${subjectColor(m.subject)}">
+        <h4 class="qzf-subname"><i></i>${esc(tags(m))}</h4>
+        ${view === 'cards' ? `<div class="qzf-cards">${cardHtml(m)}</div>` : materialRow(m)}
+      </div>`).join('');
   }
 
   function sharedHtml() {
@@ -282,7 +370,7 @@
   function render(message) {
     const tab = (key, label) => `<button type="button" role="tab" aria-selected="${view === key}" data-view="${key}" class="qz-btn ${view === key ? 'qz-btn-primary' : 'qz-btn-plain'}">${label}</button>`;
     const empty = view === 'waiting' ? 'Nothing is waiting for you. Students send flashcards and material from their Study Zone.'
-      : view === 'done' ? 'Nothing checked yet.' : 'You have not added any material yet. Upload a PDF, a short video or a YouTube link for a class.';
+      : view === 'done' ? 'Nothing checked yet.' : 'You have not added any material yet. Upload a PDF or a short video, or paste a video link, for a class.';
     const filed = view === 'all' || view === 'cards';
     const rows = filed ? sharedHtml() : items.map(rowHtml).concat(materials.map(materialHtml)).join('');
     host.innerHTML = `
@@ -326,6 +414,8 @@
         items = data.items;
         materials = data.materials || [];
       }
+      // a video on another website is stored as a video marked 'link'
+      materials.forEach(m => { if (m.kind === 'video' && m.vid === 'link') m.kind = 'link'; });
       canSeeAll = data.can_see_all;
       render();
     } catch (err) {
@@ -555,7 +645,8 @@
           <div data-session-box hidden></div>
           <label class="block"><span class="${label}">File: PDF up to 20 MB, video up to 25 MB (save slides as PDF)</span>
             <input name="file" type="file" accept="application/pdf,video/mp4,video/webm" class="${field}"></label>
-          <label class="block"><span class="${label}">or a YouTube link</span><input name="link" type="url" class="${field}" placeholder="https://youtu.be/…" autocomplete="off"></label>
+          <label class="block"><span class="${label}">or a video link: YouTube, Google Drive, Facebook, Vimeo or any other website</span><input name="link" type="url" class="${field}" placeholder="https://…" autocomplete="off"></label>
+          <p class="text-xs font-bold text-slate-500">For Google Drive, set the file to “Anyone with the link” first, or students cannot open it. Only YouTube and uploaded videos count students’ watching time.</p>
           <p class="text-sm font-bold text-rose-600" role="alert" data-error></p>
         </form>`,
       footer: '<button type="button" class="qz-btn qz-btn-go w-full md:w-auto" data-send>Add to the library</button>',
@@ -586,7 +677,7 @@
       const payload = { ...formValues(form), link: form.elements.link.value, session: form.elements.session?.value || '' };
       const file = form.elements.file.files[0];
       const missing = Object.values(formValues(form)).some(v => !v.trim()) ? 'Fill in the title, class, subject, chapter and topic.'
-        : !file && !payload.link.trim() ? 'Choose a file or paste a YouTube link.' : '';
+        : !file && !payload.link.trim() ? 'Choose a file or paste a video link.' : '';
       if (missing) { error.textContent = missing; return; }
       send.disabled = true;
       send.textContent = 'Saving…';

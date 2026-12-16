@@ -82,6 +82,47 @@ function cardPairProblem(a, b) {
 
 // Same trust model as the rest of this app's admin routes: the client sends
 // user_id and the roles are read from the database.
+// Any https address can be a video link (Drive, Facebook, Vimeo and so on). It opens from that website,
+// and is stored as kind 'video' with vid 'link'; the screens show it as kind 'link'.
+function videoLink(input) {
+  let raw = String(input ?? '').trim();
+  if (!raw || raw.length > 1000 || /\s/.test(raw)) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(raw)) raw = `https://${raw}`;
+  let url;
+  try { url = new URL(raw); } catch { return null; }
+  if (url.protocol !== 'https:' || url.username || url.password || !/\.[a-z]{2,}$/i.test(url.hostname)) return null;
+  return url.href;
+}
+
+// New material and flashcards are announced in the Activity feed, like lesson plans: one post per
+// teacher, class and subject for six hours, so an import of 200 cards is one post that counts up.
+async function announce(user, what, tags) {
+  try {
+    const key = `study:${what}:${tags.class_name}:${tags.subject}`.slice(0, 300);
+    const since = new Date(Date.now() - 6 * 3600e3).toISOString();
+    const [open] = await sb('teacher_staff', `forum_posts?author_id=eq.${enc(user.id)}&is_system=eq.true&section=eq.system&data->>key=eq.${enc(key)}&created_at=gte.${enc(since)}&select=id,data&order=created_at.desc&limit=1`);
+    const count = (Number(open?.data?.count) || 0) + 1;
+    const card = what === 'card';
+    const word = card ? (count === 1 ? 'New flashcard' : `${count} new flashcards`) : (count === 1 ? 'New study material' : `${count} new study materials`);
+    const name = card ? tags.topic : tags.title;
+    const now = new Date().toISOString();
+    const row = {
+      body: `${card ? '🃏' : '📎'} ${word}: Class ${tags.class_name} · ${tags.subject}${count === 1 && name ? ` — ${name}` : ''}`,
+      data: { action: card ? 'flashcards' : 'material', key, count },
+      last_activity_at: now,
+    };
+    if (open) await sb('teacher_staff', `forum_posts?id=eq.${open.id}`, { method: 'PATCH', body: row });
+    else {
+      await sb('teacher_staff', 'forum_posts', {
+        method: 'POST',
+        body: { ...row, author_id: user.id, post_type: 'system', photo_urls: [], tagged_user_ids: [], is_system: true, is_pinned: false, section: 'system', created_at: now },
+      });
+    }
+  } catch (e) {
+    console.error('study-admin announce failed', e && e.message);   // the material or card itself is saved
+  }
+}
+
 async function loadUser(userId) {
   if (!userId) throw new HttpError('Please sign in again.', 401);
   const [rows, profile, reviewing] = await Promise.all([
@@ -456,6 +497,7 @@ const actions = {
         author_type: 'teacher', student_id: user.id, student_name: user.name, teacher_id: user.id, teacher_name: user.name,
       },
     });
+    await announce(user, 'card', tags);
     return { item };
   },
 
@@ -481,10 +523,11 @@ const actions = {
     if (steps.some(s => !s.material_id)) throw new HttpError('Choose the material of every step.');
     if (new Set(steps.map(s => s.material_id)).size !== steps.length) throw new HttpError('The same material is in two steps.');
     if (steps.some(s => s.seconds < 30 || s.seconds > 7200)) throw new HttpError('Each step needs between half a minute and 120 minutes.');
-    const found = await sb('student', `materials?id=in.(${steps.map(s => s.material_id).join(',')})&status=eq.approved&select=id,title,class_name,session`);
+    const found = await sb('student', `materials?id=in.(${steps.map(s => s.material_id).join(',')})&status=eq.approved&select=id,title,vid,class_name,session`);
     for (const [i, s] of steps.entries()) {
       const m = found.find(x => Number(x.id) === s.material_id);
       if (!m) throw new HttpError(`Step ${i + 1}: that material is no longer in the library.`);
+      if (m.vid === 'link') throw new HttpError(`Step ${i + 1}: "${m.title}" opens from another website, so its time cannot be counted. Choose a PDF, a YouTube video or an uploaded video.`);
       if (m.class_name !== className) throw new HttpError(`Step ${i + 1}: "${m.title}" is for class ${m.class_name}.`);
       if (m.session && m.session !== session) throw new HttpError(`Step ${i + 1}: "${m.title}" is only for session ${m.session}. Choose that session for the path.`);
     }
@@ -619,13 +662,15 @@ const actions = {
       source = { kind: ext === 'pdf' ? 'pdf' : 'video', url: file };
     } else {
       const video = Q.parseMediaUrl(String(payload.link || ''));
-      if (video?.type !== 'youtube') throw new HttpError('Paste a YouTube video link, or choose a file.');
-      source = { kind: 'youtube', url: video.url, vid: video.vid };
+      const other = video?.type === 'youtube' ? null : videoLink(payload.link);
+      if (video?.type !== 'youtube' && !other) throw new HttpError('That link does not look right. Paste the full address of the video (it starts with https://), or choose a file.');
+      source = other ? { kind: 'video', url: other, vid: 'link' } : { kind: 'youtube', url: video.url, vid: video.vid };
     }
     const [item] = await sb('student', 'materials', {
       method: 'POST',
       body: { ...tags, ...source, session: line(payload.session, 30) || null, status: 'approved', owner_type: 'teacher', owner_id: user.id, owner_name: user.name, teacher_id: user.id, teacher_name: user.name },
     });
+    await announce(user, 'material', tags);
     return { item };
   },
 

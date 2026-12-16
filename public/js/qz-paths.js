@@ -7,7 +7,7 @@
   const esc = QZ.esc;
   const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174';
   const field = 'qz-input';
-  const KIND = { pdf: 'PDF', video: 'Video', youtube: 'YouTube' };
+  const KIND = { pdf: 'PDF', video: 'Video', youtube: 'YouTube', link: 'Video link' };
 
   let host = null;
   let api = null;
@@ -128,7 +128,7 @@
 
   async function edit(path) {
     const [library, audience] = await Promise.all([api('materials', { shared: true }), QZ.api('get_audience_options')]);
-    const materials = library.items;
+    const materials = library.items.filter(m => m.vid !== 'link');   // a link to another website cannot be timed
     const withMaterial = [...new Set(materials.map(m => m.class_name))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     if (!withMaterial.length) { QZ.toast('Upload study material first, then put it in order.', 'info'); return; }
     const state = {
