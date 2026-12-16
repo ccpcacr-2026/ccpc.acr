@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import { levelFor, starSet, STAR_COUNT, STAR_COLUMNS, decorateBoard } from '../../../lib/xp-core.mjs';
 import { SETUP_ACTIONS, runSetup, Refused } from '../../../lib/study-setup.mjs';
@@ -112,7 +113,7 @@ function ruleChange(input, current) {
 
 // Same trust model as the rest of this app's admin routes: the client sends
 // user_id and the roles are read from the database.
-export async function POST(req) {
+async function _POST(req) {
   let body;
   try { body = await req.json(); } catch { return fail('Bad request.'); }
   const { action, payload = {}, user_id } = body || {};
@@ -232,3 +233,5 @@ export async function POST(req) {
     return fail('XP is not available right now.', 500);
   }
 }
+
+export const POST = guarded(_POST);

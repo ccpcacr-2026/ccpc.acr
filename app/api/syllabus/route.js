@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 // Syllabus: the chapter-and-lesson breakdown of each book (teacher_staff.lesson_curricula, which also
 // feeds the Chapter & Lesson picker in My Lesson Plan).
 // Importing is allowed only for a teacher assigned to that class and subject (exam.subject_teachers,
@@ -175,7 +176,7 @@ async function importBook(p, id) {
   return out;
 }
 
-export async function POST(request) {
+async function _POST(request) {
   try {
     const body = await request.json();
     const id = await signedIn(body.user_id);
@@ -195,3 +196,5 @@ export async function POST(request) {
     return NextResponse.json({ result: 'error', message: 'Something went wrong. Please try again.' }, { status: 500 });
   }
 }
+
+export const POST = guarded(_POST);

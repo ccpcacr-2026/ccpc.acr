@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 // Gyany admin screen: see every question people asked, fix or approve the saved answers, link related
 // questions, edit the help topics and the chat's limits. Admins may do everything. Other people may only read the
 // history and answer questions when an Admin gave them access (System > Module Access, or a per-person grant on
@@ -263,6 +264,7 @@ const ACTIONS = {
     const f = [];
     if (p.filter === 'unknown') f.push('source=eq.unknown', 'resolved=eq.false');
     else if (p.filter === 'unhelpful') f.push('rating=eq.-1');
+    else if (p.filter === 'helpful') f.push('rating=eq.1');
     else if (['ai', 'faq', 'topic', 'refused', 'limit'].includes(p.filter)) f.push(`source=eq.${p.filter}`);
     if (['teachers', 'students'].includes(p.portal)) f.push(`portal=eq.${p.portal}`);
     const s = safeLike(p.search);
@@ -419,7 +421,7 @@ const ACTIONS = {
   },
 };
 
-export async function POST(request) {
+async function _POST(request) {
   try {
     const body = await request.json();
     const handler = Object.prototype.hasOwnProperty.call(ACTIONS, body.action) ? ACTIONS[body.action] : null;
@@ -432,3 +434,5 @@ export async function POST(request) {
     return NextResponse.json({ result: 'error', message: 'Something went wrong. Please try again.' }, { status: 500 });
   }
 }
+
+export const POST = guarded(_POST);

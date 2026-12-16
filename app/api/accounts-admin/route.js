@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 
 // ── Accounts Admin (Tally replacement — chart of accounts + double-entry) ──
@@ -61,7 +62,7 @@ function _entriesBalance(entries) {
   return Math.abs(round2(debit) - round2(credit)) < 0.01;
 }
 
-export async function POST(req) {
+async function _POST(req) {
   const body = await req.json().catch(() => ({}));
   const { action, user_id } = body || {};
   const payload = body.payload || {};
@@ -537,3 +538,5 @@ export async function POST(req) {
 
   return NextResponse.json({ result: 'error', message: 'Unknown action' }, { status: 400 });
 }
+
+export const POST = guarded(_POST);

@@ -697,7 +697,7 @@ async function build() {
       // inject version query string for cache-busting
       .replace(/src="\/app\.js(\?v=[^"]*)?"/g,   `src="/app.js?v=${ver}"`)
       .replace(/src="\/shim\.js(\?v=[^"]*)?"/g,  `src="/shim.js?v=${ver}"`)
-      .replace(/src="\/js\/(xp-counter|xp-teacher|vps-status|view-as|menu-search)\.js(\?v=[^"]*)?"/g, `src="/js/$1.js?v=${ver}"`)
+      .replace(/src="\/js\/(xp-counter|xp-teacher|vps-status|view-as|menu-search|session)\.js(\?v=[^"]*)?"/g, `src="/js/$1.js?v=${ver}"`)
       .replace(/href="\/styles\.css(\?v=[^"]*)?"/g, `href="/styles.css?v=${ver}"`)
       .trim();
     fs.writeFileSync(htmlSrc, min, 'utf8');

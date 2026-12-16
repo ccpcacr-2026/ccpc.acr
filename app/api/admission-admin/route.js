@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 
 // ── Admission Admin (native port of the standalone ccpc-admission app) ─────
@@ -370,7 +371,7 @@ function buildIndexId(settings, data, counter) {
   return out;
 }
 
-export async function POST(req) {
+async function _POST(req) {
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ error: 'Bad request' }, { status: 400 }); }
   const { action, payload = {}, user_id } = body;
@@ -1009,3 +1010,5 @@ export async function POST(req) {
 
   return NextResponse.json({ error: 'Unknown action.' }, { status: 400 });
 }
+
+export const POST = guarded(_POST);

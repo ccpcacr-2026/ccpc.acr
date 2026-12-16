@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 // "Who has access" (Administration > People & access). Read-only: collects the role lists and grants
 // that decide module access, plus staff names and roles. Admin only. Never selects the password column.
 import { NextResponse } from 'next/server';
@@ -37,7 +38,7 @@ const TAB_DEFAULTS = {
   omr_results: ['Admin', 'Student Portal Admin'],
 };
 
-export async function POST(request) {
+async function _POST(request) {
   try {
     const { action, user_id } = await request.json();
     if (action !== 'get_access_map') return NextResponse.json({ result: 'error', message: 'Unknown action.' }, { status: 400 });
@@ -120,3 +121,5 @@ export async function POST(request) {
     return NextResponse.json({ result: 'error', message: 'Could not load access data. Try again.' }, { status: 500 });
   }
 }
+
+export const POST = guarded(_POST);

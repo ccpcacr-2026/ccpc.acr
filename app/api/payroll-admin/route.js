@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 
 // ── Payroll Admin (dynamic payroll engine) ──────────────────────────────────
@@ -1205,7 +1206,7 @@ export async function GET(req) {
   return NextResponse.json({ result: 'success', run: result.run, generated: result.generated });
 }
 
-export async function POST(req) {
+async function _POST(req) {
   const body = await req.json().catch(() => ({}));
   const { action, user_id } = body || {};
   const payload = body.payload || {};
@@ -4317,3 +4318,5 @@ export async function POST(req) {
 
   return NextResponse.json({ result: 'error', message: 'Unknown action' }, { status: 400 });
 }
+
+export const POST = guarded(_POST);

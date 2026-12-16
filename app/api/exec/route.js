@@ -1,3 +1,4 @@
+import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import { supabaseRequest, castToArray, supabaseStorageUpload, supabaseStoragePublicUrl, supabaseStorageRemove, supabaseCreateSignedUploadUrl } from '@/lib/supabase';
 
@@ -2291,6 +2292,12 @@ const handlers = {
     const settings = {};
     if (Array.isArray(res)) res.forEach(s => { settings[s.key] = s.value; });
     return settings;
+  },
+
+  // The only setting the sign-in screen needs; safe to answer before anyone signs in.
+  async getLoginTheme() {
+    const res = await supabaseRequest('system_settings?key=eq.theme_gradient&select=value');
+    return { theme_gradient: Array.isArray(res) && res[0] ? res[0].value : null };
   },
 
   async updateSystemSettings([data]) {
@@ -6494,6 +6501,73 @@ const handlers = {
 
 // ─── Route entry point ────────────────────────────────────────────────────────
 
+// ── Who may call what ───────────────────────────────────────────────────────
+// Every function needs a signed-in staff member except the two that do the signing in.
+const PUBLIC_FNS = new Set(['attemptLogin', 'loginAndGetProfile', 'getLoginTheme']);
+const ACCOUNT_MANAGERS = ['Admin', 'HR', 'VP'];
+const _hasAdminRole = v => String(v || '').split(',').some(r => r.trim() === 'Admin');
+
+async function _execRefusal(fn, args, session) {
+  if (session.isAdmin) return null;
+  const targetIsAdmin = async id => { const r = await rolesOf(String(id || '')); return !!(r && r.includes('Admin')); };
+  const manager = session.has(ACCOUNT_MANAGERS);
+  const noManager = 'Only Admin, HR or VP can manage staff accounts.';
+  const noAdmin = 'Only an Admin can change an Admin account or give the Admin role.';
+  switch (fn) {
+    case 'saveAppUser': {
+      if (!manager) return noManager;
+      const d = args[0] || {};
+      return _hasAdminRole(d.role) || await targetIsAdmin(d.user_id) ? noAdmin : null;
+    }
+    case 'bulkCreateUsersFromProfiles': {
+      if (!manager) return noManager;
+      for (const p of Array.isArray(args[0]) ? args[0] : []) if (_hasAdminRole(p.role) || await targetIsAdmin(p.teacher_id)) return noAdmin;
+      return null;
+    }
+    case 'deleteAppUser':
+    case 'updateAppUserPassword':
+      if (!manager) return noManager;
+      return await targetIsAdmin(args[0]) ? noAdmin : null;
+    case 'updateAppUserRole':
+      if (!manager) return noManager;
+      return _hasAdminRole(args[1]) || await targetIsAdmin(args[0]) ? noAdmin : null;
+    case 'saveAppUserFull': {
+      if (!manager) return noManager;
+      const d = args[1] || {};
+      return _hasAdminRole(d.role) || await targetIsAdmin(args[0]) || await targetIsAdmin(d.user_id) ? noAdmin : null;
+    }
+    case 'changeMyPassword':
+      return String(args[0]) === session.id ? null : 'You can only change your own password here.';
+    case 'savePersonalProfile': {
+      const tid = String((args[0] || {}).teacher_id || '');
+      if (tid === session.id) return null;
+      if (!session.has(['HR', 'VP', 'Principal', 'Cord'])) return 'You can only edit your own profile.';
+      return await targetIsAdmin(tid) ? noAdmin : null;
+    }
+    case 'updateSystemSettings': {
+      const keys = Object.keys(args[0] || {});
+      if (session.has(['Admission Admin']) && keys.length === 1 && keys[0] === 'user_module_permissions') return null;
+      return 'Only an Admin can change portal settings.';
+    }
+    default:
+      return null;
+  }
+}
+
+// An account row never leaves the server with its password on it.
+function _withoutPasswords(value) {
+  if (Array.isArray(value)) return value.map(_withoutPasswords);
+  if (value && typeof value === 'object' && value.constructor === Object) {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (k === 'password' && 'user_id' in value && ('role' in value || 'email' in value)) continue;
+      out[k] = _withoutPasswords(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 export async function POST(request) {
   try {
     const { fn, args } = await request.json();
@@ -6501,8 +6575,19 @@ export async function POST(request) {
     if (!handler) {
       return NextResponse.json({ error: `Unknown function: ${fn}` }, { status: 400 });
     }
-    const result = await handler(args || []);
-    return NextResponse.json(result ?? null);
+    const list = args || [];
+    if (!PUBLIC_FNS.has(fn)) {
+      let session;
+      try { session = await sessionFrom(request); } catch (e) { console.error('[staff-session]', e.message); return unavailable(); }
+      if (!session) return signInRequired();
+      const refused = await _execRefusal(fn, list, session);
+      if (refused) return forbidden(refused);
+    }
+    let result = await handler(list);
+    if (PUBLIC_FNS.has(fn) && result && result.success && result.user_id) {
+      result = { ...result, session: await issueToken(result.user_id) };
+    }
+    return NextResponse.json(_withoutPasswords(result ?? null));
   } catch (err) {
     console.error('[api/exec]', err);
     return NextResponse.json({ error: err.message }, { status: 500 });

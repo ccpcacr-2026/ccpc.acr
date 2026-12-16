@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 
 // Roll numbers live in a text column, so the database sorts them as text
@@ -248,7 +249,7 @@ function _annDiffFields(oldObj, newObj, fields) {
   return changes;
 }
 
-export async function POST(req) {
+async function _POST(req) {
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ result: 'error', message: 'Bad request' }, { status: 400 }); }
   const { action, payload = {}, user_id } = body;
@@ -469,3 +470,5 @@ export async function POST(req) {
 
   return NextResponse.json({ result: 'error', message: 'Unknown action' }, { status: 400 });
 }
+
+export const POST = guarded(_POST);

@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 // Gyany, the help chat, for signed-in staff. The person is checked against the staff list; the chat itself
 // (saved answers, help topics, Claude Haiku, limits) is in lib/help-engine.mjs, shared with the student portal.
 // It never sees code, page structure or records: only the typed question and the saved help topics.
@@ -21,7 +22,7 @@ async function whoIs(userId) {
   return role === null ? null : { asker: 't:' + id, role_label: role, roles, portal: 'teachers' };
 }
 
-export async function POST(request) {
+async function _POST(request) {
   try {
     const body = await request.json();
     const who = await whoIs(body.user_id);
@@ -43,3 +44,5 @@ export async function POST(request) {
     return NextResponse.json({ result: 'error', message: 'Gyany could not answer just now. Please try again.' }, { status: 500 });
   }
 }
+
+export const POST = guarded(_POST);

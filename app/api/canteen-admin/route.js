@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import { hashCounterPassword } from '../../../lib/canteen-kitchen-auth';
 
@@ -49,7 +50,7 @@ async function _isCanteenAdmin(userId) {
   return roles.includes('Admin') || roles.includes('Canteen Admin');
 }
 
-export async function POST(req) {
+async function _POST(req) {
   const { action, payload, user_id } = await req.json();
   if (!(await _isCanteenAdmin(user_id))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
@@ -102,3 +103,5 @@ export async function POST(req) {
 
   return NextResponse.json({ error: 'Unknown action.' });
 }
+
+export const POST = guarded(_POST);

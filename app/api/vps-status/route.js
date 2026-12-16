@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import os from 'os';
@@ -68,7 +69,7 @@ function uptime() {
   return Number.isFinite(s) ? s : os.uptime();
 }
 
-export async function POST(req) {
+async function _POST(req) {
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ result: 'error', message: 'Bad request' }, { status: 400 }); }
   if (!(await isAdmin(String(body.user_id || '')))) {
@@ -83,3 +84,5 @@ export async function POST(req) {
     uptime: uptime(),
   }, { headers: { 'Cache-Control': 'no-store' } });
 }
+
+export const POST = guarded(_POST);

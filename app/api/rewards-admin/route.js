@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import * as S from '../../../lib/shop-core.mjs';
 
@@ -210,7 +211,7 @@ const ACTIONS = {
   },
 };
 
-export async function POST(request) {
+async function _POST(request) {
   try {
     const { action, payload = {}, user_id } = await request.json();
     const handler = Object.prototype.hasOwnProperty.call(ACTIONS, action) ? ACTIONS[action] : null;
@@ -224,3 +225,5 @@ export async function POST(request) {
     return NextResponse.json({ result: 'error', message: 'Something went wrong. Please try again.' }, { status: 500 });
   }
 }
+
+export const POST = guarded(_POST);

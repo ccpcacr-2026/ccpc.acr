@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import crypto from 'node:crypto';
 
@@ -273,7 +274,7 @@ const WORKER = {
   },
 };
 
-export async function POST(request) {
+async function _POST(request) {
   try {
     const body = await request.json();
     const { action, payload = {} } = body;
@@ -322,3 +323,5 @@ export async function POST(request) {
     return NextResponse.json({ result: 'error', message: 'Something went wrong. Please try again.' }, { status: 500 });
   }
 }
+
+export const POST = guarded(_POST, { exempt: b => !!b && Object.prototype.hasOwnProperty.call(WORKER, b.action) });

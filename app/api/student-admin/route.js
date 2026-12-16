@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { parseTimetableCsv, buildClassRoutine, buildPersonalRoutine, buildPersonalRoutineInline, buildAllInlineRoutines } from '@/lib/timetable-parser';
@@ -1185,7 +1186,7 @@ async function _ingestPunchLog(payload) {
   return NextResponse.json({ result: 'success', ingested: rows.length, unmatched: rows.filter(r => !r.matched).length });
 }
 
-export async function POST(req) {
+async function _POST(req) {
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ result: 'error', message: 'Bad request' }, { status: 400 }); }
   const { action, payload = {}, user_id } = body;
@@ -7031,3 +7032,5 @@ export async function GET(req) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }
+
+export const POST = guarded(_POST);

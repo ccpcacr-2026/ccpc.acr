@@ -1,3 +1,4 @@
+import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import * as Q from '../../../lib/quiz-core.mjs';
 import { reviewScope, covers } from '../../../lib/review-scope.mjs';
@@ -660,7 +661,7 @@ const actions = {
   },
 };
 
-export async function POST(req) {
+async function _POST(req) {
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ result: 'error', message: 'Bad request.' }, { status: 400 }); }
   const { action, payload = {}, user_id: userId } = body || {};
@@ -675,3 +676,5 @@ export async function POST(req) {
     return NextResponse.json({ result: 'error', message: e instanceof HttpError ? e.message : 'Something went wrong. Please try again.' }, { status: e.status || 500 });
   }
 }
+
+export const POST = guarded(_POST);

@@ -154,7 +154,7 @@ let allStaffCache = [];
     google.script.run.withSuccessHandler(settings => {
       const t = settings && settings.theme_gradient;
       applyTheme((t && (t.preset || (t.stops && t.stops.length))) ? t : DEFAULT_THEME);
-    }).withFailureHandler(() => {}).getSystemSettings();
+    }).withFailureHandler(() => {}).getLoginTheme();
   }
 
   // ── Pull-to-refresh (mobile) ─────────────────────────────────────────────

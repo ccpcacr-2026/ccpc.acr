@@ -94,25 +94,34 @@
   // Overview
   function drawOverview() {
     const s = S.stats;
-    const card = (n, label, hint, tone) => `<div class="rounded-2xl border border-slate-200 bg-white p-4"><div class="text-2xl font-black ${tone || 'text-slate-800'}" style="font-variant-numeric:tabular-nums">${n}</div>
-      <div class="text-xs font-black text-slate-700 mt-1">${label}</div><div class="text-[11px] font-semibold text-slate-400 mt-0.5">${hint}</div></div>`;
+    // Each number opens the list behind it. `to` is a page, or a page:filter.
+    const card = (to, n, label, hint, tone) => `<button type="button" data-go="${to}" class="group flex flex-col text-left rounded-2xl border border-slate-200 bg-white p-4 cursor-pointer transition-all hover:border-indigo-300 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+      <span class="flex items-start justify-between w-full"><span class="text-2xl font-black ${tone || 'text-slate-800'}" style="font-variant-numeric:tabular-nums">${n}</span><span aria-hidden="true" class="text-lg leading-none text-slate-300 transition-colors group-hover:text-indigo-500">›</span></span>
+      <span class="text-xs font-black text-slate-700 mt-1">${label}</span><span class="text-[11px] font-semibold text-slate-400 mt-0.5">${hint}</span></button>`;
     const total = s.questions || 0, free = s.from_saved + s.from_topic;
     const ai = s.ai_status;
     const warn = ai && ai.ok === false ? `<div role="alert" class="rounded-2xl border border-rose-200 bg-rose-50 p-4 mb-4"><b class="text-sm font-black text-rose-800">The AI is not answering right now</b><p class="text-xs font-semibold text-rose-700 mt-1">${esc(ai.error || '')} (${when(ai.at)}).${/api[- ]?key|authentication|401/i.test(ai.error || '') ? ' The saved Claude key is not accepted. Open "AI settings" in the menu on the left and save a working key for Claude Haiku or Gemini Flash (a Gemini key is free to create at Google AI Studio). This also fixes the lesson plan AI draft.' : ''} Until then Gyany only uses saved answers and help topics.</p></div>` : '';
     page().innerHTML = `${warn}${ai && ai.off ? '<div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 mb-4 text-xs font-bold text-slate-600">AI is switched off for the help chat. Gyany answers from saved answers and help topics only. Change this under "AI settings".</div>' : ''}<p class="text-xs font-bold text-slate-500 mb-3">Gyany, the last ${s.days} days. Every question and answer is kept, and you can read each person's whole chat under "People &amp; history".</p>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-        ${card(total, 'Questions asked', 'All people, both portals')}
-        ${card(s.from_saved, 'Answered from saved answers', total ? Math.round(100 * free / total) + '% needed no AI' : 'No AI cost', 'text-emerald-700')}
-        ${card(s.from_ai, 'Answered by AI', 'New questions Gyany learned', 'text-indigo-700')}
-        ${card(s.unknown, 'Waiting for your answer', 'Gyany did not know these', s.unknown ? 'text-amber-700' : 'text-slate-800')}
-        ${card(s.suggestions, 'New ideas to improve', 'Suggestions and complaints from people', s.suggestions ? 'text-violet-700' : 'text-slate-800')}
-        ${card(s.helpful, 'Thumbs up', 'People who said it helped', 'text-emerald-700')}
-        ${card(s.not_helpful, 'Thumbs down', 'Check these answers', s.not_helpful ? 'text-rose-700' : 'text-slate-800')}
-        ${card(s.saved_answers, 'Saved answers', `${s.approved} approved by you · ${s.blocked} blocked`)}
-        ${card(s.served_without_ai, 'Free answers given', 'Saved answers shown instead of AI')}
+        ${card('questions:all', total, 'Questions asked', 'All people, both portals')}
+        ${card('questions:faq', s.from_saved, 'Answered from saved answers', total ? Math.round(100 * free / total) + '% needed no AI' : 'No AI cost', 'text-emerald-700')}
+        ${card('questions:ai', s.from_ai, 'Answered by AI', 'New questions Gyany learned', 'text-indigo-700')}
+        ${card('toanswer', s.unknown, 'Waiting for your answer', 'Gyany did not know these', s.unknown ? 'text-amber-700' : 'text-slate-800')}
+        ${card('suggestions', s.suggestions, 'New ideas to improve', 'Suggestions and complaints from people', s.suggestions ? 'text-violet-700' : 'text-slate-800')}
+        ${card('questions:helpful', s.helpful, 'Thumbs up', 'People who said it helped', 'text-emerald-700')}
+        ${card('questions:unhelpful', s.not_helpful, 'Thumbs down', 'Check these answers', s.not_helpful ? 'text-rose-700' : 'text-slate-800')}
+        ${card('answers:all', s.saved_answers, 'Saved answers', `${s.approved} approved by you · ${s.blocked} blocked`)}
+        ${card('answers:all', s.served_without_ai, 'Free answers given', 'Saved answers shown instead of AI')}
       </div>
       <div class="mt-4 flex flex-wrap gap-2"><button type="button" class="${BTN_P}" data-go="toanswer">Answer waiting questions</button><button type="button" class="${BTN}" data-go="suggestions">Read the ideas</button><button type="button" class="${BTN}" data-go="people">Read people's chats</button><button type="button" class="${BTN}" data-go="answers">Review saved answers</button></div>`;
-    page().onclick = e => { const b = e.target.closest('[data-go]'); if (b) { go(b.dataset.go); } };
+    page().onclick = e => {
+      const b = e.target.closest('[data-go]'); if (!b) return;
+      const [to, f] = b.dataset.go.split(':');
+      if (to === 'questions') { S.logFilter = f || 'all'; S.logQ = ''; S.logPortal = ''; }
+      else if (to === 'answers' && f) { S.faqFilter = f; S.faqQ = ''; }
+      else if (to === 'suggestions') S.sugStatus = 'new';
+      go(to);
+    };
   }
 
   // Ideas to improve
@@ -258,7 +267,7 @@
     S.log = reset ? r.items : S.log.concat(r.items); S.logMore = r.more; drawLog();
   }
   function drawLog() {
-    const F = [['unknown', 'Waiting for an answer'], ['all', 'All'], ['unhelpful', 'Thumbs down'], ['ai', 'AI answers'], ['faq', 'Saved answers'], ['refused', 'Not allowed']];
+    const F = [['unknown', 'Waiting for an answer'], ['all', 'All'], ['helpful', 'Thumbs up'], ['unhelpful', 'Thumbs down'], ['ai', 'AI answers'], ['faq', 'Saved answers'], ['refused', 'Not allowed']];
     const who = r => `<b class="text-slate-800">${esc(r.name || 'Unknown name')}</b> <span class="text-[11px] font-bold text-slate-400">${esc(r.role_label || '')} · ID ${esc(r.user_id)}</span>`;
     const act = r => (r.source === 'unknown' && !r.resolved ? `<button type="button" class="${BTN_P}" data-answer="${r.id}">Write answer</button>` : '');
     const rows = S.log;
