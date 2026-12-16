@@ -2299,6 +2299,7 @@ const handlers = {
     const res = await supabaseRequest('system_settings');
     const settings = {};
     if (Array.isArray(res)) res.forEach(s => { settings[s.key] = s.value; });
+    delete settings.ai_provider_keys; // server-side only
     return settings;
   },
 
@@ -6517,6 +6518,31 @@ const PUBLIC_FNS = new Set(['attemptLogin', 'loginAndGetProfile', 'getLoginTheme
 const ACCOUNT_MANAGERS = ['Admin', 'HR', 'VP'];
 const _hasAdminRole = v => String(v || '').split(',').some(r => r.trim() === 'Admin');
 
+// Admin passes every check. The lists follow who is shown the matching screen:
+// Staff Registry = HR, Principal, VP; grading grid = Principal, VP; committee management = HR, VP.
+const REGISTRY_ROLES = ['HR', 'Principal', 'VP'];
+const GRADING_ROLES = ['Principal', 'VP'];
+const PERSONNEL_ROLES = ['HR', 'VP', 'Principal', 'Cord'];
+const COMMITTEE_MANAGERS = ['HR', 'VP'];
+const COMMITTEE_OVERSEERS = ['HR', 'VP', 'Principal'];
+const _inCommittee = (members, id) => (Array.isArray(members) ? members : []).some(m => m && String(m.user_id) === id);
+async function _committeeMembers(id) {
+  if (!/^\d+$/.test(String(id))) return null;
+  const rows = await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(id)}&select=members_list`);
+  if (!Array.isArray(rows) || !rows[0]) return null;
+  return Array.isArray(rows[0].members_list) ? rows[0].members_list : [];
+}
+async function _maySetStaffCategories(session) {
+  if (session.has(['HR', 'VP', 'Accounts Admin'])) return true;
+  const rows = await supabaseRequest('system_settings?key=in.(module_visibility,user_module_permissions)&select=key,value');
+  const map = {};
+  if (Array.isArray(rows)) rows.forEach(r => { map[r.key] = r.value; });
+  const roles = (map.module_visibility || {}).payroll_admin;
+  if (Array.isArray(roles) && session.has(roles)) return true;
+  const grant = ((map.user_module_permissions || {})[session.id] || {}).payroll_admin;
+  return !!(grant && grant.edit);
+}
+
 async function _execRefusal(fn, args, session) {
   if (session.isAdmin) return null;
   const targetIsAdmin = async id => { const r = await rolesOf(String(id || '')); return !!(r && r.includes('Admin')); };
@@ -6567,9 +6593,95 @@ async function _execRefusal(fn, args, session) {
       if (session.has(['Admission Admin']) && keys.length === 1 && keys[0] === 'user_module_permissions') return null;
       return 'Only an Admin can change portal settings.';
     }
+
+    // ── ACR, marks, personnel records ──
+    case 'getTeacherAcr':
+    case 'saveYearlyAcr':
+      return session.has(GRADING_ROLES) ? null : 'Only the Principal or VP can see or give ACR marks.';
+    case 'getTeacherTraceReport':
+    case 'getCourseMarks':
+    case 'getBonusPenalty':
+      return session.has(REGISTRY_ROLES) ? null : 'Only HR, the Principal or VP can see ACR records.';
+    case 'saveCourseMark':
+    case 'deleteCourseMark':
+    case 'saveBonusPenalty':
+    case 'deleteBonusPenalty':
+    case 'toggleEvaluatable':
+      return session.has(REGISTRY_ROLES) ? null : 'Only HR, the Principal or VP can change ACR records.';
+    case 'updateMarks':
+    case 'saveCommitteeEval':
+    case 'getInitialDashboardData':
+      return 'Only an Admin can do this.';
+    case 'getStaffDetails':
+    case 'getMyProfileSections':
+      return String(args[0] || '') === session.id || session.has(PERSONNEL_ROLES) ? null : 'You can only open your own personnel record.';
+    case 'getProfilesWithoutUsers':
+    case 'previewRenameTeacherIdImpact':
+      return manager ? null : noManager;
+    case 'saveStaffCategoryGroup':
+    case 'deleteStaffCategoryGroup':
+    case 'saveStaffCategorySubgroup':
+    case 'deleteStaffCategorySubgroup':
+    case 'saveDesignationCategoryMap':
+    case 'applyDesignationCategoryMapToAllStaff':
+      return await _maySetStaffCategories(session) ? null : 'You are not allowed to change staff categories.';
+
+    // ── Committees ──
+    case 'createCommittee':
+    case 'deleteCommittee':
+    case 'archiveCommittee':
+    case 'unarchiveCommittee':
+      return session.has(COMMITTEE_MANAGERS) ? null : 'Only Admin, HR or VP can manage committees.';
+    case 'updateCommittee':
+    case 'closeCommitteeActivity': {
+      if (session.has(COMMITTEE_MANAGERS)) return null;
+      const members = await _committeeMembers(args[0]);
+      return members && members[0] && String(members[0].user_id) === session.id ? null : "Only the committee's chairman, Admin, HR or VP can do this.";
+    }
+    case 'getCommitteeChat':
+    case 'sendCommitteeMessage':
+    case 'updateMemberAliases':
+    case 'deleteLastOwnMessage': {
+      if (session.has(COMMITTEE_OVERSEERS)) return null;
+      return _inCommittee(await _committeeMembers(args[0]), session.id) ? null : 'This chat is only for members of the committee.';
+    }
+    case 'saveCommitteeEvalNew': {
+      const d = args[0] || {};
+      const members = await _committeeMembers(d.committee_id);
+      const target = String(d.evaluated_id || '');
+      if (!_inCommittee(members, session.id) || !_inCommittee(members, target) || target === session.id) return 'You can only evaluate other members of your own committee.';
+      const marks = Number(d.marks);
+      if (!['member', 'chairman'].includes(d.evaluator_role) || !(marks >= 0 && marks <= 5)) return 'That evaluation cannot be saved.';
+      return null;
+    }
+
+    // ── Notifications: only your own ──
+    case 'markNotificationRead':
+    case 'markInventoryNotificationRead': {
+      const table = fn === 'markNotificationRead' ? 'notifications' : 'inventory_notifications';
+      const path = `${table}?id=eq.${encodeURIComponent(args[0])}&select=user_id`;
+      const rows = fn === 'markNotificationRead' ? await supabaseRequest(path) : await _invReq(path);
+      return Array.isArray(rows) && rows[0] && String(rows[0].user_id) === session.id ? null : 'That notification is not yours.';
+    }
     default:
       return null;
   }
+}
+
+// What a non-Admin gets back from two shared lists, minus the parts that are not theirs to read.
+function _forCaller(fn, result, session) {
+  if (session.isAdmin || !Array.isArray(result)) return result;
+  if (fn === 'getAllStaffData' && !session.has(REGISTRY_ROLES)) {
+    return result.map(({ yearly_acr, ...rest }) => rest);
+  }
+  if (fn === 'getUserCommittees' && !session.has(COMMITTEE_OVERSEERS)) {
+    return result.map(g => {
+      if (_inCommittee(g.members_list, session.id)) return g;
+      const { chat_messages, member_aliases, ...rest } = g;
+      return rest;
+    });
+  }
+  return result;
 }
 
 // Which argument of each function says who is calling. The browser fills these in, so for anyone
@@ -6610,7 +6722,16 @@ async function _asCaller(fn, args, session) {
     return;
   }
   if (session.isAdmin) return;
-  if (fn === 'getMyProfile') {
+  if (fn === 'getAllStaffData') {
+    args[1] = true; // the full-record form of this list is Admin only
+  } else if (fn === 'saveCommitteeEvalNew') {
+    const d = args[0];
+    args[0] = { committee_id: d.committee_id, evaluated_id: d.evaluated_id, evaluated_by_id: session.id, evaluator_role: d.evaluator_role, marks: Number(d.marks) };
+  } else if (fn === 'updateCommittee') {
+    const d = args[1] || {}, out = {};
+    for (const k of ['committee_name', 'sub_committee', 'members_list', 'description', 'date_of_creation']) if (k in d) out[k] = d[k];
+    args[1] = out;
+  } else if (fn === 'getMyProfile') {
     args[0] = session.email || '-';
     args[1] = session.id;
   } else if (fn === 'sendCommitteeMessage') {
@@ -6642,8 +6763,8 @@ export async function POST(request) {
       return NextResponse.json({ error: `Unknown function: ${fn}` }, { status: 400 });
     }
     const list = args || [];
+    let session = null;
     if (!PUBLIC_FNS.has(fn)) {
-      let session;
       try { session = await sessionFrom(request); } catch (e) { console.error('[staff-session]', e.message); return unavailable(); }
       if (!session) return signInRequired();
       const refused = await _execRefusal(fn, list, session);
@@ -6651,6 +6772,7 @@ export async function POST(request) {
       await _asCaller(fn, list, session);
     }
     let result = await handler(list);
+    if (session) result = _forCaller(fn, result, session);
     if (PUBLIC_FNS.has(fn) && result && result.success && result.user_id) {
       result = { ...result, session: await issueToken(result.user_id) };
     }
