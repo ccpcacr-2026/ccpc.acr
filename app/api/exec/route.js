@@ -5910,7 +5910,8 @@ const handlers = {
         && (CLASS_TEACHER_SECTION_ALIASES[a.section] || a.section) === student.section
         && Object.entries(a.extraCriteria || {}).every(([k, v]) => String(student[k] ?? '').trim() === String(v).trim()));
     };
-    return handleFeed({ id: String(callerId), kind: 'staff', isAdmin: roles.includes('Admin'), roles, canReviewStudent }, action, payload);
+    const visibleClassPosts = rows => _forumFilterStudentVisible(String(callerId), rows);
+    return handleFeed({ id: String(callerId), kind: 'staff', isAdmin: roles.includes('Admin'), roles, canReviewStudent, visibleClassPosts }, action, payload);
   },
 
   async getForumFileUploadUrl([callerId, filename, sizeBytes]) {

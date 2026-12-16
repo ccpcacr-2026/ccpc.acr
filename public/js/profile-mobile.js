@@ -201,8 +201,6 @@
     #pmTabs button{min-height:44px;padding:0 16px;border:0;background:none;color:#5f6670;font-size:14.5px;font-weight:500;cursor:pointer;box-shadow:inset 0 -2px 0 transparent}
     #pmTabs button.on{color:#17191c;font-weight:600;box-shadow:inset 0 -2px 0 #1f3f8f}
     @media (max-width:767px){#pmTabs{padding:0}#pmTabs button{flex:1;padding:0 4px;font-size:13.5px}}
-    html.ccpc-dark #pmTabs{background:#1b1e23;border-color:#2d3239}
-    html.ccpc-dark #pmTabs button.on{color:#e6e8eb}
     #profileRoot.pm-social > :not(#pmHead):not(#pmTabs):not(#pmFeed){display:none !important}
     #profileRoot.pm-social #pmFab{display:none !important}
     #profileRoot.pm-social #profileEditMode,#profileRoot.pm-social #profilePreviewMode,#profileRoot.pm-social #profileSaveBar{display:none !important}

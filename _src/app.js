@@ -7306,9 +7306,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const nav = document.getElementById('nav-forum');
     if ((!window._feedOn && !inFeed) || !nav || nav.style.display === 'none' || nav.classList.contains('hidden')) return null;
     return {
-      keys: ['school', 'class', 'staff', 'activity'],
+      keys: ['school', 'class', 'club', 'staff'],
+      activity: true,
+      openPost: id => { _forumSection = 'student'; _forumFilterType = 'post'; _forumOpenPostFromNotification(id); },
       go: key => {
-        if (key === 'school') { loadNewsfeedView(); return; }
+        if (key === 'school' || key === 'club') { loadNewsfeedView(null, key === 'club' ? 'club' : null); return; }
         _forumSection = FEED_SPACE_SECTION[key];
         _forumFilterType = key === 'activity' ? '' : 'post';
         document.getElementById('view-container').innerHTML = '';
@@ -7455,8 +7457,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _ensureStaffCache(() => {});
     _forumMaybeCleanup();
     if (spaceCfg) {
-      window.CCPCFeed.spaces(document.getElementById('forumSpacesBar'), spaceCfg, { student: 'class', teacher: 'staff', system: 'activity' }[_forumSection]);
-      if (window.CCPCFeed.side) window.CCPCFeed.side(container.firstElementChild, _feedCall, v => (v === 'profile' ? openMyProfile() : loadNewsfeedView(null, v)));
+      if (_forumSection === 'system') document.getElementById('forumSpacesBar').innerHTML = '<div class="mb-4"><h3 class="text-lg font-black text-slate-800">Activity</h3><p class="text-xs font-semibold text-slate-500 mt-0.5">What colleagues have done in the portal lately.</p></div>';
+      else window.CCPCFeed.spaces(document.getElementById('forumSpacesBar'), spaceCfg, { student: 'class', teacher: 'staff' }[_forumSection]);
+      if (window.CCPCFeed.side) window.CCPCFeed.side(container.firstElementChild, _feedCall, v => (v === 'profile' ? openMyProfile() : v === 'activity' ? spaceCfg.go('activity') : loadNewsfeedView(null, v)), { activity: true, active: _forumSection === 'system' ? 'activity' : 'feed' });
     }
     _forumSetupInfiniteScroll();
     if (_forumSection === 'system') document.querySelectorAll('.forum-filter-chip').forEach(el => { if (el.dataset.type) el.style.display = 'none'; });
