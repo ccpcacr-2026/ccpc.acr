@@ -218,6 +218,7 @@
         else if ((' ' + rest).includes(' ' + t)) score += 4;
         else return;
       }
+      if (label === tokens.join(' ')) score -= 2;   // the exact name always wins over a longer one
       scored.push({ it, score: score + (it.steps ? 0.5 : 0), i });
     });
     return scored.sort((a, b) => a.score - b.score || a.i - b.i).slice(0, 40).map(x => x.it);
