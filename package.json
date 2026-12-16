@@ -9,7 +9,7 @@
     "start": "next start",
     "cap:sync": "cap sync android",
     "cap:open:android": "cap open android",
-    "cap:assets": "capacitor-assets generate --android"
+    "cap:assets": "npx -y @capacitor/assets@3 generate --android"
   },
   "dependencies": {
     "@capacitor/cli": "^8.5.0",
@@ -21,7 +21,6 @@
   },
   "devDependencies": {
     "@capacitor/android": "^8.5.0",
-    "@capacitor/assets": "^3.0.5",
     "javascript-obfuscator": "^5.4.3",
     "terser": "^5.48.0"
   }
