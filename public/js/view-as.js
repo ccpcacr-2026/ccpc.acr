@@ -95,7 +95,7 @@
         if (sameOrigin && name === 'feedApi') {
           const what = String((body.args || [])[1] || '');
           // never recorded as the viewed person, in either mode
-          if (what === 'seen' || what === 'views') return Promise.resolve(new Response('{"result":"success"}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+          if (what === 'seen' || what === 'views' || what === 'shared') return Promise.resolve(new Response('{"result":"success"}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
           if (['boot', 'unread', 'list', 'one', 'comments', 'profile'].includes(what)) return realFetch(input, init);
         }
 
