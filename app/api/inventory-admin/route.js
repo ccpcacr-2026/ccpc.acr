@@ -1,4 +1,5 @@
 import { guarded } from '../../../lib/staff-session.mjs';
+import { setupGranted } from '../../../lib/setup-access.mjs';
 import { NextResponse } from 'next/server';
 
 // ── Inventory Admin (native port of the standalone ccpc-inventory app) ──────
@@ -1647,7 +1648,7 @@ async function _POST(req) {
   try { body = await req.json(); } catch { return NextResponse.json({ result: 'error', message: 'Bad request' }, { status: 400 }); }
   const { action, payload = {}, user_id } = body;
 
-  if (!(await _isInventoryAdmin(user_id))) {
+  if (!setupGranted() && !(await _isInventoryAdmin(user_id))) {
     return NextResponse.json({ result: 'error', message: 'Inventory Admin access required.' }, { status: 403 });
   }
 

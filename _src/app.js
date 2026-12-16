@@ -2116,6 +2116,7 @@ let allStaffCache = [];
     const role = window.ACTIVE_ROLE;
     const adm = tabId.indexOf('adm-') === 0;
     if (role === 'Admin') { _setViewHash(adm ? 'dashboard' : 'system'); setActiveNavLink('nav-dashboard'); }
+    if (tabId === 'sys-routine-settings' && role !== 'Admin') { _renderRoutineSettingsAlone(); return; }
     const mounted = !!document.getElementById(adm ? 'adm-committees' : 'sys-users');
     if (!mounted) {
       if (adm) renderAdminDashboard();
@@ -4446,8 +4447,19 @@ let allStaffCache = [];
         ${adminOnly ? `<div id="sys-access-map" style="display:none;"></div>` : ''}
 
         <!-- Routine sheet/GAS addresses per section -->
-        ${adminOnly ? `
-        <div id="sys-routine-settings" style="display:none;" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5">
+        ${adminOnly ? _routineSettingsPanelHtml(true) : ''}
+
+      </div><!-- /scroll area -->
+    </div>`;
+
+    lucide.createIcons();
+    _ensureStaffCache(() => loadUserData_forSystem());
+    if (adminOnly) { loadModuleAccessPanel(); loadUserPermsPanel(); loadProfileFieldVisibilityPanel(); loadRoutineSettingsPanel(); }
+  }
+
+  function _routineSettingsPanelHtml(hidden) {
+    return `
+        <div id="sys-routine-settings" ${hidden ? 'style="display:none;"' : ''} class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5">
           <div class="flex items-center justify-between flex-wrap gap-3 mb-1">
             <div>
               <p class="font-black text-slate-800 text-sm">Routine sheet addresses per section</p>
@@ -4460,14 +4472,17 @@ let allStaffCache = [];
           <div id="routineSettingsBody" class="grid gap-4 mt-4" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));">
             <p class="text-center text-slate-400 text-xs font-black uppercase tracking-widest py-8" style="grid-column:1/-1;">Loading…</p>
           </div>
-        </div>` : ''}
+        </div>`;
+  }
 
-      </div><!-- /scroll area -->
-    </div>`;
-
+  // For someone given Routine settings by name: that panel alone, without the Admin's Users & Access screen.
+  function _renderRoutineSettingsAlone() {
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    setContentHeader('Routine settings', 'calendar-clock');
+    container.innerHTML = _routineSettingsPanelHtml(false);
     lucide.createIcons();
-    _ensureStaffCache(() => loadUserData_forSystem());
-    if (adminOnly) { loadModuleAccessPanel(); loadUserPermsPanel(); loadProfileFieldVisibilityPanel(); loadRoutineSettingsPanel(); }
+    loadRoutineSettingsPanel();
   }
 
   let _routineSettingsConfig = null;
@@ -12893,7 +12908,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _saStaff = [], _saSelectedUser = null;
 
   function loadAdminAccessView() {
-    if (!(window._adminTabAccess || []).includes('access')) {
+    if (!(window._adminTabAccess || []).includes('access') && !_setupGrant('access')) {
       showToast('Not available in current role', 'error');
       return;
     }
@@ -14596,9 +14611,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // Student Admin > Fees moved to Accounts Admin > Fees. Kept as a redirect
   // so any old bookmark / call still lands on the right screen.
   function loadAdminFeesView() {
-    loadAccountsAdminView();
+    // Someone given only a fees setup screen never passes through the accounts home, which reads the books.
+    const only = _setupGrant('accounts_admin');
+    loadAccountsAdminView(only);
     if (window.innerWidth < 768) { if (typeof _acMobileGo === 'function') _acMobileGo('fees'); }
-    else _acGo('fees-setup');
+    else if (!only) _acGo('fees-setup');
   }
 
   // The operational fee screens (generation, late fees, student fees /
@@ -34555,7 +34572,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _activeFieldsContainerId = 'fieldsList';
 
   function loadAdminSetupView() {
-    if (!(window._adminTabAccess || []).includes('setup')) {
+    if (!(window._adminTabAccess || []).includes('setup') && !_setupGrant('setup')) {
       showToast('Not available in current role', 'error');
       return;
     }
@@ -34662,7 +34679,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // Toggle). Always renders fresh/blank on its own; editTab() populates it
   // afterward when editing, same as it always has.
   function loadAdminAddCustomFormView(preloadInclKeys) {
-    if (!(window._adminTabAccess || []).includes('add_custom_form')) {
+    if (!(window._adminTabAccess || []).includes('add_custom_form') && !_setupGrant('add_custom_form')) {
       showToast('Not available in current role', 'error');
       return;
     }
@@ -47013,17 +47030,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // the user): hide #content-header for an edge-to-edge Tally screen,
   // but keep the sidebar so Payroll/Inventory/etc. are always one click
   // away — no risk of feeling trapped inside the module.
-  function loadAccountsAdminView() {
+  function loadAccountsAdminView(feesOnly) {
     if (!_hasModuleAccess('accounts_admin')) { showToast('Not available in current role', 'error'); return; }
     _setViewHash('accounts_admin');
     setActiveNavLink('nav-accounts-admin');
     setContentHeader('Accounts Admin', 'landmark');
     const container = document.getElementById('view-container');
     if (!container) return;
-    _acStack = [{ id: 'gateway', params: {} }];
+    _acStack = [{ id: feesOnly === true ? 'fees-setup' : 'gateway', params: {} }];
     _acMenuIndex = 0;
     _acTrialBalanceCache = null;
-    _acMobileView = 'home';
+    _acMobileView = feesOnly === true ? 'fees' : 'home';
     _acViewActive = true;
 
     const header = document.getElementById('content-header');
@@ -47059,8 +47076,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }
 
     lucide.createIcons();
-    _acLoadGroups();
-    _acLoadLedgers();
+    if (feesOnly !== true) { _acLoadGroups(); _acLoadLedgers(); }
     window.removeEventListener('resize', _acHandleResize);
     window.addEventListener('resize', _acHandleResize);
   }
@@ -69232,10 +69248,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // A per-person View grant (see MODULE_ACCESS ▸ Per-Person Access) unlocks
   // a module here too, additively — it never takes access away.
   function _hasModuleAccess(moduleKey) {
+    if (_setupGrant(moduleKey)) return true;
     const roles = window.USER_ROLES || [window.ACTIVE_ROLE];
     if (roles.some(r => _isModuleVisibleForRole(moduleKey, r))) return true;
     const grant = _userModuleGrant(moduleKey);
     return !!(grant && grant.view);
+  }
+
+  // True while a School/College Setup screen is open that this person was given by name
+  // (public/js/setup-hub.js) and that screen lives behind `key`.
+  function _setupGrant(key) {
+    return !!(window.CCPCSetup && window.CCPCSetup.opens && window.CCPCSetup.opens(key));
   }
 
   // Generic hook for module-specific Edit/Delete gating. Role-based access

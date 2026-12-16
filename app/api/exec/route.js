@@ -1,5 +1,6 @@
 import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
+import { decide, runGranted, setupGranted } from '../../../lib/setup-access.mjs';
 import { supabaseRequest, castToArray, supabaseStorageUpload, supabaseStoragePublicUrl, supabaseStorageRemove, supabaseCreateSignedUploadUrl } from '@/lib/supabase';
 
 // A "#" in a query path would silently drop every filter after it.
@@ -5121,7 +5122,7 @@ const handlers = {
   // elsewhere in the same panel (e.g. a session/group-scoped assignment) for
   // a class+section+teacher triple this sync leaves otherwise unchanged.
   async applyClassTeacherSync([callerId, rows]) {
-    if (!(await _isCordOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
+    if (!setupGranted() && !(await _isCordOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
     const clean = (Array.isArray(rows) ? rows : [])
       .map(r => ({ class: String(r.class || '').trim(), section: String(r.section || '').trim(), user_id: String(r.user_id || '').trim() }))
       .filter(r => r.class && r.section && r.user_id);
@@ -6763,15 +6764,17 @@ export async function POST(request) {
       return NextResponse.json({ error: `Unknown function: ${fn}` }, { status: 400 });
     }
     const list = args || [];
-    let session = null;
+    let session = null, setup = null;
     if (!PUBLIC_FNS.has(fn)) {
       try { session = await sessionFrom(request); } catch (e) { console.error('[staff-session]', e.message); return unavailable(); }
       if (!session) return signInRequired();
-      const refused = await _execRefusal(fn, list, session);
+      try { setup = await decide(session, 'exec', fn, list); } catch (e) { console.error('[setup-access]', e.message); return unavailable(); }
+      if (setup && setup !== 'grant') return forbidden(setup.deny);
+      const refused = setup === 'grant' ? null : await _execRefusal(fn, list, session);
       if (refused) return forbidden(refused);
       await _asCaller(fn, list, session);
     }
-    let result = await handler(list);
+    let result = setup === 'grant' ? await runGranted(() => handler(list)) : await handler(list);
     if (session) result = _forCaller(fn, result, session);
     if (PUBLIC_FNS.has(fn) && result && result.success && result.user_id) {
       result = { ...result, session: await issueToken(result.user_id) };

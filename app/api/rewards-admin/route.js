@@ -1,4 +1,5 @@
 import { guarded } from '../../../lib/staff-session.mjs';
+import { setupGranted } from '../../../lib/setup-access.mjs';
 import { NextResponse } from 'next/server';
 import * as S from '../../../lib/shop-core.mjs';
 
@@ -57,7 +58,7 @@ async function loadUser(userId) {
     sb(`users_profile?teacher_id=eq.${enc(userId)}&select=full_name`, { schema: 'teacher_staff' }),
   ]);
   const roles = String(rows[0]?.role || '').split(',').map(r => r.trim()).filter(Boolean);
-  if (!rows[0] || !roles.some(r => MANAGER_ROLES.includes(r))) throw new HttpError('You do not have access to the Rewards Shop.', 403);
+  if (!rows[0] || (!setupGranted() && !roles.some(r => MANAGER_ROLES.includes(r)))) throw new HttpError('You do not have access to the Rewards Shop.', 403);
   return { id: rows[0].user_id, name: profile[0]?.full_name || rows[0].email || rows[0].user_id };
 }
 

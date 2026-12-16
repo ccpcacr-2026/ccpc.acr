@@ -61,7 +61,9 @@
     ['Access', [['access', 'Who can open this', 1]]],
   ];
   const ICON = { overview: '▦', toanswer: '❓', people: '👥', questions: '💬', suggestions: '💡', aisettings: '✨', menus: '🧭', limits: '⏱', aiusers: '🧑', answers: '✅', topics: '📘', access: '🔑' };
-  const visibleGroups = () => GROUPS.map(([g, items]) => [g, items.filter(t => S.admin || !t[2])]).filter(([, items]) => items.length);
+  // A tab an Admin gave this person by name, through School/College Setup.
+  const given = tab => !!(window.CCPCSetup && window.CCPCSetup.givenTab && window.CCPCSetup.givenTab(tab));
+  const visibleGroups = () => GROUPS.map(([g, items]) => [g, items.filter(t => S.admin || !t[2] || given(t[0]))]).filter(([, items]) => items.length);
 
   function shell() {
     const badge = k => (k === 'toanswer' && S.stats && S.stats.unknown ? `<span class="ml-auto min-w-[20px] text-center px-1.5 rounded-full text-[10px] font-black bg-amber-500 text-white">${S.stats.unknown}</span>` : '');
@@ -79,7 +81,7 @@
   const loading = () => { page().innerHTML = '<div class="py-12 text-center text-xs font-black uppercase tracking-widest text-slate-400">Loading…</div>'; };
 
   async function go(tab) {
-    if (!S.admin && GROUPS.every(([, it]) => it.every(t => t[0] !== tab || t[2]))) tab = 'overview';
+    if (!S.admin && !given(tab) && GROUPS.every(([, it]) => it.every(t => t[0] !== tab || t[2]))) tab = 'overview';
     S.tab = tab; shell(); loading();
     try {
       if (tab === 'overview') { S.stats = await api('stats'); shell(); drawOverview(); }

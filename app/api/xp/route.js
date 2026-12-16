@@ -1,4 +1,5 @@
 import { guarded } from '../../../lib/staff-session.mjs';
+import { setupGranted } from '../../../lib/setup-access.mjs';
 import { NextResponse } from 'next/server';
 import { levelFor, starSet, STAR_COUNT, STAR_COLUMNS, decorateBoard } from '../../../lib/xp-core.mjs';
 import { SETUP_ACTIONS, runSetup, Refused } from '../../../lib/study-setup.mjs';
@@ -190,7 +191,7 @@ async function _POST(req) {
       return ok({ scope, period: month ? 'month' : 'all', ...board, top: [...head.top, ...rows.slice(BOARD_SIZE)] });
     }
 
-    if (!mine.includes('Admin') && !mine.includes('Study Zone Admin')) return fail('Only an Admin or Study Zone Admin can change the Study Zone settings.', 403);
+    if (!setupGranted() && !mine.includes('Admin') && !mine.includes('Study Zone Admin')) return fail('Only an Admin or Study Zone Admin can change the Study Zone settings.', 403);
     if (SETUP_ACTIONS.includes(action)) return ok(await runSetup(action, payload || {}, { sb, me }));
     if (action === 'get_rules') return ok({ rules: await allRules() });
     if (action === 'get_goals') return ok({ goals: await goalRows() });

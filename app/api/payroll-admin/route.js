@@ -1,4 +1,5 @@
 import { guarded } from '../../../lib/staff-session.mjs';
+import { setupGranted } from '../../../lib/setup-access.mjs';
 import { NextResponse } from 'next/server';
 
 // ── Payroll Admin (dynamic payroll engine) ──────────────────────────────────
@@ -1305,7 +1306,7 @@ async function _POST(req) {
     return NextResponse.json({ result: 'success', payslips: detailed });
   }
 
-  if (!(await _isPayrollAdmin(user_id))) {
+  if (!setupGranted() && !(await _isPayrollAdmin(user_id))) {
     return NextResponse.json({ result: 'error', message: 'Admin or Payroll Admin access only' }, { status: 403 });
   }
 

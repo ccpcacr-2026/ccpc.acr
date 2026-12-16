@@ -1,4 +1,5 @@
 import { guarded } from '../../../lib/staff-session.mjs';
+import { setupGranted } from '../../../lib/setup-access.mjs';
 // Gyany admin screen: see every question people asked, fix or approve the saved answers, link related
 // questions, edit the help topics and the chat's limits. Admins may do everything. Other people may only read the
 // history and answer questions when an Admin gave them access (System > Module Access, or a per-person grant on
@@ -33,6 +34,7 @@ async function requireAccess(userId, action) {
   const [row] = await E.sb(`app_users?user_id=eq.${enc(id)}&select=role`, { schema: 'teacher_staff' });
   const roles = row ? String(row.role || '').split(',').map(r => r.trim()).filter(Boolean) : [];
   if (roles.includes('Admin')) return { id, admin: true };
+  if (row && setupGranted()) return { id, admin: false };
   if (!row || !REVIEW_ACTIONS.has(action)) throw new Refusal('Admin access required.', 403);
   const st = await SETTING(['module_visibility', 'user_module_permissions']);
   const allowedRoles = Array.isArray((st.module_visibility || {})[MODULE]) ? st.module_visibility[MODULE] : ['Admin'];

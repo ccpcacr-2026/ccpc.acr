@@ -1,4 +1,5 @@
 import { guarded } from '../../../lib/staff-session.mjs';
+import { setupGranted } from '../../../lib/setup-access.mjs';
 import { NextResponse } from 'next/server';
 
 // ── Accounts Admin (Tally replacement — chart of accounts + double-entry) ──
@@ -67,7 +68,7 @@ async function _POST(req) {
   const { action, user_id } = body || {};
   const payload = body.payload || {};
 
-  if (!(await _isAccountsAdmin(user_id))) {
+  if (!setupGranted() && !(await _isAccountsAdmin(user_id))) {
     return NextResponse.json({ result: 'error', message: 'Admin or Accounts Admin access only' }, { status: 403 });
   }
 

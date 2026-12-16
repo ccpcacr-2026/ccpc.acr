@@ -1,4 +1,5 @@
 import { guarded } from '../../../lib/staff-session.mjs';
+import { setupGranted } from '../../../lib/setup-access.mjs';
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { parseTimetableCsv, buildClassRoutine, buildPersonalRoutine, buildPersonalRoutineInline, buildAllInlineRoutines } from '@/lib/timetable-parser';
@@ -1241,7 +1242,7 @@ async function _POST(req) {
   // for a full student bus fare list; Payroll's staff-child bus fare
   // entries look up fares from here by stoppage_id.
   if (action === 'get_bus_stoppages' || action === 'save_bus_stoppage' || action === 'delete_bus_stoppage') {
-    if (!(await _isAdmin(user_id))) return NextResponse.json({ result: 'error', message: 'Admin access required.' }, { status: 403 });
+    if (!setupGranted() && !(await _isAdmin(user_id))) return NextResponse.json({ result: 'error', message: 'Admin access required.' }, { status: 403 });
     if (action === 'get_bus_stoppages') {
       const rows = await sb('bus_stoppages?select=*&order=name.asc');
       if (rows?.error) return NextResponse.json({ result: 'error', message: rows.error });
@@ -1295,6 +1296,8 @@ async function _POST(req) {
     if (!_isSuperAdmin(user_id)) {
       return NextResponse.json({ result: 'error', message: 'Super Admin access required.' }, { status: 403 });
     }
+    isAdmin = true;
+  } else if (setupGranted()) {
     isAdmin = true;
   } else if (STAFF_OPEN_ACTIONS.has(action)) {
     const roles = await _getUserRoles(user_id);
