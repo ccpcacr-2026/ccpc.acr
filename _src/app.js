@@ -2785,9 +2785,20 @@ let allStaffCache = [];
     d.dataset.drow = '1';
     d.className = 'grid grid-cols-1 md:grid-cols-6 gap-3 border-b border-slate-50 pb-3 group';
     const lv = String(data.exam_passed || '').trim();
-    const levels = ['SSC', 'Dakhil', 'HSC', 'Alim', 'Diploma', 'BSc / BA / BCom', 'Honours', 'B.Ed', 'MSc / MA / MCom', 'Masters (Preli)', 'M.Ed', 'MPhil', 'PhD'];
+    // One option per degree, grouped by stage. An older saved value that is no longer listed (e.g. "BSc / BA / BCom") is kept below.
+    const levelGroups = [
+      ['School & college', ['SSC', 'SSC (Vocational)', 'Dakhil', 'O Level', 'HSC', 'HSC (Vocational)', 'HSC (BM)', 'Alim', 'A Level']],
+      ['Diploma & certificate', ['Diploma', 'Diploma in Engineering', 'Diploma in Agriculture', 'Diploma in Nursing', 'Diploma in Library Science', 'C-in-Ed', 'DPEd']],
+      ['Bachelor (Pass)', ['BA (Pass)', 'BSS (Pass)', 'BSc (Pass)', 'BCom (Pass)', 'BBS (Pass)', 'Fazil']],
+      ['Bachelor (Honours)', ['BA (Honours)', 'BSS (Honours)', 'BSc (Honours)', 'BCom (Honours)', 'BBS (Honours)', 'BBA', 'LLB (Honours)', 'BFA', 'Fazil (Honours)']],
+      ['Professional bachelor', ['B.Ed', 'BPEd', 'BSc in Engineering', 'BSc in Agriculture', 'BSc in Nursing', 'B.Pharm', 'MBBS', 'BDS', 'DVM', 'B.Arch', 'LLB (Pass)', 'BLIS']],
+      ['Masters', ['Masters (Preli)', 'MA', 'MSS', 'MSc', 'MCom', 'MBS', 'MBA', 'EMBA', 'LLM', 'MFA', 'Kamil']],
+      ['Professional masters', ['M.Ed', 'MPEd', 'MSc in Engineering', 'MS', 'M.Pharm', 'M.Arch', 'MPH', 'MLIS', 'Postgraduate Diploma (PGD)', 'PGD in Education']],
+      ['Research & doctoral', ['MPhil Fellow', 'MPhil', 'PhD Fellow', 'PhD', 'Postdoctoral']],
+    ];
+    const levels = levelGroups.reduce((a, g) => a.concat(g[1]), []);
     const opts = ['<option value="">Select...</option>']
-      .concat(levels.map(o => `<option value="${o}"${o === lv ? ' selected' : ''}>${o}</option>`));
+      .concat(levelGroups.map(([stage, list]) => `<optgroup label="${stage.replace(/&/g, '&amp;')}">${list.map(o => `<option value="${o}"${o === lv ? ' selected' : ''}>${o}</option>`).join('')}</optgroup>`));
     if (lv && !levels.includes(lv)) opts.push(`<option value="${_ea(lv)}" selected>${_ea(lv)}</option>`);
     // "Other": the person types the exam name; what they type becomes this option's value, so it saves like any other choice.
     opts.push('<option value="" data-other="1">Other (type the name)…</option>');
