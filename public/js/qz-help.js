@@ -8,7 +8,7 @@
   const toast = (m, t) => (typeof showToast === 'function' ? showToast(esc(m), t || 'success') : console.log(m));
   const SOURCE = {
     suggestion: ['Idea', 'bg-violet-50 text-violet-700'], faq: ['Saved answer', 'bg-emerald-50 text-emerald-700'], ai: ['AI', 'bg-indigo-50 text-indigo-700'], topic: ['Help topic', 'bg-sky-50 text-sky-700'],
-    unknown: ['Not answered', 'bg-amber-50 text-amber-800'], refused: ['Not allowed', 'bg-rose-50 text-rose-700'], limit: ['Too many', 'bg-slate-100 text-slate-600'], error: ['Error', 'bg-slate-100 text-slate-600'],
+    chat: ['Small talk', 'bg-slate-100 text-slate-600'], unknown: ['Not answered', 'bg-amber-50 text-amber-800'], refused: ['Not allowed', 'bg-rose-50 text-rose-700'], limit: ['Too many', 'bg-slate-100 text-slate-600'], error: ['Error', 'bg-slate-100 text-slate-600'],
   };
   const STATUS = { auto: ['Learned', 'bg-sky-50 text-sky-700'], approved: ['Approved', 'bg-emerald-50 text-emerald-700'], blocked: ['Blocked', 'bg-rose-50 text-rose-700'] };
   const PORTAL = { teachers: 'Staff portal', students: 'Student portal', both: 'Both portals' };
@@ -32,6 +32,12 @@
     return j;
   }
   const fail = e => toast(e.message || 'Something went wrong.', 'error');
+  // Every list that shows a question can open the whole conversation it belongs to.
+  const readBtn = r => `<button type="button" class="${BTN} whitespace-nowrap" data-read="${esc(r.asker)}" data-at="${esc(r.id || '')}">Read full chat</button>`;
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-read]');
+    if (b && host && host.contains(b)) openChat(b.dataset.read, b.dataset.at);
+  });
 
   // ── small modal ────────────────────────────────────────────────────────────
   function modal(title, inner, wide) {
@@ -101,7 +107,7 @@
     const total = s.questions || 0, free = s.from_saved + s.from_topic;
     const ai = s.ai_status;
     const warn = ai && ai.ok === false ? `<div role="alert" class="rounded-2xl border border-rose-200 bg-rose-50 p-4 mb-4"><b class="text-sm font-black text-rose-800">The AI is not answering right now</b><p class="text-xs font-semibold text-rose-700 mt-1">${esc(ai.error || '')} (${when(ai.at)}).${/api[- ]?key|authentication|401/i.test(ai.error || '') ? ' The saved Claude key is not accepted. Open "AI settings" in the menu on the left and save a working key for Claude Haiku or Gemini Flash (a Gemini key is free to create at Google AI Studio). This also fixes the lesson plan AI draft.' : ''} Until then Gyany only uses saved answers and help topics.</p></div>` : '';
-    page().innerHTML = `${warn}${ai && ai.off ? '<div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 mb-4 text-xs font-bold text-slate-600">AI is switched off for the help chat. Gyany answers from saved answers and help topics only. Change this under "AI settings".</div>' : ''}<p class="text-xs font-bold text-slate-500 mb-3">Gyany, the last ${s.days} days. Every question and answer is kept, and you can read each person's whole chat under "People &amp; history".</p>
+    page().innerHTML = `${warn}${ai && ai.off ? '<div class="rounded-2xl border border-slate-200 bg-slate-50 p-3 mb-4 text-xs font-bold text-slate-600">AI is switched off for the help chat. Gyany answers from saved answers and help topics only. Change this under "AI settings".</div>' : ''}<p class="text-xs font-bold text-slate-500 mb-3">Gyany, the last ${s.days} days. Every question and answer is kept, and you can read each person's whole chat under "History by person".</p>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
         ${card('questions:all', total, 'Questions asked', 'All people, both portals')}
         ${card('questions:faq', s.from_saved, 'Answered from saved answers', total ? Math.round(100 * free / total) + '% needed no AI' : 'No AI cost', 'text-emerald-700')}
@@ -143,9 +149,9 @@
       <div class="flex gap-1.5 overflow-x-auto pb-2">${F.map(([k, l]) => `<button type="button" data-f="${k}" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-black min-h-[36px] ${S.sugStatus === k ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-600'}">${l}</button>`).join('')}</div>
       ${rows.length ? `<div class="max-md:hidden rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100 mt-2">${rows.map(r => `<div class="p-4 grid grid-cols-[1fr_auto] gap-4"><div class="min-w-0">
           <div class="flex items-center gap-2 mb-1"><span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${tone[r.suggestion_status] || tone.new}">${esc(r.suggestion_status === 'done' ? 'Done' : r.suggestion_status === 'dismissed' ? 'Dismissed' : 'New')}</span><span class="text-[11px] font-bold text-slate-400">${when(r.at)}</span></div>
-          <div class="font-black text-slate-800 break-words">${esc(r.suggestion)}</div>${r.suggestion !== r.question ? `<div class="text-xs text-slate-500 mt-1 break-words">They wrote: ${esc(r.question)}</div>` : ''}<div class="mt-1 text-xs">${who(r)}</div></div><div class="self-start">${ctl(r)}</div></div>`).join('')}</div>
+          <div class="font-black text-slate-800 break-words">${esc(r.suggestion)}</div>${r.suggestion !== r.question ? `<div class="text-xs text-slate-500 mt-1 break-words">They wrote: ${esc(r.question)}</div>` : ''}<div class="mt-1 text-xs">${who(r)}</div></div><div class="self-start flex flex-col items-end gap-1.5">${readBtn(r)}${ctl(r)}</div></div>`).join('')}</div>
         <div class="md:hidden space-y-2 mt-2">${rows.map(r => `<div class="rounded-2xl border border-slate-200 bg-white p-3"><div class="flex items-center justify-between gap-2"><span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${tone[r.suggestion_status] || tone.new}">${esc(r.suggestion_status === 'done' ? 'Done' : r.suggestion_status === 'dismissed' ? 'Dismissed' : 'New')}</span><span class="text-[11px] font-bold text-slate-400">${when(r.at)}</span></div>
-          <div class="font-black text-slate-800 text-sm mt-1.5 break-words">${esc(r.suggestion)}</div>${r.suggestion !== r.question ? `<div class="text-xs text-slate-500 mt-1 break-words">They wrote: ${esc(r.question)}</div>` : ''}<div class="mt-1 text-xs">${who(r)}</div><div class="mt-2">${ctl(r)}</div></div>`).join('')}</div>`
+          <div class="font-black text-slate-800 text-sm mt-1.5 break-words">${esc(r.suggestion)}</div>${r.suggestion !== r.question ? `<div class="text-xs text-slate-500 mt-1 break-words">They wrote: ${esc(r.question)}</div>` : ''}<div class="mt-1 text-xs">${who(r)}</div><div class="mt-2 flex flex-wrap gap-1.5">${readBtn(r)}${ctl(r)}</div></div>`).join('')}</div>`
         : '<div class="py-12 text-center text-sm font-bold text-slate-400">No ideas here yet. When someone suggests something to Gyany, it appears here.</div>'}`;
     page().querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { S.sugStatus = b.dataset.f; loadSuggestions().catch(fail); }));
     page().onclick = async e => {
@@ -176,9 +182,9 @@
     page().innerHTML = `<p class="text-[11px] font-bold text-slate-400 mb-3">Block the AI for one person, or give them their own limit. Blocked people can still use saved answers and help topics. Shown here: people with personal rules, and the heaviest AI users of the last 30 days.</p>
       <div class="relative mb-4 max-w-md"><label class="text-xs font-black text-slate-600" for="gh-find">Find any staff member or student</label><input id="gh-find" class="${INPUT} mt-1" placeholder="Type a name or ID…" autocomplete="off"><div data-found class="mt-1 rounded-xl border border-slate-200 bg-white divide-y divide-slate-100 hidden"></div></div>
       ${rows.length ? `<div class="max-md:hidden rounded-2xl border border-slate-200 bg-white overflow-hidden"><table class="w-full text-sm"><thead class="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400"><tr><th class="text-left px-4 py-2.5">Person</th><th class="text-right px-3">AI chat answers</th><th class="text-right px-3">Lesson drafts</th><th class="text-left px-3">Personal rules</th><th></th></tr></thead><tbody class="divide-y divide-slate-100">
-        ${rows.map(u => `<tr><td class="px-4 py-2.5">${who(u)}</td><td class="px-3 text-right font-black">${u.chat_ai}</td><td class="px-3 text-right font-black">${u.lesson}</td><td class="px-3">${ruleBadges(u.rule)}</td><td class="px-3 text-right"><button type="button" class="${BTN}" data-limit="${esc(u.asker)}">Set limits</button></td></tr>`).join('')}</tbody></table></div>
+        ${rows.map(u => `<tr><td class="px-4 py-2.5">${who(u)}</td><td class="px-3 text-right font-black">${u.chat_ai}</td><td class="px-3 text-right font-black">${u.lesson}</td><td class="px-3">${ruleBadges(u.rule)}</td><td class="px-3 text-right whitespace-nowrap">${u.chat_questions ? readBtn({ asker: u.asker }) + ' ' : ''}<button type="button" class="${BTN}" data-limit="${esc(u.asker)}">Set limits</button></td></tr>`).join('')}</tbody></table></div>
         <div class="md:hidden space-y-2">${rows.map(u => `<div class="rounded-2xl border border-slate-200 bg-white p-3"><div class="flex items-start justify-between gap-2"><div class="min-w-0">${who(u)}</div><button type="button" class="${BTN} shrink-0" data-limit="${esc(u.asker)}">Set limits</button></div>
-        <div class="flex gap-4 mt-2 text-xs font-bold text-slate-500"><span>${u.chat_ai} AI chat answers</span><span>${u.lesson} lesson drafts</span></div><div class="mt-1.5 flex flex-wrap gap-1">${ruleBadges(u.rule)}</div></div>`).join('')}</div>`
+        <div class="flex gap-4 mt-2 text-xs font-bold text-slate-500"><span>${u.chat_ai} AI chat answers</span><span>${u.lesson} lesson drafts</span></div><div class="mt-1.5 flex flex-wrap gap-1">${ruleBadges(u.rule)}</div>${u.chat_questions ? `<div class="mt-2">${readBtn({ asker: u.asker })}</div>` : ''}</div>`).join('')}</div>`
         : '<div class="py-10 text-center text-sm font-bold text-slate-400">No AI use yet, and no personal rules.</div>'}`;
     page().querySelectorAll('[data-limit]').forEach(b => b.addEventListener('click', () => limitsDialog(b.dataset.limit)));
     const find = page().querySelector('#gh-find'), box = page().querySelector('[data-found]'); let t;
@@ -240,7 +246,7 @@
       <div class="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs font-bold text-slate-500"><span>${u.count} questions</span>${u.unknown ? `<span class="text-amber-700">${u.unknown} not answered</span>` : ''}${u.not_helpful ? `<span class="text-rose-700">${u.not_helpful} 👎</span>` : ''}<span>${when(u.last_at)}</span></div></div>`).join('')}</div>` : '';
     page().innerHTML = `<div class="flex flex-wrap gap-2 mb-3"><input data-q class="${INPUT} md:max-w-xs" placeholder="Search name, ID, class…" value="${esc(S.peopleQ)}" aria-label="Search people">
       <select data-portal class="${INPUT} md:max-w-[11rem]" aria-label="Portal"><option value="">Both portals</option><option value="teachers"${S.peoplePortal === 'teachers' ? ' selected' : ''}>Staff portal</option><option value="students"${S.peoplePortal === 'students' ? ' selected' : ''}>Student portal</option></select></div>
-      <p class="text-[11px] font-bold text-slate-400 mb-2">${total} ${total === 1 ? 'person' : 'people'} asked Gyany in the last 6 months.</p>
+      <p class="text-[11px] font-bold text-slate-400 mb-2">${total} ${total === 1 ? 'person' : 'people'} asked Gyany.</p>
       ${desktop}${mobile}${rows.length ? '' : '<div class="py-12 text-center text-sm font-bold text-slate-400">No one has asked yet.</div>'}`;
     const q = page().querySelector('[data-q]'); let t;
     q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { S.peopleQ = q.value; loadPeople().catch(fail); }, 300); });
@@ -248,16 +254,18 @@
     page().querySelectorAll('[data-chat]').forEach(b => b.addEventListener('click', () => openChat(b.dataset.chat)));
     page().querySelectorAll('[data-limit]').forEach(b => b.addEventListener('click', () => limitsDialog(b.dataset.limit)));
   }
-  async function openChat(asker) {
+  async function openChat(asker, at) {
     try {
       const r = await api('user_chat', { asker });
       const p = r.person;
       const m = modal(`${p.name || 'Unknown name'} · ID ${p.user_id}`, `<p class="text-[11px] font-bold text-slate-400 mb-3">${esc(p.detail || '')}${p.detail ? ' · ' : ''}${r.items.length} questions. Lines marked "cleared" were removed from the person's own screen only.</p>
-        <div class="space-y-3">${r.items.map(h => `<div>
+        <div class="space-y-3">${r.items.map(h => `<div data-line="${esc(h.id)}" class="rounded-2xl ${at && String(h.id) === String(at) ? 'ring-2 ring-amber-400 ring-offset-2' : ''}">
           <div class="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1"><span>${when(h.at)}</span>${badge(srcOf(h))}${rate(h.rating)}${h.user_cleared ? '<span class="text-slate-400">cleared by person</span>' : ''}</div>
           <div class="rounded-2xl rounded-tl-md bg-blue-600 text-white px-3 py-2 text-sm font-semibold whitespace-pre-wrap break-words">${esc(h.question)}</div>
           <div class="rounded-2xl rounded-tl-md bg-slate-100 text-slate-700 px-3 py-2 text-sm mt-1 whitespace-pre-wrap break-words">${esc(h.answer || '')}</div></div>`).join('') || '<p class="text-sm font-bold text-slate-400">No questions.</p>'}</div>`, true);
-      m.body.parentElement.scrollTop = 0;
+      // open on the message that was clicked, otherwise on the newest one
+      const line = (at && m.body.querySelector('[data-line="' + String(at).replace(/\D/g, '') + '"]')) || m.body.querySelector('[data-line]:last-child');
+      if (line) line.scrollIntoView({ block: at ? 'center' : 'end' });
     } catch (e) { fail(e); }
   }
 
@@ -269,7 +277,7 @@
   function drawLog() {
     const F = [['unknown', 'Waiting for an answer'], ['all', 'All'], ['helpful', 'Thumbs up'], ['unhelpful', 'Thumbs down'], ['ai', 'AI answers'], ['faq', 'Saved answers'], ['refused', 'Not allowed']];
     const who = r => `<b class="text-slate-800">${esc(r.name || 'Unknown name')}</b> <span class="text-[11px] font-bold text-slate-400">${esc(r.role_label || '')} · ID ${esc(r.user_id)}</span>`;
-    const act = r => (r.source === 'unknown' && !r.resolved ? `<button type="button" class="${BTN_P}" data-answer="${r.id}">Write answer</button>` : '');
+    const act = r => `<span class="flex flex-wrap gap-1.5 md:flex-col md:items-end">${readBtn(r)}${r.source === 'unknown' && !r.resolved ? `<button type="button" class="${BTN_P}" data-answer="${r.id}">Write answer</button>` : ''}</span>`;
     const rows = S.log;
     const chips = S.tab === 'toanswer' ? '<p class="text-xs font-bold text-slate-500 mb-2">Gyany could not answer these. Write the answer once and Gyany will use it for everyone who asks again. Use "Not needed" for questions that need no answer.</p>'
       : `<div class="flex gap-1.5 overflow-x-auto pb-2">${F.map(([k, l]) => `<button type="button" data-f="${k}" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-black min-h-[36px] ${S.logFilter === k ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-600'}">${l}</button>`).join('')}</div>`;

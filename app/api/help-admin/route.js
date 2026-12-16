@@ -165,7 +165,7 @@ const ACTIONS = {
     const since = new Date(Date.now() - 30 * 24 * 3600e3).toISOString();
     const [rules, chat, lesson] = await Promise.all([
       E.sb('ai_user_rules?select=*&limit=500'),
-      E.sb(`help_log?at=gte.${enc(since)}&select=asker,source&limit=30000`),
+      E.sb(`help_log?at=gte.${enc(since)}&source=neq.chat&select=asker,source&limit=30000`),
       E.sb(`ai_usage?at=gte.${enc(since)}&ok=eq.true&select=asker&limit=30000`),
     ]);
     const by = new Map();
@@ -200,7 +200,7 @@ const ACTIONS = {
     const since = new Date(Date.now() - 30 * 24 * 3600e3).toISOString();
     const [[rule], chat, lesson, names, [def], [hl]] = await Promise.all([
       E.sb(`ai_user_rules?asker=eq.${enc(asker)}&select=*`),
-      E.sb(`help_log?asker=eq.${enc(asker)}&at=gte.${enc(since)}&select=source&limit=5000`),
+      E.sb(`help_log?asker=eq.${enc(asker)}&at=gte.${enc(since)}&source=neq.chat&select=source&limit=5000`),
       E.sb(`ai_usage?asker=eq.${enc(asker)}&ok=eq.true&at=gte.${enc(since)}&select=id&limit=5000`),
       namesFor([asker]),
       E.sb('ai_settings?key=eq.ai_use&select=value'),
@@ -215,12 +215,12 @@ const ACTIONS = {
 
   // Everyone who has used the chat, most recent first (name, role, how many questions, last time).
   async user_list(p) {
-    const since = new Date(Date.now() - 180 * 24 * 3600e3).toISOString();
-    const rows = await E.sb(`help_log?at=gte.${enc(since)}&select=asker,role_label,portal,at,source,rating&order=id.desc&limit=30000`);
+    const rows = await E.sb('help_log?select=asker,role_label,portal,at,source,rating&order=id.desc&limit=30000');
     const by = new Map();
     for (const r of rows) {
       const u = by.get(r.asker) || { asker: r.asker, role_label: r.role_label, portal: r.portal, count: 0, unknown: 0, not_helpful: 0, last_at: r.at };
-      u.count++; if (r.source === 'unknown') u.unknown++; if (r.rating === -1) u.not_helpful++;
+      if (r.source !== 'chat') u.count++;
+      if (r.source === 'unknown') u.unknown++; if (r.rating === -1) u.not_helpful++;
       by.set(r.asker, u);
     }
     const list = [...by.values()];
@@ -232,18 +232,19 @@ const ACTIONS = {
     return { items: items.slice(0, 300), total: items.length };
   },
 
-  // One person's whole chat, oldest first. Lines they cleared from their own screen are included and marked.
+  // One person's whole chat (the newest 3000 lines if it is longer), oldest first. Lines they cleared from their own screen are included and marked.
   async user_chat(p) {
     const asker = clip(p.asker, 60);
     if (!/^[ts]:[\w.-]+$/.test(asker)) throw new Refusal('Unknown person.');
-    const items = await E.sb(`help_log?asker=eq.${enc(asker)}&select=id,at,question,answer,source,ai_model,rating,resolved,user_cleared,faq_id&order=id.asc&limit=1000`);
+    const items = await E.sb(`help_log?asker=eq.${enc(asker)}&select=id,at,question,answer,source,ai_model,rating,resolved,user_cleared,faq_id&order=id.desc&limit=3000`);
+    items.reverse();
     const names = await namesFor([asker]);
     return { person: who(names, asker), items };
   },
 
   async stats() {
     const since = new Date(Date.now() - 30 * 24 * 3600e3).toISOString();
-    const rows = await E.sb(`help_log?at=gte.${enc(since)}&select=source,rating,resolved,suggestion_status&limit=20000`);
+    const rows = await E.sb(`help_log?at=gte.${enc(since)}&source=neq.chat&select=source,rating,resolved,suggestion_status&limit=20000`);
     const c = k => rows.filter(r => r.source === k).length;
     const faqs = await E.sb('help_faq?select=id,status,ask_count,served_count&limit=5000');
     const [st] = await E.sb('ai_settings?key=eq.help_chat_status&select=value');
@@ -262,6 +263,7 @@ const ACTIONS = {
   async log_list(p) {
     const limit = Math.min(num(p.limit) || 40, 100), offset = Math.max(Number(p.offset) || 0, 0);
     const f = [];
+    if (!p.filter || p.filter === 'all') f.push('source=neq.chat');
     if (p.filter === 'unknown') f.push('source=eq.unknown', 'resolved=eq.false');
     else if (p.filter === 'unhelpful') f.push('rating=eq.-1');
     else if (p.filter === 'helpful') f.push('rating=eq.1');
