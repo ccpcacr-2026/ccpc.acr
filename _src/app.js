@@ -7320,6 +7320,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       if (t) t.textContent = on ? 'Newsfeed & Profile' : 'Profile';
       _feedDetailsBar();
       _refreshHomeGridIfVisible();
+      if (window.CCPCFeed) { if (on) window.CCPCFeed.watch(_feedCall, '#nav-my-home, button[onclick="openMyHome()"]'); else window.CCPCFeed.unwatch(); }
     };
     window._feedOn = false;
     _feedCall('boot').then(r => set(!!(r && r.me)), () => {});
