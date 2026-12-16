@@ -684,6 +684,7 @@ let allStaffCache = [];
     xp_board:      () => loadXpBoardView(),
     xp_settings:   () => loadXpSettingsView(),
     forum:         () => loadForumView(),
+    newsfeed:      () => loadNewsfeedView(),
     student_message_history: () => loadStudentMessageHistoryView(),
     textbooks:     () => loadTextbooksView(),
     student_portal:() => loadStudentPortalView(),
@@ -728,6 +729,7 @@ let allStaffCache = [];
   }
 
   function launchDashboard() {
+    _feedNavSync();
     if (!window.APP_USER) return;
     const loginScreen = document.getElementById('login-screen');
     if (loginScreen) { loginScreen.classList.add('hidden'); _detachedLoginScreen = loginScreen; loginScreen.remove(); }
@@ -7280,6 +7282,28 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       localStorage.setItem('forumLastCleanup', String(Date.now()));
       google.script.run.withSuccessHandler(() => {}).withFailureHandler(() => {}).cleanupExpiredForumPosts();
     } catch (e) { /* localStorage unavailable — skip, not critical */ }
+  }
+
+  // Newsfeed: the screens live in public/js/feed.js, the rules in lib/feed-core.mjs.
+  function _feedCall(action, payload) {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    return fetch('/api/exec', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn: 'feedApi', args: [myId, action, payload] }) }).then(r => r.json());
+  }
+  function loadNewsfeedView(postId) {
+    _setViewHash('newsfeed');
+    setActiveNavLink('nav-newsfeed');
+    setContentHeader('Newsfeed', 'newspaper');
+    const container = document.getElementById('view-container');
+    if (!container || !window.CCPCFeed) return;
+    container.innerHTML = '<div id="newsfeedRoot"></div>';
+    window.CCPCFeed.mount(document.getElementById('newsfeedRoot'), { call: _feedCall, post: typeof postId === 'string' ? postId : null });
+  }
+  // The menu item shows once the server says this person may see the newsfeed.
+  function _feedNavSync() {
+    _feedCall('boot').then(r => {
+      const el = document.getElementById('nav-newsfeed');
+      if (el) el.style.display = r && r.me ? '' : 'none';
+    }, () => {});
   }
 
   function loadForumView() {
@@ -73127,6 +73151,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // HR committee_groups chat feature's own committee_id that branch
     // routes to; diary_entry_id is the unambiguous signal for this feature.
     if (d.diary_entry_id) return () => _diaryCaseOpenFromNotification(d.diary_entry_id);
+    if (d.feed_post_id) return () => loadNewsfeedView(String(d.feed_post_id));
     if (d.post_id) return () => _forumOpenPostFromNotification(d.post_id);
     if (d.committee_id) return () => openCommChat(d.committee_id, d.committee_name);
     if (n && n.type === 'class_adjusted') return () => loadRoutineView();

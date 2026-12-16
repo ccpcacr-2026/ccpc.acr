@@ -9,6 +9,7 @@ const path = require('path');
 
 // Functions referenced by name from HTML event attributes — must NOT be renamed
 const RESERVED = [
+  'loadNewsfeedView',
   // app.html onclick
   'addBPRecord','addCourseRecord','closeChangeMyPassModal','closeCommEvalModal',
   'closeConfirmModal','closeDetailsModal','closeEditRoleModal','closeMobileSidebar',

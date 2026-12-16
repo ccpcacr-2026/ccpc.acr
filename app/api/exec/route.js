@@ -1,3 +1,5 @@
+import { handleFeed } from '../../../lib/feed-core.mjs';
+import { rolesOf as _feedRolesOf } from '../../../lib/staff-session.mjs';
 import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import { decide, runGranted, setupGranted } from '../../../lib/setup-access.mjs';
@@ -5869,6 +5871,20 @@ const handlers = {
   // JSON /api/exec gateway (Vercel body-size limit), so this only issues a
   // signed upload URL — the browser does the actual PUT straight to
   // Supabase Storage via _sbClient.storage.from('forum').uploadToSignedUrl().
+  // Newsfeed, shared with the student portal. The rules live in lib/feed-core.mjs.
+  async feedApi([callerId, action, payload]) {
+    const roles = (await _feedRolesOf(callerId)) || [];
+    let mine = null;
+    const canReviewStudent = async (student) => {
+      if (!mine) mine = (await _getClassTeacherAssignments()).filter(a => String(a.resolvedUserId) === String(callerId));
+      return mine.some(a =>
+        (CLASS_TEACHER_NAME_TO_STUDENT_CLASS[a.className] || a.className) === student.class
+        && (CLASS_TEACHER_SECTION_ALIASES[a.section] || a.section) === student.section
+        && Object.entries(a.extraCriteria || {}).every(([k, v]) => String(student[k] ?? '').trim() === String(v).trim()));
+    };
+    return handleFeed({ id: String(callerId), kind: 'staff', isAdmin: roles.includes('Admin'), roles, canReviewStudent }, action, payload);
+  },
+
   async getForumFileUploadUrl([callerId, filename, sizeBytes]) {
     if (!callerId) return { result: 'error', message: 'Not signed in.' };
     const MAX_BYTES = 50 * 1024 * 1024;
@@ -6689,6 +6705,7 @@ function _forCaller(fn, result, session) {
 // but an Admin they are overwritten with the id from the signed token (Admin keeps theirs: View as user).
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
+  feedApi: 0,
   getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,
