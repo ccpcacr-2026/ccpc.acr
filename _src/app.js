@@ -61646,7 +61646,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-3 mb-4 flex flex-wrap items-end gap-x-4 gap-y-2">
           <div class="text-[11px] font-black uppercase tracking-wider text-slate-600 pb-2">Paper for every sheet below</div>
           <div class="w-full sm:w-auto sm:min-w-[330px]">${_admPaperSelectHtml('admSpOut', true)}</div>
-          <p class="text-[10px] text-slate-400 pb-2">Applies to At a Glance, Notice Board, Packet Info, Seat Grid, Signature Sheet and Booth Directory. Remembered on this device.</p>
+          <div class="w-full sm:w-auto sm:min-w-[200px]">${_admSpGroupSelectHtml()}</div>
+          <p class="text-[10px] text-slate-400 pb-2">Paper applies to every sheet. Grouping gives At a Glance, Notice Board, Packet Info and Booth Directory one page per group; Seat Grid and Signature Sheet keep a building's rooms together. Remembered on this device.</p>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           <!-- 1. At a Glance -->
@@ -61661,7 +61662,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             </div>
             <div class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-100">
               <button type="button" onclick="_admSpPrintAtAGlance()" class="flex-1 px-3 py-2 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black transition-all">Print At a Glance</button>
-              <button type="button" onclick="_admSpPrintAtAGlance(true)" class="flex-1 px-3 py-2 bg-blue-50 border border-blue-200 text-blue-700 rounded-xl text-[10px] font-black uppercase hover:bg-blue-600 hover:text-white transition-all" title="Same table, but every building starts on its own page with its own total">Per Building (1 page each)</button>
+              <button type="button" onclick="_admSpPrintAtAGlance('building')" class="flex-1 px-3 py-2 bg-blue-50 border border-blue-200 text-blue-700 rounded-xl text-[10px] font-black uppercase hover:bg-blue-600 hover:text-white transition-all" title="Same table, but every building starts on its own page with its own total">Per Building (1 page each)</button>
               <button type="button" onclick="_admSpPrintAllRoomsSummary('table')" class="flex-1 px-3 py-2 bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black transition-all" title="All rooms in line — 1 row per room with layout & class ranges">Rooms In-Line</button>
               <button type="button" onclick="_admSpExportExcel()" class="px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-[10px] font-black uppercase hover:bg-emerald-100">Excel (.xlsx)</button>
             </div>
@@ -64808,6 +64809,56 @@ ${floorCardHtml}
     });
     _admOpenTokenDesignerModal(items, { sourceLabel: sched.name || 'Seat Plan', mode: 'seat' });
   }
+  // ── "Group pages by" — shared by the print sheets ─────────────────────────
+  // One choice on the Print Sheets screen splits a sheet into one page per Building / Class / Version, or a combination.
+  const _ADM_SP_GROUP_MODES = [
+    ['none', 'No grouping'], ['building', 'Building'], ['class', 'Class'], ['version', 'Version'],
+    ['building_class', 'Building › Class'], ['class_version', 'Class › Version'], ['building_class_version', 'Building › Class › Version'],
+  ];
+  function _admSpGroupMode(force) {
+    if (force && _ADM_SP_GROUP_MODES.some(m => m[0] === force)) return force;
+    let saved = 'none';
+    try { const v = localStorage.getItem('ccpc-adm-pgroup'); if (_ADM_SP_GROUP_MODES.some(m => m[0] === v)) saved = v; } catch (_) {}
+    const el = document.getElementById('admSpOutGroup');
+    const mode = el && _ADM_SP_GROUP_MODES.some(m => m[0] === el.value) ? el.value : saved;
+    try { localStorage.setItem('ccpc-adm-pgroup', mode); } catch (_) {}
+    return mode;
+  }
+  function _admSpGroupSelectHtml() {
+    let saved = 'none';
+    try { const v = localStorage.getItem('ccpc-adm-pgroup'); if (_ADM_SP_GROUP_MODES.some(m => m[0] === v)) saved = v; } catch (_) {}
+    return `<div><label class="text-[9px] uppercase text-slate-400 font-black">Group pages by</label>
+      <select id="admSpOutGroup" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-bold w-full mt-0.5">${_ADM_SP_GROUP_MODES.map(([v, l]) => `<option value="${v}"${v === saved ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`;
+  }
+  // Splits items into groups. getRec(item) -> { building, cls, version }. mode 'none' gives one group holding everything.
+  function _admSpGroupRecords(items, mode, getRec) {
+    if (!mode || mode === 'none') return [{ label: '', parts: [], items }];
+    const keys = mode.split('_');
+    const blank = { building: 'Building not set', class: 'No class', version: 'No version' };
+    const map = new Map();
+    items.forEach(it => {
+      const r = getRec(it) || {};
+      const parts = keys.map(k => String(k === 'building' ? r.building : (k === 'class' ? r.cls : r.version) || '').trim() || blank[k]);
+      const label = parts.join(' › ');
+      if (!map.has(label)) map.set(label, { label, parts, items: [] });
+      map.get(label).items.push(it);
+    });
+    const out = [...map.values()];
+    // buildings are listed A to Z; classes and versions keep the order they already have in the plan
+    if (keys[0] === 'building') out.sort((a, b) => a.parts[0].localeCompare(b.parts[0], undefined, { numeric: true }));
+    return out;
+  }
+  // Rooms that print one per page: when grouping includes Building, keep each building's rooms together.
+  function _admSpSortRoomIdsForPrint(comp, ids) {
+    const byBuilding = _admSpGroupMode().split('_').includes('building');
+    return ids.slice().sort((a, b) => {
+      if (byBuilding) {
+        const c = String(comp.roomStates[a]?.building || '').localeCompare(String(comp.roomStates[b]?.building || ''), undefined, { numeric: true });
+        if (c) return c;
+      }
+      return (comp.roomStates[a]?.room?.room_name || '').localeCompare(comp.roomStates[b]?.room?.room_name || '', undefined, { numeric: true });
+    });
+  }
   function _admSpPrintHeaderHtml(title, sched, extraSub) {
     const titleLine = [_admSpSessionName, _admSpCircularName].filter(Boolean).join(' — ');
     const metaParts = [
@@ -64824,12 +64875,14 @@ ${floorCardHtml}
   }
 
   // Sheet 1: At a Glance
-  function _admSpPrintAtAGlance(byBuilding) {
+  function _admSpPrintAtAGlance(forceMode) {
     const sched = _admSpActiveSchedule();
     if (!sched) return;
     const comp = _admSpCompute(sched);
     const activeRows = comp.rows.filter(r => r.actualCount > 0 && r.room);
     if (!activeRows.length) { showToast('No seated students in this schedule yet', 'error'); return; }
+    const mode = _admSpGroupMode(forceMode === true ? 'building' : forceMode);
+    const byBuilding = mode !== 'none';
     const glanceRow = (r, i) => {
       const rs = comp.roomStates[r.roomId];
       const roomTot = rs ? rs.actualUsed : r.actualCount;
@@ -64857,7 +64910,7 @@ ${floorCardHtml}
           </tr></thead>
           <tbody>${rows.map(glanceRow).join('')}</tbody>
           <tfoot><tr style="background:#f1f5f9;font-weight:900">
-            <td colspan="9" style="text-align:right">${byBuilding ? 'Building Total' : 'Grand Total'}</td>
+            <td colspan="9" style="text-align:right">${byBuilding ? 'Group Total' : 'Grand Total'}</td>
             <td style="text-align:center">${seated}</td>
             <td style="text-align:center">${roomCount} rooms</td>
             <td></td>
@@ -64865,22 +64918,16 @@ ${floorCardHtml}
         </table>`;
     let body;
     if (byBuilding) {
-      // One page per building: its own header, the rows for the rooms in that building, and its own total.
-      const groups = new Map();
-      activeRows.forEach(r => {
-        const name = String((comp.roomStates[r.roomId] && comp.roomStates[r.roomId].building) || '').trim() || 'Building not set';
-        if (!groups.has(name)) groups.set(name, []);
-        groups.get(name).push(r);
-      });
-      const names = [...groups.keys()].sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
-      body = names.map((name, gi) => {
-        const rows = groups.get(name).slice().sort((x, y) => String(x.room.room_name || '').localeCompare(String(y.room.room_name || ''), undefined, { numeric: true }));
+      // One page per group: its own header, the rows for that group and its own total.
+      const parts = _admSpGroupRecords(activeRows, mode, r => ({ building: comp.roomStates[r.roomId] && comp.roomStates[r.roomId].building, cls: r.crit && r.crit.cls, version: r.crit && r.crit.version }));
+      body = parts.map((g, gi) => {
+        const rows = g.items.slice().sort((x, y) => mode.split('_')[0] === 'building' ? String(x.room.room_name || '').localeCompare(String(y.room.room_name || ''), undefined, { numeric: true }) : 0);
         const seated = rows.reduce((t, r) => t + r.actualCount, 0);
         const roomCount = new Set(rows.map(r => r.roomId)).size;
-        return `<div style="${gi < names.length - 1 ? 'page-break-after:always;' : ''}">`
-          + _admSpPrintHeaderHtml('Seat Plan — At a Glance', sched, `Building ${gi + 1} of ${names.length}`)
+        return `<div style="${gi < parts.length - 1 ? 'page-break-after:always;' : ''}">`
+          + _admSpPrintHeaderHtml('Seat Plan — At a Glance', sched, `Group ${gi + 1} of ${parts.length}`)
           + `<div style="display:flex;justify-content:space-between;align-items:center;background:#0f172a;color:#fff;border-radius:6px;padding:6px 12px;margin-bottom:8px;font-weight:900">
-              <span style="font-size:13pt;text-transform:uppercase;letter-spacing:.3px">${_escHtml(name)}</span>
+              <span style="font-size:13pt;text-transform:uppercase;letter-spacing:.3px">${_escHtml(g.label)}</span>
               <span style="font-size:9.5pt;font-weight:700">${roomCount} room${roomCount === 1 ? '' : 's'} &middot; ${seated} seated</span>
             </div>`
           + glanceTable(rows, seated, roomCount)
@@ -64896,7 +64943,7 @@ ${floorCardHtml}
       th, td { border: 1px solid #334155; padding: 4px 6px; }
       th { background: #1e293b; color: #fff; font-size: 8.5pt; text-transform: uppercase; }
       tr { page-break-inside: avoid; }`;
-    _gfOpenPrintWindow(`${sched.name} — At a Glance${byBuilding ? ' (per building)' : ''}`, body, _admPaperApply('admSpOut', css));
+    _gfOpenPrintWindow(`${sched.name} — At a Glance${byBuilding ? ' (grouped)' : ''}`, body, _admPaperApply('admSpOut', css));
   }
 
   // Sheet 1B: All Rooms In-Line Summary Layout (Table mode OR Compact Side-by-Side Visual Mini-Layout Grid)
@@ -65151,6 +65198,7 @@ ${floorCardHtml}
     if (!activeRows.length) { showToast('No seated students in this schedule yet', 'error'); return; }
     const pageBreak = !!document.getElementById('admSpNoticePageBreak')?.checked;
 
+    const noticePage = (activeRows) => {
     // Building legend from used buildings
     const usedCodes = {};
     activeRows.forEach(r => {
@@ -65197,9 +65245,20 @@ ${floorCardHtml}
       </div>`;
     }).join('');
 
-    const body = _admSpPrintHeaderHtml('NOTICE BOARD — SEAT PLAN AT A GLANCE', sched, `Total Candidates: ${comp.assignments.length}`)
-      + `<div style="text-align:center;margin:8px 0 12px">${legendHtml}</div>`
-      + blocksHtml;
+      return { legendHtml, blocksHtml };
+    };
+    const mode = _admSpGroupMode();
+    const grouped = mode !== 'none';
+    const parts = _admSpGroupRecords(activeRows, mode, r => ({ building: comp.roomStates[r.roomId] && comp.roomStates[r.roomId].building, cls: r.crit && r.crit.cls, version: r.crit && r.crit.version }));
+    const body = parts.map((part, pi) => {
+      const pg = noticePage(part.items);
+      const cands = part.items.reduce((t, r) => t + r.actualCount, 0);
+      return `<div style="${grouped && pi < parts.length - 1 ? 'page-break-after:always;' : ''}">`
+        + _admSpPrintHeaderHtml('NOTICE BOARD — SEAT PLAN AT A GLANCE', sched, grouped ? `${part.label} | Candidates: ${cands}` : `Total Candidates: ${comp.assignments.length}`)
+        + `<div style="text-align:center;margin:8px 0 12px">${pg.legendHtml}</div>`
+        + pg.blocksHtml
+        + `</div>`;
+    }).join('');
     const css = `@page { size: A4 portrait; margin: 10mm; }
       body, table { font-family: Arial, sans-serif; font-size: 10.5pt; color: #0f172a; }
       table { width: 100%; border-collapse: collapse; }
@@ -65218,46 +65277,66 @@ ${floorCardHtml}
       .sort((a, b) => a.room.room_name.localeCompare(b.room.room_name, undefined, { numeric: true }));
     if (!usedRoomStates.length) { showToast('No seated rooms in this schedule yet', 'error'); return; }
 
-    let slNo = 0;
-    const rowsHtml = usedRoomStates.map(rs => {
-      const isShared = rs.slices.length > 1;
-      return rs.slices.map((s, si) => {
-        slNo++;
-        const roomCells = si === 0
-          ? `<td rowspan="${rs.slices.length}" style="text-align:center;font-weight:900;font-size:11pt;${isShared ? 'background:#fef3c7;' : ''}">${_escHtml(rs.room.room_name)}${isShared ? '<div style="font-size:7.5pt;color:#b45309;font-weight:900">SHARED ROOM</div>' : ''}</td>
-             <td rowspan="${rs.slices.length}" style="font-size:9pt">${_escHtml(rs.building)}</td>`
-          : '';
-        const totCell = si === 0
-          ? `<td rowspan="${rs.slices.length}" style="text-align:center;font-weight:900;font-size:11pt;${isShared ? 'background:#fef3c7;' : ''}">${rs.actualUsed}</td>
-             <td rowspan="${rs.slices.length}" style="width:55px"></td>`
-          : '';
-        return `<tr>
-          <td style="text-align:center">${slNo}</td>
-          ${roomCells}
-          <td><b>${_escHtml(s.cls)}</b> · ${_escHtml(s.version)} · ${_escHtml(s.category)}</td>
-          <td style="text-align:center;font-family:monospace;font-weight:700">${_escHtml(s.startIdx)} – ${_escHtml(s.endIdx)}</td>
-          <td style="text-align:center;font-weight:900;font-size:10.5pt">${s.count}</td>
-          ${totCell}
-        </tr>`;
+    const mode = _admSpGroupMode();
+    const grouped = mode !== 'none';
+    // one record per room slice, so a room shared by two classes can be split by class or version
+    const sliceRecs = [];
+    usedRoomStates.forEach(rs => rs.slices.forEach(sl => sliceRecs.push({ rs, sl })));
+    const parts = _admSpGroupRecords(sliceRecs, mode, x => ({ building: x.rs.building, cls: x.sl.cls, version: x.sl.version }));
+    const packetBlock = (recs) => {
+      const byRoom = new Map();
+      recs.forEach(x => { if (!byRoom.has(x.rs)) byRoom.set(x.rs, []); byRoom.get(x.rs).push(x.sl); });
+      let slNo = 0, total = 0;
+      const rowsHtml = [...byRoom.entries()].map(([rs, slices]) => {
+        const isShared = rs.slices.length > 1;
+        const roomTotal = grouped ? slices.reduce((t, x) => t + x.count, 0) : rs.actualUsed;
+        total += roomTotal;
+        return slices.map((sl, si) => {
+          slNo++;
+          const roomCells = si === 0
+            ? `<td rowspan="${slices.length}" style="text-align:center;font-weight:900;font-size:11pt;${isShared ? 'background:#fef3c7;' : ''}">${_escHtml(rs.room.room_name)}${isShared ? '<div style="font-size:7.5pt;color:#b45309;font-weight:900">SHARED ROOM</div>' : ''}</td>
+               <td rowspan="${slices.length}" style="font-size:9pt">${_escHtml(rs.building)}</td>`
+            : '';
+          const totCell = si === 0
+            ? `<td rowspan="${slices.length}" style="text-align:center;font-weight:900;font-size:11pt;${isShared ? 'background:#fef3c7;' : ''}">${roomTotal}</td>
+               <td rowspan="${slices.length}" style="width:55px"></td>`
+            : '';
+          return `<tr>
+            <td style="text-align:center">${slNo}</td>
+            ${roomCells}
+            <td><b>${_escHtml(sl.cls)}</b> · ${_escHtml(sl.version)} · ${_escHtml(sl.category)}</td>
+            <td style="text-align:center;font-family:monospace;font-weight:700">${_escHtml(sl.startIdx)} – ${_escHtml(sl.endIdx)}</td>
+            <td style="text-align:center;font-weight:900;font-size:10.5pt">${sl.count}</td>
+            ${totCell}
+          </tr>`;
+        }).join('');
       }).join('');
-    }).join('');
-
-    // Summary by criteria (question paper sets needed)
-    const critSummary = comp.criteriaList.filter(c => c.allocated > 0).map(c =>
-      `<tr><td><b>${_escHtml(c.cls)}</b></td><td>${_escHtml(c.version)}</td><td>${_escHtml(c.category)}</td><td style="text-align:center;font-weight:900">${c.allocated}</td></tr>`
-    ).join('');
-
-    const body = _admSpPrintHeaderHtml('Question Paper & Script Packet Info Sheet', sched, `Rooms: ${usedRoomStates.length} | Total Scripts: ${comp.assignments.length}`)
-      + `<table>
+      // Question paper summary for this block (question paper sets needed)
+      const need = new Map();
+      recs.forEach(x => {
+        const k = [x.sl.cls, x.sl.version, x.sl.category].join('|');
+        if (!need.has(k)) need.set(k, { cls: x.sl.cls, version: x.sl.version, category: x.sl.category, n: 0 });
+        need.get(k).n += x.sl.count;
+      });
+      const critSummary = [...need.values()].map(c =>
+        `<tr><td><b>${_escHtml(c.cls)}</b></td><td>${_escHtml(c.version)}</td><td>${_escHtml(c.category)}</td><td style="text-align:center;font-weight:900">${c.n}</td></tr>`
+      ).join('');
+      return { rowsHtml, total, rooms: byRoom.size, critSummary };
+    };
+    const body = parts.map((part, pi) => {
+      const pk = packetBlock(part.items);
+      return `<div style="${grouped && pi < parts.length - 1 ? 'page-break-after:always;' : ''}">`
+        + _admSpPrintHeaderHtml('Question Paper & Script Packet Info Sheet', sched, grouped ? `${part.label} | Rooms: ${pk.rooms} | Scripts: ${pk.total}` : `Rooms: ${pk.rooms} | Total Scripts: ${pk.total}`)
+        + `<table>
           <thead><tr>
             <th style="width:32px">SL</th><th>Room No.</th><th>Building</th><th>Criteria (Class · Version · Category)</th>
             <th>Index Range</th><th>Packet Qty</th><th>Room Total</th><th>Packed ✓</th>
           </tr></thead>
-          <tbody>${rowsHtml}</tbody>
+          <tbody>${pk.rowsHtml}</tbody>
           <tfoot><tr style="background:#f1f5f9;font-weight:900">
-            <td colspan="5" style="text-align:right">Grand Total (${usedRoomStates.length} Rooms)</td>
-            <td style="text-align:center">${comp.assignments.length}</td>
-            <td style="text-align:center">${comp.assignments.length}</td>
+            <td colspan="5" style="text-align:right">${grouped ? 'Group Total' : 'Grand Total'} (${pk.rooms} Rooms)</td>
+            <td style="text-align:center">${pk.total}</td>
+            <td style="text-align:center">${pk.total}</td>
             <td></td>
           </tr></tfoot>
         </table>
@@ -65265,9 +65344,11 @@ ${floorCardHtml}
           <div style="font-size:10.5pt;font-weight:900;margin-bottom:4px;text-transform:uppercase">Total Question Paper Requirement by Group</div>
           <table style="width:65%">
             <thead><tr><th>Class</th><th>Version</th><th>Category</th><th>Total Papers</th></tr></thead>
-            <tbody>${critSummary}</tbody>
+            <tbody>${pk.critSummary}</tbody>
           </table>
-        </div>`;
+        </div>
+      </div>`;
+    }).join('');
     const css = `@page { size: A4 portrait; margin: 10mm; }
       body, table { font-family: Arial, sans-serif; font-size: 9.5pt; color: #0f172a; }
       table { width: 100%; border-collapse: collapse; }
@@ -65288,7 +65369,7 @@ ${floorCardHtml}
     const colsPerRow = Math.max(2, Math.min(4, parseInt(document.getElementById('admSpGridColsSel')?.value, 10) || 3));
 
     const roomIds = roomSel === 'ALL'
-      ? Object.keys(comp.byRoom).map(Number).sort((a, b) => (comp.roomStates[a]?.room?.room_name || '').localeCompare(comp.roomStates[b]?.room?.room_name || '', undefined, { numeric: true }))
+      ? _admSpSortRoomIdsForPrint(comp, Object.keys(comp.byRoom).map(Number))
       : [parseInt(roomSel, 10)];
 
     const pages = roomIds.map((rid, rIdx) => {
@@ -65562,7 +65643,7 @@ ${floorCardHtml}
     const hasPhotoCol = sigCols.some(col => col.field === '__photo__');
 
     const roomIds = roomSel === 'ALL'
-      ? Object.keys(comp.byRoom).map(Number).sort((a, b) => (comp.roomStates[a]?.room?.room_name || '').localeCompare(comp.roomStates[b]?.room?.room_name || '', undefined, { numeric: true }))
+      ? _admSpSortRoomIdsForPrint(comp, Object.keys(comp.byRoom).map(Number))
       : [parseInt(roomSel, 10)];
     const validRoomIds = roomIds.filter(rid => (comp.byRoom[rid] || []).length > 0);
     if (!validRoomIds.length) { showToast('No seated students in the selected room(s)', 'error'); return; }
@@ -65644,6 +65725,7 @@ ${floorCardHtml}
         idVal: _admSpGetFieldVal(a.cand, fieldKey) || a.display_id || a.tracking_id,
         room: a.room_name,
         extraVal,
+        building: a.building, cls: a.cls, version: a.version,
       };
     });
     if (!items.length) { showToast('No seated students match this filter', 'error'); return; }
@@ -65654,8 +65736,11 @@ ${floorCardHtml}
     const perPage = rowsPerCol * colPairs;
     const pages = [];
     const filterLabel = critFilter === 'ALL' ? 'All Groups' : (comp.criteriaMap[critFilter]?.label || '');
-    for (let p = 0; p < items.length; p += perPage) {
-      const slice = items.slice(p, p + perPage);
+    const parts = _admSpGroupRecords(items, _admSpGroupMode(), it => it);
+    parts.forEach(part => {
+    const list = part.items;
+    for (let p = 0; p < list.length; p += perPage) {
+      const slice = list.slice(p, p + perPage);
       const numRows = Math.ceil(slice.length / colPairs);
       let headCells = '';
       for (let c = 0; c < colPairs; c++) {
@@ -65678,12 +65763,13 @@ ${floorCardHtml}
         }
         bodyRows += `<tr>${tr}</tr>`;
       }
-      const isLast = p + perPage >= items.length;
-      pages.push(`<div style="${isLast ? '' : 'page-break-after:always;'}">
-        ${_admSpPrintHeaderHtml(`Booth Lookup Directory — ${filterLabel}`, sched, `Total: ${items.length} | Page ${Math.floor(p / perPage) + 1} of ${Math.ceil(items.length / perPage)}`)}
+      pages.push(`<div style="page-break-after:always;">
+        ${_admSpPrintHeaderHtml(`Booth Lookup Directory — ${filterLabel}${part.label ? ' — ' + part.label : ''}`, sched, `Total: ${list.length} | Page ${Math.floor(p / perPage) + 1} of ${Math.ceil(list.length / perPage)}`)}
         <table><thead><tr>${headCells}</tr></thead><tbody>${bodyRows}</tbody></table>
       </div>`);
     }
+    });
+    if (pages.length) pages[pages.length - 1] = pages[pages.length - 1].replace('page-break-after:always;', '');
     const css = `@page { size: A4 portrait; margin: 8mm; }
       body, table { font-family: Arial, sans-serif; font-size: 8.5pt; color: #0f172a; }
       table { width: 100%; border-collapse: collapse; }
