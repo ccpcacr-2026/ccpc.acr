@@ -57210,6 +57210,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
             <h3 class="font-black text-slate-800 text-sm mb-3">Room-wise Signature Sheet</h3>
             <select id="admCandPrintRoomSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold mb-3"></select>
+            <div class="mb-3">${_admPaperSelectHtml('admCandSig')}</div>
             <button onclick="_admCandPrintSignatureSheet()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase">Print Signature Sheet</button>
           </div>
           <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
@@ -61748,6 +61749,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                 <label class="text-[9px] uppercase text-slate-400 font-black">Room</label>
                 <select id="admSpSigRoomSel" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-bold mt-0.5">${roomSelectOpts}</select>
               </div>
+              <div class="mt-2">${_admPaperSelectHtml('admSpSig')}</div>
               <label class="flex items-center gap-2 text-xs font-bold text-slate-600 mt-2 cursor-pointer">
                 <input type="checkbox" id="admSpSigIncludePhotos" checked class="rounded border-slate-300"> Include Applicant Photos
               </label>
@@ -65509,7 +65511,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       th, td { border: 1px solid #334155; padding: 4px 5px; vertical-align: middle; }
       th { background: #1e293b; color: #fff; font-size: 8pt; text-transform: uppercase; }
       tr { page-break-inside: avoid; }`;
-    _gfOpenPrintWindow(`${sched.name} — Signature Sheet`, pages.join(''), css);
+    _gfOpenPrintWindow(`${sched.name} — Signature Sheet`, pages.join(''), _admPaperApply('admSpSig', css));
   }
 
   // Sheet 6: Booth Lookup Directory (compact multi-column Sl | Index/ID | Room [+ optional extra column])
@@ -66097,6 +66099,38 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     } catch (e) { showToast(e.message || 'Could not render the admit card', 'error'); }
   }
 
+  // ── Paper size for printed sheets ─────────────────────────────────────────
+  // One pair of dropdowns (size + direction) shared by the signature sheets.
+  // The last choice is remembered on this device.
+  const _ADM_PAPER_SIZES = [['A4', 'A4'], ['A5', 'A5'], ['A3', 'A3'], ['Letter', 'Letter'], ['Legal', 'Legal']];
+  function _admPaperSaved() {
+    let v = {};
+    try { v = JSON.parse(localStorage.getItem('ccpc-adm-paper') || '{}') || {}; } catch (e) {}
+    return {
+      size: _ADM_PAPER_SIZES.some(x => x[0] === v.size) ? v.size : 'A4',
+      ori: v.ori === 'landscape' ? 'landscape' : 'portrait',
+    };
+  }
+  function _admPaperSelectHtml(prefix) {
+    const cur = _admPaperSaved();
+    const cls = 'px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-bold flex-1 min-w-0';
+    return `<div class="flex gap-2 items-end">
+      <div class="flex-1 min-w-0"><label class="text-[9px] uppercase text-slate-400 font-black">Paper size</label>
+        <select id="${prefix}PaperSize" class="${cls} w-full mt-0.5">${_ADM_PAPER_SIZES.map(([v, l]) => `<option value="${v}"${v === cur.size ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="flex-1 min-w-0"><label class="text-[9px] uppercase text-slate-400 font-black">Direction</label>
+        <select id="${prefix}PaperOri" class="${cls} w-full mt-0.5"><option value="portrait"${cur.ori === 'portrait' ? ' selected' : ''}>Portrait (tall)</option><option value="landscape"${cur.ori === 'landscape' ? ' selected' : ''}>Landscape (wide)</option></select></div>
+    </div>`;
+  }
+  // Reads the dropdowns, remembers the choice and swaps it into a print stylesheet.
+  function _admPaperApply(prefix, css) {
+    const size = document.getElementById(prefix + 'PaperSize')?.value;
+    const ori = document.getElementById(prefix + 'PaperOri')?.value;
+    const cur = _admPaperSaved();
+    const pick = { size: _ADM_PAPER_SIZES.some(x => x[0] === size) ? size : cur.size, ori: ori === 'landscape' ? 'landscape' : (ori === 'portrait' ? 'portrait' : cur.ori) };
+    try { localStorage.setItem('ccpc-adm-paper', JSON.stringify(pick)); } catch (e) {}
+    return css.replace(/size:\s*A4\s+portrait/, `size: ${pick.size} ${pick.ori}`);
+  }
+
   // ── Printing ──────────────────────────────────────────────────────────────
   function _admCandBuildSignatureSheetHtml(room, candidates) {
     const rows = candidates.map((c, i) => `<tr>
@@ -66116,7 +66150,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       th, td { border: 1px solid #e2e8f0; padding: 6px 8px; text-align: left; vertical-align: middle; }
       th { background: #1e293b; color: #fff; text-transform: uppercase; font-size: 9pt; }
       tr, td { page-break-inside: avoid; break-inside: avoid; }`;
-    _gfOpenPrintWindow(`${room?.room_name || 'Room'} — Signature Sheet`, body, css);
+    _gfOpenPrintWindow(`${room?.room_name || 'Room'} — Signature Sheet`, body, _admPaperApply('admCandSig', css));
   }
   async function _admCandPrintSignatureSheet() {
     if (!_admCandRequireCircular()) return;
