@@ -17739,9 +17739,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="px-5 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div>
             <h3 class="font-black text-slate-900 text-sm uppercase tracking-wider">🌐 Global Room Seat Plan Layout Designer</h3>
-            <p class="text-[11px] text-slate-400">Saved globally for every Regular Exam, Admission Test &amp; Multiple Exam Setup.</p>
+            <p class="text-[11px] text-slate-400 max-sm:hidden">Saved globally for every Regular Exam, Admission Test &amp; Multiple Exam Setup.</p>
           </div>
-          <button type="button" onclick="_exSeatCloseGlobalLayoutModal()" class="px-3 py-1.5 bg-slate-100 hover:bg-red-50 hover:text-red-600 rounded-xl text-xs font-black">✕ Close</button>
+          <button type="button" onclick="_exSeatCloseGlobalLayoutModal()" class="shrink-0 px-3 py-1.5 bg-slate-100 hover:bg-red-50 hover:text-red-600 rounded-xl text-xs font-black">✕ Close</button>
         </div>
         <div id="exSeatGlobalLayoutModalBody" class="p-4 overflow-y-auto flex-1"></div>
       </div>`;
@@ -59671,8 +59671,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   };
   // 'multi' = keep the seat cards at their natural size and continue on the next page (rows are never cut in the middle);
   // 'one' = squeeze every room onto a single page.
-  let _admSpLayPrintFit = (() => { try { return localStorage.getItem('admSpLayPrintFit') === 'one' ? 'one' : 'multi'; } catch (_) { return 'multi'; } })();
+  let _admSpLayPrintFit = (() => { try { return localStorage.getItem('admSpLayPrintFit') === 'multi' ? 'multi' : 'one'; } catch (_) { return 'one'; } })();
   let _admSpLayPrintPaper = (() => { try { const v = localStorage.getItem('admSpLayPrintPaper'); return ADM_SP_PAPER_SIZES[v] ? v : 'A4'; } catch (_) { return 'A4'; } })();
+  // "One-page view": floor plan and settings side by side, no long scroll. Optional, remembered.
+  let _admSpLayOnePage = (() => { try { return localStorage.getItem('admSpLayOnePage') === '1'; } catch (_) { return false; } })();
+  let _admSpLayPane = 'plan'; // phone only: 'plan' | 'settings'
+  let _admSpLaySecOpen = { mix: true, cols: true, fix: false, tools: false, out: false };
+  let _admSpLayScrollRoom = null;
   let _admSpSeatInfoDraft = null;
   let _admSpPhotoCache = {};
   let _admSpPhotoFetchBusy = false;
@@ -62253,6 +62258,23 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admSpLayShowAllRooms = !!checked;
     _admSpRenderStudio();
   }
+  function _admSpLaySetOnePage(on) {
+    _admSpLayOnePage = !!on;
+    try { localStorage.setItem('admSpLayOnePage', on ? '1' : '0'); } catch (_) {}
+    _admSpRenderStudio();
+  }
+  function _admSpLaySetPane(p) {
+    _admSpLayPane = p === 'settings' ? 'settings' : 'plan';
+    _admSpRenderStudio();
+  }
+  function _admSpLayToggleSec(k, open) { _admSpLaySecOpen[k] = !!open; }
+  // Prints the room map squeezed onto exactly one page per room, whatever the "Relaxed / one page" choice was.
+  async function _admSpLayPrintOnePage(target) {
+    _admSpLayPrintFit = 'one';
+    try { localStorage.setItem('admSpLayPrintFit', 'one'); } catch (_) {}
+    await _admSpLayPrintRoomMap(target);
+    _admSpRenderStudio();
+  }
   function _admSpLaySetMode(mode) {
     _admSpLayMode = mode === 'design' ? 'design' : 'view';
     _admSpLaySwapSeat = null;
@@ -62715,51 +62737,28 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         ${_admSpCanEdit ? `<button type="button" onclick="_admSpLayAutoFitCapacity(${entries.length})" class="px-3 py-1 bg-amber-600 text-white rounded-lg text-[10px] font-black uppercase hover:bg-black">Auto-Fit Layout to ${entries.length} Seats</button>` : ''}
       </div>` : '';
 
-    return `
-      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        <!-- Left Sidebar: Individual Rooms -->
-        <div class="xl:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
-          <div class="p-3 bg-slate-50 border-b border-slate-100">
-            <h4 class="font-black text-slate-800 text-xs uppercase tracking-wider">Rooms (${listRooms.length})</h4>
-            <label class="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 mt-1.5 cursor-pointer">
-              <input type="checkbox" ${_admSpLayShowAllRooms ? 'checked' : ''} onchange="_admSpLayToggleShowAllRooms(this.checked)" class="rounded border-slate-300"> Show all ${_admSpRooms.length} rooms
-            </label>
-          </div>
-          <div class="max-h-[680px] overflow-y-auto">${roomListHtml}</div>
-        </div>
-
-        <!-- Right Main Workspace: Designer + Live Floor Plan -->
-        <div class="xl:col-span-10 space-y-4">
-          <!-- Toolbar Card -->
-          <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4">
-            <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
-              <div>
-                <div class="flex items-center gap-2 flex-wrap">
-                  <h3 class="font-black text-slate-900 text-base">${_escHtml(room.room_name)}</h3>
-                  <span class="text-xs font-bold text-slate-400">${_escHtml(rs.building || '')}</span>
-                  <span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-black">${entries.length} seated · ${slots.length} layout desks · Cap ${room.capacity}</span>
+    const badgesHtml = `                  <span class="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-black">${entries.length} seated · ${slots.length} layout desks · Cap ${room.capacity}</span>
                   ${(typeof _exSeatLayoutModalActive !== 'undefined' && _exSeatLayoutModalActive)
                     ? `<span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black" title="Shared by every Admission and Regular Exam plan that has no layout of its own">🌐 Shared Room Layout</span>`
                     : (_admSpRoomIsPlanOnly(room.id)
                       ? `<span class="px-2 py-0.5 rounded-full bg-violet-50 border border-violet-200 text-violet-700 text-[10px] font-black" title="This plan keeps its own copy. Changes to the shared layout do not reach it.">📌 This plan only</span>`
                       : `<span class="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black" title="This room follows the shared layout. Your first edit makes a copy that stays with this plan.">🌐 Shared layout</span>`)}
-                  ${_admSpLayoutsDirty ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">Layout Unsaved</span>' : ''}
-                </div>
-              </div>
-              <div class="flex items-center gap-1.5 flex-wrap">
-                ${_admSpCanEdit ? `
+                  ${_admSpLayoutsDirty ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">Layout Unsaved</span>' : ''}`;
+    const editModeSave = _admSpCanEdit ? `
                   <div class="inline-flex bg-slate-100 p-0.5 rounded-lg">
                     <button type="button" onclick="_admSpLaySetMode('view')" class="px-2.5 py-1 rounded-md text-[10px] font-black ${_admSpLayMode === 'view' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'}">Live View / Swap</button>
                     <button type="button" onclick="_admSpLaySetMode('design')" class="px-2.5 py-1 rounded-md text-[10px] font-black ${_admSpLayMode === 'design' ? 'bg-indigo-600 text-white shadow-xs' : 'text-slate-500'}">✎ Toggle Desks</button>
                   </div>
                   <button type="button" onclick="_admSpLaySaveLayouts(false)" class="px-3 py-1.5 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black">${(typeof _exSeatLayoutModalActive !== 'undefined' && _exSeatLayoutModalActive) ? 'Save Shared Layout' : 'Save for this plan'}</button>
+` : '';
+    const editExtra = _admSpCanEdit ? `
                   ${(typeof _exSeatLayoutModalActive !== 'undefined' && _exSeatLayoutModalActive) ? '' : `
                     <label class="inline-flex items-center gap-1 text-[10px] font-black uppercase text-slate-500" title="Seats in this room for this plan only">Seats <input type="number" min="1" value="${room.capacity}" onchange="_admSpLaySetPlanSeats(this.value)" class="w-16 px-1.5 py-1 border border-slate-200 rounded-lg text-[11px] font-bold"></label>
                     ${_admSpRoomIsPlanOnly(room.id) ? `<button type="button" onclick="_admSpLayResetToShared()" class="px-2.5 py-1.5 bg-white border border-slate-200 text-slate-700 rounded-xl text-[10px] font-black uppercase hover:bg-slate-100" title="Discard this plan's copy and follow the shared layout again">Reset to shared</button>
                     <button type="button" onclick="_admSpLayMakeShared()" class="px-2.5 py-1.5 bg-white border border-violet-200 text-violet-700 rounded-xl text-[10px] font-black uppercase hover:bg-violet-600 hover:text-white" title="Use this layout for every exam that has no copy of its own">Make shared</button>` : ''}`}
                   <button type="button" onclick="_admSpLayApplyToSameCap()" class="px-3 py-1.5 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-xl text-[10px] font-black uppercase hover:bg-indigo-600 hover:text-white" title="Apply this layout to every room with capacity ${room.capacity}">Apply to All ${room.capacity}-Seat Rooms (${sameCapCount})</button>
-                ` : ''}
-                <select onchange="_admSpLaySetPrintPaper(this.value)" title="Paper size for the printout" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-black">
+` : '';
+    const printCtlHtml = `                <select onchange="_admSpLaySetPrintPaper(this.value)" title="Paper size for the printout" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-black">
                   ${Object.entries(ADM_SP_PAPER_SIZES).map(([k, p]) => `<option value="${k}" ${_admSpLayPrintPaper === k ? 'selected' : ''}>${_escHtml(p.label)}</option>`).join('')}
                 </select>
                 <select onchange="_admSpLaySetPrintFit(this.value)" title="One page = squeeze each room onto a single page. Relaxed = natural seat size, continues on the next page when needed (rows are never cut)." class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-[10px] font-black">
@@ -62773,12 +62772,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                 </select>
                 <button type="button" onclick="_admSpLayPrintRoomMap('CURRENT')" class="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black">🖨 Print Room</button>
                 <button type="button" onclick="_admSpLayPrintRoomMap('ALL')" class="px-3 py-1.5 bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black">🖨 Print All Rooms</button>
-                <button type="button" onclick="_admSpPrintAllRoomsSummary('visual')" class="px-3 py-1.5 bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-600 hover:text-white rounded-xl text-[10px] font-black uppercase transition-all" title="Print all rooms together in one compact visual summary layout">📋 All Rooms Summary</button>
-              </div>
-            </div>
-
-            <!-- Mix Mode, Fill Order & Display Settings -->
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5 p-3 bg-slate-50 rounded-xl border border-slate-100 mb-3">
+                <button type="button" onclick="_admSpPrintAllRoomsSummary('visual')" class="px-3 py-1.5 bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-600 hover:text-white rounded-xl text-[10px] font-black uppercase transition-all" title="Print all rooms together in one compact visual summary layout">📋 All Rooms Summary</button>`;
+    const mixGridHtml = `            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5 p-3 bg-slate-50 rounded-xl border border-slate-100 mb-3">
               <div>
                 <label class="text-[9px] uppercase text-slate-400 font-black">Class / Version Mix Mode</label>
                 <div class="flex gap-1 mt-0.5">
@@ -62807,10 +62802,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                   ${_admSpRooms.filter(r => r.id !== room.id).map(r => `<option value="${r.id}">${_escHtml(r.room_name)} (cap ${r.capacity})${_admSpRoomLayouts[String(r.id)] ? ' ★' : ''}</option>`).join('')}
                 </select>
               </div>
-            </div>
-
-            <!-- Quick Presets + Display Toggles -->
-            <div class="flex items-center justify-between flex-wrap gap-2 text-xs">
+            </div>`;
+    const presetsHtml = `            <div class="flex items-center justify-between flex-wrap gap-2 text-xs">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-[10px] font-black uppercase text-slate-400">Presets:</span>
                 ${_admSpCanEdit ? `
@@ -62827,12 +62820,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                 <label class="flex items-center gap-1 text-[11px] font-bold text-slate-600 cursor-pointer"><input type="checkbox" ${_admSpLayShowClass ? 'checked' : ''} onchange="_admSpLayToggleShowClass(this.checked)" class="rounded border-slate-300"> Show Class Tag</label>
                 ${(mixCfg.swaps && mixCfg.swaps.length && _admSpCanEdit) ? `<button type="button" onclick="_admSpLayResetSwaps()" class="px-2 py-1 bg-amber-50 border border-amber-200 text-amber-800 rounded-lg text-[10px] font-black">Reset ${mixCfg.swaps.length} Swap(s)</button>` : ''}
               </div>
-            </div>
-
-            <!-- Collapsible Column & Fixture Designer Controls -->
-            <details class="mt-3 pt-3 border-t border-slate-100" open>
-              <summary class="text-[10px] font-black uppercase text-slate-500 tracking-wider cursor-pointer select-none">Columns (Per-Column Rows &amp; Aisles) &amp; Room Fixtures (Doors, Windows, Board)</summary>
-              <div class="mt-2.5 space-y-3">
+            </div>`;
+    const designerInnerHtml = `              <div class="mt-2.5 space-y-3">
                 <div class="flex items-stretch gap-2 overflow-x-auto pb-1">
                   ${colControlsHtml}
                   ${_admSpCanEdit ? `<button type="button" onclick="_admSpLayAddColumn()" class="px-3 py-2 min-w-[90px] border-2 border-dashed border-blue-300 text-blue-600 hover:bg-blue-50 rounded-xl text-[10px] font-black uppercase">+ Add Col</button>` : ''}
@@ -62850,11 +62839,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                   </div>
                   <div class="flex flex-wrap gap-2">${fixturesEditorHtml || '<span class="text-[11px] text-slate-400">No fixtures added yet.</span>'}</div>
                 </div>
-              </div>
-            </details>
-          </div>
-
-          <!-- Live Architectural Classroom Floor Plan -->
+              </div>`;
+    const floorCardHtml = `          <!-- Live Architectural Classroom Floor Plan -->
           <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4">
             <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
               <div class="flex flex-wrap gap-1.5">${legendHtml}</div>
@@ -62872,7 +62858,106 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
               </div>
               ${_admSpRenderFixturesStripHtml(layout.fixtures, 'bottom')}
             </div>
+          </div>`;
+
+    const oneToggleHtml = (on) => `<button type="button" onclick="_admSpLaySetOnePage(${on ? 'false' : 'true'})" title="${on ? 'Go back to the full screen with every control in a row' : 'Floor plan and settings side by side, no long scrolling'}" class="px-3 py-1.5 ${on ? 'bg-slate-800 text-white' : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-800 hover:text-white'} rounded-xl text-[10px] font-black uppercase transition-all">${on ? '&#8617; Full view' : '&#9638; One-page view'}</button>`;
+
+    // keep each pane where the user had scrolled it, so a click does not throw them back to the top
+    const keep = { plan: document.getElementById('admSpLayPlan'), panel: document.getElementById('admSpLayPanel') };
+    const keepVals = { py: keep.plan ? keep.plan.scrollTop : 0, px: keep.plan ? keep.plan.scrollLeft : 0, sy: keep.panel ? keep.panel.scrollTop : 0, same: _admSpLayScrollRoom === room.id };
+    _admSpLayScrollRoom = room.id;
+    if (_admSpLayOnePage && keepVals.same) setTimeout(() => {
+      const a = document.getElementById('admSpLayPlan'), b = document.getElementById('admSpLayPanel');
+      if (a) { a.scrollTop = keepVals.py; a.scrollLeft = keepVals.px; }
+      if (b) b.scrollTop = keepVals.sy;
+    }, 0);
+
+    if (_admSpLayOnePage) {
+      const inModal = (typeof _exSeatLayoutModalActive !== 'undefined' && _exSeatLayoutModalActive);
+      const idx = Math.max(0, listRooms.findIndex(r => r.id === room.id));
+      const prevR = listRooms[(idx - 1 + listRooms.length) % listRooms.length];
+      const nextR = listRooms[(idx + 1) % listRooms.length];
+      const roomPicker = `<div class="flex items-center gap-1 w-full sm:w-auto sm:min-w-[280px]">
+        <button type="button" onclick="_admSpLayOpenRoom(${prevR.id})" aria-label="Previous room" class="w-9 h-9 shrink-0 rounded-lg bg-slate-100 hover:bg-slate-200 font-black text-base">&#8249;</button>
+        <select onchange="_admSpLayOpenRoom(this.value)" aria-label="Room" class="min-w-0 flex-1 px-2 py-2 bg-white border border-slate-300 rounded-lg text-xs font-black">
+          ${listRooms.map(r => `<option value="${r.id}" ${r.id === room.id ? 'selected' : ''}>${_escHtml(r.room_name)} — ${(comp.byRoom[r.id] || []).length} seated / cap ${r.capacity}</option>`).join('')}
+        </select>
+        <button type="button" onclick="_admSpLayOpenRoom(${nextR.id})" aria-label="Next room" class="w-9 h-9 shrink-0 rounded-lg bg-slate-100 hover:bg-slate-200 font-black text-base">&#8250;</button>
+      </div>`;
+      const sec = (key, title, inner) => `<details ${_admSpLaySecOpen[key] ? 'open' : ''} ontoggle="_admSpLayToggleSec('${key}', this.open)" class="bg-white rounded-xl border border-slate-200 overflow-hidden">
+        <summary class="px-3 py-2.5 text-[10px] font-black uppercase tracking-wider text-slate-600 cursor-pointer select-none bg-slate-50">${title}</summary>
+        <div class="p-2.5">${inner}</div></details>`;
+      const mixCompact = mixGridHtml.replace('grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5 p-3 bg-slate-50 rounded-xl border border-slate-100 mb-3', 'grid grid-cols-1 gap-2.5');
+      const designCompact = designerInnerHtml.replace('flex items-stretch gap-2 overflow-x-auto pb-1', 'flex flex-wrap items-stretch gap-2');
+      const planOnPhone = _admSpLayPane !== 'settings';
+      const tabBtn = (id, label) => `<button type="button" onclick="_admSpLaySetPane('${id}')" class="flex-1 px-3 py-2 rounded-lg text-xs font-black ${(_admSpLayPane === 'settings' ? 'settings' : 'plan') === id ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}">${label}</button>`;
+      return `
+        <style>@media (min-width:1280px){ .admsp-one{ height:${inModal ? 'calc(94vh - 190px)' : 'calc(100vh - 250px)'}; min-height:460px; } }</style>
+        <div class="space-y-3">
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-3 flex flex-wrap items-center gap-2">
+            ${roomPicker}
+            <div class="flex items-center gap-1.5 flex-wrap max-sm:hidden">${badgesHtml}</div>${_admSpLayoutsDirty ? '<span class="sm:hidden px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-black">Layout Unsaved</span>' : ''}
+            <div class="flex items-center gap-1.5 flex-wrap sm:ml-auto">${editModeSave}<button type="button" onclick="_admSpLayPrintOnePage('CURRENT')" title="Print this room's seat map on a single page" class="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black">&#128424; Print room &middot; 1 page</button>${oneToggleHtml(true)}</div>
           </div>
+          <div class="xl:hidden flex bg-slate-100 p-1 rounded-xl gap-1">${tabBtn('plan', 'Floor plan')}${tabBtn('settings', 'Settings')}</div>
+          <div class="admsp-one grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_380px] gap-3 items-start">
+            <div id="admSpLayPlan" class="min-w-0 xl:h-full xl:overflow-auto ${planOnPhone ? '' : 'max-xl:hidden'}">${floorCardHtml}</div>
+            <div id="admSpLayPanel" class="min-w-0 xl:h-full xl:overflow-y-auto space-y-2 ${planOnPhone ? 'max-xl:hidden' : ''}">
+              ${sec('mix', 'Seating &amp; numbering', mixCompact)}
+              ${sec('cols', 'Columns, rows &amp; aisles', designCompact)}
+              ${sec('tools', 'Quick layouts &amp; seat card info', presetsHtml)}
+              ${sec('out', 'Print, paper size &amp; copy to other rooms', `<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-1.5 mb-2"><button type="button" onclick="_admSpLayPrintOnePage('CURRENT')" class="px-3 py-2 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black">&#128424; Print this room &middot; 1 page</button><button type="button" onclick="_admSpLayPrintOnePage('ALL')" class="px-3 py-2 bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black">&#128424; Print all rooms &middot; 1 page each</button></div><p class="text-[10px] text-slate-400 mb-2">Each room is shrunk to fit one sheet. Pick the paper size and direction below.</p><div class="flex flex-wrap items-center gap-1.5">${printCtlHtml}${editExtra}</div>`)}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    return `
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <!-- Left Sidebar: Individual Rooms -->
+        <div class="xl:col-span-2 bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+          <div class="p-3 bg-slate-50 border-b border-slate-100">
+            <h4 class="font-black text-slate-800 text-xs uppercase tracking-wider">Rooms (${listRooms.length})</h4>
+            <label class="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 mt-1.5 cursor-pointer">
+              <input type="checkbox" ${_admSpLayShowAllRooms ? 'checked' : ''} onchange="_admSpLayToggleShowAllRooms(this.checked)" class="rounded border-slate-300"> Show all ${_admSpRooms.length} rooms
+            </label>
+          </div>
+          <div class="max-h-[680px] overflow-y-auto">${roomListHtml}</div>
+        </div>
+
+        <!-- Right Main Workspace: Designer + Live Floor Plan -->
+        <div class="xl:col-span-10 space-y-4">
+          <!-- Toolbar Card -->
+          <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-4">
+            <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <h3 class="font-black text-slate-900 text-base">${_escHtml(room.room_name)}</h3>
+                  <span class="text-xs font-bold text-slate-400">${_escHtml(rs.building || '')}</span>
+${badgesHtml}
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                ${editModeSave}${editExtra}
+${printCtlHtml}
+                ${oneToggleHtml(false)}
+              </div>
+            </div>
+
+            <!-- Mix Mode, Fill Order & Display Settings -->
+${mixGridHtml}
+
+            <!-- Quick Presets + Display Toggles -->
+${presetsHtml}
+
+            <!-- Collapsible Column & Fixture Designer Controls -->
+            <details class="mt-3 pt-3 border-t border-slate-100" open>
+              <summary class="text-[10px] font-black uppercase text-slate-500 tracking-wider cursor-pointer select-none">Columns (Per-Column Rows &amp; Aisles) &amp; Room Fixtures (Doors, Windows, Board)</summary>
+${designerInnerHtml}
+            </details>
+          </div>
+
+${floorCardHtml}
         </div>
       </div>
     `;
@@ -62986,7 +63071,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const nominalH = baseH + Math.max(0, extraCnt - 1) * (compact ? 9 : 11);
       // Estimate the room left for the seat rows on the page, then size the seat cards (and their text) to fit.
       const fixtures = layout.fixtures || [];
-      const overheadPx = 95 + 74 + (legendPills ? 34 : 0) + 24 + 38 + 34 + 10
+      const overheadPx = 60 + (legendPills ? 28 : 0) + 24 + 38 + 34 + 10
         + (fixtures.some(f => f.wall === 'top') ? 30 : 0) + (fixtures.some(f => f.wall === 'bottom') ? 30 : 0);
       const fitH = Math.floor((pageHpx - overheadPx) / Math.max(1, maxRows)) - 4;
       const fitOne = _admSpLayPrintFit === 'one';
@@ -63086,25 +63171,20 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         const isLastPage = last && rIdx === roomIds.length - 1;
         const fx = fixturesFor(r0, r1, first, last);
         const pageTag = chunks.length > 1 ? `Page ${k + 1} of ${chunks.length} · Rows ${r0 + 1}–${r1}` : '';
-        const head = first ? `${_gfPrintLetterheadHtml()}
-        <!-- Attractive Dark Header Banner -->
-        <div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#ffffff;border-radius:10px;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;flex-shrink:0">
-          <div>
-            <div style="font-size:11.5pt;font-weight:900;letter-spacing:0.4px;text-transform:uppercase">${_escHtml(titleLine)}</div>
-            <div style="font-size:8.5pt;opacity:0.88;margin-top:2px;font-weight:600">${_escHtml(examSub)}</div>
-            ${groupMeta.length > 1 ? `<div style="font-size:7.5pt;opacity:0.8;margin-top:2px">Seating Mix: ${_escHtml(mixLabel)}</div>` : ''}
-            ${pageTag ? `<div style="font-size:8pt;opacity:0.9;margin-top:2px;font-weight:800">${pageTag}</div>` : ''}
+        const head = first ? `<div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#ffffff;border-radius:8px;padding:5px 10px;display:flex;align-items:center;gap:10px;margin-bottom:5px;flex-shrink:0">
+          <img src="${location.origin}/logo.jpg" alt="" style="height:34px;width:34px;object-fit:contain;background:#ffffff;border-radius:6px;padding:2px;flex-shrink:0">
+          <div style="flex:1;min-width:0">
+            <div style="font-size:9.5pt;font-weight:900;letter-spacing:0.3px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Chattogram Cantonment Public College</div>
+            <div style="font-size:7.5pt;opacity:0.9;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_escHtml([titleLine, examSub, groupMeta.length > 1 ? 'Mix: ' + mixLabel : '', pageTag].filter(Boolean).join('  |  '))}</div>
           </div>
-          <div style="background:#ffffff;color:#0f172a;border-radius:8px;padding:6px 14px;text-align:center;flex-shrink:0">
-            <div style="font-size:7.5pt;font-weight:800;color:#475569;text-transform:uppercase">${_escHtml(rs ? rs.building : '')}</div>
-            <div style="font-size:17pt;font-weight:900;line-height:1.05;color:#1e3a8a">${_escHtml(room.room_name)}</div>
-            <div style="font-size:8.5pt;font-weight:900;color:#059669">Total: ${entries.length}</div>
+          <div style="background:#ffffff;color:#0f172a;border-radius:6px;padding:2px 12px;text-align:center;flex-shrink:0;line-height:1.1">
+            <div style="font-size:6.5pt;font-weight:800;color:#475569;text-transform:uppercase">${_escHtml(rs ? rs.building : '')}</div>
+            <div style="font-size:13pt;font-weight:900;color:#1e3a8a">${_escHtml(room.room_name)}</div>
+            <div style="font-size:7pt;font-weight:900;color:#059669">Total: ${entries.length}</div>
           </div>
         </div>
-
-        <!-- Group Legend Bar -->
-        ${legendPills ? `<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:8px;flex-shrink:0">${legendPills}</div>` : ''}`
-        : `<div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#ffffff;border-radius:10px;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;flex-shrink:0">
+        ${legendPills ? `<div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin-bottom:5px;flex-shrink:0">${legendPills}</div>` : ''}`
+        : `<div style="background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 100%);color:#ffffff;border-radius:8px;padding:5px 10px;display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:5px;flex-shrink:0">
           <div style="font-size:12pt;font-weight:900">${_escHtml(room.room_name)} <span style="font-size:8.5pt;opacity:0.85;font-weight:700">· ${_escHtml(rs ? rs.building : '')} · ${_escHtml(sched.name || '')}</span></div>
           <div style="font-size:8.5pt;font-weight:800">${pageTag}</div>
         </div>`;
