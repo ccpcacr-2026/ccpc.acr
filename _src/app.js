@@ -6218,6 +6218,144 @@ let allStaffCache = [];
   let LP_BULK_HEADERS = [];
   let LP_BULK_ROWS = [];
 
+  // ── NotebookLM CSV for lesson plans: word limits, prompt, CSV reader, plan checks ───────
+  // The word limits are written into the prompts (so NotebookLM writes short, clear, ready-to-teach plans)
+  // and the Preview screen warns when a row is a little over them. Warnings never block an import.
+  const LP_WORD_LIMITS = `WORD LIMITS (hard limits; count the words before you send, so every plan is ready to teach from as written, with no editing):
+- Topic: 3 to 12 words.
+- Time (minutes): 40 or 45.
+- Teaching Aids: at most 6 items, 4 to 20 words in all.
+- Method: 3 to 12 words.
+- Learning Outcomes: 2 or 3 outcomes, each starting with an action verb (Explain, Identify, Solve, Compare), 25 to 55 words in all.
+- Each phase, Teacher's Activity: 15 to 35 words. For Greetings and Closing: 8 to 20 words.
+- Each phase, Learner's Activity: 12 to 30 words. For Greetings and Closing: 6 to 18 words.
+- Phase durations: whole minutes that add up exactly to the lesson time.
+- In every phase name the real example, experiment, formula, figure, page or exercise from the book. Use short sentences, plain words, one action at a time. No filler such as "the teacher will explain the topic", no sentence repeated in two phases, no markdown, bullets or emojis. If a text is over its limit, shorten it; if it is under, add the missing detail from the book. Never pad.`;
+  const LP_CSV_HEADER = LP_BULK_ALL_COLUMNS.map(([, label]) => label.replace('\u2014', '-')).join(',');
+  const LP_CSV_EXAMPLE = ['Six', 'Mathematics', 'English Version', 'Chapter 2: Fractions', '1', 'Reading and writing fractions', '40',
+    'Paper strips, coloured chalk, fraction cards, textbook page 14', 'Activity-based learning with pair work',
+    'Read and write fractions from pictures and objects; Identify the numerator and denominator of a fraction; Show a given fraction by shading parts of a drawing',
+    'Greet the class, check attendance and ask students to take out their books and pencils.', 'Greet the teacher, sit properly and take out books and pencils.', '2',
+    'Cut a paper strip into four equal parts, show one part and ask: what part of the strip is this?', 'Look at the strip and say what part one piece is, using their own words.', '5',
+    'Give each pair fraction cards and strips. Ask them to fold a strip into halves, thirds and fourths and shade one part each time.', 'Fold the strips, shade one part each time and match each drawing with a fraction card.', '8',
+    'On the board draw a circle in 4 parts with 3 shaded. Write 3/4 and name the numerator and the denominator. Read Example 1 on page 14 together.', 'Copy the drawing, write 3/4 in the notebook and tell which number is the numerator and which is the denominator.', '10',
+    'Show three shaded drawings one by one and ask students to write the fraction. Check answers and correct mistakes at once.', 'Write the fraction for each drawing on a slate and hold it up for the teacher to check.', '6',
+    'Ask three students to say what a numerator and a denominator tell us. Repeat the key points on the board.', 'Say in their own words what the numerator and the denominator show, then copy the key points.', '4',
+    'Give Exercise 2.1, questions 1 to 4, on page 15 as homework and explain how to do question 1.', 'Note down the homework and ask a question if any step is not clear.', '3',
+    'Thank the class, remind them to bring fraction cards tomorrow and say goodbye.', 'Thank the teacher and leave the room in a line.', '2', '', 'N'].map(c => '"' + c + '"').join(',');
+  const LP_CSV_PROMPT = `You are writing complete, ready-to-teach lesson plans for a school portal from the NCTB textbook(s) in this notebook's sources, in the Bloom's Taxonomy + 5E format used in Bangladeshi schools. The result is a CSV table that the portal imports by itself, so the layout and the word limits are strict. Read everything first.
+
+SCOPE
+Every lesson in every textbook in this notebook, chapter by chapter, in book order. Do not skip or sample. Ground every plan in the book: use its real examples, experiments, formulas, figures, page numbers and exercises exactly as written. Do not invent facts, numbers or activities.
+VERSION TO WRITE: both the Bangla Version and the English Version (change this line if you only need one).
+
+HOW WE WORK, A FEW LESSONS AT A TIME
+1. Your first reply is only a PLAN: one line per book (Class, Subject, number of chapters, number of lessons) and how many chunks you will send. Then stop and wait.
+2. Each time I type "next", reply with the next chunk: one code block of CSV only, at most 8 rows (that is 4 lessons when you write both versions). Never split the two versions of one lesson between chunks. Start every chunk with the header line. After the code block write one line: "Chunk X of Y. Type next." If your reply would be cut off, send fewer rows, never a cut-off row.
+3. After the last chunk write: "DONE, N rows in total."
+
+CSV FORMAT
+Header line, exactly:
+${LP_CSV_HEADER}
+- One row for each lesson and version. 36 cells in every row.
+- Put every cell in double quotes. Do not use a double quote inside a cell (use a single quote). No line breaks inside a cell.
+- Repeat Class, Subject, Version and Chapter in every row. Do not leave them empty.
+- Class: the bare grade name only: Nursery, KG, One, Two, Three, Four, Five, Six, Seven, Eight or Nine-Ten. Never "Class Six".
+- Subject: as the textbook states it, in English letters, for example Mathematics, Elementary Science, English for Today, Bangla.
+- Version: exactly "Bangla Version" or "English Version". Write every text cell in that language (Bangla script for the Bangla Version). Class, Subject, Version and the header line always stay in English.
+- Chapter: the book's chapter number and title, in the language of the version.
+- Lesson Number(s): the lesson's number inside the chapter, starting at 1 in every chapter, for example 1 (or "1, 2" if one plan covers two lessons).
+- Time (minutes): 40 or 45.
+- Self-Reflection: always empty. Share? (Y/N): always N.
+- No markdown, no bullets, no emojis, no citation marks like [1], no "etc.".
+
+THE 8 PHASES (the 5E lesson flow)
+Greetings, Engagement, Exploration, Explanation and Elaboration, Evaluation, Summarization, Assignment/Homework, Closing. Teacher's Activity says what the teacher does and says. Learner's Activity says what the students do. Duration is a whole number of minutes, and the eight durations must add up exactly to Time (minutes). A usual split for 40 minutes: 2, 5, 8, 10, 6, 4, 3, 2.
+
+${LP_WORD_LIMITS}
+
+CHECK BEFORE YOU SEND EACH CHUNK
+- 36 cells in every row, and Class, Subject, Version and Chapter filled.
+- Every word limit is met and the phase minutes add up to Time.
+- Real examples, formulas, page and exercise numbers from the book in every phase.
+- The two versions teach the same lesson, each written directly from the book in its own language, not a word-for-word translation.
+
+EXAMPLE ROW (English Version)
+${LP_CSV_EXAMPLE}
+
+Now reply with the PLAN only.`;
+  function _lpBulkCopyPrompt() {
+    navigator.clipboard.writeText(LP_CSV_PROMPT).then(() => showToast('Prompt copied. Paste it into NotebookLM', 'success'))
+      .catch(() => { const t = document.getElementById('lpBulkPaste'); if (t) t.value = LP_CSV_PROMPT; showToast('Could not copy by itself. The prompt is in the box: copy it from there', 'error'); });
+  }
+
+  // Small CSV reader: quotes, "" inside quotes, line breaks inside quotes, comma or tab. Ignores ``` lines.
+  function _lpBulkParseCsv(text) {
+    const src = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[\u201C\u201D]/g, '"').split('\n').filter(l => !/^\s*```/.test(l)).join('\n');
+    const first = src.split('\n', 1)[0] || '';
+    const d = (first.match(/\t/g) || []).length > (first.match(/,/g) || []).length ? '\t' : ',';
+    const rows = [];
+    let row = [], cell = '', q = false;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (q) { if (c === '"') { if (src[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+      if (c === '"' && cell === '') q = true;
+      else if (c === d) { row.push(cell); cell = ''; }
+      else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+      else cell += c;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(x => String(x).trim() !== ''));
+  }
+
+  // Take a table (from Excel, a CSV file or pasted text) into the mapping step.
+  // strict = CSV/paste: find the header line, drop repeated header lines and chat lines between parts.
+  function _lpBulkApplyGrid(grid, label, strict) {
+    const status = document.getElementById('lpBulkFileStatus');
+    if (!grid.length) { if (status) status.textContent = 'File appears to be empty.'; return; }
+    const isHead = r => ['class', 'subject', 'chapter'].every(k => r.some(c => _lpBulkNormKey(c) === k));
+    let hi = 0;
+    if (strict) {
+      hi = grid.findIndex(isHead);
+      if (hi < 0) { if (status) status.textContent = 'I could not find the header line. It must start with: Class, Subject, Version, Chapter, Lesson Number(s), Topic…'; return; }
+    }
+    LP_BULK_HEADERS = grid[hi].map(h => String(h || '').trim());
+    LP_BULK_ROWS = grid.slice(hi + 1).filter(r => strict ? (!isHead(r) && r.filter(c => String(c || '').trim() !== '').length >= 3) : r.some(c => String(c || '').trim() !== ''));
+    if (status) status.textContent = `${label} — ${LP_BULK_ROWS.length} rows, ${LP_BULK_HEADERS.length} columns.`;
+    _lpBulkRenderMapping();
+    if (strict && LP_BULK_REQUIRED.every(c => LP_BULK_HEADERS.some(h => _lpBulkNormKey(h) === _lpBulkNormKey((LP_BULK_ALL_COLUMNS.find(([k]) => k === c) || [, ''])[1])))) _lpBulkPreview();
+  }
+  function _lpBulkReadPaste() {
+    const t = document.getElementById('lpBulkPaste');
+    const text = t ? t.value : '';
+    if (!text.trim()) { showToast('Paste the CSV parts first', 'error'); return; }
+    _lpBulkApplyGrid(_lpBulkParseCsv(text), 'Pasted CSV', true);
+  }
+
+  const LP_CAPS = { topic: 14, aids: 24, method: 14, outcomes: 60, teacher: 42, learner: 38 };   // a little above the prompt's limits
+  const _lpWc = v => (String(v == null ? '' : v).match(/\S+/g) || []).length;
+  function _lpBulkCheckRows(rows) {
+    const out = { long: 0, gaps: 0, minutes: 0, samples: [] };
+    const note = (r, what) => { if (out.samples.length < 8) out.samples.push(`${r.chapter} · lesson ${r.lesson_number || '?'}${r.version ? ' · ' + r.version : ''}: ${what}`); };
+    rows.forEach(r => {
+      const over = [];
+      if (_lpWc(r.topic) > LP_CAPS.topic) over.push('topic');
+      if (_lpWc(r.teaching_aids) > LP_CAPS.aids) over.push('teaching aids');
+      if (_lpWc(r.method) > LP_CAPS.method) over.push('method');
+      if (_lpWc(r.learning_outcomes) > LP_CAPS.outcomes) over.push('learning outcomes');
+      (r.phases || []).forEach((p, i) => {
+        if (_lpWc(p.teacher_activity) > LP_CAPS.teacher) over.push(LESSON_PHASES[i] + ' teacher');
+        if (_lpWc(p.learner_activity) > LP_CAPS.learner) over.push(LESSON_PHASES[i] + ' learner');
+      });
+      if (over.length) { out.long++; note(r, 'too long: ' + over.slice(0, 4).join(', ') + (over.length > 4 ? '…' : '')); }
+      const empty = (r.phases || []).filter(p => !p.teacher_activity || !p.learner_activity).length;
+      if (empty) { out.gaps++; note(r, empty + ' phase(s) incomplete'); }
+      const sum = (r.phases || []).reduce((n, p) => n + (p.duration_minutes || 0), 0);
+      if (r.time_minutes && sum && sum !== r.time_minutes) { out.minutes++; note(r, `phase minutes add up to ${sum}, not ${r.time_minutes}`); }
+    });
+    return out;
+  }
+
   function loadLessonPlanBulkImportView() {
     _setViewHash('lesson_plan');
     setActiveNavLink('nav-lesson-plan');
@@ -6229,6 +6367,17 @@ let allStaffCache = [];
       <div class="pt-4 max-w-4xl mx-auto pb-10">
         <button onclick="loadLessonPlanView()" class="text-[10px] font-black text-slate-400 uppercase tracking-widest hover:text-slate-600 mb-4">&larr; Back to Lesson Plans</button>
 
+        <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mb-4 space-y-3">
+          <p class="text-sm font-black text-slate-800 uppercase tracking-widest">Quick way: NotebookLM &rarr; CSV</p>
+          <p class="text-xs text-slate-500 font-bold">Copy the prompt, add the textbook PDF to NotebookLM, paste the prompt and send it. It answers with a plan, then type <b>next</b> for each part. Paste all the parts below (or save them as a .csv file and choose it in step 2). The prompt sets word limits, so every plan comes out short, clear and ready to teach.</p>
+          <div class="flex flex-wrap gap-2">
+            <button onclick="_lpBulkCopyPrompt()" class="px-4 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest bg-white border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"><i data-lucide="copy" class="h-3.5 w-3.5"></i>Copy NotebookLM prompt (CSV)</button>
+            <a href="https://notebooklm.google.com" target="_blank" rel="noopener" class="px-4 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest bg-white border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"><i data-lucide="external-link" class="h-3.5 w-3.5"></i>Open NotebookLM</a>
+          </div>
+          <textarea id="lpBulkPaste" rows="5" placeholder="Paste the CSV parts here (code boxes and the Chunk lines are ignored)" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"></textarea>
+          <button onclick="_lpBulkReadPaste()" class="px-4 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest bg-blue-600 text-white hover:bg-black">Use pasted CSV</button>
+        </div>
+
         <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 space-y-3">
           <p class="text-sm font-black text-slate-800 uppercase tracking-widest">1. Get the Template</p>
           <p class="text-xs text-slate-500 font-bold">One row per lesson plan — Class/Subject/Chapter are required, everything else optional. Fill in as many rows as you like.</p>
@@ -6236,8 +6385,8 @@ let allStaffCache = [];
         </div>
 
         <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mt-4 space-y-3">
-          <p class="text-sm font-black text-slate-800 uppercase tracking-widest">2. Upload Your Filled File</p>
-          <input type="file" id="lpBulkFileInput" accept=".xlsx,.xls" class="text-xs font-bold">
+          <p class="text-sm font-black text-slate-800 uppercase tracking-widest">2. Upload Your Filled File (Excel or CSV)</p>
+          <input type="file" id="lpBulkFileInput" accept=".xlsx,.xls,.csv,.txt" class="text-xs font-bold">
           <p id="lpBulkFileStatus" class="text-xs text-slate-400 font-bold"></p>
         </div>
 
@@ -6283,18 +6432,17 @@ let allStaffCache = [];
     ['lpBulkMappingSection', 'lpBulkPreviewSection', 'lpBulkResultSection'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
     if (!file) return;
     if (status) status.textContent = 'Reading file…';
+    if (/\.(csv|txt)$/i.test(file.name)) {
+      file.text().then(t => _lpBulkApplyGrid(_lpBulkParseCsv(t), file.name, true), err => { if (status) status.textContent = 'Could not read this file: ' + err.message; });
+      return;
+    }
     const reader = new FileReader();
     reader.onload = evt => {
       ensureXLSX().then(() => {
         try {
           const wb = XLSX.read(evt.target.result, { type: 'array' });
           const sheet = wb.Sheets[wb.SheetNames[0]];
-          const grid = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-          if (!grid.length) { if (status) status.textContent = 'File appears to be empty.'; return; }
-          LP_BULK_HEADERS = grid[0].map(h => String(h || '').trim());
-          LP_BULK_ROWS = grid.slice(1).filter(r => r.some(c => String(c || '').trim() !== ''));
-          if (status) status.textContent = `${file.name} — ${LP_BULK_ROWS.length} rows, ${LP_BULK_HEADERS.length} columns.`;
-          _lpBulkRenderMapping();
+          _lpBulkApplyGrid(XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' }), file.name, false);
         } catch (err) {
           if (status) status.textContent = 'Could not read this file: ' + err.message;
         }
@@ -6370,6 +6518,10 @@ let allStaffCache = [];
       <div class="p-3 border border-slate-200 rounded-xl"><div class="text-[10px] font-black text-slate-400 uppercase">Total Rows</div><div class="text-xl font-black text-slate-800">${rows.length}</div></div>
       <div class="p-3 border border-slate-200 rounded-xl"><div class="text-[10px] font-black text-slate-400 uppercase">Will Import</div><div class="text-xl font-black text-emerald-600">${valid.length}</div></div>
       <div class="p-3 border border-slate-200 rounded-xl"><div class="text-[10px] font-black text-slate-400 uppercase">Missing Required Fields</div><div class="text-xl font-black text-red-500">${invalid}</div></div>`;
+    const chk = _lpBulkCheckRows(valid);
+    if (chk.long || chk.gaps || chk.minutes) {
+      summary.innerHTML += `<div class="col-span-2 md:col-span-3 p-3 border border-amber-200 bg-amber-50 rounded-xl text-xs font-bold text-amber-800">Heads up (you can still import): ${[chk.long ? chk.long + ' plan(s) with text over the word limits' : '', chk.gaps ? chk.gaps + ' with incomplete phases' : '', chk.minutes ? chk.minutes + ' whose phase minutes do not add up to the lesson time' : ''].filter(Boolean).join(', ')}.<ul class="list-disc pl-4 mt-1 font-semibold">${chk.samples.map(m => '<li>' + _escHtml(m) + '</li>').join('')}</ul></div>`;
+    }
     const confirmBtn = document.getElementById('lpBulkConfirmBtn');
     confirmBtn.disabled = valid.length === 0;
     confirmBtn.textContent = valid.length ? `Import ${valid.length} Lesson Plan${valid.length === 1 ? '' : 's'}` : 'Nothing to import';
@@ -6464,6 +6616,7 @@ OUTPUT FORMAT — one JSON object per lesson, collected into a single JSON array
 },
 "bn": same 5 fields + 8 phases as "en" above, fully in Bangla (বাংলা): chapter, topic, learning_outcomes, teaching_aids, method, every teacher_activity/learner_activity. Phase names + duration_minutes stay identical to "en".
 }
+${LP_WORD_LIMITS}
 Give the complete array, not a sample. If too long, stop cleanly at a chapter boundary and say where. End every stop with nothing after this line, so it's the one thing to click to continue: Continue with the next chapter.`;
 
   function _lpCopyNotebookPrompt() {
