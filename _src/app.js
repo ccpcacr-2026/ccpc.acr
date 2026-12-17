@@ -61643,6 +61643,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const labelFieldOpts = fieldOpts.map(o => `<option value="${_escHtml(o.value)}" ${o.value === (sched.index_display_col || 'index_id') ? 'selected' : ''}>${_escHtml(o.label)}</option>`).join('');
 
       bodyHtml = `
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-3 mb-4 flex flex-wrap items-end gap-x-4 gap-y-2">
+          <div class="text-[11px] font-black uppercase tracking-wider text-slate-600 pb-2">Paper for every sheet below</div>
+          <div class="w-full sm:w-auto sm:min-w-[330px]">${_admPaperSelectHtml('admSpOut', true)}</div>
+          <p class="text-[10px] text-slate-400 pb-2">Applies to At a Glance, Notice Board, Packet Info, Seat Grid, Signature Sheet and Booth Directory. Remembered on this device.</p>
+        </div>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           <!-- 1. At a Glance -->
           <div class="bg-white rounded-2xl shadow-sm border border-slate-100 p-5 flex flex-col justify-between gap-3">
@@ -61754,7 +61759,6 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                 <label class="text-[9px] uppercase text-slate-400 font-black">Room</label>
                 <select id="admSpSigRoomSel" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-bold mt-0.5">${roomSelectOpts}</select>
               </div>
-              <div class="mt-2">${_admPaperSelectHtml('admSpSig')}</div>
               <label class="flex items-center gap-2 text-xs font-bold text-slate-600 mt-2 cursor-pointer">
                 <input type="checkbox" id="admSpSigIncludePhotos" checked class="rounded border-slate-300"> Include Applicant Photos
               </label>
@@ -64865,7 +64869,7 @@ ${floorCardHtml}
       th, td { border: 1px solid #334155; padding: 4px 6px; }
       th { background: #1e293b; color: #fff; font-size: 8.5pt; text-transform: uppercase; }
       tr { page-break-inside: avoid; }`;
-    _gfOpenPrintWindow(`${sched.name} — At a Glance`, body, css);
+    _gfOpenPrintWindow(`${sched.name} — At a Glance`, body, _admPaperApply('admSpOut', css));
   }
 
   // Sheet 1B: All Rooms In-Line Summary Layout (Table mode OR Compact Side-by-Side Visual Mini-Layout Grid)
@@ -64979,7 +64983,7 @@ ${floorCardHtml}
       const css = `@page { size: A4 landscape; margin: 8mm; }
         body { margin: 0; font-family: Arial, sans-serif; color: #0f172a; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         * { box-sizing: border-box; }`;
-      _gfOpenPrintWindow(`${sched.name} — All Rooms Visual Summary`, body, css);
+      _gfOpenPrintWindow(`${sched.name} — All Rooms Visual Summary`, body, _admPaperApply('admSpOut', css));
       return;
     }
 
@@ -65039,7 +65043,7 @@ ${floorCardHtml}
       th, td { border: 1px solid #334155; padding: 4px 6px; vertical-align: middle; }
       th { background: #1e293b; color: #fff; font-size: 8pt; text-transform: uppercase; }
       tr { page-break-inside: avoid; }`;
-    _gfOpenPrintWindow(`${sched.name} — All Rooms In-Line Summary`, body, css);
+    _gfOpenPrintWindow(`${sched.name} — All Rooms In-Line Summary`, body, _admPaperApply('admSpOut', css));
   }
 
   // Excel (.xlsx) export of At a Glance + Packet Info + Full Seat List
@@ -65175,7 +65179,7 @@ ${floorCardHtml}
       th, td { border: 1.5px solid #1e293b; padding: 5px 8px; }
       th { background: #e2e8f0; color: #0f172a; font-size: 9.5pt; text-transform: uppercase; }
       tr { page-break-inside: avoid; }`;
-    _gfOpenPrintWindow(`${sched.name} — Notice Board`, body, css);
+    _gfOpenPrintWindow(`${sched.name} — Notice Board`, body, _admPaperApply('admSpOut', css));
   }
 
   // Sheet 3: Packet Info Sheet
@@ -65243,7 +65247,7 @@ ${floorCardHtml}
       th, td { border: 1px solid #334155; padding: 4px 6px; vertical-align: middle; }
       th { background: #1e293b; color: #fff; font-size: 8.5pt; text-transform: uppercase; }
       tr { page-break-inside: avoid; }`;
-    _gfOpenPrintWindow(`${sched.name} — Packet Info`, body, css);
+    _gfOpenPrintWindow(`${sched.name} — Packet Info`, body, _admPaperApply('admSpOut', css));
   }
 
   // Sheet 4: Room Seat Grid (Seat plan in ID / INDEX — 2/3/4 columns bench layout)
@@ -65310,7 +65314,7 @@ ${floorCardHtml}
       table { width: 100%; border-collapse: collapse; table-layout: fixed; }
       td { border: 1.5px solid #1e293b; vertical-align: middle; }
       tr { page-break-inside: avoid; }`;
-    _gfOpenPrintWindow(`${sched.name} — Room Seat Grid`, pages.join(''), css);
+    _gfOpenPrintWindow(`${sched.name} — Room Seat Grid`, pages.join(''), _admPaperApply('admSpOut', css));
   }
 
   // ── Signature Sheet Configurable Columns ─────────────────────────────────
@@ -65591,7 +65595,7 @@ ${floorCardHtml}
       th, td { border: 1px solid #334155; padding: 4px 5px; vertical-align: middle; }
       th { background: #1e293b; color: #fff; font-size: 8pt; text-transform: uppercase; }
       tr { page-break-inside: avoid; }`;
-    _gfOpenPrintWindow(`${sched.name} — Signature Sheet`, pages.join(''), _admPaperApply('admSpSig', css));
+    _gfOpenPrintWindow(`${sched.name} — Signature Sheet`, pages.join(''), _admPaperApply('admSpOut', css));
   }
 
   // Sheet 6: Booth Lookup Directory (compact multi-column Sl | Index/ID | Room [+ optional extra column])
@@ -65658,7 +65662,7 @@ ${floorCardHtml}
       table { width: 100%; border-collapse: collapse; }
       th, td { border: 1px solid #334155; padding: 2.5px 4px; }
       th { background: #1e293b; color: #fff; font-size: 7.5pt; text-transform: uppercase; }`;
-    _gfOpenPrintWindow(`${sched.name} — Booth Directory`, pages.join(''), css);
+    _gfOpenPrintWindow(`${sched.name} — Booth Directory`, pages.join(''), _admPaperApply('admSpOut', css));
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -66180,35 +66184,39 @@ ${floorCardHtml}
   }
 
   // ── Paper size for printed sheets ─────────────────────────────────────────
-  // One pair of dropdowns (size + direction) shared by the signature sheets.
-  // The last choice is remembered on this device.
+  // A pair of dropdowns (size + direction). Each set of sheets remembers its own last choice on this device.
+  // Direction "auto" keeps whatever each sheet was designed for (some are wide, some tall).
   const _ADM_PAPER_SIZES = [['A4', 'A4'], ['A5', 'A5'], ['A3', 'A3'], ['Letter', 'Letter'], ['Legal', 'Legal']];
-  function _admPaperSaved() {
+  function _admPaperSaved(prefix) {
     let v = {};
-    try { v = JSON.parse(localStorage.getItem('ccpc-adm-paper') || '{}') || {}; } catch (e) {}
+    try { v = JSON.parse(localStorage.getItem('ccpc-adm-paper-' + prefix) || '{}') || {}; } catch (e) {}
     return {
       size: _ADM_PAPER_SIZES.some(x => x[0] === v.size) ? v.size : 'A4',
-      ori: v.ori === 'landscape' ? 'landscape' : 'portrait',
+      ori: v.ori === 'landscape' || v.ori === 'portrait' ? v.ori : 'auto',
     };
   }
-  function _admPaperSelectHtml(prefix) {
-    const cur = _admPaperSaved();
-    const cls = 'px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-bold flex-1 min-w-0';
+  function _admPaperSelectHtml(prefix, withAuto) {
+    const cur = _admPaperSaved(prefix);
+    const ori = (cur.ori === 'auto' && !withAuto) ? 'portrait' : cur.ori;
+    const cls = 'px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-bold w-full mt-0.5';
     return `<div class="flex gap-2 items-end">
-      <div class="flex-1 min-w-0"><label class="text-[9px] uppercase text-slate-400 font-black">Paper size</label>
-        <select id="${prefix}PaperSize" class="${cls} w-full mt-0.5">${_ADM_PAPER_SIZES.map(([v, l]) => `<option value="${v}"${v === cur.size ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="flex-1 min-w-0"><label class="text-[9px] uppercase text-slate-400 font-black">Direction</label>
-        <select id="${prefix}PaperOri" class="${cls} w-full mt-0.5"><option value="portrait"${cur.ori === 'portrait' ? ' selected' : ''}>Portrait (tall)</option><option value="landscape"${cur.ori === 'landscape' ? ' selected' : ''}>Landscape (wide)</option></select></div>
+      <div class="flex-1 min-w-[110px]"><label class="text-[9px] uppercase text-slate-400 font-black">Paper size</label>
+        <select id="${prefix}PaperSize" class="${cls}">${_ADM_PAPER_SIZES.map(([v, l]) => `<option value="${v}"${v === cur.size ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="flex-1 min-w-[140px]"><label class="text-[9px] uppercase text-slate-400 font-black">Direction</label>
+        <select id="${prefix}PaperOri" class="${cls}">${withAuto ? `<option value="auto"${ori === 'auto' ? ' selected' : ''}>Each sheet's own</option>` : ''}<option value="portrait"${ori === 'portrait' ? ' selected' : ''}>Portrait (tall)</option><option value="landscape"${ori === 'landscape' ? ' selected' : ''}>Landscape (wide)</option></select></div>
     </div>`;
   }
-  // Reads the dropdowns, remembers the choice and swaps it into a print stylesheet.
+  // Reads the dropdowns (or the saved choice when they are not on screen), remembers it and swaps it into a print stylesheet.
   function _admPaperApply(prefix, css) {
+    const cur = _admPaperSaved(prefix);
     const size = document.getElementById(prefix + 'PaperSize')?.value;
     const ori = document.getElementById(prefix + 'PaperOri')?.value;
-    const cur = _admPaperSaved();
-    const pick = { size: _ADM_PAPER_SIZES.some(x => x[0] === size) ? size : cur.size, ori: ori === 'landscape' ? 'landscape' : (ori === 'portrait' ? 'portrait' : cur.ori) };
-    try { localStorage.setItem('ccpc-adm-paper', JSON.stringify(pick)); } catch (e) {}
-    return css.replace(/size:\s*A4\s+portrait/, `size: ${pick.size} ${pick.ori}`);
+    const pick = {
+      size: _ADM_PAPER_SIZES.some(x => x[0] === size) ? size : cur.size,
+      ori: (ori === 'landscape' || ori === 'portrait' || ori === 'auto') ? ori : cur.ori,
+    };
+    try { localStorage.setItem('ccpc-adm-paper-' + prefix, JSON.stringify(pick)); } catch (e) {}
+    return css.replace(/size:\s*A4\s+(portrait|landscape)/, (m, own) => `size: ${pick.size} ${pick.ori === 'auto' ? own : pick.ori}`);
   }
 
   // ── Printing ──────────────────────────────────────────────────────────────
