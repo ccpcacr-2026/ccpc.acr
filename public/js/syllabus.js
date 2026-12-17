@@ -1,4 +1,4 @@
-/* Syllabus: the chapters and lessons of every book, with import from NotebookLM or Excel.
+/* Syllabus: the chapters and lessons of every book, with import from NotebookLM or Excel, one book at a time or many at once (CSV/Excel with Class, Book and Version columns).
    Only a teacher assigned to a class and subject sees Import for it; /api/syllabus checks the same thing again.
    Opened by loadSyllabusView() in app.js: CCPCSyllabus.mount(container). */
 (function () {
@@ -67,6 +67,18 @@
   .sy-foot .n{flex:1;font-size:12px;font-weight:700;color:#475569;min-width:150px}
   .sy-note{font-size:12px;font-weight:600;color:#64748b}
   .sy-err{font-size:13px;font-weight:600;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:12px;padding:.6rem .75rem;margin-top:.75rem}
+  .sy-bk{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:.8rem;margin-bottom:.65rem;display:flex;flex-direction:column;gap:.5rem}
+  .sy-bk.off{opacity:.55}
+  .sy-bk-h{display:flex;gap:.6rem;align-items:flex-start}
+  .sy-bk-h input[type=checkbox]{width:20px;height:20px;margin-top:2px;flex:none}
+  .sy-bk-h h4{margin:0;font-size:14px;font-weight:800;color:#0f172a;flex:1;min-width:0}
+  .sy-tag.warn{background:#fef3c7;color:#92400e} .sy-tag.ok{background:#dcfce7;color:#166534}
+  .sy-bk ul{margin:.2rem 0 0;padding-left:1.1rem;font-size:12px;color:#64748b;line-height:1.5}
+  .sy-bk details summary{cursor:pointer;font-size:12px;font-weight:700;color:#2563eb;min-height:28px}
+  .sy-bk .row{display:flex;justify-content:space-between;gap:.5rem;font-size:12px;padding:.3rem 0;border-top:1px solid #f1f5f9}
+  .sy-bk select{max-width:100%}
+  .sy-bk .sy-tag{align-self:flex-start}
+  .sy-bk .row span:first-child{min-width:0;overflow-wrap:anywhere} .sy-bk .row span:last-child{flex:none;white-space:nowrap} .sy-bk li{overflow-wrap:anywhere}
   @media(max-width:767px){.sy-f,.sy-src{grid-template-columns:1fr}.sy-grid{grid-template-columns:1fr}.sy-ch-h input{min-width:100%}}`;
 
   let root = null, cards = [], versions = [], onlyMine = true, cls = '', job = null;
@@ -105,12 +117,14 @@
       <div class="sy-bar">
         <div class="sy-seg"><button type="button" data-mine="1" class="${onlyMine ? 'on' : ''}">My subjects (${mineCount})</button><button type="button" data-mine="0" class="${onlyMine ? '' : 'on'}">All subjects</button></div>
         <select aria-label="Class" data-class><option value="">All classes</option>${classes.map(c => `<option ${c === cls ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+        ${mineCount ? '<button type="button" class="sy-btn pri sm" data-bulk>Import many at once (CSV / Excel)</button>' : ''}
       </div>
       ${mineCount ? '' : '<p class="sy-note">You are not assigned to any class and subject, so you can read the syllabus but not import one. Assignments come from the class routine; an Admin can change them.</p>'}
       ${groups.length ? groups.map(g => `<div class="sy-h">${g === 'Nursery' || g === 'KG' ? esc(g) : 'Class ' + esc(g)}</div><div class="sy-grid">${list.filter(c => c.class_name === g).map(c => card(c, cards.indexOf(c))).join('')}</div>`).join('') : '<p class="sy-note">Nothing to show here.</p>'}`);
     on(el, '[data-mine]', 'click', b => { onlyMine = b.dataset.mine === '1'; drawHome(); });
     on(el, '[data-class]', 'change', s => { cls = s.value; drawHome(); });
     on(el, '[data-import]', 'click', b => start(cards[+b.dataset.import]));
+    on(el, '[data-bulk]', 'click', drawBulk);
     on(el, '[data-view]', 'click', b => { const [i, k] = b.dataset.view.split(':').map(Number); view(cards[i], cards[i].have[k]); });
   }
 
@@ -367,6 +381,322 @@ If the answer is too long, stop cleanly after a whole chapter, close the array, 
     }
   }
 
+  // ── bulk import: one CSV or Excel for many books, chapters and classes at once ─────────────
+  const BULK_HEADER = ['Class', 'Book', 'Version', 'Chapter', 'Lesson No', 'Topic', 'Page', 'Learning Outcome', 'Summary', 'Textbook Context'];
+  // A little above the limits the prompt gives NotebookLM. Going over only shows a warning, it never blocks.
+  const LIMITS = { chapter: 18, topic: 12, out: 32, sum: 85, ctx: 45 };
+  const BULK_PROMPT = `You are building lesson plans for a school portal from the NCTB textbook(s) in this notebook's sources. The result is a CSV table that the portal imports by itself, so the format and the word limits below are strict. Read everything first.
+
+SCOPE
+Every textbook in this notebook, every chapter in book order, every lesson. Do not skip or sample. Use only the books. If something is not in the book, leave the cell empty. Never guess a page number.
+
+HOW WE WORK, A FEW ROWS AT A TIME
+1. Your first reply is only a PLAN: one line per book (Class, Book, Version, number of chapters, expected number of lesson rows). Then stop and wait.
+2. Each time I type "next", reply with the next chunk: one code block of CSV only, about 60 rows. Never split a chapter between two chunks unless the chapter alone has more than 60 lessons. Start every chunk with the header line. After the code block write one line: "Chunk X of Y. Type next."
+3. After the last chunk write: "DONE, N rows in total."
+
+CSV FORMAT
+Header line, exactly:
+Class,Book,Version,Chapter,Lesson No,Topic,Page,Learning Outcome,Summary,Textbook Context
+- One row for each lesson. Ten cells in every row.
+- Put every cell in double quotes. Do not use a double quote inside a cell (use a single quote). No line breaks inside a cell.
+- Repeat Class, Book, Version and Chapter in every row. Do not leave them empty.
+- Class is exactly one of: Nursery, KG, One, Two, Three, Four, Five, Six, Seven, Eight, Nine-Ten.
+- Version is exactly "Bangla Version" or "English Version". If the notebook has both versions of a book, write both, one after the other.
+- Book is the English title of the textbook, for example: Bangla, Amar Boi, English for Today, Mathematics, Elementary Science, Science, Bangladesh and Global Studies, Islamic Studies, Hindu Religion, Buddhist Religion, Christian Religion, Physical and Mental Health, Digital Technology, ICT, Arts, Higher Mathematics.
+- Write the text cells (Chapter, Topic, Learning Outcome, Summary, Textbook Context) in the language of the Version: Bangla script for "Bangla Version", English for "English Version". Lesson No and Page use ordinary digits.
+- No markdown, no bullets, no emojis, no citation marks like [1], no "etc.".
+
+WHAT A LESSON IS
+One lesson is what a teacher can teach in one class period of about 40 minutes. Follow the book's own sections and activities. A chapter normally has 3 to 8 lessons. Lesson No starts at 1 in every chapter.
+
+WORD LIMITS (hard limits, count the words before you send)
+- Chapter: the book's own chapter title, at most 14 words.
+- Topic: 3 to 10 words. A short noun phrase. No full stop at the end.
+- Page: the printed page or range, for example 12 or 12-14. Empty if you cannot see it.
+- Learning Outcome: ONE sentence of 12 to 25 words. Start with an action verb (Explain, Identify, Compare, Solve, Draw). In Bangla use the usual textbook form "... করতে পারবে।". Say what the student can do, not what the teacher does.
+- Summary: 2 or 3 short sentences, 40 to 65 words in all. Give the key idea, the main terms, formula or example from the book, and what the class does. Do not start with "In this lesson" or "Students will learn".
+- Textbook Context: 10 to 30 words. The section heading, activity, figure or exercise numbers where this lesson sits in the book.
+If a cell is over its limit, shorten it. If it is under, add the missing book detail. Never pad.
+
+WRITING STYLE
+Plain words that suit the class. Short sentences. Do not repeat the Topic word for word in the Learning Outcome. Use the same wording pattern in every row. Every row must be ready to use exactly as written, with no further editing.
+
+CHECK BEFORE YOU SEND EACH CHUNK
+- Every row has 10 cells and the right Class, Book and Version.
+- All word limits are met.
+- Lesson numbers run 1, 2, 3 in each chapter. No chapter is missing or repeated.
+- No invented pages or facts.
+
+EXAMPLE ROW
+"Four","Elementary Science","English Version","Chapter 1: Growth and Reproduction of Living Things","1","Conditions needed for seed germination","1-3","Describe the conditions a gram seed needs to germinate and explain why each one is needed.","A seed grows into a new plant when it gets water, air and warmth. Students set up three seeds with different conditions and compare which ones sprout. They record what they see and say why the seed with all three conditions grows best.","Activity: Seeds 1, 2 and 3 and the germination table on pages 2 and 3."
+
+Now reply with the PLAN only.`;
+  const wc = v => (String(v == null ? '' : v).match(/\S+/g) || []).length;
+  const cite = v => String(v == null ? '' : v).replace(/\s*\[[\d০-৯,\s–-]+\]/g, '').trim();   // NotebookLM citation marks
+  const bnDigits = v => String(v == null ? '' : v).replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
+  let bulk = null;
+
+  // Small CSV reader: quotes, "" inside quotes, line breaks inside quotes, comma or tab. Also ignores ``` lines and NotebookLM's chat lines.
+  function parseCsv(text) {
+    const s = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[“”]/g, '"').split('\n').filter(l => !/^\s*```/.test(l)).join('\n');
+    const first = s.split('\n', 1)[0] || '';
+    const d = (first.match(/\t/g) || []).length > (first.match(/,/g) || []).length ? '\t' : ',';
+    const rows = [];
+    let row = [], cell = '', q = false;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (q) { if (c === '"') { if (s[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+      if (c === '"' && cell === '') q = true;
+      else if (c === d) { row.push(cell); cell = ''; }
+      else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+      else cell += c;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(x => String(x).trim() !== ''));
+  }
+
+  const CLASS_WORDS = { one: 'One', two: 'Two', three: 'Three', four: 'Four', five: 'Five', six: 'Six', seven: 'Seven', eight: 'Eight', nine: 'Nine-Ten', ten: 'Nine-Ten', 'nine-ten': 'Nine-Ten', 'nine ten': 'Nine-Ten', '9-10': 'Nine-Ten', nursery: 'Nursery', kg: 'KG' };
+  const CLASS_NUMS = { 1: 'One', 2: 'Two', 3: 'Three', 4: 'Four', 5: 'Five', 6: 'Six', 7: 'Seven', 8: 'Eight', 9: 'Nine-Ten', 10: 'Nine-Ten' };
+  function normClass(v) {
+    const s = loose(bnDigits(v)).replace(/^class\s*/, '').replace(/[–—]/g, '-').replace(/\s*-\s*/g, '-');
+    return CLASS_NUMS[s] || CLASS_WORDS[s] || CLASS_WORDS[s.replace('-', ' ')] || String(v == null ? '' : v).trim();
+  }
+  function normVersion(v) {
+    const s = loose(v);
+    if (/bangla|বাংলা|\bbv\b/.test(s)) return 'Bangla Version';
+    if (/english|ইংরেজি|\bev\b/.test(s)) return 'English Version';
+    return '';
+  }
+
+  // rows (array of arrays, possibly several tables one after another, each with its own header line) -> books
+  function parseBulkRows(rows) {
+    let at = null;
+    const cur = { cls: '', book: '', ver: '', ch: '' };
+    const groups = new Map();
+    let n = 0;
+    // A header row has whole-cell labels (not "starts with"), so a lesson called "Topic A" or a chapter called "Chapter 1" is never mistaken for one.
+    const headerOf = r => {
+      const h = r.map(x => loose(x).replace(/[:.]+$/, ''));
+      const col = re => h.findIndex(x => re.test(x));
+      const a = { cls: col(/^class$|^শ্রেণি$/), book: col(/^(book|subject)( name)?$|^বই$/), ver: col(/^version$|^সংস্করণ$/), ch: col(/^chapter( name)?$|^অধ্যায়$/), no: col(/^(lesson )?(no|number)$|^পাঠ( নং)?$/), topic: col(/^topic( name)?$|^শিরোনাম$/), page: col(/^pages?( no)?$|^পৃষ্ঠা$/), out: col(/^(learning )?outcomes?$|^শিখনফল$/), sum: col(/^summary( \(optional\))?$|^সারসংক্ষেপ$/), ctx: col(/^(textbook )?context$|^প্রসঙ্গ$/) };
+      return a.ch >= 0 && a.topic >= 0 && Object.values(a).filter(i => i >= 0).length >= 4 ? a : null;
+    };
+    rows.forEach(r => {
+      const h = headerOf(r);
+      if (h) { at = h; return; }
+      if (!at) return;
+      const t = i => (i < 0 || i >= r.length ? '' : cite(r[i]));
+      if (t(at.cls)) cur.cls = t(at.cls);
+      if (t(at.book)) cur.book = t(at.book);
+      if (t(at.ver)) cur.ver = t(at.ver);
+      if (t(at.ch)) cur.ch = t(at.ch);
+      const topic = t(at.topic), out = t(at.out);
+      if (!(topic || out) || !cur.ch) return;
+      const key = [loose(cur.cls), loose(cur.book), loose(cur.ver)].join('|');
+      if (!groups.has(key)) groups.set(key, { clsRaw: cur.cls, bookRaw: cur.book, verRaw: cur.ver, chapters: new Map() });
+      const g = groups.get(key), ck = loose(cur.ch);
+      if (!g.chapters.has(ck)) g.chapters.set(ck, { chapter: cur.ch, lessons: [] });
+      const L = g.chapters.get(ck).lessons;
+      const no = parseInt(bnDigits(t(at.no)), 10);
+      L.push({ lecture_number: no > 0 ? no : L.length + 1, topic, page_number: t(at.page), learning_outcome: out, elaborate_summary: t(at.sum), textbook_context: t(at.ctx) });
+      n++;
+    });
+    return { n, groups: [...groups.values()].map(g => ({ ...g, chapters: [...g.chapters.values()].map(c => ({ ...c, lessons: c.lessons.sort((a, b) => a.lecture_number - b.lecture_number) })) })) };
+  }
+
+  // which class/subject card does this group belong to, and may this person import it?
+  function resolveGroup(g) {
+    const cls = normClass(g.clsRaw), version = normVersion(g.verRaw);
+    const classCards = cards.filter(c => c.class_name === cls);
+    const b = loose(g.bookRaw);
+    const bookOf = c => c.books.find(x => loose(x) === b) || '';
+    let hits = classCards.filter(c => bookOf(c) || loose(c.subject) === b);
+    if (!hits.length && b) hits = classCards.filter(c => [c.subject, ...c.books].some(x => { const y = loose(x); return y && (y.includes(b) || b.includes(y)); }));
+    const mine = hits.filter(c => c.mine);
+    const pick = mine.length === 1 ? mine[0] : hits.length === 1 ? hits[0] : null;
+    const r = { cls, version, card: pick, book: pick ? (bookOf(pick) || pick.books[0]) : '', status: 'ok', choices: classCards.filter(c => c.mine) };
+    if (!classCards.length) r.status = 'noclass';
+    else if (!version) r.status = 'noversion';
+    else if (!pick) r.status = 'choose';
+    else if (!pick.mine) r.status = 'notmine';
+    return r;
+  }
+
+  function lessonWarn(g) {
+    const w = { long: 0, noOut: 0, noSum: 0, dup: 0, samples: [] };
+    const bad = (c, l, what) => { w.long++; if (w.samples.length < 6) w.samples.push(`${c.chapter}${l ? ' · lesson ' + l.lecture_number : ''}: ${what}`); };
+    g.chapters.forEach(c => {
+      const seen = new Set();
+      if (wc(c.chapter) > LIMITS.chapter) bad(c, null, `chapter name has ${wc(c.chapter)} words`);
+      c.lessons.forEach(l => {
+        const over = [];
+        if (wc(l.topic) > LIMITS.topic) over.push(`topic ${wc(l.topic)} words`);
+        if (wc(l.learning_outcome) > LIMITS.out) over.push(`outcome ${wc(l.learning_outcome)} words`);
+        if (wc(l.elaborate_summary) > LIMITS.sum) over.push(`summary ${wc(l.elaborate_summary)} words`);
+        if (wc(l.textbook_context) > LIMITS.ctx) over.push(`context ${wc(l.textbook_context)} words`);
+        if (over.length) bad(c, l, over.join(', ') + ', too long');
+        if (!l.learning_outcome) w.noOut++;
+        if (!l.elaborate_summary) w.noSum++;
+        if (seen.has(l.lecture_number)) w.dup++;
+        seen.add(l.lecture_number);
+      });
+    });
+    return w;
+  }
+
+  async function loadHave(x) {
+    try { x.have = (await call('get_chapters', { class_name: x.r.card.class_name, book: x.r.book, version: x.r.version })).chapters; x.haveErr = ''; }
+    catch (e) { x.have = []; x.haveErr = e.message; }
+  }
+  const oldOf = (x, c) => x.have.find(h => loose(h.chapter) === loose(c.chapter));
+  function stat(x) {
+    const s = { newC: 0, oldC: 0, lockC: 0, useC: 0, useL: 0 };
+    x.g.chapters.forEach(c => {
+      const old = oldOf(x, c);
+      if (!old) { s.newC++; s.useC++; s.useL += c.lessons.length; }
+      else if (old.locked) s.lockC++;
+      else { s.oldC++; if (bulk.policy !== 'skip') { s.useC++; s.useL += c.lessons.length; } }
+    });
+    return s;
+  }
+  const bookTitle = x => {
+    const cl = x.r.cls ? (x.r.cls === 'Nursery' || x.r.cls === 'KG' ? x.r.cls : 'Class ' + x.r.cls) : (x.g.clsRaw || 'No class');
+    return `${cl} · ${x.r.book || x.g.bookRaw || 'No book'} · ${x.r.version ? x.r.version.replace(' Version', '') : (x.g.verRaw || 'No version')}`;
+  };
+
+  function csvCell(v) { return '"' + String(v).replace(/"/g, '""') + '"'; }
+  function downloadExample() {
+    const rows = [BULK_HEADER,
+      ['Four', 'Elementary Science', 'English Version', 'Chapter 1: Growth and Reproduction of Living Things', 1, 'Conditions needed for seed germination', '1-3', 'Describe the conditions a gram seed needs to germinate and explain why each one is needed.', 'A seed grows into a new plant when it gets water, air and warmth. Students set up three seeds with different conditions and compare which ones sprout.', 'Activity: Seeds 1, 2 and 3 on pages 2 and 3.'],
+      ['Four', 'Elementary Science', 'English Version', 'Chapter 1: Growth and Reproduction of Living Things', 2, 'Parts of a flower', '4-6', 'Name the four parts of a flower and tell what each part does.', 'A flower has a calyx, petals, stamens and a carpel. Stamens make pollen and the carpel becomes the fruit. Students label a flower drawing.', 'Figure of a flower, page 5.'],
+      ['Four', 'Elementary Science', 'English Version', 'Chapter 2: Health Protection', 1, 'Preventing infectious diseases', '13-15', 'Explain three ways to stop germs from spreading.', 'Germs spread through air, water and touch. Washing hands, wearing a mask and drinking clean water stop them. Students act out hand washing.', 'Section: How diseases spread, page 14.']];
+    const blob = new Blob(['\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'lesson_plans_example.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  function drawBulk() {
+    const el = page(`
+      <div class="sy-bar"><button type="button" class="sy-btn sm" data-back>&larr; Back</button></div>
+      <div class="sy-panel" style="max-width:860px"><h3>Import many lesson plans at once</h3><div class="sub">One file can hold many chapters, subjects and classes. You can only import the subjects you are assigned to.</div>
+        <div class="sy-step"><i>1</i><div><p>Copy the instructions for NotebookLM. They fix the table layout and the word limits, so the lessons come out short, clear and ready to use.</p><button type="button" class="sy-btn sm" data-copy>Copy prompt</button></div></div>
+        <div class="sy-step"><i>2</i><div><p>Open NotebookLM, add the textbook PDF(s) as sources, paste the prompt and send it. It first answers with a plan. Type <b>next</b> to get each part of the table and copy every part.</p><a class="sy-btn sm" href="https://notebooklm.google.com" target="_blank" rel="noopener" style="text-decoration:none">Open NotebookLM</a></div></div>
+        <div class="sy-step"><i>3</i><div><p>Choose a CSV or Excel file, or paste the tables here (all the parts together is fine).</p>
+          <input type="file" data-file accept=".csv,.txt,.xlsx,.xls">
+          <textarea data-paste placeholder="…or paste the CSV tables here" style="margin-top:.5rem"></textarea>
+          <div class="sy-bar" style="margin:.5rem 0 0"><button type="button" class="sy-btn pri" data-read>Check it</button><button type="button" class="sy-btn sm" data-example>Download an example CSV</button></div></div></div>
+        <div data-err></div></div>`);
+    const fail = m => { el.querySelector('[data-err]').innerHTML = `<div class="sy-err">${esc(m)}</div>`; };
+    const go = rows => {
+      const p = parseBulkRows(rows);
+      if (!p.n) { fail('I could not find any lessons. The first line of the table must be: ' + BULK_HEADER.join(', ') + '.'); return; }
+      bulkCheck(p);
+    };
+    on(el, '[data-back]', 'click', drawHome);
+    on(el, '[data-copy]', 'click', () => navigator.clipboard.writeText(BULK_PROMPT).then(() => toast('Prompt copied', 'success'), () => { el.querySelector('[data-paste]').value = BULK_PROMPT; toast('Could not copy by itself. The prompt is in the box: copy it from there.', 'error'); }));
+    on(el, '[data-example]', 'click', downloadExample);
+    on(el, '[data-read]', 'click', () => { const t = el.querySelector('[data-paste]').value; if (!t.trim()) { fail('Paste the tables first, or choose a file.'); return; } go(parseCsv(t)); });
+    on(el, '[data-file]', 'change', inp => {
+      const file = inp.files && inp.files[0];
+      if (!file) return;
+      if (/\.(csv|txt)$/i.test(file.name)) { file.text().then(t => go(parseCsv(t)), e => fail(e.message || 'Could not read that file.')); return; }
+      Promise.all([xlsx(), file.arrayBuffer()]).then(([X, buf]) => {
+        const wb = X.read(buf, { type: 'array' });
+        go(wb.SheetNames.flatMap(n => X.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: false })));
+      }).catch(e => fail(e.message || 'Could not read that file.'));
+    });
+  }
+
+  async function bulkCheck(p) {
+    page('<p class="sy-note" style="padding:3rem 0;text-align:center">Checking against what is already in the portal…</p>');
+    bulk = { policy: 'add', groups: p.groups.map(g => ({ g, r: resolveGroup(g), have: [], use: true, warn: lessonWarn(g) })) };
+    await Promise.all(bulk.groups.filter(x => x.r.status === 'ok').map(loadHave));
+    drawBulkCheck();
+  }
+
+  function bulkCard(x, i) {
+    const st = x.r.status, s = st === 'ok' ? stat(x) : null;
+    const w = x.warn, lessons = x.g.chapters.reduce((n, c) => n + c.lessons.length, 0);
+    const warns = [];
+    if (w.long) warns.push(`${plural(w.long, 'cell')} longer than the word limits`);
+    if (w.noOut) warns.push(`${plural(w.noOut, 'lesson')} without a learning outcome`);
+    if (w.noSum) warns.push(`${plural(w.noSum, 'lesson')} without a summary`);
+    if (w.dup) warns.push(`${plural(w.dup, 'repeated lesson number', 'repeated lesson numbers')} (they will be renumbered)`);
+    if (x.haveErr) warns.push('Could not read what is already in the portal: ' + x.haveErr);
+    let status = '';
+    if (st === 'ok') status = `<span class="sy-tag ok">Ready</span>`;
+    else if (st === 'notmine') status = `<div class="sy-err" style="margin:0">You are not assigned to ${esc(x.r.card.subject)} in Class ${esc(x.r.cls)}, so you cannot import it. Only an assigned teacher can.</div>`;
+    else if (st === 'noclass') status = `<div class="sy-err" style="margin:0">I do not know the class "${esc(x.g.clsRaw)}". Use one of: Nursery, KG, One, Two, Three, Four, Five, Six, Seven, Eight, Nine-Ten. Fix the file and check it again.</div>`;
+    else if (st === 'noversion') status = `<label class="sy-note">Which version is this?<br><select data-ver="${i}"><option value="">Choose…</option>${versions.map(v => `<option>${esc(v)}</option>`).join('')}</select></label>`;
+    else status = x.r.choices.length
+      ? `<label class="sy-note">I could not tell which of your subjects "${esc(x.g.bookRaw)}" is. Choose:<br><select data-pick="${i}"><option value="">Choose the subject…</option>${x.r.choices.map(c => `<option value="${cards.indexOf(c)}">${esc(c.subject)}</option>`).join('')}</select></label>`
+      : `<div class="sy-err" style="margin:0">I could not match "${esc(x.g.bookRaw)}" to any subject you are assigned to in Class ${esc(x.r.cls)}.</div>`;
+    return `<div class="sy-bk${x.use && st === 'ok' ? '' : ' off'}">
+      <div class="sy-bk-h">${st === 'ok' ? `<input type="checkbox" data-use="${i}" ${x.use ? 'checked' : ''} aria-label="Import this book">` : ''}<h4>${esc(bookTitle(x))}</h4></div>
+      <div class="sy-note">${plural(x.g.chapters.length, 'chapter')}, ${plural(lessons, 'lesson')} in the file${s ? `. In the portal: ${plural(s.newC, 'new chapter')}${s.oldC ? `, ${plural(s.oldC, 'chapter')} already there` : ''}${s.lockC ? `, ${plural(s.lockC, 'locked chapter')} (skipped)` : ''}` : ''}</div>
+      ${status}
+      ${warns.length ? `<ul>${warns.map(m => `<li>${esc(m)}</li>`).join('')}${w.samples.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
+      <details><summary>Chapters</summary>${x.g.chapters.map(c => { const o = st === 'ok' ? oldOf(x, c) : null; return `<div class="row"><span>${esc(c.chapter)}</span><span class="sy-note">${plural(c.lessons.length, 'lesson')}${st === 'ok' ? (!o ? ' · new' : o.locked ? ' · locked' : ' · already there') : ''}</span></div>`; }).join('')}</details>
+    </div>`;
+  }
+
+  function drawBulkCheck() {
+    const keepY = window.scrollY;
+    const ready = () => bulk.groups.filter(x => x.use && x.r.status === 'ok');
+    const el = page(`
+      <div class="sy-bar"><button type="button" class="sy-btn sm" data-back>&larr; Back</button><span class="sy-note">Nothing is saved until you press Import. Cells over the word limits only show a warning.</span></div>
+      <div class="sy-panel" style="max-width:none;margin-bottom:.75rem"><label class="sy-note" style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center">If a chapter is already in the portal:
+        <select data-policy><option value="add" ${bulk.policy === 'add' ? 'selected' : ''}>Add missing lessons (safe)</option><option value="skip" ${bulk.policy === 'skip' ? 'selected' : ''}>Skip it, keep the old one</option><option value="replace" ${bulk.policy === 'replace' ? 'selected' : ''}>Replace with these</option></select></label></div>
+      ${bulk.groups.map(bulkCard).join('')}
+      <div class="sy-foot"><span class="n" data-count></span><button type="button" class="sy-btn pri" data-go>Import</button></div>`);
+    const count = () => {
+      const r = ready(), tot = r.reduce((a, x) => { const s = stat(x); a.c += s.useC; a.l += s.useL; return a; }, { c: 0, l: 0 });
+      el.querySelector('[data-count]').textContent = r.length ? `${plural(r.length, 'book')}, ${plural(tot.c, 'chapter')}, up to ${plural(tot.l, 'lesson')} ready` : 'Nothing ready to import';
+      el.querySelector('[data-go]').disabled = !tot.c;
+    };
+    count();
+    on(el, '[data-back]', 'click', () => { if (confirm('Leave without importing? This check will be lost.')) drawBulk(); });
+    on(el, '[data-policy]', 'change', s => { bulk.policy = s.value; drawBulkCheck(); });
+    on(el, '[data-use]', 'change', n => { bulk.groups[+n.dataset.use].use = n.checked; drawBulkCheck(); });
+    on(el, '[data-ver]', 'change', async n => { const x = bulk.groups[+n.dataset.ver]; if (!n.value) return; x.r.version = n.value; x.r.status = x.r.card ? (x.r.card.mine ? 'ok' : 'notmine') : 'choose'; if (x.r.status === 'ok') await loadHave(x); drawBulkCheck(); });
+    on(el, '[data-pick]', 'change', async n => { const x = bulk.groups[+n.dataset.pick], c = cards[+n.value]; if (!c) return; x.r.card = c; x.r.book = c.books[0]; x.r.status = x.r.version ? 'ok' : 'noversion'; if (x.r.status === 'ok') await loadHave(x); drawBulkCheck(); });
+    on(el, '[data-go]', 'click', n => runBulk(n, ready()));
+    window.scrollTo(0, keepY);
+  }
+
+  async function importGroup(x) {
+    const use = x.g.chapters.filter(c => { const o = oldOf(x, c); return !o || (!o.locked && bulk.policy !== 'skip'); })
+      .map(c => ({ chapter: c.chapter, mode: bulk.policy === 'replace' ? 'replace' : 'add', lessons: c.lessons }));
+    const tot = { added: 0, updated: 0, skipped: 0, lessons: 0, notes: [] };
+    for (let i = 0; i < use.length; i += 10) {
+      const r = await call('save_import', { class_name: x.r.card.class_name, book: x.r.book, version: x.r.version, chapters: use.slice(i, i + 10) });
+      tot.added += r.added || 0; tot.updated += r.updated || 0; tot.skipped += r.skipped || 0; tot.lessons += r.lessons || 0; tot.notes.push(...(r.notes || []));
+    }
+    return tot;
+  }
+
+  async function runBulk(btn, todo) {
+    if (bulk.policy === 'replace') {
+      const names = todo.flatMap(x => x.g.chapters.filter(c => { const o = oldOf(x, c); return o && !o.locked; }).map(c => `${bookTitle(x)}: ${c.chapter}`));
+      if (names.length && !confirm(`This replaces the lessons of ${plural(names.length, 'chapter')} that ${names.length === 1 ? 'is' : 'are'} already in the portal:\n\n${names.slice(0, 15).join('\n')}${names.length > 15 ? '\n…and ' + (names.length - 15) + ' more' : ''}\n\nContinue?`)) return;
+    }
+    btn.disabled = true;
+    for (let i = 0; i < todo.length; i++) {
+      btn.textContent = `Importing ${i + 1} of ${todo.length}…`;
+      try { todo[i].res = await importGroup(todo[i]); } catch (e) { todo[i].err = e.message || 'Failed.'; }
+    }
+    const good = todo.filter(x => x.res), sum = good.reduce((a, x) => { a.c += x.res.added + x.res.updated; a.l += x.res.lessons; return a; }, { c: 0, l: 0 });
+    const el = page(`<div class="sy-panel" style="max-width:860px"><h3>Import finished</h3><div class="sub">${plural(good.length, 'book')} done${todo.length > good.length ? `, ${todo.length - good.length} failed` : ''}. ${plural(sum.c, 'chapter')} saved with ${plural(sum.l, 'lesson')}.</div>
+      ${todo.map(x => `<div class="sy-bk" style="margin-bottom:.5rem"><div class="sy-bk-h"><h4>${esc(bookTitle(x))}</h4>${x.res ? '<span class="sy-tag ok">Done</span>' : '<span class="sy-tag lock">Failed</span>'}</div>
+        ${x.res ? `<div class="sy-note">${plural(x.res.added, 'new chapter')}, ${plural(x.res.updated, 'chapter')} updated, ${plural(x.res.lessons, 'lesson')} saved${x.res.skipped ? `, ${plural(x.res.skipped, 'chapter')} skipped` : ''}.</div>${x.res.notes.map(n => `<div class="sy-note">${esc(n)}</div>`).join('')}` : `<div class="sy-err" style="margin:0">${esc(x.err)} Nothing from this book may have been saved; check it in the list and try again.</div>`}</div>`).join('')}
+      <p class="sy-note">These chapters now appear in My Lesson Plan under Chapter &amp; Lesson(s).</p>
+      <button type="button" class="sy-btn pri" data-done>Done</button></div>`);
+    on(el, '[data-done]', 'click', home);
+  }
+
   window.CCPCSyllabus = {
     mount(container) {
       if (!document.getElementById('sy-css')) {
@@ -377,6 +707,7 @@ If the answer is too long, stop cleanly after a whole chapter, close the array, 
       root = container;
       home();
     },
-    _parseReply: parseReply, _parseRows: parseRows,
+    _parseReply: parseReply, _parseRows: parseRows, _parseCsv: parseCsv, _parseBulkRows: parseBulkRows, _bulkPrompt: BULK_PROMPT, _wc: wc, _normClass: normClass, _normVersion: normVersion,
+    _setCards: c => { cards = c; }, _resolveGroup: resolveGroup, _lessonWarn: lessonWarn,
   };
 })();
