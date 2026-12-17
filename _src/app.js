@@ -61661,6 +61661,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             </div>
             <div class="flex items-center gap-2 flex-wrap pt-2 border-t border-slate-100">
               <button type="button" onclick="_admSpPrintAtAGlance()" class="flex-1 px-3 py-2 bg-blue-600 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black transition-all">Print At a Glance</button>
+              <button type="button" onclick="_admSpPrintAtAGlance(true)" class="flex-1 px-3 py-2 bg-blue-50 border border-blue-200 text-blue-700 rounded-xl text-[10px] font-black uppercase hover:bg-blue-600 hover:text-white transition-all" title="Same table, but every building starts on its own page with its own total">Per Building (1 page each)</button>
               <button type="button" onclick="_admSpPrintAllRoomsSummary('table')" class="flex-1 px-3 py-2 bg-slate-800 text-white rounded-xl text-[10px] font-black uppercase hover:bg-black transition-all" title="All rooms in line — 1 row per room with layout & class ranges">Rooms In-Line</button>
               <button type="button" onclick="_admSpExportExcel()" class="px-3 py-2 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded-xl text-[10px] font-black uppercase hover:bg-emerald-100">Excel (.xlsx)</button>
             </div>
@@ -64823,13 +64824,13 @@ ${floorCardHtml}
   }
 
   // Sheet 1: At a Glance
-  function _admSpPrintAtAGlance() {
+  function _admSpPrintAtAGlance(byBuilding) {
     const sched = _admSpActiveSchedule();
     if (!sched) return;
     const comp = _admSpCompute(sched);
     const activeRows = comp.rows.filter(r => r.actualCount > 0 && r.room);
     if (!activeRows.length) { showToast('No seated students in this schedule yet', 'error'); return; }
-    const rowsHtml = activeRows.map((r, i) => {
+    const glanceRow = (r, i) => {
       const rs = comp.roomStates[r.roomId];
       const roomTot = rs ? rs.actualUsed : r.actualCount;
       const isShared = rs && rs.slices.length > 1;
@@ -64847,29 +64848,55 @@ ${floorCardHtml}
         <td style="text-align:center;${isShared ? 'background:#fef3c7;font-weight:900;' : ''}">${roomTot}</td>
         <td style="font-family:monospace;font-weight:700;text-align:center">${_escHtml(r.startIdx)} – ${_escHtml(r.endIdx)}</td>
       </tr>`;
-    }).join('');
-    const body = _admSpPrintHeaderHtml('Seat Plan — At a Glance', sched, `Total Seated: ${comp.assignments.length} | Rooms: ${Object.keys(comp.byRoom).length}`)
-      + `<table>
+    };
+    const glanceTable = (rows, seated, roomCount) => `<table>
           <thead><tr>
             <th>SL</th><th>Class</th><th>Category</th><th>Version</th><th>Room No.</th>
             <th>Start SL</th><th>Starting Index</th><th>End SL</th><th>Ending Index</th>
             <th>Count</th><th>Room Total</th><th>Index Range</th>
           </tr></thead>
-          <tbody>${rowsHtml}</tbody>
+          <tbody>${rows.map(glanceRow).join('')}</tbody>
           <tfoot><tr style="background:#f1f5f9;font-weight:900">
-            <td colspan="9" style="text-align:right">Grand Total</td>
-            <td style="text-align:center">${comp.assignments.length}</td>
-            <td style="text-align:center">${Object.keys(comp.byRoom).length} rooms</td>
+            <td colspan="9" style="text-align:right">${byBuilding ? 'Building Total' : 'Grand Total'}</td>
+            <td style="text-align:center">${seated}</td>
+            <td style="text-align:center">${roomCount} rooms</td>
             <td></td>
           </tr></tfoot>
         </table>`;
+    let body;
+    if (byBuilding) {
+      // One page per building: its own header, the rows for the rooms in that building, and its own total.
+      const groups = new Map();
+      activeRows.forEach(r => {
+        const name = String((comp.roomStates[r.roomId] && comp.roomStates[r.roomId].building) || '').trim() || 'Building not set';
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push(r);
+      });
+      const names = [...groups.keys()].sort((x, y) => x.localeCompare(y, undefined, { numeric: true }));
+      body = names.map((name, gi) => {
+        const rows = groups.get(name).slice().sort((x, y) => String(x.room.room_name || '').localeCompare(String(y.room.room_name || ''), undefined, { numeric: true }));
+        const seated = rows.reduce((t, r) => t + r.actualCount, 0);
+        const roomCount = new Set(rows.map(r => r.roomId)).size;
+        return `<div style="${gi < names.length - 1 ? 'page-break-after:always;' : ''}">`
+          + _admSpPrintHeaderHtml('Seat Plan — At a Glance', sched, `Building ${gi + 1} of ${names.length}`)
+          + `<div style="display:flex;justify-content:space-between;align-items:center;background:#0f172a;color:#fff;border-radius:6px;padding:6px 12px;margin-bottom:8px;font-weight:900">
+              <span style="font-size:13pt;text-transform:uppercase;letter-spacing:.3px">${_escHtml(name)}</span>
+              <span style="font-size:9.5pt;font-weight:700">${roomCount} room${roomCount === 1 ? '' : 's'} &middot; ${seated} seated</span>
+            </div>`
+          + glanceTable(rows, seated, roomCount)
+          + `</div>`;
+      }).join('');
+    } else {
+      body = _admSpPrintHeaderHtml('Seat Plan — At a Glance', sched, `Total Seated: ${comp.assignments.length} | Rooms: ${Object.keys(comp.byRoom).length}`)
+        + glanceTable(activeRows, comp.assignments.length, Object.keys(comp.byRoom).length);
+    }
     const css = `@page { size: A4 landscape; margin: 10mm; }
       body, table { font-family: Arial, sans-serif; font-size: 9.5pt; color: #0f172a; }
       table { width: 100%; border-collapse: collapse; }
       th, td { border: 1px solid #334155; padding: 4px 6px; }
       th { background: #1e293b; color: #fff; font-size: 8.5pt; text-transform: uppercase; }
       tr { page-break-inside: avoid; }`;
-    _gfOpenPrintWindow(`${sched.name} — At a Glance`, body, _admPaperApply('admSpOut', css));
+    _gfOpenPrintWindow(`${sched.name} — At a Glance${byBuilding ? ' (per building)' : ''}`, body, _admPaperApply('admSpOut', css));
   }
 
   // Sheet 1B: All Rooms In-Line Summary Layout (Table mode OR Compact Side-by-Side Visual Mini-Layout Grid)
