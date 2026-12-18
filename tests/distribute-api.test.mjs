@@ -311,3 +311,20 @@ test('classes already gone are kept per section and subject for review, and cann
   assert.match((await t.run('calendar_delete', { id: cal.id, confirm: true }, CORD)).error, /kept for review/);
   assert.equal(t.db.get('lesson_schedules').length, 1); assert.ok(saved.schedule_id);
 });
+
+test('routine published again: lessons whose class vanished are put back, nothing is lost', async () => {
+  const t = setup('2027-01-04');
+  const { saved } = await planned(t, 4);
+  const count = () => t.db.get('lesson_schedule_items').filter(i => i.kind === 'lesson' && i.schedule_id === saved.schedule_id).length;
+  assert.equal(count(), 10);
+  assert.deepEqual(await t.run('reflow', {}, CORD), { plans: 1, fixed: 0 });                 // nothing changed: left alone
+  // Thursday classes are taken out of the routine
+  const rows = t.db.get('routine_slots'); for (let i = rows.length - 1; i >= 0; i--) if (rows[i].class_name === 'VI-A' && rows[i].day_of_week === 4 && rows[i].subject === 'Math') rows.splice(i, 1);
+  const r = await t.run('reflow', {}, CORD);
+  assert.equal(r.fixed, 1);                                                                  // a lesson sat on a Thursday: it moved
+  assert.equal(count(), 10);
+  const left = t.db.get('lesson_schedule_items').filter(i => i.kind === 'lesson' && i.schedule_id === saved.schedule_id);
+  assert.ok(left.every(i => new Date(i.class_date + 'T00:00:00Z').getUTCDay() !== 4 || i.class_date === '9999-12-31'));
+  assert.deepEqual(await t.run('reflow', {}, CORD), { plans: 1, fixed: 0 });                 // second time: nothing left to fix
+  assert.match((await t.run('reflow', {}, T10)).error, /Only Cord, VP or Admin/);
+});

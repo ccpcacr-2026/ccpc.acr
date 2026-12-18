@@ -2883,7 +2883,7 @@ let allStaffCache = [];
   ];
 
   function _isRoutineCoordinator() {
-    return (window.USER_ROLES || [window.ACTIVE_ROLE]).some(r => ['Cord', 'Admin'].includes(r));
+    return (window.USER_ROLES || [window.ACTIVE_ROLE]).some(r => ['Cord', 'VP', 'Admin'].includes(r));
   }
 
   let _routineMode = 'self';
@@ -3643,7 +3643,7 @@ let allStaffCache = [];
                 <div class="px-3 py-2 font-black italic text-slate-900 rounded-t-lg" style="background:${color}">${p}</div>
                 ${times ? `<div class="px-3 py-1.5 font-bold text-slate-800 rounded-b-lg" style="background:${color};opacity:0.8">Sum: ${times[0]}<br>Win: ${times[1]}</div>` : ''}
               </div>
-              <div class="flex-1 flex items-center justify-center px-3 text-center font-black italic text-slate-900 rounded-lg ${isAdjusted ? 'ring-2 ring-amber-400' : ''}" style="background:${color}">${val}</div>
+              <div class="flex-1 flex flex-col items-center justify-center px-3 text-center font-black italic text-slate-900 rounded-lg ${isAdjusted ? 'ring-2 ring-amber-400' : ''}" style="background:${color}">${_escHtml(val)}${(() => { const l = (board.adjustments || []).find(x => x.shortname === row.shortname && x.period === p); return l && l.lesson ? `<span class="not-italic font-bold text-[10px] text-slate-700 mt-0.5">${l.lesson.taught ? '✓ ' : ''}${_escHtml(l.lesson.topic || '')}</span>` : ''; })()}</div>
             </div>`;
         }).join('')}
       </div>`;
@@ -3669,14 +3669,28 @@ let allStaffCache = [];
         <p class="text-center text-xs font-bold text-red-500">Total Adjustments: ${adj.length}</p>
         <div class="mt-3 space-y-1.5">
           ${adj.length ? adj.map((a, i) => `
-            <div class="grid grid-cols-[1.5rem_2.5rem_1fr_2.5rem] gap-2 text-xs py-1 items-center">
-              <span class="text-slate-500">${i + 1}.</span>
-              <span class="font-black">${a.shortname}</span>
-              <span class="text-slate-600">${a.period} &middot; ${a.originalClass}</span>
-              <span class="font-black text-right">${a.coveredBy}</span>
+            <div class="py-1.5 border-b border-emerald-100 last:border-0">
+              <div class="grid grid-cols-[1.5rem_2.5rem_1fr_2.5rem] gap-2 text-xs items-center">
+                <span class="text-slate-500">${i + 1}.</span>
+                <span class="font-black">${_escHtml(a.shortname)}</span>
+                <span class="text-slate-600">${_escHtml(a.period)} &middot; ${_escHtml(a.originalClass)}</span>
+                <span class="font-black text-right">${_escHtml(a.coveredBy)}</span>
+              </div>
+              ${a.lesson ? `<div class="pl-10 pt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                <span class="font-bold text-slate-700">${a.lesson.taught ? '<span style="color:#059669">✓ Taught</span> · ' : 'Lesson: '}${_escHtml(a.lesson.topic || '')}${a.lesson.chapter ? ` <span class="text-slate-400">(${_escHtml(a.lesson.chapter)})</span>` : ''}</span>
+                ${a.lesson.schedule_id && !a.lesson.taught ? `<button type="button" data-adj-hold="${i}" class="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 font-black" style="min-height:32px">Hold lesson</button>` : ''}
+              </div>` : ''}
             </div>`).join('') : '<p class="text-center text-slate-400 text-xs py-2">No adjustments today</p>'}
         </div>
       </div>`;
+    el.onclick = ev => {
+      const b = ev.target.closest('[data-adj-hold]'); if (!b) return;
+      const a = adj[Number(b.dataset.adjHold)]; if (!a || !a.lesson) return;
+      b.disabled = true;
+      _rtCall('hold', { schedule_id: a.lesson.schedule_id, track_id: a.lesson.track_id, date: board.isoDate, period: a.period })
+        .then(() => { showToast('Held. The lesson moves to the next class.', 'success'); _loadRoutineBoard(true); })
+        .catch(e => { b.disabled = false; showToast(e.message, 'error'); });
+    };
   }
 
   // Previous days' adjustment notices, from the "Adjustment link" sheet —
@@ -3727,39 +3741,44 @@ let allStaffCache = [];
     if (existing) existing.remove();
     const modal = document.createElement('div');
     modal.id = 'adjustModal';
-    modal.className = 'fixed inset-0 bg-black/40 z-[90] flex items-center justify-center p-4';
+    modal.className = 'fixed inset-0 bg-black/40 z-[90] flex items-end md:items-center justify-center md:p-4';
     modal.innerHTML = `
-      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 space-y-4">
-        <h3 class="text-lg font-black text-slate-800">Reassign Period</h3>
-        <p class="text-xs text-slate-500 font-bold">${shortname} &middot; ${periodLabel} &middot; ${currentValue}</p>
+      <div class="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-md p-5 md:p-6 space-y-3 max-h-[90vh] overflow-y-auto">
+        <h3 class="text-lg font-black text-slate-800">Cover this period</h3>
+        <p class="text-xs text-slate-500 font-bold">${_escHtml(shortname)} &middot; ${_escHtml(periodLabel)} &middot; ${_escHtml(currentValue)}</p>
+        <div id="adjustLesson"></div>
         <div>
-          <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Cover With (free teachers only)</label>
-          <select id="adjustSubSelect" class="w-full mt-1 px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold outline-none focus:ring-2 focus:ring-blue-600">
-            <option value="">Loading options…</option>
-          </select>
+          <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Cover with (free teachers, lightest first)</label>
+          <p class="text-[10px] text-slate-400 font-semibold mt-0.5">Name (classes in a row, classes that day, adjustments given so far, Library/PS periods). Library and Public Speaking count as free.</p>
+          <div id="adjustSubList" class="mt-2 space-y-1.5"><p class="text-xs text-slate-400 font-bold">Loading options…</p></div>
+          <input type="hidden" id="adjustSubSelect" value="">
         </div>
         <div class="flex justify-end gap-2 pt-2">
-          <button onclick="document.getElementById('adjustModal').remove()" class="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest border border-slate-200 hover:bg-slate-50">Cancel</button>
-          <button onclick='_confirmAdjustment(${JSON.stringify(shortname)}, ${JSON.stringify(periodLabel)})' class="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest bg-blue-600 text-white hover:bg-blue-700">Confirm</button>
+          <button onclick="document.getElementById('adjustModal').remove()" class="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest border border-slate-200 hover:bg-slate-50">Cancel</button>
+          <button onclick='_confirmAdjustment(${JSON.stringify(shortname)}, ${JSON.stringify(periodLabel)})' class="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest bg-blue-600 text-white hover:bg-blue-700">Confirm</button>
         </div>
       </div>`;
     document.body.appendChild(modal);
-    google.script.run.withSuccessHandler(function (opts) {
-      const sel = document.getElementById('adjustSubSelect');
-      if (!sel) return;
-      // The Dropdown sheet's options carry a load-info suffix, e.g.
-      // "MMU (1,1,0, L./PS: 0)" — useful to show, but the actual sheet cells
-      // only ever contain the bare shortname ("MMU"). Submitting the full
-      // annotated string doesn't match anything the write endpoint expects,
-      // so the adjustment silently fails to apply. Show the full text, submit
-      // just the shortname.
-      sel.innerHTML = (opts || []).length
-        ? opts.map(o => {
-            const shortname = String(o).split(' (')[0].trim();
-            return `<option value="${shortname.replace(/"/g, '&quot;')}">${o}</option>`;
-          }).join('')
-        : '<option value="">No free teachers found for this period</option>';
-    }).getSubstituteOptions(_routineSection, periodLabel);
+    google.script.run.withSuccessHandler(function (res) {
+      const list = document.getElementById('adjustSubList');
+      if (!list) return;
+      const opts = (res && res.options) || [];
+      const ls = res && res.lesson;
+      const lbox = document.getElementById('adjustLesson');
+      if (lbox && ls) lbox.innerHTML = `<div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs"><div class="font-black text-emerald-800">Lesson to be taught</div><div class="font-bold text-slate-700 mt-0.5">${_escHtml(ls.topic || '')}${ls.chapter ? ` <span class="text-slate-400">(${_escHtml(ls.chapter)})</span>` : ''}</div></div>`;
+      if (!opts.length) { list.innerHTML = '<p class="text-xs text-slate-400 font-bold">No free teachers found for this period.</p>'; return; }
+      list.innerHTML = opts.map((o, i) => `
+        <button type="button" data-sub="${_escHtml(o.shortname)}" class="w-full flex items-center gap-2 text-left px-3 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50" style="min-height:46px">
+          <span class="flex-1 min-w-0"><span class="font-black text-sm text-slate-800">${_escHtml(o.shortname)}</span> <span class="text-[11px] font-bold text-slate-500">(${o.inARow}, ${o.inADay}, ${o.given}, L./PS: ${o.libps})</span></span>
+          ${o.partner ? '<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">Knows this subject</span>' : ''}
+          ${i === 0 ? '<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Lightest</span>' : ''}
+        </button>`).join('');
+      list.onclick = ev => {
+        const b = ev.target.closest('[data-sub]'); if (!b) return;
+        document.getElementById('adjustSubSelect').value = b.dataset.sub;
+        list.querySelectorAll('[data-sub]').forEach(x => { x.style.borderColor = x === b ? '#2563eb' : ''; x.style.background = x === b ? '#eff6ff' : ''; });
+      };
+    }).getSubstituteOptions(_routineSection, periodLabel, shortname);
   }
 
   function _confirmAdjustment(shortname, periodLabel) {

@@ -2,6 +2,8 @@ import { handleFeed } from '../../../lib/feed-core.mjs';
 import { rolesOf as _feedRolesOf } from '../../../lib/staff-session.mjs';
 import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
+import { rankSubstitutes } from '../../../lib/substitute-rank.mjs';
+import { makeApi as _makeDistributeApi } from '../../../lib/distribute-db.mjs';
 import { decide, runGranted, setupGranted } from '../../../lib/setup-access.mjs';
 import { supabaseRequest, castToArray, supabaseStorageUpload, supabaseStoragePublicUrl, supabaseStorageRemove, supabaseCreateSignedUploadUrl } from '@/lib/supabase';
 
@@ -615,6 +617,14 @@ async function _isCordOrAdmin(callerId) {
   const role = Array.isArray(users) && users[0] ? users[0].role : '';
   const roles = String(role || '').split(',').map(r => r.trim());
   return roles.some(r => ['Cord', 'Admin'].includes(r));
+}
+
+// Cord, VP and Admin run the adjustment board (set up a day, cover a period).
+async function _isCordVpOrAdmin(callerId) {
+  if (!callerId) return false;
+  const users = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(callerId)}&select=role`);
+  const role = Array.isArray(users) && users[0] ? users[0].role : '';
+  return String(role || '').split(',').map(r => r.trim()).some(r => ['Cord', 'VP', 'Admin'].includes(r));
 }
 
 // ID Card Process is deliberately NOT a role (no "ID Card Admin" role
@@ -1353,10 +1363,30 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
     rows.push({ shortname: sn, periods, adjustedCount, gottenCount });
   });
 
+  // The lesson planned for each adjusted class (Lesson Distribution), so the covering teacher knows what to teach.
+  let lessonOf = () => null;
+  try {
+    if (adjustments.length) {
+      const date = dayRow.adjustment_date;
+      const [items, marks] = await Promise.all([
+        supabaseRequest(`lesson_schedule_items?class_date=eq.${encodeURIComponent(date)}&kind=eq.lesson&select=schedule_id,track_id,period_label,slot_no,topic,chapter,schedule:lesson_schedules(class_name,subject_part)&limit=3000`),
+        supabaseRequest(`lesson_taught_marks?class_date=eq.${encodeURIComponent(date)}&status=eq.confirmed&select=schedule_id,period_label&limit=500`),
+      ]);
+      const key = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9ঀ-৿]+/g, '');
+      const list = Array.isArray(items) ? items : [], done = new Set((Array.isArray(marks) ? marks : []).map(m => `${m.schedule_id}|${m.period_label}`));
+      lessonOf = a => {
+        const parts = String(a.original_subject || '').split('/').map(key).filter(Boolean);
+        const hit = list.filter(i => i.schedule && i.period_label === a.period_label && i.schedule.class_name === String(a.original_class_name || '').trim() && parts.includes(key(i.schedule.subject_part))).sort((x, y) => x.slot_no - y.slot_no);
+        if (!hit.length) return null;
+        return { schedule_id: hit[0].schedule_id, track_id: hit[0].track_id, topic: hit.map(h => h.topic).filter(Boolean).join(' + '), chapter: hit[0].chapter || '', taught: done.has(`${hit[0].schedule_id}|${a.period_label}`) };
+      };
+    }
+  } catch { /* the board still works without lessons */ }
   const adjustmentsList = adjustments.map(a => ({
     shortname: a.absent_teacher_shortname, period: a.period_label,
     originalClass: `${a.original_class_name};${a.original_subject}`,
     coveredBy: a.substitute_teacher_shortname,
+    lesson: lessonOf(a),
   }));
 
   return {
@@ -4140,7 +4170,10 @@ const handlers = {
       section, imported_by: userId, row_count: rows.length,
       matched_teacher_count: matchedTeacherIds.size, unmatched_shortnames: Array.from(unmatched),
     });
-    return { success: true, matched_teacher_count: matchedTeacherIds.size, unmatched_shortnames: Array.from(unmatched) };
+    // Lesson plans follow the real routine: lessons whose class was taken away are put back into the coming classes.
+    let lessonPlans = null;
+    try { lessonPlans = await _makeDistributeApi().run('reflow', {}, { id: String(userId), roles: ['Admin'], isAdmin: true, has: () => true }); } catch (e) { console.error('lesson reflow after publish failed', e.message); }
+    return { success: true, matched_teacher_count: matchedTeacherIds.size, unmatched_shortnames: Array.from(unmatched), lesson_plans: lessonPlans };
   },
 
   // Inverse of publishRoutineImport: rebuilds the exact same {className,
@@ -4199,23 +4232,49 @@ const handlers = {
   // Free-teacher candidates for a given period = every shortname in this
   // section's directory that has no class (and isn't already covering
   // someone else's) at that exact period in today's board.
-  async getSubstituteOptions([sectionKey, periodLabel]) {
+  async getSubstituteOptions([sectionKey, periodLabel, absentShortname]) {
     const board = await _buildRoutineBoard(sectionKey, null);
-    if (board.error) return [];
-    const busy = new Set();
-    (board.rows || []).forEach(r => { if (r.periods[periodLabel]) busy.add(r.shortname.toLowerCase()); });
+    if (board.error) return { options: [], lesson: null };
+    // everything each teacher has already covered, today and on earlier days
+    const history = await supabaseRequest('routine_adjustments?select=substitute_teacher_shortname&limit=50000');
+    const given = {};
+    (Array.isArray(history) ? history : []).forEach(h => { const k = String(h.substitute_teacher_shortname || '').trim().toLowerCase(); if (k) given[k] = (given[k] || 0) + 1; });
+    // the class being covered: its lesson, and the other teachers of that subject in that class (partners)
+    const absentRow = (board.rows || []).find(r => r.shortname.toLowerCase() === String(absentShortname || '').trim().toLowerCase());
+    const cell = absentRow ? String(absentRow.periods[periodLabel] || '') : '';
+    const partners = new Set();
+    let lesson = null;
+    if (cell.includes(';')) {
+      const [cls, subj] = cell.split(';').map(x => x.trim());
+      const slots = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&class_name=eq.${encodeURIComponent(cls)}&select=subject,teacher_shortnames&limit=200`);
+      const want = String(subj).toLowerCase().replace(/\s+/g, '');
+      (Array.isArray(slots) ? slots : []).forEach(sl => { if (String(sl.subject || '').toLowerCase().replace(/\s+/g, '') === want) (sl.teacher_shortnames || []).forEach(n => partners.add(String(n).trim().toLowerCase())); });
+      const adj = { original_class_name: cls, original_subject: subj, period_label: periodLabel };
+      const found = (board.adjustments || []).find(x => x.shortname === absentShortname && x.period === periodLabel);
+      lesson = found ? found.lesson : null;
+      if (!lesson) {
+        try {
+          const items = await supabaseRequest(`lesson_schedule_items?class_date=eq.${encodeURIComponent(board.isoDate)}&period_label=eq.${encodeURIComponent(periodLabel)}&kind=eq.lesson&select=topic,chapter,slot_no,schedule:lesson_schedules(class_name,subject_part)&limit=50`);
+          const key = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9ঀ-৿]+/g, '');
+          const hit = (Array.isArray(items) ? items : []).filter(i => i.schedule && i.schedule.class_name === adj.original_class_name && String(adj.original_subject).split('/').map(key).includes(key(i.schedule.subject_part))).sort((x, y) => x.slot_no - y.slot_no);
+          if (hit.length) lesson = { topic: hit.map(h => h.topic).filter(Boolean).join(' + '), chapter: hit[0].chapter || '' };
+        } catch { /* no lesson shown */ }
+      }
+    }
     const directory = await handlers.getRoutineDirectory([sectionKey]);
-    return (Array.isArray(directory) ? directory : [])
-      .map(d => d.shortname)
-      .filter(sn => !busy.has(String(sn).trim().toLowerCase()))
-      .sort();
+    const known = new Set((Array.isArray(directory) ? directory : []).map(d => String(d.shortname).trim().toLowerCase()));
+    // every teacher of the section, including ones with no class on this day
+    const rows = (board.rows || []).filter(r => known.has(r.shortname.toLowerCase()));
+    rows.push(...(Array.isArray(directory) ? directory : []).filter(d => !rows.some(r => r.shortname.toLowerCase() === String(d.shortname).trim().toLowerCase())).map(d => ({ shortname: d.shortname, periods: {} })));
+    const options = rankSubstitutes({ rows, period: periodLabel, absent: absentShortname, given, partners, periods: board.periods });
+    return { options, lesson };
   },
 
   // Reassign one period to a substitute — Cord/Admin only. Postgres-backed:
   // one INSERT into routine_adjustments for today's set-up day, instead of
   // writing a Sheet cell through the (now-retired) Apps Script web app.
   async submitClassAdjustment([sectionKey, callerId, teacherShortname, periodLabel, substituteValue]) {
-    if (!(await _isCordOrAdmin(callerId))) return { success: false, message: 'Not authorized to make adjustments.' };
+    if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Not authorized to make adjustments.' };
     const board = await _buildRoutineBoard(sectionKey, null);
     if (board.error) return { success: false, message: board.error };
     const row = board.rows.find(r => r.shortname.toLowerCase() === String(teacherShortname || '').trim().toLowerCase());
@@ -4251,7 +4310,7 @@ const handlers = {
   // Idempotent: re-running it for an already-set-up date is a no-op that
   // still reports success, never wiping that day's existing adjustments.
   async runDailyRoutineSetup([sectionKey, callerId, dateStr]) {
-    if (!(await _isCordOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
+    if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
     const date = dateStr || new Date().toISOString().slice(0, 10);
     const d = new Date(date + 'T00:00:00');
     if (isNaN(d)) return { success: false, message: 'Invalid date.' };
