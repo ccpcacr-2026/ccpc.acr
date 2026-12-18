@@ -1,0 +1,573 @@
+/* Lesson Distribution: spreads the syllabus over the real classes of a term.
+   Tabs: My classes (planner) · Term calendars · Student groups · Subject links.
+   Opened by loadDistributionView() in app.js: CCPCDistribute.mount(container, {tab, class_name, subject_part}).
+   Every rule lives on the server (/api/distribute); this file only shows and sends. */
+(function () {
+  'use strict';
+  if (window.CCPCDistribute) return;
+
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const toast = (m, t) => (window.showToast ? window.showToast(m, t) : console.log(m));
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const dt = d => { const x = new Date(String(d).slice(0, 10) + 'T00:00:00Z'); return isNaN(x) ? String(d) : `${DAY[x.getUTCDay()]} ${x.getUTCDate()} ${MON[x.getUTCMonth()]}`; };
+  const dtl = d => { const x = new Date(String(d).slice(0, 10) + 'T00:00:00Z'); return isNaN(x) ? String(d) : `${x.getUTCDate()} ${MON[x.getUTCMonth()]} ${x.getUTCFullYear()}`; };
+  const period = p => String(p || '').replace('/junior tiffin', ' (junior tiffin)').replace('/senior tiffin', ' (senior tiffin)');
+  const STATE = { planned: ['Planned', 'ok'], held: ['Held', 'warn'], added: ['+ Next', 'info'], reserve: ['Reserve', 'mute'], spare: ['Spare', 'mute'], taught: ['Taught', 'ok'] };
+
+  const css = `
+  .ds{max-width:1180px;margin:0 auto;padding:1rem 0 4rem;color:#334155}
+  .ds *{box-sizing:border-box}
+  .ds-bar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-bottom:1rem}
+  .ds-seg{display:inline-flex;background:#eef2f7;border-radius:12px;padding:3px;max-width:100%;overflow-x:auto}
+  .ds-seg button{border:0;background:transparent;border-radius:10px;padding:.45rem .9rem;font-size:13px;font-weight:700;color:#64748b;cursor:pointer;min-height:38px;white-space:nowrap}
+  .ds-seg button.on{background:#fff;color:#1d4ed8;box-shadow:0 1px 3px rgba(15,23,42,.12)}
+  .ds select,.ds input,.ds textarea{border:1px solid #e2e8f0;border-radius:10px;background:#fff;color:#0f172a;font:inherit;font-size:14px;padding:.5rem .65rem;min-width:0;max-width:100%}
+  .ds input:focus,.ds select:focus,.ds textarea:focus,.ds button:focus-visible{outline:2px solid #2563eb;outline-offset:1px}
+  .ds-h{font-size:12px;font-weight:800;color:#64748b;margin:1.25rem 0 .5rem}
+  .ds-grid{display:grid;gap:.65rem;grid-template-columns:repeat(auto-fill,minmax(270px,1fr))}
+  .ds-card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:.85rem;display:flex;flex-direction:column;gap:.55rem;min-width:0}
+  .ds-card h4{margin:0;font-size:14px;font-weight:800;color:#0f172a;overflow-wrap:anywhere}
+  .ds-sub{font-size:12px;font-weight:600;color:#64748b;line-height:1.45}
+  .ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:.4rem;border:1px solid #e2e8f0;background:#fff;color:#334155;border-radius:12px;padding:.55rem .95rem;font-size:13px;font-weight:700;cursor:pointer;min-height:44px}
+  .ds-btn:hover{background:#f8fafc}
+  .ds-btn.pri{background:#2563eb;border-color:#2563eb;color:#fff} .ds-btn.pri:hover{background:#1d4ed8}
+  .ds-btn.warn{background:#fff7ed;border-color:#fed7aa;color:#9a3412}
+  .ds-btn.bad{color:#b91c1c;border-color:#fecaca;background:#fff}
+  .ds-btn:disabled{opacity:.5;cursor:default}
+  .ds-btn.sm{min-height:38px;padding:.35rem .75rem;font-size:12px;border-radius:10px}
+  .ds-panel{background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:1rem;margin-bottom:.9rem}
+  .ds-panel h3{margin:0 0 .2rem;font-size:16px;font-weight:800;color:#0f172a}
+  .ds-f{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin:.8rem 0}
+  .ds-f label{display:flex;flex-direction:column;gap:.3rem;font-size:11px;font-weight:800;color:#64748b}
+  .ds-chip{display:inline-block;font-size:11px;font-weight:800;border-radius:999px;padding:.2rem .6rem;white-space:nowrap}
+  .ds-chip.ok{background:#dcfce7;color:#166534} .ds-chip.warn{background:#fef3c7;color:#92400e} .ds-chip.info{background:#dbeafe;color:#1e40af}
+  .ds-chip.mute{background:#f1f5f9;color:#64748b} .ds-chip.bad{background:#fee2e2;color:#991b1b}
+  .ds-note{font-size:12px;font-weight:600;color:#64748b;line-height:1.5}
+  .ds-err{font-size:13px;font-weight:600;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:12px;padding:.6rem .75rem;margin:.75rem 0}
+  .ds-warn{font-size:13px;font-weight:600;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;padding:.6rem .75rem;margin:.75rem 0}
+  .ds-good{font-size:13px;font-weight:600;color:#166534;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:.6rem .75rem;margin:.75rem 0}
+  .ds-stats{display:grid;gap:.5rem;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));margin:.8rem 0}
+  .ds-stat{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:.55rem .7rem}
+  .ds-stat b{display:block;font-size:20px;color:#0f172a;line-height:1.1} .ds-stat span{font-size:11px;font-weight:700;color:#64748b}
+  .ds-split{display:grid;gap:1rem;grid-template-columns:minmax(0,340px) minmax(0,1fr);align-items:start}
+  .ds-side{position:sticky;top:.5rem}
+  .ds-ch{border:1px solid #e2e8f0;border-radius:14px;background:#fff;margin-bottom:.5rem;overflow:hidden}
+  .ds-ch>summary{display:flex;gap:.6rem;align-items:center;padding:.6rem .7rem;cursor:pointer;min-height:48px;list-style:none;font-size:13px;font-weight:700;color:#0f172a}
+  .ds-ch>summary::-webkit-details-marker{display:none}
+  .ds-ch input[type=checkbox]{width:22px;height:22px;flex:none}
+  .ds-ch .nm{flex:1;min-width:0;overflow-wrap:anywhere}
+  .ds-ch .ls{border-top:1px solid #f1f5f9;padding:.3rem .7rem .6rem}
+  .ds-ls{display:flex;gap:.55rem;align-items:flex-start;padding:.4rem 0;font-size:13px;min-height:40px}
+  .ds-ls input{width:20px;height:20px;flex:none;margin-top:1px}
+  .ds-day{font-size:11px;font-weight:800;color:#64748b;margin:.9rem 0 .35rem;text-transform:uppercase;letter-spacing:.04em}
+  .ds-cell{display:grid;grid-template-columns:96px minmax(0,1fr) auto;grid-template-areas:'w x c' 'b b b';gap:.5rem .6rem;align-items:center;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:.55rem .7rem;margin-bottom:.4rem}
+  .ds-cell.past{background:#f8fafc;opacity:.85} .ds-cell.today{border-color:#93c5fd;box-shadow:0 0 0 2px #dbeafe}
+  .ds-cell .when{font-size:12px;font-weight:800;color:#0f172a} .ds-cell .when small{display:block;font-size:11px;font-weight:600;color:#64748b}
+  .ds-cell .what{font-size:13px;font-weight:600;color:#0f172a;min-width:0;overflow-wrap:anywhere}
+  .ds-cell .what i{font-style:normal;color:#64748b;font-size:11px;display:block;font-weight:600}
+  .ds-cell .when{grid-area:w}.ds-cell .what{grid-area:x}.ds-cell .st{grid-area:c;justify-self:end}.ds-cell .bt{grid-area:b}
+  .ds-cell .act{display:flex;gap:.35rem;flex-wrap:wrap;justify-content:flex-end}
+  .ds-cell select{max-width:210px}
+  .ds-table{width:100%;border-collapse:collapse;font-size:13px} .ds-table th{font-size:11px;font-weight:800;color:#94a3b8;text-align:left;padding:.4rem .5rem;border-bottom:1px solid #e2e8f0} .ds-table td{padding:.5rem;border-bottom:1px solid #f1f5f9;vertical-align:top}
+  .ds-term{border:1px solid #e2e8f0;border-radius:14px;padding:.7rem;margin-bottom:.6rem;background:#f8fafc}
+  .ds-term .g{display:grid;gap:.55rem;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  .ds-term label{display:flex;flex-direction:column;gap:.25rem;font-size:11px;font-weight:800;color:#64748b}
+  .ds-pick{display:flex;flex-wrap:wrap;gap:.4rem}
+  .ds-pick label{display:inline-flex;gap:.4rem;align-items:center;border:1px solid #e2e8f0;border-radius:10px;padding:.4rem .7rem;font-size:13px;font-weight:700;color:#334155;background:#fff;cursor:pointer;min-height:42px}
+  .ds-pick input{width:18px;height:18px}
+  .ds-sheet{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:90;display:flex;align-items:flex-end;justify-content:center}
+  .ds-sheet>div{background:#fff;width:100%;max-width:520px;border-radius:20px 20px 0 0;padding:1rem;max-height:86vh;overflow:auto}
+  .ds-foot{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:rgba(248,250,252,.97);border:1px solid #e2e8f0;border-radius:16px;padding:.6rem;margin-top:.75rem;z-index:5}
+  .ds-foot .n{flex:1;min-width:150px;font-size:12px;font-weight:700;color:#475569}
+  .ds-partners{margin-top:1.4rem;font-size:13px;line-height:1.7;color:#334155}
+  @media(max-width:900px){.ds-split{grid-template-columns:1fr}.ds-side{position:static}}
+  @media(max-width:767px){
+    .ds-grid{grid-template-columns:1fr}.ds-f{grid-template-columns:1fr}
+    .ds-cell{grid-template-columns:1fr auto;grid-template-areas:'w c' 'x x' 'b b'}.ds-cell .bt{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}.ds-cell .bt .ds-btn{min-width:0;width:100%}
+    .ds-btn{min-height:46px}
+    .ds-sheet>div{max-width:none}
+  }`;
+
+  let root = null, boot = null, tab = 'mine', mine = null, links = null, busy = false;
+  let pl = null;                                           // planner state
+
+  async function call(action, payload) {
+    const me = window.APP_USER && window.APP_USER.user_id;
+    const res = await fetch('/api/distribute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, user_id: me, payload: payload || {} }) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || j.result !== 'success') throw new Error(j.message || 'Something went wrong. Please try again.');
+    return j;
+  }
+  const page = html => { root.innerHTML = '<style>' + css + '</style><div class="ds">' + html + '</div>'; return root.querySelector('.ds'); };
+  const on = (el, sel, ev, fn) => el.querySelectorAll(sel).forEach(n => n.addEventListener(ev, e => fn(n, e)));
+  const loading = () => page('<p class="ds-note" style="padding:3rem 0;text-align:center">Loading…</p>');
+  const fail = e => { console.error('[distribute]', e && e.stack || e); return failPage(e); };
+  const failPage = e => page(`<div class="ds-err">${esc(e.message || e)}</div><button type="button" class="ds-btn" data-go="mine">Back</button>`).querySelector('[data-go]').addEventListener('click', () => go('mine'));
+  async function guard(btn, fn) {
+    if (busy) return; busy = true; if (btn) btn.disabled = true;
+    try { await fn(); } catch (e) { toast(e.message || String(e), 'error'); } finally { busy = false; if (btn && btn.isConnected) btn.disabled = false; }
+  }
+
+  // ── frame: the tabs ───────────────────────────────────────────────────────
+  function frame(inner) {
+    const mgr = boot && boot.me.manager;
+    const tabs = [['mine', 'My classes'], ...(mgr ? [['calendars', 'Term calendars'], ['groups', 'Student groups']] : []), ['links', 'Subject links']];
+    const el = page(`<div class="ds-bar"><div class="ds-seg" role="tablist">${tabs.map(([k, n]) => `<button type="button" role="tab" class="${tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div></div>${inner}`);
+    on(el, '[data-tab]', 'click', b => go(b.dataset.tab));
+    return el;
+  }
+  function go(t, arg) {
+    tab = t;
+    if (t === 'mine') return drawMine();
+    if (t === 'calendars') return drawCalendars(arg);
+    if (t === 'groups') return drawGroups(arg);
+    if (t === 'links') return drawLinks();
+    if (t === 'plan') return openPlanner(arg);
+  }
+
+  // ── My classes ────────────────────────────────────────────────────────────
+  async function drawMine() {
+    loading();
+    try { mine = await call('my_classes'); } catch (e) { return fail(e); }
+    const byClass = new Map();
+    mine.classes.forEach(c => { const k = c.grade; (byClass.get(k) || byClass.set(k, []).get(k)).push(c); });
+    const el = frame(`
+      ${mine.classes.length ? '' : '<p class="ds-note">You are not in the class routine yet, so there is nothing to plan. Cord or Admin can add you from Routine.</p>'}
+      ${[...byClass.entries()].map(([g, list]) => `<div class="ds-h">Class ${esc(g)}</div><div class="ds-grid">${list.map(c => `
+        <div class="ds-card"><div><h4>${esc(c.class_name)} · ${esc(c.subject_part)}</h4>
+          <div class="ds-sub">${plural(c.periods, 'period')} a week${c.link ? ' · ' + esc(c.link.book) + ' (' + esc(String(c.link.version).replace(' Version', '')) + ')' : ''}</div></div>
+          ${c.link ? '' : '<div class="ds-warn" style="margin:0">Not linked to a book yet.</div>'}
+          <button type="button" class="ds-btn ${c.link ? 'pri' : ''}" data-plan="${esc(c.class_name)}|${esc(c.subject_part)}">${c.link ? 'Plan lessons' : 'Link book and plan'}</button>
+        </div>`).join('')}</div>`).join('')}
+      ${Object.keys(mine.partners || {}).length ? `<div class="ds-partners"><b>Partners by class</b><br>${Object.entries(mine.partners).map(([g, subs]) => `<div><b>${esc(g)}</b>: ${Object.entries(subs).map(([n, names]) => `${esc(n)} - ${esc(names.join(', '))}`).join(' · ')}</div>`).join('')}</div>` : ''}`);
+    on(el, '[data-plan]', 'click', b => { const [c, s] = b.dataset.plan.split('|'); openPlanner({ class_name: c, subject_part: s }); });
+  }
+
+  // ── the planner ───────────────────────────────────────────────────────────
+  async function openPlanner(a, session) {
+    loading();
+    try {
+      const ctx = await call('plan_context', { class_name: a.class_name, subject_part: a.subject_part, session });
+      pl = { ctx, term: null, sel: {}, owners: {}, ai: {}, scope: 'shared', reserve: 0, mode: 'even', preview: null, plan: null, carried: null, error: '' };
+      const t = ctx.terms.find(x => !(x.end_date < ctx.today)) || ctx.terms[0];
+      pl.term = t ? t.id : null;
+      initSel(); drawPlanner();
+      if (t && t.schedule) loadPlan(t.schedule.id);
+    } catch (e) { fail(e); }
+  }
+  function termOf() { return pl.ctx.terms.find(t => t.id === pl.term); }
+  function initSel() {
+    pl.sel = {}; pl.owners = {}; pl.ai = {}; pl.preview = null;
+    pl.ctx.chapters.forEach(c => { pl.sel[c.id] = 'all'; });
+    const t = termOf(); pl.reserve = t ? Math.max(0, Math.ceil(t.classes * 0.1)) : 0;
+    if (t && t.schedule) { pl.reserve = t.schedule.reserve_count; pl.mode = t.schedule.mode || 'even'; pl.scope = t.schedule.scope || 'shared'; }
+    autoOwners();
+  }
+  function lessonCount(c) { return c.lessons.length || (pl.ai[c.id] ? pl.ai[c.id].length : 0); }
+  function chosenCount(c) { const s = pl.sel[c.id]; if (!s) return 0; const n = lessonCount(c); return s === 'all' ? n : s.length; }
+  function autoOwners() {
+    // chapters in book order, handed to each partner in proportion to their classes in this term
+    const t = termOf(), ps = pl.ctx.partners; pl.owners = {};
+    if (!t || !ps.length) return;
+    const w = ps.map(p => (t.partners.find(x => x.id === p.id) || {}).classes || 1), tot = w.reduce((a, b) => a + b, 0) || 1;
+    const chosen = pl.ctx.chapters.filter(c => pl.sel[c.id]), lessons = chosen.reduce((n, c) => n + chosenCount(c), 0) || 1;
+    let acc = 0, i = 0;
+    for (const c of chosen) {
+      while (i < ps.length - 1 && acc >= (w.slice(0, i + 1).reduce((a, b) => a + b, 0) / tot) * lessons - chosenCount(c) / 2) i++;
+      pl.owners[c.id] = ps[i].id; acc += chosenCount(c);
+    }
+  }
+  function selection() {
+    return pl.ctx.chapters.filter(c => pl.sel[c.id]).map(c => {
+      const s = pl.sel[c.id], o = { chapter_id: c.id, lectures: s === 'all' ? 'all' : s };
+      if (!c.lessons.length && pl.ai[c.id]) o.ai_lessons = pl.ai[c.id];
+      return o;
+    });
+  }
+  const payload = () => ({ class_name: pl.ctx.class_name, subject_part: pl.ctx.subject_part, term_id: pl.term, scope: pl.scope, reserve: pl.reserve, mode: pl.mode,
+    selection: selection(), owners: pl.scope === 'split' ? pl.owners : undefined, carried_from: pl.carried || undefined });
+
+  function drawPlanner() {
+    const c = pl.ctx, t = termOf(), tabs = tab;
+    const head = `<div class="ds-bar"><button type="button" class="ds-btn sm" data-back>&larr; My classes</button>
+      <b style="font-size:15px;color:#0f172a">${esc(c.class_name)} · ${esc(c.subject_part)}</b>
+      ${c.sessions.length > 1 ? `<select aria-label="Session" data-session>${c.sessions.map(s => `<option ${s === c.session ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>` : `<span class="ds-chip mute">Session ${esc(c.session)}</span>`}</div>`;
+    let body;
+    if (!c.may) body = '<div class="ds-warn">You can read this plan, but only a teacher of this subject, Cord, VP or Admin can change it.</div>';
+    if (!c.link) body = `${body || ''}${linkForm()}`;
+    else if (!c.terms.length) body = `${body || ''}<div class="ds-warn">There is no term calendar for class ${esc(c.grade)} in session ${esc(c.session)} yet. ${c.manager ? 'Make one in Term calendars.' : 'Ask Cord, VP or Admin to make one.'}</div>${c.manager ? '<button type="button" class="ds-btn pri" data-go-cal>Open Term calendars</button>' : ''}`;
+    else body = `${body || ''}${termBar()}<div class="ds-split"><div class="ds-side" data-side></div><div data-main></div></div>`;
+    const el = page(head + body);
+    on(el, '[data-back]', 'click', () => go('mine'));
+    on(el, '[data-session]', 'change', s => openPlanner({ class_name: c.class_name, subject_part: c.subject_part }, s.value));
+    on(el, '[data-go-cal]', 'click', () => go('calendars'));
+    wireLink(el);
+    if (c.link && c.terms.length) { drawSide(); drawMain(); const tb = el.querySelector('[data-term]'); if (tb) tb.addEventListener('change', e => { pl.term = Number(e.target.value); initSel(); const x = termOf(); pl.plan = null; drawPlanner(); if (x && x.schedule) loadPlan(x.schedule.id); }); }
+  }
+  function termBar() {
+    const c = pl.ctx, t = termOf(), lost = t.lost || {};
+    return `<div class="ds-panel"><div class="ds-f" style="margin:0 0 .6rem"><label>Term<select data-term>${c.terms.map(x => `<option value="${x.id}" ${x.id === pl.term ? 'selected' : ''}>${esc(x.name)} · ${esc(x.calendar)}</option>`).join('')}</select></label>
+      <div><div class="ds-sub">${dtl(t.start_date)} to ${dtl(t.end_date)}${t.exam_name ? `<br>${esc(t.exam_name)}: ${dtl(t.exam_start)} to ${dtl(t.exam_end)}` : ''}</div></div></div>
+      <div class="ds-stats"><div class="ds-stat"><b>${t.classes}</b><span>real classes</span></div><div class="ds-stat"><b>${lost.holiday || 0}</b><span>lost to holidays</span></div><div class="ds-stat"><b>${lost.exam || 0}</b><span>lost to exams</span></div><div class="ds-stat"><b>${lost.off || 0}</b><span>other days off</span></div></div>
+      <div class="ds-note">Holidays come from the academic calendar and are the same for the whole institution. Only classes that fall in the routine for ${esc(c.class_name)} are counted.</div></div>`;
+  }
+
+  // book link (inside the planner, when the subject has none)
+  function linkForm() {
+    const c = pl.ctx;
+    return `<div class="ds-panel" data-linkform><h3>Which book is this?</h3><div class="ds-sub">The routine calls it "${esc(c.subject_part)}". Pick the NCTB book it means, once, and every partner will use it.</div>
+      <div class="ds-f"><label>Book<select data-books><option value="">Loading…</option></select></label></div>
+      <button type="button" class="ds-btn pri" data-linksave disabled>Save the link</button><div data-linkmsg></div></div>`;
+  }
+  async function wireLink(el) {
+    const box = el.querySelector('[data-linkform]'); if (!box) return;
+    let books = [];
+    try { books = (await call('link_options')).books; } catch (e) { box.querySelector('[data-linkmsg]').innerHTML = `<div class="ds-err">${esc(e.message)}</div>`; return; }
+    const sel = box.querySelector('[data-books]'), c = pl.ctx;
+    const guess = loose => String(loose).toLowerCase().replace(/[^a-z]/g, '');
+    const g = guess(c.subject_part);
+    const ranked = books.map((b, i) => ({ b, i, hit: guess(b.book).includes(g) || g.includes(guess(b.book)) ? 1 : 0, cls: b.syllabus_class === c.grade || guess(b.syllabus_class) === guess(c.grade) ? 1 : 0 }));
+    sel.innerHTML = `<option value="">Choose a book…</option>` + books.map((b, i) => `<option value="${i}">Class ${esc(b.syllabus_class)} · ${esc(b.book)} · ${esc(String(b.version).replace(' Version', ''))} (${plural(b.chapters, 'chapter')})</option>`).join('');
+    const best = ranked.filter(r => r.hit).sort((a, b) => b.cls - a.cls)[0];
+    if (best) sel.value = String(best.i);
+    const btn = box.querySelector('[data-linksave]'); btn.disabled = !sel.value;
+    sel.addEventListener('change', () => { btn.disabled = !sel.value; });
+    if (!books.length) box.querySelector('[data-linkmsg]').innerHTML = '<div class="ds-warn">No book is in the Syllabus yet. Import one in Syllabus first.</div>';
+    btn.addEventListener('click', () => guard(btn, async () => {
+      const b = books[Number(sel.value)];
+      await call('link_save', { routine_class: c.grade, subject_part: c.subject_part, syllabus_class: b.syllabus_class, book: b.book, version: b.version });
+      toast('Linked.', 'success'); openPlanner({ class_name: c.class_name, subject_part: c.subject_part }, c.session);
+    }));
+  }
+
+  // left: the choices
+  function drawSide() {
+    const side = root.querySelector('[data-side]'); if (!side) return;
+    const c = pl.ctx, t = termOf(), mayEdit = c.may;
+    const scopes = [['shared', 'Whole subject'], ['mine', 'My chapters'], ['split', 'Split among partners']];
+    const total = selection().reduce((n, s) => n + (chosenOf(s)), 0);
+    side.innerHTML = `<div class="ds-panel"><h3>Plan</h3><div class="ds-sub">${esc(c.link.book)} · ${esc(String(c.link.version).replace(' Version', ''))}</div>
+      <div class="ds-f" style="grid-template-columns:1fr">
+        <label>Who teaches which lessons<select data-scope ${mayEdit ? '' : 'disabled'}>${scopes.map(([k, n]) => `<option value="${k}" ${pl.scope === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label>Reserve classes (kept free for revision and delays)<input type="number" min="0" max="${t.classes}" inputmode="numeric" value="${pl.reserve}" data-reserve ${mayEdit ? '' : 'disabled'}></label>
+        <label>Spread<select data-mode ${mayEdit ? '' : 'disabled'}><option value="even" ${pl.mode === 'even' ? 'selected' : ''}>Evenly through the term</option><option value="front" ${pl.mode === 'front' ? 'selected' : ''}>Early, spare classes at the end</option></select></label>
+        ${c.carry.length ? `<label>Carry from an earlier year<select data-carry ${mayEdit ? '' : 'disabled'}><option value="">Start fresh</option>${c.carry.map(x => `<option value="${x.id}" ${pl.carried === x.id ? 'selected' : ''}>${esc(x.session)} · ${esc(x.class_name)} · ${esc(x.term)}</option>`).join('')}</select></label>` : ''}
+      </div>
+      <div class="ds-note" data-count>${plural(total, 'lesson')} chosen for ${plural(t.classes, 'class', 'classes')}.</div>
+      ${pl.scope === 'split' ? partnerBar() : ''}
+      ${mayEdit ? '<div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.8rem"><button type="button" class="ds-btn pri" data-preview style="flex:1">Distribute</button></div>' : ''}
+    </div>`;
+    const bind = (sel, ev, fn) => side.querySelectorAll(sel).forEach(n => n.addEventListener(ev, e => fn(n, e)));
+    bind('[data-scope]', 'change', n => { pl.scope = n.value; pl.preview = null; if (pl.scope === 'split') autoOwners(); drawSide(); drawMain(); });
+    bind('[data-reserve]', 'input', n => { pl.reserve = Math.max(0, Math.floor(Number(n.value) || 0)); pl.preview = null; });
+    bind('[data-mode]', 'change', n => { pl.mode = n.value; pl.preview = null; });
+    bind('[data-carry]', 'change', n => carryFrom(Number(n.value) || null));
+    bind('[data-preview]', 'click', n => guard(n, runPreview));
+  }
+  const chosenOf = s => { const c = pl.ctx.chapters.find(x => x.id === s.chapter_id); if (!c) return 0; const n = lessonCount(c); return s.lectures === 'all' ? n : s.lectures.length; };
+  function partnerBar() {
+    const t = termOf(), per = new Map();
+    pl.ctx.chapters.forEach(c => { if (pl.sel[c.id] && pl.owners[c.id]) per.set(pl.owners[c.id], (per.get(pl.owners[c.id]) || 0) + chosenCount(c)); });
+    return `<div class="ds-h" style="margin-top:.9rem">Lessons per partner</div>${pl.ctx.partners.map(p => `<div class="ds-note" style="display:flex;justify-content:space-between;gap:.5rem"><span>${esc(p.name || p.short || p.id)}${p.id === pl.ctx.me ? ' (you)' : ''}</span><span>${plural(per.get(p.id) || 0, 'lesson')} · ${plural((t.partners.find(x => x.id === p.id) || {}).classes || 0, 'class', 'classes')}</span></div>`).join('')}
+      <button type="button" class="ds-btn sm" data-reown style="margin-top:.5rem">Share evenly again</button>`;
+  }
+
+  async function carryFrom(id) {
+    pl.carried = id; pl.preview = null;
+    if (!id) { initSel(); drawSide(); drawMain(); return; }
+    try {
+      const r = await call('carry_source', { schedule_id: id });
+      pl.scope = r.scope || 'shared'; pl.mode = r.mode || 'even'; if (r.reserve != null) pl.reserve = r.reserve;
+      pl.sel = {}; (r.selection || []).forEach(s => { pl.sel[s.chapter_id] = s.lectures; });
+      // chapters of this book that the old plan did not use stay unticked; keep the picked chapters and lessons
+      pl.owners = r.owners || {}; if (pl.scope === 'split') autoOwners();
+      toast('Picked the chapters and settings of that plan. Check them, then press Distribute.', 'success');
+    } catch (e) { toast(e.message, 'error'); pl.carried = null; }
+    drawSide(); drawMain();
+  }
+
+  // right: chapters, then the result
+  function drawMain() {
+    const main = root.querySelector('[data-main]'); if (!main) return;
+    const c = pl.ctx, mayEdit = c.may;
+    main.innerHTML = `${pl.error ? `<div class="ds-err">${esc(pl.error)}</div>` : ''}
+      <div data-result></div>
+      <div class="ds-h" style="margin-top:0">Chapters and lessons</div>
+      ${c.chapters.length ? c.chapters.map(ch => chapterHtml(ch, mayEdit)).join('') : '<div class="ds-warn">This book has no chapters in the Syllabus yet.</div>'}`;
+    const m = main;
+    m.querySelectorAll('[data-chk]').forEach(i => i.addEventListener('click', e => e.stopPropagation()));
+    m.querySelectorAll('[data-chk]').forEach(i => i.addEventListener('change', () => {
+      const id = Number(i.dataset.chk), ch = c.chapters.find(x => x.id === id);
+      pl.sel[id] = i.checked ? 'all' : null; pl.preview = null; if (pl.scope === 'split') autoOwners();
+      drawSide(); drawMain(); void ch;
+    }));
+    m.querySelectorAll('[data-ls]').forEach(i => i.addEventListener('change', () => {
+      const [id, n] = i.dataset.ls.split(':').map(Number), ch = c.chapters.find(x => x.id === id), all = ch.lessons.map(l => l.n);
+      let cur = pl.sel[id] === 'all' ? all.slice() : (pl.sel[id] || []).slice();
+      cur = i.checked ? [...new Set([...cur, n])] : cur.filter(x => x !== n);
+      pl.sel[id] = !cur.length ? null : cur.length === all.length ? 'all' : cur.sort((a, b) => a - b);
+      pl.preview = null; if (pl.scope === 'split') autoOwners(); drawSide(); drawMain();
+      const d = root.querySelector(`[data-ch="${id}"]`); if (d) d.open = true;
+    }));
+    m.querySelectorAll('[data-owner]').forEach(s => { s.addEventListener('click', e => e.stopPropagation()); s.addEventListener('change', () => { pl.owners[Number(s.dataset.owner)] = s.value; pl.preview = null; drawSide(); }); });
+    m.querySelectorAll('[data-gemini]').forEach(b => b.addEventListener('click', () => guard(b, async () => {
+      const id = Number(b.dataset.gemini), ch = c.chapters.find(x => x.id === id);
+      const r = await call('suggest_lessons', { class_name: c.class_name, subject_part: c.subject_part, chapter: ch.chapter });
+      pl.ai[id] = r.lessons; pl.sel[id] = 'all'; pl.preview = null; toast(r.note || 'Draft ready.', 'success');
+      if (pl.scope === 'split') autoOwners(); drawSide(); drawMain(); const d = root.querySelector(`[data-ch="${id}"]`); if (d) d.open = true;
+    })));
+    const re = root.querySelector('[data-reown]'); if (re) re.addEventListener('click', () => { autoOwners(); pl.preview = null; drawSide(); drawMain(); });
+    drawResult();
+  }
+  function chapterHtml(ch, mayEdit) {
+    const sel = pl.sel[ch.id], n = lessonCount(ch), ai = !ch.lessons.length && pl.ai[ch.id];
+    const lessons = ch.lessons.length ? ch.lessons : (ai || []);
+    const set = sel === 'all' ? null : new Set(sel || []);
+    return `<details class="ds-ch" data-ch="${ch.id}"><summary>
+      <input type="checkbox" data-chk="${ch.id}" ${sel ? 'checked' : ''} ${mayEdit ? '' : 'disabled'} aria-label="Use ${esc(ch.chapter)}">
+      <span class="nm">${esc(ch.chapter)}<br><span class="ds-note">${plural(n, 'lesson')}${sel && sel !== 'all' ? ' · ' + sel.length + ' chosen' : ''}${ai ? ' · draft from Gemini' : ''}</span></span>
+      ${pl.scope === 'split' && sel && pl.ctx.partners.length ? `<select data-owner="${ch.id}" aria-label="Partner for ${esc(ch.chapter)}">${pl.ctx.partners.map(p => `<option value="${esc(p.id)}" ${String(pl.owners[ch.id]) === String(p.id) ? 'selected' : ''}>${esc(p.short || p.name || p.id)}</option>`).join('')}</select>` : ''}
+    </summary><div class="ls">
+      ${lessons.length ? lessons.map(l => `<label class="ds-ls">${ch.lessons.length ? `<input type="checkbox" data-ls="${ch.id}:${l.n}" ${sel && (!set || set.has(l.n)) ? 'checked' : ''} ${mayEdit ? '' : 'disabled'}>` : '<span style="width:20px"></span>'}<span>${l.n}. ${esc(l.topic)}${ch.lessons.length && !l.has_plan ? ' <span class="ds-chip mute">no written plan</span>' : ''}</span></label>`).join('')
+        : `<div class="ds-note" style="padding:.4rem 0">This chapter has no lessons listed in the Syllabus.</div>${mayEdit ? `<button type="button" class="ds-btn sm" data-gemini="${ch.id}">Suggest lessons with Gemini</button><div class="ds-note" style="margin-top:.35rem">Gemini writes a draft from the NCTB book. Check it against the book before you rely on it.</div>` : ''}`}
+    </div></details>`;
+  }
+
+  async function runPreview() {
+    pl.error = '';
+    const sel = selection(); if (!sel.length) { pl.error = 'Tick at least one chapter first.'; drawMain(); return; }
+    try { pl.preview = await call('preview', payload()); } catch (e) { pl.error = e.message; pl.preview = null; }
+    drawMain();
+    const r = root.querySelector('[data-result]'); if (r && r.scrollIntoView) r.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function drawResult() {
+    const box = root.querySelector('[data-result]'); if (!box) return;
+    const p = pl.preview, a = pl.plan;
+    if (p) {
+      box.innerHTML = `<div class="ds-panel"><h3>Result of distributing</h3>${p.kept ? `<div class="ds-note">${plural(p.kept, 'lesson')} already taught stay as they are and are not planned again.</div>` : ''}
+        ${p.tracks.map(t => `<div style="margin-top:.7rem"><b style="font-size:13px;color:#0f172a">${t.teacher ? esc(t.teacher) : 'Everyone teaching this subject'}</b>
+          <div class="ds-stats"><div class="ds-stat"><b>${t.classes}</b><span>classes</span></div><div class="ds-stat"><b>${t.lessons}</b><span>lessons</span></div><div class="ds-stat"><b>${t.reserve}</b><span>reserve</span></div><div class="ds-stat"><b>${t.spare}</b><span>spare</span></div></div>
+          ${t.short ? `<div class="ds-warn">Short by ${plural(t.short, 'class', 'classes')}: some classes take two lessons. Add classes, lower the reserve or tick fewer lessons.</div>` : ''}
+          ${t.beyond ? `<div class="ds-err">${plural(t.beyond, 'lesson')} would fall after the term ends.</div>` : ''}
+          ${cellsHtml(t.cells, null, null, true)}</div>`).join('')}
+        ${pl.ctx.may ? `<div class="ds-foot"><span class="n">Looks right? Save it to put the lessons in the routine${pl.ctx.manager ? '' : ' and your partners\' view'}.</span><button type="button" class="ds-btn pri" data-save>Save this plan</button></div>` : ''}</div>`;
+      const sv = box.querySelector('[data-save]'); if (sv) sv.addEventListener('click', () => guard(sv, async () => {
+        const r = await call('save', payload()); toast('Plan saved.', 'success');
+        const ctx = await call('plan_context', { class_name: pl.ctx.class_name, subject_part: pl.ctx.subject_part, session: pl.ctx.session });
+        pl.ctx = ctx; pl.preview = null; drawPlanner(); await loadPlan(r.schedule_id);
+      }));
+      return;
+    }
+    if (a) { drawSaved(box); return; }
+    box.innerHTML = '';
+  }
+
+  // a list of classes. Past ones are greyed, editable ones get the buttons.
+  function cellsHtml(cells, floor, trackId, readonly) {
+    let last = '';
+    return cells.map((c, i) => {
+      const [label, tone] = STATE[c.state] || ['', 'mute'], today = pl.ctx.today;
+      const head = c.date !== last ? `<div class="ds-day">${dt(c.date)}</div>` : ''; last = c.date;
+      const can = !readonly && floor != null && i >= floor;
+      const text = c.lessons.length ? c.lessons.map(l => `${esc(l.topic || l.key && l.key.lecture_number || 'Lesson')}${l.chapter ? `<i>${esc(l.chapter)}</i>` : ''}`).join('<hr style="border:0;border-top:1px dashed #e2e8f0;margin:.3rem 0">') : `<span class="ds-note">${c.state === 'held' ? 'Held, lesson moved to the next class' : c.state === 'reserve' ? 'Reserve class' : 'Spare class'}</span>`;
+      return `${head}<div class="ds-cell ${floor != null && i < floor ? 'past' : ''} ${c.date === today ? 'today' : ''}"><div class="when">${esc(period(c.period))}<small>${dt(c.date)}</small></div><div class="what">${text}</div>
+        <div class="act st"><span class="ds-chip ${tone}">${label}</span></div>
+        ${can ? `<div class="act bt">${c.lessons.length ? `<button type="button" class="ds-btn sm warn" data-hold="${trackId}|${c.date}|${esc(c.period)}">Hold</button>` : ''}<button type="button" class="ds-btn sm" data-next="${trackId}|${c.date}|${esc(c.period)}">Add next lesson</button>${c.lessons.length ? `<button type="button" class="ds-btn sm" data-move="${trackId}|${c.date}|${esc(c.period)}">Move</button>` : ''}<button type="button" class="ds-btn sm" data-redo="${trackId}|${c.date}|${esc(c.period)}">Re-distribute from here</button></div>` : ''}</div>`;
+    }).join('');
+  }
+
+  async function loadPlan(id) {
+    try { pl.plan = await call('get_plan', { schedule_id: id }); } catch (e) { pl.error = e.message; }
+    drawResult();
+  }
+  function drawSaved(box) {
+    const a = pl.plan, s = a.schedule, canEdit = a.can;
+    box.innerHTML = `<div class="ds-panel"><h3>${esc(s.class_name)} · ${esc(s.subject_part)} · ${esc(s.term)}</h3>
+      <div class="ds-sub">${plural(a.tracks.length, 'track')} · reserve ${s.reserve} · today is ${dtl(a.today)}</div>
+      ${a.tracks.map(t => {
+        const ld = t.load || {}, who = t.teacher_id ? ((pl.ctx.partners.find(p => String(p.id) === String(t.teacher_id)) || {}).name || 'Partner') : 'Everyone teaching this subject';
+        return `<div style="margin-top:.9rem"><b style="font-size:13px;color:#0f172a">${esc(who)}</b>
+          ${ld.level === 'over' ? `<div class="ds-err">${ld.beyond ? plural(ld.beyond, 'lesson') + ' will fall after the term ends.' : plural(ld.needDouble, 'class', 'classes') + ' will need two lessons.'} Add classes or reduce the portion.</div>` : ld.level === 'low' ? `<div class="ds-warn">Only ${ld.spare} spare ${ld.spare === 1 ? 'class' : 'classes'} left for ${plural(ld.lessons, 'lesson')} still to teach${ld.heavy ? '; many coming weeks have two lessons in one class' : ''}.</div>` : `<div class="ds-good">On track: ${plural(ld.lessons || 0, 'lesson')} left for ${plural(ld.classes || 0, 'class', 'classes')}, ${ld.spare || 0} spare.</div>`}
+          <div class="ds-note">You can hold or move today's class, coming classes and the last 2 classes before today.</div>
+          <div data-cells="${t.id}">${cellsHtml(t.cells.slice(Math.max(0, t.floor - 6)), t.floor - Math.max(0, t.floor - 6), t.id, !canEdit)}</div></div>`;
+      }).join('')}
+      <div class="ds-foot"><span class="n">${s.hidden ? 'Hidden from students.' : 'Students see the lesson in their routine.'}</span>
+        ${canEdit ? `<button type="button" class="ds-btn sm" data-hide>${s.hidden ? 'Show to students' : 'Hide from students'}</button>` : ''}</div></div>`;
+    bindActions(box);
+    const hb = box.querySelector('[data-hide]'); if (hb) hb.addEventListener('click', () => guard(hb, async () => { await call('set_hidden', { schedule_id: s.id, hidden: !s.hidden }); await loadPlan(s.id); }));
+  }
+  function bindActions(box) {
+    const s = pl.plan.schedule, send = (action, v, extra) => guard(null, async () => {
+      const [track, date, per] = v.split('|');
+      const r = await call(action, { schedule_id: s.id, track_id: Number(track), date, period: per, ...(extra || {}) });
+      toast(action === 'hold' ? 'Held. The lesson moves to the next class.' : action === 'add_next' ? 'Next lesson added to this class.' : action === 'move' ? 'Moved.' : 'Re-distributed.', 'success');
+      if (r.load && r.load.level === 'over') toast('The lessons no longer fit in this term.', 'error');
+      await loadPlan(s.id);
+    });
+    box.querySelectorAll('[data-hold]').forEach(b => b.addEventListener('click', () => send('hold', b.dataset.hold)));
+    box.querySelectorAll('[data-next]').forEach(b => b.addEventListener('click', () => send('add_next', b.dataset.next)));
+    box.querySelectorAll('[data-redo]').forEach(b => b.addEventListener('click', () => { if (window.confirm('Spread the remaining lessons again from this class? Lessons you pinned by moving them stay where they are.')) send('redistribute', b.dataset.redo); }));
+    box.querySelectorAll('[data-move]').forEach(b => b.addEventListener('click', () => {
+      const [track, date, per] = b.dataset.move.split('|'), t = pl.plan.tracks.find(x => x.id === Number(track));
+      const idx = t.cells.findIndex(c => c.date === date && c.period === per), later = t.cells.slice(idx + 1);
+      sheet(`<h3 style="margin:0 0 .3rem;font-size:16px;color:#0f172a">Move this lesson</h3><div class="ds-sub">From ${dt(date)}, ${esc(period(per))}. Pick the class it should go to.</div>
+        <div style="display:flex;flex-direction:column;gap:.4rem;margin-top:.8rem">${later.map(c => `<button type="button" class="ds-btn" style="justify-content:space-between" data-to="${c.date}|${esc(c.period)}"><span>${dt(c.date)} · ${esc(period(c.period))}</span><span class="ds-chip ${(STATE[c.state] || [0, 'mute'])[1]}">${(STATE[c.state] || ['', ''])[0]}</span></button>`).join('')}</div>
+        <button type="button" class="ds-btn" style="margin-top:.8rem;width:100%" data-close>Cancel</button>`, el => {
+        el.querySelectorAll('[data-to]').forEach(x => x.addEventListener('click', () => { const [d, p] = x.dataset.to.split('|'); close(); send('move', b.dataset.move, { to: { date: d, period: p } }); }));
+      });
+    }));
+  }
+  function close() { const s = document.querySelector('.ds-sheet'); if (s) s.remove(); }
+  function sheet(html, wire) {
+    close();
+    const s = document.createElement('div'); s.className = 'ds-sheet'; s.innerHTML = `<div role="dialog" aria-modal="true">${html}</div>`;
+    s.addEventListener('click', e => { if (e.target === s) close(); });
+    document.body.appendChild(s); const inner = s.firstElementChild;
+    inner.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', close));
+    if (wire) wire(inner); return inner;
+  }
+
+  // ── term calendars (Cord, VP, Admin) ──────────────────────────────────────
+  const blankTerm = () => ({ name: '', start_date: '', end_date: '', exam_name: '', exam_start: '', exam_end: '', off_dates: [] });
+  async function drawCalendars(edit) {
+    if (edit === undefined) { loading(); try { boot = await call('bootstrap'); } catch (e) { return fail(e); } }
+    if (edit !== undefined && edit !== null) return calForm(edit);
+    const by = new Map(); boot.calendars.forEach(c => (by.get(c.session) || by.set(c.session, []).get(c.session)).push(c));
+    const el = frame(`<div class="ds-bar"><button type="button" class="ds-btn pri" data-new>New term calendar</button></div>
+      <div class="ds-note">A calendar says which classes (or which student group) follow which terms, and when the exams are. Holidays always come from the academic calendar.</div>
+      ${[...by.entries()].map(([ses, list]) => `<div class="ds-h">Session ${esc(ses)}</div><div class="ds-grid">${list.map(c => `<div class="ds-card"><div><h4>${esc(c.name)}</h4><div class="ds-sub">${c.group_id ? 'Group: ' + esc((boot.groups.find(g => g.id === c.group_id) || {}).name || '') : 'Classes: ' + esc((c.classes || []).join(', '))}</div></div>
+        ${(c.terms || []).map(t => `<div class="ds-sub"><b>${esc(t.name)}</b>: ${dtl(t.start_date)} to ${dtl(t.end_date)}${t.exam_name ? ' · ' + esc(t.exam_name) : ''}</div>`).join('') || '<div class="ds-warn" style="margin:0">No terms yet.</div>'}
+        <div style="display:flex;gap:.4rem"><button type="button" class="ds-btn sm" data-edit="${c.id}">Edit</button><button type="button" class="ds-btn sm bad" data-del="${c.id}">Delete</button></div></div>`).join('')}</div>`).join('') || '<p class="ds-note" style="margin-top:1rem">No term calendars yet.</p>'}`);
+    on(el, '[data-new]', 'click', () => calForm(null));
+    on(el, '[data-edit]', 'click', b => calForm(boot.calendars.find(c => c.id === Number(b.dataset.edit))));
+    on(el, '[data-del]', 'click', b => guard(b, async () => {
+      const id = Number(b.dataset.del); let r = await call('calendar_delete', { id });
+      if (r.needs_confirm) { if (!window.confirm(`${plural(r.plans, 'lesson plan')} use this calendar and will be deleted with it. Delete anyway?`)) return; r = await call('calendar_delete', { id, confirm: true }); }
+      toast('Calendar deleted.', 'success'); boot = await call('bootstrap'); drawCalendars();
+    }));
+  }
+  function calForm(cal) {
+    const c = cal ? JSON.parse(JSON.stringify(cal)) : { name: '', session: boot.sessions[0] || String(new Date().getFullYear()), classes: [], group_id: null, terms: [blankTerm()] };
+    const termHtml = (t, i) => `<div class="ds-term" data-t="${i}"><div class="g">
+      <label>Term name<input data-f="name" value="${esc(t.name)}" placeholder="First term"></label>
+      <label>Starts<input type="date" data-f="start_date" value="${esc(String(t.start_date || '').slice(0, 10))}"></label>
+      <label>Ends<input type="date" data-f="end_date" value="${esc(String(t.end_date || '').slice(0, 10))}"></label>
+      <label>Exam name<input data-f="exam_name" value="${esc(t.exam_name || '')}" placeholder="Half yearly"></label>
+      <label>Exam starts<input type="date" data-f="exam_start" value="${esc(String(t.exam_start || '').slice(0, 10))}"></label>
+      <label>Exam ends<input type="date" data-f="exam_end" value="${esc(String(t.exam_end || '').slice(0, 10))}"></label></div>
+      <label style="margin-top:.55rem;display:flex;flex-direction:column;gap:.25rem;font-size:11px;font-weight:800;color:#64748b">Other days with no class, only for these classes (dates like 2027-03-15, comma separated)<input data-f="off" value="${esc((t.off_dates || []).map(d => String(d).slice(0, 10)).join(', '))}"></label>
+      <div style="margin-top:.5rem"><button type="button" class="ds-btn sm bad" data-rmterm="${i}">Remove this term</button></div></div>`;
+    const el = frame(`<div class="ds-panel"><h3>${cal ? 'Edit' : 'New'} term calendar</h3>
+      <div class="ds-f"><label>Name<input data-n="name" value="${esc(c.name)}" placeholder="Class Six to Eight 2027"></label><label>Session (year)<input data-n="session" value="${esc(c.session)}" placeholder="2027"></label>
+      <label>For a student group instead of classes<select data-n="group"><option value="">No, for whole classes</option>${boot.groups.map(g => `<option value="${g.id}" ${c.group_id === g.id ? 'selected' : ''}>${esc(g.name)} · ${esc(g.session)}</option>`).join('')}</select></label></div>
+      <div data-classes><div class="ds-note" style="margin-bottom:.4rem">Classes that follow this calendar</div><div class="ds-pick">${boot.grades.map(g => `<label><input type="checkbox" value="${esc(g)}" ${(c.classes || []).includes(g) ? 'checked' : ''}>${esc(g)}</label>`).join('')}</div></div>
+      <div class="ds-h">Terms</div><div data-terms>${(c.terms || []).map(termHtml).join('')}</div>
+      <button type="button" class="ds-btn sm" data-addterm>Add a term</button>
+      <div class="ds-foot"><span class="n">Holidays are never typed here. They come from the academic calendar.</span><button type="button" class="ds-btn" data-cancel>Cancel</button><button type="button" class="ds-btn pri" data-save>Save</button></div></div>`);
+    const read = () => {
+      c.name = el.querySelector('[data-n=name]').value; c.session = el.querySelector('[data-n=session]').value;
+      c.group_id = el.querySelector('[data-n=group]').value ? Number(el.querySelector('[data-n=group]').value) : null;
+      c.classes = [...el.querySelectorAll('[data-classes] input:checked')].map(i => i.value);
+      const old = c.terms || []; c.terms = [...el.querySelectorAll('[data-t]')].map((n, i) => {
+        const g = f => n.querySelector(`[data-f=${f}]`).value.trim();
+        return { id: (old[i] || {}).id, name: g('name'), start_date: g('start_date'), end_date: g('end_date'), exam_name: g('exam_name'), exam_start: g('exam_start'), exam_end: g('exam_end'), off_dates: g('off').split(/[,\s]+/).filter(Boolean) };
+      });
+    };
+    on(el, '[data-addterm]', 'click', () => { read(); c.terms.push(blankTerm()); calForm2(c, cal); });
+    on(el, '[data-rmterm]', 'click', b => guard(b, async () => {
+      read(); const i = Number(b.dataset.rmterm), t = c.terms[i];
+      if (t.id) { let r = await call('term_delete', { id: t.id }); if (r.needs_confirm) { if (!window.confirm(`${plural(r.plans, 'lesson plan')} use this term and will be deleted with it. Delete anyway?`)) return; await call('term_delete', { id: t.id, confirm: true }); } }
+      c.terms.splice(i, 1); calForm2(c, cal);
+    }));
+    on(el, '[data-cancel]', 'click', () => drawCalendars());
+    on(el, '[data-save]', 'click', b => guard(b, async () => {
+      read(); const body = { id: cal && cal.id, name: c.name, session: c.session, classes: c.group_id ? c.classes : c.classes, group_id: c.group_id, terms: c.terms };
+      await call('calendar_save', body); toast('Calendar saved.', 'success'); boot = await call('bootstrap'); drawCalendars();
+    }));
+  }
+  const calForm2 = (c, cal) => { const keep = { ...c, id: cal && cal.id }; calForm(Object.assign(keep, {})); };
+
+  // ── student groups ────────────────────────────────────────────────────────
+  async function drawGroups(edit) {
+    if (edit === undefined) { loading(); try { boot = await call('bootstrap'); } catch (e) { return fail(e); } }
+    if (edit !== undefined && edit !== null) return groupForm(edit);
+    const el = frame(`<div class="ds-bar"><button type="button" class="ds-btn pri" data-new>New student group</button></div>
+      <div class="ds-note">A group is a set of students who follow their own term table, for example a scholarship batch, weak students or extra-ordinary students. Pick the group on a term calendar.</div>
+      <div class="ds-grid" style="margin-top:.8rem">${boot.groups.map(g => `<div class="ds-card"><div><h4>${esc(g.name)}</h4><div class="ds-sub">Session ${esc(g.session)} · ${plural(g.count, 'student')}${g.note ? '<br>' + esc(g.note) : ''}</div></div>
+        <div style="display:flex;gap:.4rem"><button type="button" class="ds-btn sm" data-edit="${g.id}">Edit</button><button type="button" class="ds-btn sm bad" data-del="${g.id}">Delete</button></div></div>`).join('') || '<p class="ds-note">No groups yet.</p>'}</div>`);
+    on(el, '[data-new]', 'click', () => groupForm(null));
+    on(el, '[data-edit]', 'click', b => groupForm(boot.groups.find(g => g.id === Number(b.dataset.edit))));
+    on(el, '[data-del]', 'click', b => guard(b, async () => {
+      const id = Number(b.dataset.del); let r = await call('group_delete', { id });
+      if (r.needs_confirm) { if (!window.confirm(`${plural(r.calendars, 'term calendar')} use this group and will lose it. Delete anyway?`)) return; await call('group_delete', { id, confirm: true }); }
+      toast('Group deleted.', 'success'); boot = await call('bootstrap'); drawGroups();
+    }));
+  }
+  async function groupForm(g) {
+    let members = [];
+    if (g) { loading(); try { members = (await call('group_members', { id: g.id })).students; } catch (e) { return fail(e); } }
+    const picked = new Map(members.map(m => [m.id, m]));
+    const el = frame(`<div class="ds-panel"><h3>${g ? 'Edit' : 'New'} student group</h3>
+      <div class="ds-f"><label>Name<input data-n="name" value="${esc(g ? g.name : '')}" placeholder="Junior scholarship batch"></label><label>Session (year)<input data-n="session" value="${esc(g ? g.session : (boot.sessions[0] || ''))}"></label><label>Note<input data-n="note" value="${esc(g && g.note || '')}"></label></div>
+      <div class="ds-h">Add students</div>
+      <div class="ds-f"><label>Class<input data-q="class" placeholder="Six"></label><label>Section<input data-q="section" placeholder="A"></label><label>Name contains<input data-q="q"></label></div>
+      <button type="button" class="ds-btn sm" data-find>Find students</button>
+      <div data-found style="margin-top:.6rem"></div>
+      <div class="ds-h">In this group (<span data-count>0</span>)</div><div data-list></div>
+      <div class="ds-foot"><span class="n">Only Cord, VP and Admin can change groups.</span><button type="button" class="ds-btn" data-cancel>Cancel</button><button type="button" class="ds-btn pri" data-save>Save</button></div></div>`);
+    const list = () => {
+      el.querySelector('[data-count]').textContent = picked.size;
+      el.querySelector('[data-list]').innerHTML = picked.size ? [...picked.values()].map(s => `<div class="ds-cell" style="grid-template-columns:minmax(0,1fr) auto"><div class="what">${esc(s.name)}<i>Class ${esc(s.class)} ${esc(s.section || '')}</i></div><button type="button" class="ds-btn sm bad" data-rm="${esc(s.id)}">Remove</button></div>`).join('') : '<p class="ds-note">No students yet.</p>';
+      on(el, '[data-rm]', 'click', b => { picked.delete(b.dataset.rm); list(); });
+    };
+    list();
+    on(el, '[data-find]', 'click', b => guard(b, async () => {
+      const q = {}; el.querySelectorAll('[data-q]').forEach(i => { q[i.dataset.q] = i.value.trim(); });
+      const r = await call('students_find', q), out = el.querySelector('[data-found]');
+      out.innerHTML = r.students.length ? `<div class="ds-note">${plural(r.students.length, 'student')} found.</div><button type="button" class="ds-btn sm" data-addall>Add all of them</button>${r.students.map(s => `<label class="ds-ls"><input type="checkbox" data-add="${esc(s.id)}" ${picked.has(s.id) ? 'checked' : ''}><span>${esc(s.name)} <span class="ds-note">Class ${esc(s.class)} ${esc(s.section || '')}</span></span></label>`).join('')}` : '<p class="ds-note">Nobody found. Fill in at least a class, a section or part of a name.</p>';
+      const byId = new Map(r.students.map(s => [s.id, s]));
+      on(out, '[data-add]', 'change', i => { if (i.checked) picked.set(i.dataset.add, byId.get(i.dataset.add)); else picked.delete(i.dataset.add); list(); });
+      on(out, '[data-addall]', 'click', () => { r.students.forEach(s => picked.set(s.id, s)); out.querySelectorAll('[data-add]').forEach(i => { i.checked = true; }); list(); });
+    }));
+    on(el, '[data-cancel]', 'click', () => drawGroups());
+    on(el, '[data-save]', 'click', b => guard(b, async () => {
+      const v = n => el.querySelector(`[data-n=${n}]`).value;
+      await call('group_save', { id: g && g.id, name: v('name'), session: v('session'), note: v('note'), student_ids: [...picked.keys()] });
+      toast('Group saved.', 'success'); boot = await call('bootstrap'); drawGroups();
+    }));
+  }
+
+  // ── subject links ─────────────────────────────────────────────────────────
+  async function drawLinks() {
+    loading();
+    let l, o;
+    try { [l, o] = await Promise.all([call('link_list'), call('link_options')]); } catch (e) { return fail(e); }
+    links = l;
+    const opt = `<option value="">Choose a book…</option>${o.books.map((b, i) => `<option value="${i}">Class ${esc(b.syllabus_class)} · ${esc(b.book)} · ${esc(String(b.version).replace(' Version', ''))}</option>`).join('')}`;
+    const mgr = boot && boot.me.manager;
+    const el = frame(`<div class="ds-note">The routine uses short names like "Math" or "Eng 1st". Each one is linked once to the real NCTB book in the Syllabus, so the system knows which lessons belong to it.</div>
+      <div class="ds-h">Waiting to be linked (${l.unlinked.length})</div>
+      ${l.unlinked.length ? `<div class="ds-grid">${l.unlinked.map((u, i) => `<div class="ds-card"><h4>Class ${esc(u.routine_class)} · ${esc(u.subject_part)}</h4><select data-pick="${i}">${opt}</select><button type="button" class="ds-btn sm pri" data-link="${i}">Link</button></div>`).join('')}</div>` : '<p class="ds-note">Every subject in the routine is linked.</p>'}
+      <div class="ds-h">Linked (${l.links.length})</div>
+      <div class="ds-grid">${l.links.map(k => `<div class="ds-card"><h4>Class ${esc(k.routine_class)} · ${esc(k.subject_part)}</h4><div class="ds-sub">${esc(k.book)} · Class ${esc(k.syllabus_class)} · ${esc(String(k.version).replace(' Version', ''))}</div>
+        ${mgr ? `<button type="button" class="ds-btn sm bad" data-unlink="${k.id}">Remove the link</button>` : ''}</div>`).join('') || '<p class="ds-note">None yet.</p>'}</div>`);
+    on(el, '[data-link]', 'click', b => guard(b, async () => {
+      const i = Number(b.dataset.link), u = l.unlinked[i], pick = el.querySelector(`[data-pick="${i}"]`).value;
+      if (pick === '') { toast('Choose a book first.', 'error'); return; }
+      const bk = o.books[Number(pick)];
+      await call('link_save', { routine_class: u.routine_class, subject_part: u.subject_part, syllabus_class: bk.syllabus_class, book: bk.book, version: bk.version });
+      toast('Linked.', 'success'); drawLinks();
+    }));
+    on(el, '[data-unlink]', 'click', b => guard(b, async () => { if (!window.confirm('Remove this link? Plans that use it keep their lessons.')) return; await call('link_delete', { id: Number(b.dataset.unlink) }); drawLinks(); }));
+  }
+
+  // ── entry ─────────────────────────────────────────────────────────────────
+  async function mount(container, opts) {
+    root = container; opts = opts || {};
+    try { boot = await call('bootstrap'); } catch (e) { root.innerHTML = '<div style="padding:3rem 0;text-align:center;font-weight:700;color:#b91c1c">' + esc(e.message) + '</div>'; return; }
+    if (opts.class_name && opts.subject_part) { tab = 'mine'; return openPlanner({ class_name: opts.class_name, subject_part: opts.subject_part }); }
+    go(opts.tab || 'mine');
+  }
+  window.CCPCDistribute = { mount };
+})();

@@ -673,6 +673,7 @@ let allStaffCache = [];
     myclass:       () => loadMyClassView(),
     lesson_plan:   () => loadLessonPlanView(),
     syllabus:      () => loadSyllabusView(),
+    distribution:  () => loadDistributionView(),
     question_bank: () => loadQuestionBankView(),
     quizzes:       () => loadQuizzesView(),
     challenges:    () => loadChallengesView(),
@@ -6112,6 +6113,30 @@ let allStaffCache = [];
     });
     _syllabusScript
       .then(() => { if (placeholder.isConnected) window.CCPCSyllabus.mount(container); })
+      .catch(err => { if (placeholder.isConnected) container.innerHTML = '<div class="py-16 text-center text-sm font-bold text-red-600">' + _escHtml(err.message) + '</div>'; });
+  }
+
+  // Lesson Distribution (term calendars, planner, subject links). The screen itself is public/js/distribute.js.
+  let _distributeScript = null;
+  function loadDistributionView(opts) {
+    if (!_hasModuleAccess('distribution')) { showToast('Not available in current role', 'error'); return; }
+    _setViewHash('distribution');
+    setActiveNavLink('nav-distribution');
+    setContentHeader('Lesson Distribution', 'calendar-clock');
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    container.innerHTML = '<div class="py-16 text-center text-xs font-black uppercase tracking-widest text-slate-400">Loading…</div>';
+    const placeholder = container.firstElementChild;
+    if (!_distributeScript) _distributeScript = new Promise((resolve, reject) => {
+      const appScript = document.querySelector('script[src^="/app.js"]');
+      const sc = document.createElement('script');
+      sc.src = '/js/distribute.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+      sc.onload = resolve;
+      sc.onerror = () => { sc.remove(); _distributeScript = null; reject(new Error('Could not load the lesson distribution screen. Check your connection and try again.')); };
+      document.head.appendChild(sc);
+    });
+    _distributeScript
+      .then(() => { if (placeholder.isConnected) window.CCPCDistribute.mount(container, opts && opts.class_name ? opts : {}); })
       .catch(err => { if (placeholder.isConnected) container.innerHTML = '<div class="py-16 text-center text-sm font-bold text-red-600">' + _escHtml(err.message) + '</div>'; });
   }
 
@@ -69565,6 +69590,7 @@ ${floorCardHtml}
     { key: 'committees',       label: 'My Assignments',     navId: 'nav-my-committees' },
     { key: 'lesson_plan',      label: 'My Lesson Plan',     navId: 'nav-lesson-plan' },
     { key: 'syllabus',         label: 'Syllabus',           navId: 'nav-syllabus' },
+    { key: 'distribution',     label: 'Lesson Distribution', navId: 'nav-distribution' },
     { key: 'question_bank',    label: 'Question Bank',      navId: 'nav-question-bank' },
     { key: 'quizzes',          label: 'Quizzes',            navId: 'nav-quizzes' },
     { key: 'challenges',       label: 'Challenges',         navId: 'nav-challenges' },
@@ -69632,6 +69658,7 @@ ${floorCardHtml}
     committees:    ['Teacher','Staff'],
     lesson_plan:   ['Teacher'],
     syllabus:      ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
+    distribution:  ['Teacher','Class Teacher','VP','Cord','Principal'],
     question_bank: ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     quizzes:       ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     challenges:    ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
