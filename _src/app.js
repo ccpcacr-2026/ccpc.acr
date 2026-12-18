@@ -75571,3 +75571,54 @@ ${floorCardHtml}
         showToast(err.message, 'error');
       });
   }
+
+
+// ── Phone header: fold the page title + dark-mode / messages / bell icons into the
+// top bar (one line) instead of a second row. On desktop everything goes back.
+(function () {
+  var mq = window.matchMedia('(min-width: 768px)');
+  function parts() {
+    var bar = document.getElementById('mobileTopBar');
+    var ch = document.getElementById('content-header');
+    if (!bar || !ch || ch.children.length < 2) return null;
+    return { bar: bar, ch: ch, left: ch.children[0], right: ch.children[1], acct: document.getElementById('mobileAccountBtn') };
+  }
+  function fold() {
+    var p = parts();
+    if (!p) return;
+    var phone = !mq.matches;
+    var grp = document.getElementById('hmRight');
+    if (phone) {
+      if (!p.acct) return;
+      var t = document.getElementById('hmTitle') || p.left;
+      t.id = 'hmTitle';
+      t.classList.add('hm-title');
+      if (t.parentNode !== p.bar) p.bar.insertBefore(t, p.acct.parentNode);
+      if (!grp) {
+        grp = document.createElement('div');
+        grp.id = 'hmRight';
+        grp.className = 'hm-right';
+        p.acct.parentNode.insertBefore(grp, p.acct);
+      }
+      ['[data-dark-toggle]', '#msgBell', '#notifBell'].forEach(function (s) {
+        var e = p.right.querySelector(s) || grp.querySelector(s);
+        if (e && e.parentNode !== grp) grp.appendChild(e);
+      });
+      p.ch.classList.add('hm-merged');
+    } else {
+      var title = document.getElementById('hmTitle');
+      if (title && title.parentNode !== p.ch) { title.classList.remove('hm-title'); p.ch.insertBefore(title, p.ch.firstChild); }
+      if (grp) {
+        ['[data-dark-toggle]', '#msgBell', '#notifBell'].forEach(function (s) {
+          var e = grp.querySelector(s);
+          if (e) p.right.insertBefore(e, p.right.querySelector('#content-header-role'));
+        });
+        grp.remove();
+      }
+      p.ch.classList.remove('hm-merged');
+    }
+  }
+  function start() { fold(); setTimeout(fold, 1500); }
+  if (mq.addEventListener) mq.addEventListener('change', fold); else if (mq.addListener) mq.addListener(fold);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
