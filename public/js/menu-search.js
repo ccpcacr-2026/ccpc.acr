@@ -399,13 +399,16 @@
     const wrap = document.createElement('div');
     wrap.id = 'menu-search';
     wrap.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>'
-      + '<input type="search" placeholder="Search menu…" aria-label="Search menu" autocomplete="off" spellcheck="false" name="ccpc-menu-search">';
+      + '<input type="search" placeholder="Search menu…" aria-label="Search menu" autocomplete="off" spellcheck="false" name="ccpc-menu-search" readonly>';
     list = document.createElement('div');
     list.id = 'menu-search-results';
     list.className = 'custom-scrollbar';
     nav.parentNode.insertBefore(wrap, nav);
     nav.parentNode.insertBefore(list, nav);
     input = wrap.querySelector('input');
+    // read-only until it is used: a browser never auto-fills a read-only box (it was filling the logged-in ID here)
+    const arm = () => input.removeAttribute('readonly');
+    input.addEventListener('focus', arm); input.addEventListener('pointerdown', arm);
     input.addEventListener('input', draw);
     input.addEventListener('keydown', e => {
       if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }

@@ -70249,13 +70249,19 @@ ${floorCardHtml}
   }
 
   // --- MODAL-BASED USER MANAGEMENT ---
+  // The password boxes of these two pop-ups are plain text boxes until the pop-up opens. While they are real
+  // password boxes the browser's password manager pairs them with the first text box on the page and fills
+  // the logged-in ID into the menu search.
+  const _pwBoxes = ids => ids.forEach(id => { const e = document.getElementById(id); if (e) e.type = 'password'; });
+  const _pwBoxesOff = ids => ids.forEach(id => { const e = document.getElementById(id); if (e) { e.value = ''; e.type = 'text'; } });
   function resetPassword(userId) {
+    _pwBoxes(['resetPassInput']);
     document.getElementById('resetPassUserId').value = userId;
     document.getElementById('resetPassInput').value = '';
     document.getElementById('resetPassModal').classList.remove('hidden');
     setTimeout(() => document.getElementById('resetPassInput').focus(), 100);
   }
-  function closeResetPassModal() { document.getElementById('resetPassModal').classList.add('hidden'); }
+  function closeResetPassModal() { document.getElementById('resetPassModal').classList.add('hidden'); _pwBoxesOff(['resetPassInput']); }
   function confirmResetPassword() {
     const userId = document.getElementById('resetPassUserId').value;
     const newPass = document.getElementById('resetPassInput').value.trim();
@@ -70269,13 +70275,14 @@ ${floorCardHtml}
 
   // ── CHANGE MY PASSWORD ───────────────────────────────────────────────────────
   function openChangeMyPassModal() {
+    _pwBoxes(['chgPassCurrent', 'chgPassNew', 'chgPassConfirm']);
     document.getElementById('chgPassCurrent').value = '';
     document.getElementById('chgPassNew').value = '';
     document.getElementById('chgPassConfirm').value = '';
     document.getElementById('chgPassError').classList.add('hidden');
     document.getElementById('changeMyPassModal').classList.remove('hidden');
   }
-  function closeChangeMyPassModal() { document.getElementById('changeMyPassModal').classList.add('hidden'); }
+  function closeChangeMyPassModal() { document.getElementById('changeMyPassModal').classList.add('hidden'); _pwBoxesOff(['chgPassCurrent', 'chgPassNew', 'chgPassConfirm']); }
   function confirmChangeMyPass() {
     const current  = document.getElementById('chgPassCurrent').value.trim();
     const newPass  = document.getElementById('chgPassNew').value.trim();
