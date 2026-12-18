@@ -385,6 +385,8 @@ If the answer is too long, stop cleanly after a whole chapter, close the array, 
   const BULK_HEADER = ['Class', 'Book', 'Version', 'Chapter', 'Lesson No', 'Topic', 'Page', 'Learning Outcome', 'Summary', 'Textbook Context'];
   // A little above the limits the prompt gives NotebookLM. Going over only shows a warning, it never blocks.
   const LIMITS = { chapter: 18, topic: 12, out: 32, sum: 85, ctx: 45 };
+  // The rules are long (about 4,500 letters). They go into NotebookLM's "Customize chat" box; the chat message is short so Send stays on.
+  const BULK_MESSAGE = 'Follow the custom instructions saved for this notebook exactly (the CCPC syllabus table rules). Your first reply is only the PLAN. Then stop and wait until I type "next".';
   const BULK_PROMPT = `You are building lesson plans for a school portal from the NCTB textbook(s) in this notebook's sources. The result is a CSV table that the portal imports by itself, so the format and the word limits below are strict. Read everything first.
 
 SCOPE
@@ -429,9 +431,7 @@ CHECK BEFORE YOU SEND EACH CHUNK
 - No invented pages or facts.
 
 EXAMPLE ROW
-"Four","Elementary Science","English Version","Chapter 1: Growth and Reproduction of Living Things","1","Conditions needed for seed germination","1-3","Describe the conditions a gram seed needs to germinate and explain why each one is needed.","A seed grows into a new plant when it gets water, air and warmth. Students set up three seeds with different conditions and compare which ones sprout. They record what they see and say why the seed with all three conditions grows best.","Activity: Seeds 1, 2 and 3 and the germination table on pages 2 and 3."
-
-Now reply with the PLAN only.`;
+"Four","Elementary Science","English Version","Chapter 1: Growth and Reproduction of Living Things","1","Conditions needed for seed germination","1-3","Describe the conditions a gram seed needs to germinate and explain why each one is needed.","A seed grows into a new plant when it gets water, air and warmth. Students set up three seeds with different conditions and compare which ones sprout. They record what they see and say why the seed with all three conditions grows best.","Activity: Seeds 1, 2 and 3 and the germination table on pages 2 and 3."`;
   const wc = v => (String(v == null ? '' : v).match(/\S+/g) || []).length;
   const cite = v => String(v == null ? '' : v).replace(/\s*\[[\d০-৯,\s–-]+\]/g, '').trim();   // NotebookLM citation marks
   const bnDigits = v => String(v == null ? '' : v).replace(/[০-৯]/g, d => '০১২৩৪৫৬৭৮৯'.indexOf(d));
@@ -582,8 +582,8 @@ Now reply with the PLAN only.`;
     const el = page(`
       <div class="sy-bar"><button type="button" class="sy-btn sm" data-back>&larr; Back</button></div>
       <div class="sy-panel" style="max-width:860px"><h3>Import many lesson plans at once</h3><div class="sub">One file can hold many chapters, subjects and classes. You can only import the subjects you are assigned to.</div>
-        <div class="sy-step"><i>1</i><div><p>Copy the instructions for NotebookLM. They fix the table layout and the word limits, so the lessons come out short, clear and ready to use.</p><button type="button" class="sy-btn sm" data-copy>Copy prompt</button></div></div>
-        <div class="sy-step"><i>2</i><div><p>Open NotebookLM, add the textbook PDF(s) as sources, paste the prompt and send it. It first answers with a plan. Type <b>next</b> to get each part of the table and copy every part.</p><a class="sy-btn sm" href="https://notebooklm.google.com" target="_blank" rel="noopener" style="text-decoration:none">Open NotebookLM</a></div></div>
+        <div class="sy-step"><i>1</i><div><p>Copy the rules for NotebookLM. They fix the table layout and the word limits, so the lessons come out short, clear and ready to use. They are too long for the chat box, so they go into <b>Customize chat</b>.</p><button type="button" class="sy-btn sm" data-copy>1. Copy the rules</button> <button type="button" class="sy-btn sm" data-copymsg>2. Copy the short message</button></div></div>
+        <div class="sy-step"><i>2</i><div><p>Open NotebookLM, add the textbook PDF(s) as sources. Open <b>Customize chat</b>, choose <b>Custom</b>, paste the rules and Save. Then paste the short message in the chat and send it. It first answers with a plan. Type <b>next</b> to get each part of the table and copy every part.</p><a class="sy-btn sm" href="https://notebooklm.google.com" target="_blank" rel="noopener" style="text-decoration:none">Open NotebookLM</a></div></div>
         <div class="sy-step"><i>3</i><div><p>Choose a CSV or Excel file, or paste the tables here (all the parts together is fine).</p>
           <input type="file" data-file accept=".csv,.txt,.xlsx,.xls">
           <textarea data-paste placeholder="…or paste the CSV tables here" style="margin-top:.5rem"></textarea>
@@ -596,7 +596,9 @@ Now reply with the PLAN only.`;
       bulkCheck(p);
     };
     on(el, '[data-back]', 'click', drawHome);
-    on(el, '[data-copy]', 'click', () => navigator.clipboard.writeText(BULK_PROMPT).then(() => toast('Prompt copied', 'success'), () => { el.querySelector('[data-paste]').value = BULK_PROMPT; toast('Could not copy by itself. The prompt is in the box: copy it from there.', 'error'); }));
+    const copyText = (text, ok) => navigator.clipboard.writeText(text).then(() => toast(ok, 'success'), () => { el.querySelector('[data-paste]').value = text; toast('Could not copy by itself. The text is in the box: copy it from there.', 'error'); });
+    on(el, '[data-copy]', 'click', () => copyText(BULK_PROMPT, 'Rules copied. Paste them in NotebookLM: Customize chat, Custom'));
+    on(el, '[data-copymsg]', 'click', () => copyText(BULK_MESSAGE, 'Message copied. Paste it in the NotebookLM chat and send'));
     on(el, '[data-example]', 'click', downloadExample);
     on(el, '[data-read]', 'click', () => { const t = el.querySelector('[data-paste]').value; if (!t.trim()) { fail('Paste the tables first, or choose a file.'); return; } go(parseCsv(t)); });
     on(el, '[data-file]', 'change', inp => {

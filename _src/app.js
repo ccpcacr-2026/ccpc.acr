@@ -6460,13 +6460,14 @@ CHECK BEFORE YOU SEND EACH CHUNK
 - The two versions teach the same lesson, each written directly from the book in its own language, not a word-for-word translation.
 
 EXAMPLE ROW (English Version)
-${LP_CSV_EXAMPLE}
-
-Now reply with the PLAN only.`;
-  function _lpBulkCopyPrompt() {
-    navigator.clipboard.writeText(LP_CSV_PROMPT).then(() => showToast('Prompt copied. Paste it into NotebookLM', 'success'))
-      .catch(() => { const t = document.getElementById('lpBulkPaste'); if (t) t.value = LP_CSV_PROMPT; showToast('Could not copy by itself. The prompt is in the box: copy it from there', 'error'); });
-  }
+${LP_CSV_EXAMPLE}`;
+  // The rules are long (about 7,500 letters): they go into NotebookLM's "Customize chat" box, which takes more than the chat box does.
+  // The chat message is short so the Send button stays on.
+  const LP_CSV_MESSAGE = 'Follow the custom instructions saved for this notebook exactly (the CCPC lesson plan table rules). Your first reply is only the PLAN. Then stop and wait until I type "next".';
+  const _lpCopyText = (text, ok) => navigator.clipboard.writeText(text).then(() => showToast(ok, 'success'))
+    .catch(() => { const t = document.getElementById('lpBulkPaste'); if (t) t.value = text; showToast('Could not copy by itself. The text is in the box: copy it from there', 'error'); });
+  function _lpBulkCopyPrompt() { _lpCopyText(LP_CSV_PROMPT, 'Rules copied. Paste them in NotebookLM: Customize chat, Custom'); }
+  function _lpBulkCopyMessage() { _lpCopyText(LP_CSV_MESSAGE, 'Message copied. Paste it in the NotebookLM chat and send'); }
 
   // Small CSV reader: quotes, "" inside quotes, line breaks inside quotes, comma or tab. Ignores ``` lines.
   function _lpBulkParseCsv(text) {
@@ -6548,9 +6549,10 @@ Now reply with the PLAN only.`;
 
         <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mb-4 space-y-3">
           <p class="text-sm font-black text-slate-800 uppercase tracking-widest">Quick way: NotebookLM &rarr; CSV</p>
-          <p class="text-xs text-slate-500 font-bold">Copy the prompt, add the textbook PDF to NotebookLM, paste the prompt and send it. It answers with a plan, then type <b>next</b> for each part. Paste all the parts below (or save them as a .csv file and choose it in step 2). The prompt sets word limits, so every plan comes out short, clear and ready to teach.</p>
+          <p class="text-xs text-slate-500 font-bold">1) Copy the rules. In NotebookLM add the textbook PDF, open <b>Customize chat</b>, choose <b>Custom</b>, paste the rules and Save. 2) Copy the short message, paste it in the chat and send it. It answers with a plan, then type <b>next</b> for each part. Paste all the parts below (or save them as a .csv file and choose it in step 2). The rules set word limits, so every plan comes out short, clear and ready to teach.</p>
           <div class="flex flex-wrap gap-2">
-            <button onclick="_lpBulkCopyPrompt()" class="px-4 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest bg-white border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"><i data-lucide="copy" class="h-3.5 w-3.5"></i>Copy NotebookLM prompt (CSV)</button>
+            <button onclick="_lpBulkCopyPrompt()" class="px-4 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest bg-white border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"><i data-lucide="copy" class="h-3.5 w-3.5"></i>1. Copy the rules</button>
+            <button onclick="_lpBulkCopyMessage()" class="px-4 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest bg-white border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"><i data-lucide="copy" class="h-3.5 w-3.5"></i>2. Copy the short message</button>
             <a href="https://notebooklm.google.com" target="_blank" rel="noopener" class="px-4 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest bg-white border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"><i data-lucide="external-link" class="h-3.5 w-3.5"></i>Open NotebookLM</a>
           </div>
           <textarea id="lpBulkPaste" rows="5" placeholder="Paste the CSV parts here (code boxes and the Chunk lines are ignored)" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"></textarea>
@@ -6798,10 +6800,15 @@ OUTPUT FORMAT — one JSON object per lesson, collected into a single JSON array
 ${LP_WORD_LIMITS}
 Give the complete array, not a sample. If too long, stop cleanly at a chapter boundary and say where. End every stop with nothing after this line, so it's the one thing to click to continue: Continue with the next chapter.`;
 
+  const LP_NOTEBOOKLM_MESSAGE = 'Follow the custom instructions saved for this notebook exactly. Start now with the first chapter and give the JSON array.';
   function _lpCopyNotebookPrompt() {
     navigator.clipboard.writeText(LP_NOTEBOOKLM_PROMPT).then(() => {
-      showToast('Prompt copied — paste it into NotebookLM', 'success');
+      showToast('Rules copied. Paste them in NotebookLM: Customize chat, Custom', 'success');
     }).catch(() => showToast('Could not copy automatically — select the text and copy manually', 'error'));
+  }
+  function _lpCopyNotebookMessage() {
+    navigator.clipboard.writeText(LP_NOTEBOOKLM_MESSAGE).then(() => showToast('Message copied. Paste it in the NotebookLM chat and send', 'success'))
+      .catch(() => showToast('Could not copy automatically — select the text and copy manually', 'error'));
   }
 
   function loadLessonPlanJsonImportView() {
@@ -6816,10 +6823,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <button onclick="loadLessonPlanView()" class="text-[10px] font-black text-slate-400 uppercase tracking-widest hover:text-slate-600 mb-4">&larr; Back to Lesson Plans</button>
 
         <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 space-y-3">
-          <p class="text-sm font-black text-slate-800 uppercase tracking-widest">1. Copy the NotebookLM Prompt</p>
-          <p class="text-xs text-slate-500 font-bold">Upload the NCTB textbook to NotebookLM and paste this prompt. It generates BOTH the English and Bangla version of every lesson together — NotebookLM's own textbook-grounded generation in each language, not a translation done afterward — and this importer automatically splits each lesson into its two versions for you to review side by side.</p>
+          <p class="text-sm font-black text-slate-800 uppercase tracking-widest">1. Copy the rules and the short message</p>
+          <p class="text-xs text-slate-500 font-bold">Upload the NCTB textbook to NotebookLM. Open <b>Customize chat</b>, choose <b>Custom</b>, paste the rules below and Save. Then paste the short message in the chat and send it (the rules are too long for the chat box). It generates BOTH the English and Bangla version of every lesson together — NotebookLM's own textbook-grounded generation in each language, not a translation done afterward — and this importer automatically splits each lesson into its two versions for you to review side by side.</p>
           <textarea id="lpJsonPromptText" readonly rows="6" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-[11px] leading-relaxed outline-none resize-none">${_escHtml(LP_NOTEBOOKLM_PROMPT)}</textarea>
-          <button onclick="_lpCopyNotebookPrompt()" class="px-4 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest bg-white border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"><i data-lucide="copy" class="h-3.5 w-3.5"></i>Copy Prompt</button>
+          <button onclick="_lpCopyNotebookPrompt()" class="px-4 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest bg-white border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"><i data-lucide="copy" class="h-3.5 w-3.5"></i>1. Copy the rules</button>
+          <button onclick="_lpCopyNotebookMessage()" class="px-4 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest bg-white border border-slate-200 hover:bg-slate-50 flex items-center gap-1.5"><i data-lucide="copy" class="h-3.5 w-3.5"></i>2. Copy the short message</button>
         </div>
 
         <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mt-4 space-y-3">
