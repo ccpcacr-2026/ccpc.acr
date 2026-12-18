@@ -68568,6 +68568,7 @@ ${floorCardHtml}
   function _renderDashboardUpcoming(events) {
     const host = document.getElementById('dashUpcoming');
     if (!host) return;
+    _calEvents = events || [];
     if (!events.length) {
       host.innerHTML = `<div class="bg-white rounded-2xl border border-slate-100 p-6 text-center text-xs font-bold text-slate-400">Nothing coming up in the next two weeks.</div>`;
       return;
@@ -68604,6 +68605,7 @@ ${floorCardHtml}
         <button onclick="_calShowTab('month', this)" class="cal-tab px-4 py-2 rounded-xl text-xs font-black ${_calViewTab === 'month' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}">Month</button>
         <button onclick="_calShowTab('list', this)" class="cal-tab px-4 py-2 rounded-xl text-xs font-black ${_calViewTab === 'list' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}">List</button>
         ${isAdmin ? `<button onclick="_calShowTab('manage', this)" class="cal-tab px-4 py-2 rounded-xl text-xs font-black ${_calViewTab === 'manage' ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}">Manage</button>` : ''}
+              <button onclick="_calOpenExport()" class="ml-auto px-4 py-2 rounded-xl text-xs font-black bg-white text-slate-600 border border-slate-200 inline-flex items-center gap-1.5"><i data-lucide="download" class="h-3.5 w-3.5"></i>Export</button>
       </div>
       <div id="calBody"><div class="text-center py-12 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div></div>
     </div>`;
@@ -68688,8 +68690,104 @@ ${floorCardHtml}
       <p class="text-base font-black text-slate-800 mb-1">${_escHtml(e.title)}</p>
       <p class="text-xs text-slate-400 font-bold mb-3">${_calFmtDate(e.date)}${e.end_date ? ' – ' + _calFmtDate(e.end_date) : ''}</p>
       ${e.description ? `<p class="text-xs text-slate-600 mb-3">${_escHtml(e.description)}</p>` : ''}
+      <div id="calEventAbout"></div>
       ${isAdmin && e.source === 'manual' ? `<button onclick="_calEventDelete(${e.ref})" class="text-[10px] font-black uppercase tracking-widest text-red-600">Delete Event</button>` : ''}
     `);
+    _calLoadInfo().then(() => {
+      const info = window.ccpcCalInfo && window.ccpcCalInfo(e.title);
+      const host = document.getElementById('calEventAbout');
+      if (!info || !host) return;
+      host.innerHTML = `<div class="rounded-2xl bg-slate-50 border border-slate-100 p-3 mb-3">
+        <p class="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1">About · ${_escHtml(info.t)}</p>
+        <p class="text-xs text-slate-600 leading-relaxed">${_escHtml(info.x)}</p>
+        <a href="${_escHtml(info.u)}" target="_blank" rel="noopener" class="inline-block mt-1.5 text-[10px] font-black text-indigo-600">Read more on Wikipedia ↗</a>
+        <p class="text-[9px] text-slate-400 mt-1">Text from Wikipedia, CC BY-SA 4.0.</p>
+      </div>`;
+    });
+  }
+
+  // Short notes about national and religious days (taken from Wikipedia), loaded only when an event is opened.
+  let _calInfoPromise = null;
+  function _calLoadInfo() {
+    if (window.ccpcCalInfo) return Promise.resolve();
+    if (!_calInfoPromise) _calInfoPromise = new Promise(res => {
+      const sc = document.createElement('script');
+      sc.src = '/js/cal-info.js?v=1';
+      sc.onload = () => res();
+      sc.onerror = () => { _calInfoPromise = null; res(); };
+      document.head.appendChild(sc);
+    });
+    return _calInfoPromise;
+  }
+
+  // ── Export the event list of one section (school, college or honours) ──
+  const _CAL_SECTIONS = {
+    school:  { label: 'School',  from: '2027-01-01', to: '2027-12-31' },
+    college: { label: 'College', from: '2026-07-01', to: '2027-06-30' },
+    honours: { label: 'Honours', from: '2026-07-01', to: '2027-06-30' },
+  };
+  function _calOpenExport() {
+    const opts = Object.keys(_CAL_SECTIONS).map(k => `<option value="${k}">${_CAL_SECTIONS[k].label}</option>`).join('');
+    _calShowOverlay(`
+      <p class="text-base font-black text-slate-800 mb-1">Export event list</p>
+      <p class="text-[11px] text-slate-400 mb-3">One section at a time. The dates start at that section's academic year.</p>
+      <label class="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Section</label>
+      <select id="calExpSection" onchange="_calExportFill()" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm mb-3">${opts}</select>
+      <div class="grid grid-cols-2 gap-2 mb-3">
+        <div><label class="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">From</label><input id="calExpFrom" type="date" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"></div>
+        <div><label class="block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">To</label><input id="calExpTo" type="date" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"></div>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="_calDoExport('xlsx')" class="flex-1 px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black">Excel</button>
+        <button onclick="_calDoExport('print')" class="flex-1 px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-black">Print / PDF</button>
+      </div>
+      <p id="calExpStatus" class="text-[11px] text-slate-400 mt-2"></p>`);
+    _calExportFill();
+  }
+  function _calExportFill() {
+    const k = document.getElementById('calExpSection').value;
+    document.getElementById('calExpFrom').value = _CAL_SECTIONS[k].from;
+    document.getElementById('calExpTo').value = _CAL_SECTIONS[k].to;
+  }
+  function _calDoExport(kind) {
+    const section = document.getElementById('calExpSection').value;
+    const from_date = document.getElementById('calExpFrom').value, to_date = document.getElementById('calExpTo').value;
+    const st = document.getElementById('calExpStatus');
+    if (!from_date || !to_date || from_date > to_date) { if (st) st.textContent = 'Pick a valid date range.'; return; }
+    if (st) st.textContent = 'Preparing…';
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    const label = _CAL_SECTIONS[section].label;
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') { if (st) st.textContent = (res && res.message) || 'Failed.'; return; }
+      const TYPE = { holiday: 'Holiday', programme: 'Programme', exam: 'Exam', other: 'Other' };
+      const day = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short' });
+      const fmt = iso => { const d = new Date(iso + 'T00:00:00'); return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }); };
+      const rows = res.events.map(e => ({ Date: fmt(e.date), Day: day(e.date), 'Until': e.end_date ? fmt(e.end_date) : '', Event: e.title, Type: e.observance ? 'Observance' : (TYPE[e.type] || e.type), Section: label }));
+      if (!rows.length) { if (st) st.textContent = 'No events in that range.'; return; }
+      const name = `CCPC ${label} Calendar ${from_date.slice(0, 7)} to ${to_date.slice(0, 7)}`;
+      if (kind === 'xlsx') {
+        ensureXLSX().then(() => {
+          const ws = XLSX.utils.json_to_sheet(rows, { header: ['Date', 'Day', 'Until', 'Event', 'Type', 'Section'] });
+          ws['!cols'] = [{ wch: 13 }, { wch: 6 }, { wch: 13 }, { wch: 60 }, { wch: 12 }, { wch: 9 }];
+          const wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, ws, `${label} calendar`.slice(0, 31));
+          XLSX.writeFile(wb, name + '.xlsx');
+          if (st) st.textContent = `${rows.length} events saved to Excel.`;
+        });
+      } else {
+        const w = window.open('', '_blank');
+        if (!w) { if (st) st.textContent = 'Allow pop-ups to print.'; return; }
+        const body = rows.map(r => `<tr><td>${_escHtml(r.Date)}</td><td>${_escHtml(r.Day)}</td><td>${_escHtml(r.Until)}</td><td>${_escHtml(r.Event)}</td><td>${_escHtml(r.Type)}</td></tr>`).join('');
+        w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${_escHtml(name)}</title><style>
+          body{font-family:Arial,sans-serif;margin:24px;color:#111}h1{font-size:18px;margin:0 0 2px}p{margin:0 0 12px;font-size:12px;color:#555}
+          table{border-collapse:collapse;width:100%;font-size:12px}th,td{border:1px solid #bbb;padding:4px 7px;text-align:left}th{background:#eee}
+          tr{page-break-inside:avoid}</style></head><body><h1>Chattogram Cantonment Public College — ${_escHtml(label)} calendar</h1>
+          <p>${_escHtml(fmt(from_date))} to ${_escHtml(fmt(to_date))} · ${rows.length} events</p>
+          <table><thead><tr><th>Date</th><th>Day</th><th>Until</th><th>Event</th><th>Type</th></tr></thead><tbody>${body}</tbody></table></body></html>`);
+        w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+        if (st) st.textContent = 'Opened the print page.';
+      }
+    }).withFailureHandler(() => { if (st) st.textContent = 'Failed.'; }).exportCalendarEvents(myId, { from_date, to_date, section });
   }
 
   function _calShowOverlay(innerHtml) {

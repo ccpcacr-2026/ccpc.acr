@@ -2512,6 +2512,18 @@ const handlers = {
     return { result: 'success' };
   },
 
+  // The saved calendar events of one section (school, college or honours) for a date range, for the Export option.
+  // Only the calendar's own rows: no birthdays, homework or exam dates.
+  async exportCalendarEvents([callerId, { from_date, to_date, section }]) {
+    if (![from_date, to_date].every(v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')))) return { result: 'error', message: 'Bad date range.' };
+    if (!['school', 'college', 'honours'].includes(section)) return { result: 'error', message: 'Pick school, college or honours.' };
+    const rows = await supabaseRequest(`calendar_events?or=(and(event_date.gte.${from_date},event_date.lte.${to_date}),and(end_date.gte.${from_date},event_date.lte.${to_date}))&order=event_date.asc,id.asc&limit=2000`);
+    const list = (Array.isArray(rows) ? rows : [])
+      .filter(e => !(e.audience && Array.isArray(e.audience.sections)) || e.audience.sections.includes(section))
+      .map(e => ({ date: e.event_date, end_date: e.end_date, title: e.title, type: e.event_type, observance: !!e.is_observance }));
+    return { result: 'success', events: list };
+  },
+
   async importCalendarEventsExcel([callerId, { rows }]) {
     if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin/VP/Cord only.' };
     const list = (Array.isArray(rows) ? rows : [])
@@ -6826,7 +6838,7 @@ function _forCaller(fn, result, session) {
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
   feedApi: 0,
-  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, saveCalendarEvent: 0,
+  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,
   markAllNotificationsRead: 0, updateLastActive: 0, getProfileCompletionList: 0, getStudentMessageThreads: 0, getStudentMessageThread: 0,
