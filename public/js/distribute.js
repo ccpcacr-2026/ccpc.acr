@@ -13,6 +13,7 @@
   const dt = d => { const x = new Date(String(d).slice(0, 10) + 'T00:00:00Z'); return isNaN(x) ? String(d) : `${DAY[x.getUTCDay()]} ${x.getUTCDate()} ${MON[x.getUTCMonth()]}`; };
   const dtl = d => { const x = new Date(String(d).slice(0, 10) + 'T00:00:00Z'); return isNaN(x) ? String(d) : `${x.getUTCDate()} ${MON[x.getUTCMonth()]} ${x.getUTCFullYear()}`; };
   const period = p => String(p || '').replace('/junior tiffin', ' (junior tiffin)').replace('/senior tiffin', ' (senior tiffin)');
+  const portionText = l => l && l.portion === 'start' ? ' (first part)' : l && l.portion === 'rest' ? ' (continued)' : '';
   const STATE = { planned: ['Planned', 'ok'], held: ['Held', 'warn'], added: ['+ Next', 'info'], reserve: ['Reserve', 'mute'], spare: ['Spare', 'mute'], taught: ['Taught', 'ok'] };
 
   const css = `
@@ -80,6 +81,9 @@
   .ds-sheet>div{background:#fff;width:100%;max-width:520px;border-radius:20px 20px 0 0;padding:1rem;max-height:86vh;overflow:auto}
   .ds-foot{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:rgba(248,250,252,.97);border:1px solid #e2e8f0;border-radius:16px;padding:.6rem;margin-top:.75rem;z-index:5}
   .ds-foot .n{flex:1;min-width:150px;font-size:12px;font-weight:700;color:#475569}
+  .ds-pr-desk{display:block}.ds-pr-phone{display:none}
+  .ds-pr-card{border:1px solid #e2e8f0;border-radius:14px;background:#fff;padding:.65rem .75rem;margin-bottom:.5rem}
+  .ds-pr-card b{color:#0f172a;font-size:14px} .ds-pr-card .m{font-size:12px;font-weight:600;color:#64748b;margin:.15rem 0}
   .ds-partners{margin-top:1.4rem;font-size:13px;line-height:1.7;color:#334155}
   @media(max-width:900px){.ds-split{grid-template-columns:1fr}.ds-side{position:static}}
   @media(max-width:767px){
@@ -87,6 +91,7 @@
     .ds-cell{grid-template-columns:1fr auto;grid-template-areas:'w c' 'x x' 'b b'}.ds-cell .bt{display:grid;grid-template-columns:1fr 1fr;gap:.4rem}.ds-cell .bt .ds-btn{min-width:0;width:100%}
     .ds-btn{min-height:46px}
     .ds-sheet>div{max-width:none}
+    .ds-pr-desk{display:none}.ds-pr-phone{display:block}
   }`;
 
   let root = null, boot = null, tab = 'mine', mine = null, links = null, busy = false;
@@ -112,7 +117,7 @@
   // ── frame: the tabs ───────────────────────────────────────────────────────
   function frame(inner) {
     const mgr = boot && boot.me.manager;
-    const tabs = [['mine', 'My classes'], ...(mgr ? [['calendars', 'Term calendars'], ['groups', 'Student groups']] : []), ['links', 'Subject links']];
+    const tabs = [['mine', 'My classes'], ...(mgr ? [['calendars', 'Term calendars'], ['groups', 'Student groups']] : []), ['links', 'Subject links'], ['print', 'Print plan']];
     const el = page(`<div class="ds-bar"><div class="ds-seg" role="tablist">${tabs.map(([k, n]) => `<button type="button" role="tab" class="${tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div></div>${inner}`);
     on(el, '[data-tab]', 'click', b => go(b.dataset.tab));
     return el;
@@ -123,6 +128,7 @@
     if (t === 'calendars') return drawCalendars(arg);
     if (t === 'groups') return drawGroups(arg);
     if (t === 'links') return drawLinks();
+    if (t === 'print') return drawPrint();
     if (t === 'plan') return openPlanner(arg);
   }
 
@@ -370,10 +376,10 @@
       const [label, tone] = STATE[c.state] || ['', 'mute'], today = pl.ctx.today;
       const head = c.date !== last ? `<div class="ds-day">${dt(c.date)}</div>` : ''; last = c.date;
       const can = !readonly && floor != null && i >= floor;
-      const text = c.lessons.length ? c.lessons.map(l => `${esc(l.topic || l.key && l.key.lecture_number || 'Lesson')}${l.chapter ? `<i>${esc(l.chapter)}</i>` : ''}`).join('<hr style="border:0;border-top:1px dashed #e2e8f0;margin:.3rem 0">') : `<span class="ds-note">${c.state === 'held' ? 'Held, lesson moved to the next class' : c.state === 'reserve' ? 'Reserve class' : 'Spare class'}</span>`;
+      const text = c.lessons.length ? c.lessons.map(l => `${esc(l.topic || l.key && l.key.lecture_number || 'Lesson')}${portionText(l)}${l.chapter ? `<i>${esc(l.chapter)}</i>` : ''}`).join('<hr style="border:0;border-top:1px dashed #e2e8f0;margin:.3rem 0">') : `<span class="ds-note">${c.state === 'held' ? 'Held, lesson moved to the next class' : c.state === 'reserve' ? 'Reserve class' : 'Spare class'}</span>`;
       return `${head}<div class="ds-cell ${floor != null && i < floor ? 'past' : ''} ${c.date === today ? 'today' : ''}"><div class="when">${esc(period(c.period))}<small>${dt(c.date)}</small></div><div class="what">${text}</div>
         <div class="act st"><span class="ds-chip ${tone}">${label}</span></div>
-        ${can ? `<div class="act bt">${c.lessons.length ? `<button type="button" class="ds-btn sm warn" data-hold="${trackId}|${c.date}|${esc(c.period)}">Hold</button>` : ''}<button type="button" class="ds-btn sm" data-next="${trackId}|${c.date}|${esc(c.period)}">Add next lesson</button>${c.lessons.length ? `<button type="button" class="ds-btn sm" data-move="${trackId}|${c.date}|${esc(c.period)}">Move</button>` : ''}<button type="button" class="ds-btn sm" data-redo="${trackId}|${c.date}|${esc(c.period)}">Re-distribute from here</button></div>` : ''}</div>`;
+        ${can ? `<div class="act bt">${c.lessons.length ? `<button type="button" class="ds-btn sm warn" data-hold="${trackId}|${c.date}|${esc(c.period)}">Hold</button>` : ''}<button type="button" class="ds-btn sm" data-next="${trackId}|${c.date}|${esc(c.period)}">Add next lesson</button><button type="button" class="ds-btn sm" data-nextpart="${trackId}|${c.date}|${esc(c.period)}">Add next lesson partly</button>${c.lessons.length ? `<button type="button" class="ds-btn sm" data-move="${trackId}|${c.date}|${esc(c.period)}">Move</button>` : ''}<button type="button" class="ds-btn sm" data-redo="${trackId}|${c.date}|${esc(c.period)}">Re-distribute from here</button></div>` : ''}</div>`;
     }).join('');
   }
 
@@ -403,12 +409,13 @@
     const s = pl.plan.schedule, send = (action, v, extra) => guard(null, async () => {
       const [track, date, per] = v.split('|');
       const r = await call(action, { schedule_id: s.id, track_id: Number(track), date, period: per, ...(extra || {}) });
-      toast(action === 'hold' ? 'Held. The lesson moves to the next class.' : action === 'add_next' ? 'Next lesson added to this class.' : action === 'move' ? 'Moved.' : 'Re-distributed.', 'success');
+      toast(action === 'hold' ? 'Held. The lesson moves to the next class.' : action === 'add_next' ? 'Next lesson added to this class.' : action === 'add_next_part' ? 'Started the next lesson here. The rest stays in its own class.' : action === 'move' ? 'Moved.' : 'Re-distributed.', 'success');
       if (r.load && r.load.level === 'over') toast('The lessons no longer fit in this term.', 'error');
       await loadPlan(s.id);
     });
     box.querySelectorAll('[data-hold]').forEach(b => b.addEventListener('click', () => send('hold', b.dataset.hold)));
     box.querySelectorAll('[data-next]').forEach(b => b.addEventListener('click', () => send('add_next', b.dataset.next)));
+    box.querySelectorAll('[data-nextpart]').forEach(b => b.addEventListener('click', () => send('add_next_part', b.dataset.nextpart)));
     box.querySelectorAll('[data-redo]').forEach(b => b.addEventListener('click', () => { if (window.confirm('Spread the remaining lessons again from this class? Lessons you pinned by moving them stay where they are.')) send('redistribute', b.dataset.redo); }));
     box.querySelectorAll('[data-move]').forEach(b => b.addEventListener('click', () => {
       const [track, date, per] = b.dataset.move.split('|'), t = pl.plan.tracks.find(x => x.id === Number(track));
@@ -427,7 +434,15 @@
       ${h.terms.length ? h.terms.map(t => `<div class="ds-h">${esc(t.session)} · ${esc(t.term)} <span class="ds-chip ok">${plural(t.taught, 'class', 'classes')} taught</span>${t.held ? ` <span class="ds-chip warn">${t.held} held</span>` : ''}</div>
         ${t.rows.length ? t.rows.map(r => `<div class="ds-cell" style="grid-template-columns:minmax(0,1fr);grid-template-areas:none"><div class="when" style="grid-area:auto">${dt(r.date)} · ${esc(period(r.period))}${r.taught_by ? ` <span class="ds-chip ok">taught by ${esc(r.taught_by)}</span>` : ''}${r.held ? ' <span class="ds-chip warn">held</span>' : ''}</div>
           <div class="what" style="grid-area:auto">${r.lessons.length ? r.lessons.map(l => esc(l.topic || 'Lesson') + (l.chapter ? ` <i>${esc(l.chapter)}</i>` : '')).join('<br>') : '<span class="ds-note">No lesson in this class</span>'}</div></div>`).join('') : '<p class="ds-note">No classes have passed yet.</p>'}`).join('') : '<p class="ds-note" style="margin-top:1rem">Nothing has been planned for this section and subject yet.</p>'}
-      <button type="button" class="ds-btn" style="margin-top:.8rem;width:100%" data-close>Close</button>`);
+      ${h.terms.length ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.8rem"><button type="button" class="ds-btn" data-hprint>Print / Save as PDF</button><button type="button" class="ds-btn" data-hcsv>Download CSV</button></div>` : ''}
+      <button type="button" class="ds-btn" style="margin-top:.5rem;width:100%" data-close>Close</button>`, box => {
+        const cols = ['Session', 'Term', 'Date', 'Period', 'Chapter', 'Lesson', 'Status', 'Taught by'];
+        const rows = [];
+        h.terms.forEach(t => t.rows.forEach(r => rows.push([t.session, t.term, fullDate(r.date), period(r.period), uniq(r.lessons.map(l => l.chapter)), r.lessons.map(l => (l.topic || 'Lesson') + portionText(l)).join('; '), r.held ? 'Held' : r.taught_by ? 'Taught' : 'Planned and over', r.taught_by || ''])));
+        const doc = { title: `Past classes: ${className} · ${part}`, sub: 'Classes that are over, kept for review', cols, rows };
+        const p = box.querySelector('[data-hprint]'), c = box.querySelector('[data-hcsv]');
+        if (p) p.addEventListener('click', () => printDoc(doc)); if (c) c.addEventListener('click', () => downloadCsv(`past-classes-${className}-${part}.csv`, cols, rows));
+      });
   }
   function close() { const s = document.querySelector('.ds-sheet'); if (s) s.remove(); }
   function sheet(html, wire) {
@@ -571,6 +586,77 @@
       toast('Linked.', 'success'); drawLinks();
     }));
     on(el, '[data-unlink]', 'click', b => guard(b, async () => { if (!window.confirm('Remove this link? Plans that use it keep their lessons.')) return; await call('link_delete', { id: Number(b.dataset.unlink) }); drawLinks(); }));
+  }
+
+
+  // ── printing and exporting: the browser's print dialog (Save as PDF) and CSV ─────────────────────
+  const fullDate = d => { const x = new Date(String(d).slice(0, 10) + 'T00:00:00Z'); return isNaN(x) ? String(d) : `${DAY[x.getUTCDay()]} ${x.getUTCDate()} ${MON[x.getUTCMonth()]} ${x.getUTCFullYear()}`; };
+  const uniq = list => [...new Set(list.filter(Boolean))].join('; ');
+  function printDoc(doc) {
+    const rows = doc.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(doc.title)}</title><style>
+      @page{size:A4 landscape;margin:12mm}
+      body{font-family:'Segoe UI','Noto Sans Bengali','Nirmala UI',Arial,sans-serif;font-size:11px;color:#111;margin:0}
+      h1{font-size:17px;margin:0 0 2px} .sub{color:#444;margin:0 0 8px;font-size:11px}
+      table{width:100%;border-collapse:collapse} th,td{border:1px solid #888;padding:4px 6px;vertical-align:top;text-align:left}
+      th{background:#eee;font-size:10px;text-transform:uppercase;letter-spacing:.03em} thead{display:table-header-group} tr{page-break-inside:avoid}
+      .foot{margin-top:8px;color:#555;font-size:10px}
+      @media screen and (max-width:700px){body{padding:8px}table{font-size:10px}}
+    </style></head><body><h1>${esc(doc.title)}</h1><p class="sub">${esc(doc.sub || '')}</p>
+    <table><thead><tr>${doc.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows || `<tr><td colspan="${doc.cols.length}">Nothing planned for this selection.</td></tr>`}</tbody></table>
+    <p class="foot">Printed on ${esc(new Date().toLocaleString('en-GB'))} · ${doc.rows.length} row${doc.rows.length === 1 ? '' : 's'}</p></body></html>`;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' }), url = URL.createObjectURL(blob);
+    const win = window.open(url, '_blank');
+    if (!win) {                                           // the app shell cannot open windows: hand the page over as a file
+      if (typeof window._ccpcShareOrDownload === 'function') window._ccpcShareOrDownload('lesson-plan.html', 'text/html;charset=utf-8', blob);
+      else { const a = document.createElement('a'); a.href = url; a.download = 'lesson-plan.html'; document.body.appendChild(a); a.click(); a.remove(); }
+      setTimeout(() => URL.revokeObjectURL(url), 5000); return;
+    }
+    win.focus(); setTimeout(() => { try { win.print(); } catch (e) { /* the page stays open to print by hand */ } setTimeout(() => URL.revokeObjectURL(url), 60000); }, 800);
+  }
+  function downloadCsv(name, cols, rows) {
+    const cell = v => `"${String(v == null ? '' : v).replace(/"/g, '""')}"`;
+    const text = '\uFEFF' + [cols, ...rows].map(r => r.map(cell).join(',')).join('\r\n');
+    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+    if (typeof window._ccpcShareOrDownload === 'function') return window._ccpcShareOrDownload(name.replace(/[^\w.\- ]+/g, '_'), 'text/csv;charset=utf-8', blob);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name.replace(/[^\w.\- ]+/g, '_'); document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // ── Print plan: any class, subject or teacher, for a stretch of dates ──────────────────────────────
+  const prState = { opt: null, from: '', to: '', cls: '', subj: '', teacher: '', data: null };
+  const prCols = ['Date', 'Period', 'Class', 'Subject', 'Teacher', 'Chapter', 'Lesson', 'Status'];
+  const prRow = r => [fullDate(r.date), period(r.period), r.class_name, r.subject, r.teachers.join(', '), uniq(r.lessons.map(l => l.chapter)), r.lessons.map(l => (l.topic || 'Lesson') + portionText(l)).join('; ') || (r.state === 'held' ? 'Held, lesson moved on' : ''), r.state_text + (r.hidden ? ' (hidden from students)' : '')];
+  async function drawPrint() {
+    if (!prState.opt) { loading(); try { prState.opt = await call('print_options'); } catch (e) { return fail(e); } }
+    const o = prState.opt, mgr = boot && boot.me.manager;
+    if (!prState.from) { prState.from = o.today; prState.to = (() => { const x = new Date(o.today + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 30); return x.toISOString().slice(0, 10); })(); if (!mgr) prState.teacher = o.me; }
+    const sel = (name, list, cur, any) => `<select data-pr="${name}"><option value="">${any}</option>${list.map(v => `<option value="${esc(v.v)}" ${String(cur) === String(v.v) ? 'selected' : ''}>${esc(v.t)}</option>`).join('')}</select>`;
+    const el = frame(`<div class="ds-panel"><h3>Print or export the lesson plan</h3>
+      <div class="ds-sub">Pick the dates and, if you like, a class, a subject or a teacher. You get a printable page (use Save as PDF) and a CSV file.</div>
+      <div class="ds-f"><label>From<input type="date" data-pr="from" value="${esc(prState.from)}"></label><label>To<input type="date" data-pr="to" value="${esc(prState.to)}"></label>
+        <label>Class${sel('cls', o.classes.map(c => ({ v: c, t: c })), prState.cls, 'All classes')}</label>
+        <label>Subject${sel('subj', o.subjects.map(c => ({ v: c, t: c })), prState.subj, 'All subjects')}</label>
+        <label>Teacher${sel('teacher', [{ v: o.me, t: 'Me' }, ...o.teachers.filter(t => t.id !== o.me).map(t => ({ v: t.id, t: t.name + (t.short ? ' (' + t.short + ')' : '') }))], prState.teacher, 'Any teacher')}</label></div>
+      <button type="button" class="ds-btn pri" data-show>Show the plan</button></div>
+      <div data-prout></div>`);
+    on(el, '[data-pr]', 'change', n => { prState[n.dataset.pr] = n.value; });
+    on(el, '[data-show]', 'click', b => guard(b, async () => {
+      const r = await call('print_plan', { from: prState.from, to: prState.to, class_name: prState.cls, subject_part: prState.subj, teacher_id: prState.teacher });
+      prState.data = r; paintPrint(el.querySelector('[data-prout]'));
+    }));
+    if (prState.data) paintPrint(el.querySelector('[data-prout]'));
+  }
+  function paintPrint(out) {
+    const d = prState.data, rows = d.rows.map(prRow), pick = [prState.cls, prState.subj, prState.teacher ? ((prState.opt.teachers.find(t => t.id === prState.teacher) || {}).name || '') : ''].filter(Boolean);
+    const doc = { title: 'Lesson plan', sub: `${dtl(d.from)} to ${dtl(d.to)}${pick.length ? ' · ' + pick.join(' · ') : ''}`, cols: prCols, rows };
+    if (!rows.length) { out.innerHTML = '<div class="ds-warn">No planned classes found for these choices. Plans must be saved in the planner first.</div>'; return; }
+    out.innerHTML = `<div class="ds-bar"><b style="color:#0f172a;font-size:13px">${plural(rows.length, 'class', 'classes')}</b>${d.truncated ? '<span class="ds-chip warn">Only the first 5,000 are shown. Pick a shorter period.</span>' : ''}
+        <button type="button" class="ds-btn pri sm" data-print>Print / Save as PDF</button><button type="button" class="ds-btn sm" data-csv>Download CSV</button></div>
+      <div class="ds-pr-desk" style="overflow-x:auto"><table class="ds-table"><thead><tr>${prCols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="ds-pr-phone">${d.rows.map((r, i) => `<div class="ds-pr-card"><div style="display:flex;justify-content:space-between;gap:.5rem"><b>${esc(r.class_name)} · ${esc(r.subject)}</b><span class="ds-chip ${r.state === 'taught' ? 'ok' : r.state === 'held' ? 'warn' : 'mute'}">${esc(r.state_text)}</span></div>
+        <div class="m">${esc(fullDate(r.date))} · ${esc(period(r.period))}${r.teachers.length ? ' · ' + esc(r.teachers.join(', ')) : ''}</div><div>${esc(rows[i][6])}</div>${rows[i][5] ? `<div class="m"><i>${esc(rows[i][5])}</i></div>` : ''}</div>`).join('')}</div>`;
+    out.querySelector('[data-print]').addEventListener('click', () => printDoc(doc));
+    out.querySelector('[data-csv]').addEventListener('click', () => downloadCsv(`lesson-plan-${d.from}-to-${d.to}.csv`, prCols, rows));
   }
 
   // ── entry ─────────────────────────────────────────────────────────────────

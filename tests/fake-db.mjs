@@ -37,6 +37,7 @@ export function makeDb(seed = {}) {
     if (op === 'eq') return String(cell) === val;
     if (op === 'in') return val.slice(1, -1).split(',').map(x => decodeURIComponent(x)).includes(String(cell));
     if (op === 'gte') return String(norm(cell)) >= val;
+    if (op === 'lte') return String(norm(cell)) <= val;
     if (op === 'gt') return String(norm(cell)) > val;
     if (op === 'lt') return String(norm(cell)) < val;
     if (op === 'is') return val === 'null' ? cell == null : false;

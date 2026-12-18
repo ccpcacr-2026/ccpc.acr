@@ -328,3 +328,63 @@ test('routine published again: lessons whose class vanished are put back, nothin
   assert.deepEqual(await t.run('reflow', {}, CORD), { plans: 1, fixed: 0 });                 // second time: nothing left to fix
   assert.match((await t.run('reflow', {}, T10)).error, /Only Cord, VP or Admin/);
 });
+
+test('add next, partly: a teacher of the part may; another teacher may not; the lesson is finished in its own class', async () => {
+  const t = setup('2027-01-01');
+  const { saved } = await planned(t, 4);
+  const items = () => t.db.get('lesson_schedule_items').filter(i => i.kind === 'lesson').sort((a, b) => a.class_date.localeCompare(b.class_date) || a.slot_no - b.slot_no);
+  const first = items()[0];
+  const p = { schedule_id: saved.schedule_id, date: String(first.class_date).slice(0, 10), period: first.period_label };
+  assert.match((await t.run('add_next_part', p, T12)).error, /cannot change/);
+  const r = await t.run('add_next_part', p, T10);
+  assert.equal(r.done, true);
+  const rows = items();
+  const starts = rows.filter(i => i.portion === 'start'), rests = rows.filter(i => i.portion === 'rest');
+  assert.equal(starts.length, 1); assert.equal(rests.length, 1);
+  assert.equal(starts[0].class_date, first.class_date);
+  assert.equal(starts[0].topic, rests[0].topic);
+  assert.ok(String(rests[0].class_date) > String(first.class_date));
+  const day = await t.run('day', { date: String(first.class_date).slice(0, 10) }, T10);
+  assert.equal(day.rows['VI-A|1st|math'].lessons.length, 2);
+  assert.equal(day.rows['VI-A|1st|math'].lessons[1].portion, 'start');
+});
+
+test('print: staff see any class by date, class, subject and teacher; wrong dates and huge ranges are refused', async () => {
+  const t = setup('2027-01-01');
+  const { saved } = await planned(t, 4);
+  const opt = await t.run('print_options', {}, T12);
+  assert.ok(opt.classes.includes('VI-A') && opt.subjects.includes('Math') && opt.teachers.some(x => x.id === '10'));
+  const all = await t.run('print_plan', { from: '2027-01-03', to: '2027-01-31' }, T12);   // a teacher of another class may read it
+  assert.ok(all.rows.length > 5);
+  assert.ok(all.rows.every(r => r.class_name === 'VI-A' && r.subject === 'Math' && r.teachers.includes('Teacher Ten')));
+  assert.ok(all.rows.every((r, i) => !i || all.rows[i - 1].date <= r.date));
+  assert.equal((await t.run('print_plan', { from: '2027-01-03', to: '2027-01-31', class_name: 'VII-A' }, T12)).rows.length, 0);
+  assert.equal((await t.run('print_plan', { from: '2027-01-03', to: '2027-01-31', subject_part: 'math', teacher_id: '11' }, T12)).rows.length, 0);
+  assert.ok((await t.run('print_plan', { from: '2027-01-03', to: '2027-01-31', subject_part: 'Math', teacher_id: '10' }, T12)).rows.length > 5);
+  const narrow = await t.run('print_plan', { from: '2027-01-04', to: '2027-01-05' }, T12);
+  assert.ok(narrow.rows.length <= 2 && narrow.rows.every(r => r.date >= '2027-01-04' && r.date <= '2027-01-05'));
+  assert.match((await t.run('print_plan', { from: '2027-02-01', to: '2027-01-01' }, T12)).error, /Pick the first/);
+  assert.match((await t.run('print_plan', { from: '2027-01-01', to: '2029-01-01' }, T12)).error, /shorter/);
+  // a taught class shows as taught
+  const d = all.rows[0].date; t.clock.d = d;
+  t.db.get('routine_adjustment_days').push({ id: 1, section: 'school', adjustment_date: d });
+  t.db.get('routine_adjustments').push({ id: 1, day_id: 1, period_label: '1st', original_class_name: 'VI-A', original_subject: 'Math', absent_teacher_shortname: 'AB', substitute_teacher_shortname: 'CD' });
+  await t.run('mark_taught', { schedule_id: saved.schedule_id, date: d, period: '1st' }, T11);
+  assert.equal((await t.run('print_plan', { from: d, to: d }, T12)).rows[0].state, 'taught');
+});
+
+test('class XP: only an Admin starts the count; before that nothing is started', async () => {
+  const t = setup('2027-01-05');
+  t.db.tables.class_xp_config = [{ id: 1, start_date: null, frozen_through: null }];
+  t.db.tables.regular_class_log = [{ id: 1, user_id: '10', class_date: '2027-01-02' }];
+  assert.equal((await t.run('class_xp_get', {}, T10)).start_date, null);
+  assert.match((await t.run('class_xp_start', {}, CORD)).error, /Only an Admin/);
+  const ADMIN = who('99', ['Admin']);
+  assert.match((await t.run('class_xp_start', { start_date: 'x' }, ADMIN)).error, /Pick the date/);
+  assert.match((await t.run('class_xp_start', { start_date: '2020-01-01' }, ADMIN)).error, /two months/);
+  const r = await t.run('class_xp_start', { start_date: '2027-01-05' }, ADMIN);
+  assert.equal(r.start_date, '2027-01-05');
+  const c = await t.run('class_xp_get', {}, T10);
+  assert.equal(c.start_date, '2027-01-05'); assert.equal(c.frozen_through, '2027-01-04'); assert.equal(c.set_by, '99');
+  assert.equal(t.db.get('regular_class_log').length, 0);       // days counted before are dropped when the date is set again
+});

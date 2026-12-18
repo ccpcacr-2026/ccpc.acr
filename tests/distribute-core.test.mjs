@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  subjectParts, termClassSlots, spread, makePlan, editableRange, canEdit, hold, addNext, move, redistribute,
+  subjectParts, termClassSlots, spread, makePlan, editableRange, canEdit, hold, addNext, addNextPart, move, redistribute,
   loadStatus, shouldNotify, loadAudience, splitAmongPartners, partnersByClass, cellState, weekdayOf,
 } from '../lib/distribute-core.mjs';
 
@@ -90,6 +90,21 @@ test('add next: this class teaches one more lesson, everything after comes earli
   const again = addNext(r.plan, 1, '2027-01-04');
   assert.equal(keys(again.plan), 'L1 L2+L3+L4 L5 - - -');
   assert.equal(addNext(makePlan(days(3), [], 0), 0, '2027-01-03').error, 'There is no next lesson left in this plan.');
+});
+
+test('add next, partly: the class starts the next lesson, nothing shifts, the lesson is finished in its own class', () => {
+  const plan = makePlan(days(6), L(5), 0, 'front');                        // L1 L2 L3 L4 L5 -
+  const r = addNextPart(plan, 1, '2027-01-04');
+  assert.equal(keys(r.plan), 'L1 L2+L3 L3 L4 L5 -');                       // L3 starts in class 2, continues in class 3
+  assert.equal(r.plan.cells[1][1].portion, 'start'); assert.equal(r.plan.cells[2][0].portion, 'rest');
+  assert.equal(addNextPart(r.plan, 1, '2027-01-04').error, 'The next lesson is already started in an earlier class.');
+  // partly started lessons are not extra work for the load numbers
+  assert.equal(loadStatus(r.plan, '2027-01-03', 1).lessons, 5);
+  assert.equal(loadStatus(r.plan, '2027-01-03', 1).doubles, 0);
+  // holding the class puts the lesson back as a whole lesson in its own class
+  const h = hold(r.plan, 1, '2027-01-04').plan;
+  assert.ok(h.cells.flat().every(l => !l.portion));
+  assert.equal(addNextPart(makePlan(days(3), [], 0), 0, '2027-01-03').error, 'There is no next lesson left in this plan.');
 });
 
 test('add next pulls from lessons beyond the term first', () => {

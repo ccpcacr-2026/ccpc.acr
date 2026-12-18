@@ -478,6 +478,40 @@
   }
 
   // Study Zone Settings: points, badges, crowns and reviewers.
+  // Class XP: regular classes and adjusted classes count only from the day the Admin starts it.
+  async function classXpCall(action, payload) {
+    const me = (window.APP_USER && window.APP_USER.user_id) || '';
+    const res = await fetch('/api/distribute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, user_id: me, payload: payload || {} }) });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || j.result !== 'success') throw new Error(j.message || 'Something went wrong. Please try again.');
+    return j;
+  }
+  async function classXpCard(box) {
+    if (!box) return;
+    const dateText = v => new Date(`${v}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    let c;
+    try { c = await classXpCall('class_xp_get'); } catch (err) { box.innerHTML = ''; return; }
+    if (!box.isConnected) return;
+    box.innerHTML = `<div class="rounded-3xl border border-slate-200 bg-white p-4 md:p-5">
+      <h3 class="text-sm font-black text-slate-800">Counting class XP</h3>
+      <p class="text-xs font-bold text-slate-500 mt-1" style="line-height:1.55">Every regular class in the routine earns the teacher its XP (rule above). An adjusted class earns more: the amount for "marked as taught", or the lower one when it is not marked. Holidays and periods where the teacher was absent are not counted. A rejected "taught" mark takes nothing back.</p>
+      <p class="text-sm font-black mt-3 ${c.start_date ? 'text-emerald-700' : 'text-amber-700'}">${c.start_date ? `Counting since ${dateText(c.start_date)}` : 'Not started yet. No class XP is given.'}</p>
+      <div class="flex flex-wrap items-end gap-3 mt-3">
+        <label class="text-[11px] font-black text-slate-500 flex flex-col gap-1">${c.start_date ? 'Change the start date' : 'Start counting from'}<input type="date" data-cx-date value="${esc(c.start_date || c.today)}" class="rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-800" style="min-height:44px"></label>
+        <button type="button" data-cx-start class="szs-btn main" style="min-height:44px">${c.start_date ? 'Change date' : 'Start counting'}</button>
+      </div>
+      <p class="text-[11px] font-bold text-slate-400 mt-2" style="line-height:1.5">Days are counted once they are over. Dates before today use the routine as it is now. Setting the date again recounts from the new date.</p>
+      <p class="text-sm font-bold mt-2" role="status" data-cx-msg></p></div>`;
+    const btn = box.querySelector('[data-cx-start]'), msg = box.querySelector('[data-cx-msg]');
+    btn.addEventListener('click', async () => {
+      const d = box.querySelector('[data-cx-date]').value;
+      if (!d) { msg.className = 'text-sm font-bold mt-2 text-rose-600'; msg.textContent = 'Pick a date first.'; return; }
+      if (!window.confirm(`${c.start_date ? 'Change the start date to' : 'Start counting class XP from'} ${dateText(d)}? Teachers' XP totals will change.`)) return;
+      btn.disabled = true;
+      try { await classXpCall('class_xp_start', { start_date: d }); await classXpCard(box); } catch (err) { msg.className = 'text-sm font-bold mt-2 text-rose-600'; msg.textContent = err.message; btn.disabled = false; }
+    });
+  }
+
   function settings(container) {
     let audience = 'teacher';
     let tab = 'points';
@@ -527,7 +561,9 @@
     : 'Student rewards already given stay as they were. Quiz-mark and streak XP follow the new value.'} Leave the daily limit blank for no limit.</p>
         ${rulesHtml(rules.filter(r => r.audience === audience))}
         <p class="text-sm font-bold ${message && message.good ? 'text-emerald-600' : 'text-rose-600'}" role="status" data-msg>${message ? esc(message.text) : ''}</p>
-        <button type="button" data-save class="szs-btn main save">Save changes</button>`;
+        <button type="button" data-save class="szs-btn main save">Save changes</button>
+        ${audience === 'teacher' ? '<div data-classxp class="mt-6"></div>' : ''}`;
+      if (audience === 'teacher') classXpCard(root.querySelector('[data-classxp]'));
     }
 
     // Phone and desktop each have their own inputs: keep both and the data in step.

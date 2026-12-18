@@ -3153,6 +3153,7 @@ let allStaffCache = [];
   const _rtCtx = { key: '', lessons: {}, args: null, loaded: false };
   const _rtKey = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9ঀ-৿]+/g, '');
   const _rtState = { planned: ['Planned', '#166534', '#dcfce7'], held: ['Held', '#92400e', '#fef3c7'], added: ['+ Next', '#1e40af', '#dbeafe'], reserve: ['Reserve class', '#475569', '#f1f5f9'], taught: ['Taught ✓', '#166534', '#bbf7d0'], noplan: ['No plan yet', '#64748b', '#f1f5f9'], nolink: ['Link the book', '#92400e', '#fef3c7'] };
+  const _rtPortion = x => x && x.portion === 'start' ? ' (first part)' : x && x.portion === 'rest' ? ' (continued)' : '';
   function _rtCall(action, payload) {
     const me = window.APP_USER && window.APP_USER.user_id;
     return fetch('/api/distribute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, user_id: me, payload: payload || {} }) })
@@ -3206,7 +3207,7 @@ let allStaffCache = [];
       else {
         const st = _rtState[l.state] || _rtState.noplan, first = (l.lessons || [])[0];
         lesson = `<span class="rt-chip" style="color:${st[1]};background:${st[2]}">${st[0]}</span>${l.adjusted ? `<span class="rt-chip" style="color:#9a3412;background:#ffedd5;margin-left:4px">Adjusted${l.for ? ' for ' + _escHtml(l.for) : ''}</span>` : ''}` +
-          (first ? `<span class="t">${_escHtml(first.topic || 'Lesson')}${l.lessons.length > 1 ? ` <span class="ch">+${l.lessons.length - 1} more</span>` : ''}</span>${first.chapter ? `<span class="ch">${_escHtml(first.chapter)}</span>` : ''}` : '');
+          (first ? `<span class="t">${_escHtml(first.topic || 'Lesson')}${_rtPortion(first)}${l.lessons.length > 1 ? ` <span class="ch">+ ${_escHtml((l.lessons[1].topic || 'lesson') + _rtPortion(l.lessons[1]))}${l.lessons.length > 2 ? ` +${l.lessons.length - 2} more` : ''}</span>` : ''}</span>${first.chapter ? `<span class="ch">${_escHtml(first.chapter)}</span>` : ''}` : '');
       }
       return `<button type="button" class="rt-r" data-rt-row="${_escHtml(p)}" aria-label="${_escHtml(p)} ${_escHtml(value)}">${pcell}<div class="rt-c">${v.cls ? `<b>${_escHtml(v.cls)}</b><span>${_escHtml(v.subj)}</span>` : `<b>${_escHtml(v.raw)}</b>`}</div><div class="rt-l">${lesson}</div></button>`;
     }).join('');
@@ -3248,9 +3249,9 @@ let allStaffCache = [];
     const btn = (id, title, sub, cls) => `<button type="button" class="rt-b ${cls || ''}" data-a="${id}"><span style="flex:1">${title}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
     const planned = l && l.schedule_id && ['planned', 'added', 'held', 'reserve'].includes(l.state);
     const box = _rtSheet(`<h3>${_escHtml(v.cls)} · ${_escHtml(subjPart)}</h3><p>${_escHtml(p)} · ${_escHtml(_formatRoutineDate(date))}</p>
-      ${first ? `<p style="color:#0f172a;font-size:14px;font-weight:800;margin-top:10px">${_escHtml(first.topic || '')}</p><p>${_escHtml(first.chapter || '')}</p>` : `<p style="margin-top:10px">${l && l.state === 'nolink' ? 'This subject is not linked to its book yet.' : l && l.state === 'noplan' ? 'No lesson plan for this term yet.' : l && l.state === 'taught' ? 'Taught.' : 'No lesson in this class.'}</p>`}
-      ${mine && planned ? btn('hold', 'Hold this lesson', 'It moves to the next class and the later lessons shift by one', 'warn') + btn('next', 'Add the next lesson here too', 'Teach two lessons in this class') : ''}
-      ${mine && l && l.adjusted && l.schedule_id && l.state !== 'taught' ? btn('taught', 'Mark as taught', 'Tells the subject teacher, Cord and VP, and earns 15 XP', 'pri') : ''}
+      ${first ? `<p style="color:#0f172a;font-size:14px;font-weight:800;margin-top:10px">${(l.lessons || []).map(x => _escHtml((x.topic || '') + _rtPortion(x))).join('<br>')}</p><p>${_escHtml(first.chapter || '')}</p>` : `<p style="margin-top:10px">${l && l.state === 'nolink' ? 'This subject is not linked to its book yet.' : l && l.state === 'noplan' ? 'No lesson plan for this term yet.' : l && l.state === 'taught' ? 'Taught.' : 'No lesson in this class.'}</p>`}
+      ${mine && planned ? btn('hold', 'Hold this lesson', 'It moves to the next class and the later lessons shift by one', 'warn') + btn('next', 'Add the next lesson here too', 'Teach two lessons in this class') + btn('nextpart', 'Add the next lesson partly', 'Start the next lesson here. It is finished in its own class, nothing moves') : ''}
+      ${mine && l && l.adjusted && l.schedule_id && l.state !== 'taught' ? btn('taught', 'Mark as taught', 'Tells the subject teacher, Cord and VP, and earns 25 XP', 'pri') : ''}
       ${btn('partners', 'Partners of this subject', 'Teachers of ' + _escHtml(subjPart) + ' in ' + _escHtml(v.cls))}
       ${btn('plan', l && l.state === 'nolink' ? 'Link the book and plan lessons' : 'Open the lesson plan', 'Term dates, all classes, move lessons')}
       <div id="rtMsg"></div>
@@ -3268,8 +3269,9 @@ let allStaffCache = [];
       try {
         if (a === 'hold') await _rtCall('hold', { schedule_id: l.schedule_id, track_id: l.track_id, date, period: p });
         else if (a === 'next') await _rtCall('add_next', { schedule_id: l.schedule_id, track_id: l.track_id, date, period: p });
+        else if (a === 'nextpart') await _rtCall('add_next_part', { schedule_id: l.schedule_id, track_id: l.track_id, date, period: p });
         else if (a === 'taught') await _rtCall('mark_taught', { schedule_id: l.schedule_id, date, period: p });
-        _rtClose(); showToast(a === 'hold' ? 'Held. The lesson moves to the next class.' : a === 'next' ? 'Next lesson added.' : 'Marked as taught. Thank you!', 'success'); _rtReload();
+        _rtClose(); showToast(a === 'hold' ? 'Held. The lesson moves to the next class.' : a === 'next' ? 'Next lesson added.' : a === 'nextpart' ? 'Started the next lesson here. The rest stays in its own class.' : 'Marked as taught. Thank you!', 'success'); _rtReload();
       } catch (e) { b.disabled = false; msg.innerHTML = `<p style="color:#b91c1c;margin-top:10px;font-weight:700">${_escHtml(e.message)}</p>`; }
     }));
   }
@@ -36770,6 +36772,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     a.click();
     URL.revokeObjectURL(a.href);
   }
+  window._ccpcShareOrDownload = _ccpcShareOrDownload;   // the Lesson Distribution print and CSV buttons use it
   // Shared CSV cell formatter: phone/mobile/contact-number columns are
   // normalized to the local 11-digit BD mobile format (stripping a leading
   // country code like +880 by keeping only the last 11 digits; a bare

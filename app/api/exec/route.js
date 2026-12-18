@@ -4157,6 +4157,12 @@ const handlers = {
       }
     });
 
+    // Teachers' regular-class XP is worked out from the routine of the day: freeze the days so far with the OLD routine first,
+    // so publishing a new one never changes XP already earned. (Does nothing until the Admin starts the count.)
+    try {
+      const fr = await supabaseRequest('rpc/regular_class_freeze', 'POST', {}, 20000);
+      if (fr && fr.error) console.error('regular class freeze failed', fr.details || fr.error);
+    } catch (e) { console.error('regular class freeze failed', e && e.message); }
     const delRes = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(section)}`, 'DELETE', null, 20000);
     if (delRes && delRes.error) return { success: false, message: 'Could not clear the old routine: ' + (delRes.details || delRes.error) };
     const CHUNK = 500;
