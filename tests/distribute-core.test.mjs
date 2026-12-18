@@ -1,6 +1,7 @@
 // Run: node --test tests/
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as core from '../lib/distribute-core.mjs';
 import {
   subjectParts, termClassSlots, spread, makePlan, editableRange, canEdit, hold, addNext, addNextPart, move, redistribute,
   loadStatus, shouldNotify, loadAudience, splitAmongPartners, partnersByClass, cellState, weekdayOf,
@@ -183,4 +184,17 @@ test('partners by class: other teachers of my subject in the same class (any sec
   ];
   assert.deepEqual(partnersByClass(rows, '1'), { VI: { Math: ['CD', 'EF'] }, VII: { Math: ['CD'] } });
   assert.deepEqual(partnersByClass(rows, '4'), {});
+});
+
+test('Library/PS: one period, Library to the 15th, Public Speaking after, a set day wins', () => {
+  const both = core.subjectParts('Library/PS', ['5'], ['EF']);
+  assert.equal(both.length, 2); assert.ok(both.every(p => !p.choose));
+  assert.deepEqual(core.subjectParts('Library/PS', ['5'], ['EF'], '2027-01-15').map(p => p.part), ['Library']);
+  assert.deepEqual(core.subjectParts('Library/PS', ['5'], ['EF'], '2027-01-16').map(p => p.part), ['PS']);
+  assert.deepEqual(core.subjectParts('Library/PS', ['5'], ['EF'], '2027-01-16', { '2027-01-16': 'Science' }).map(p => p.part), ['Science']);
+  assert.equal(core.libPsHappens('Library', '2027-01-10'), true);
+  assert.equal(core.libPsHappens('Library', '2027-01-20'), false);
+  assert.equal(core.libPsHappens('PS', '2027-01-20'), true);
+  assert.equal(core.libPsHappens('Math', '2027-01-20'), true);
+  assert.equal(core.libPsHappens('Library', '2027-01-20', { '2027-01-20': 'Library' }), true);
 });

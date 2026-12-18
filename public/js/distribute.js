@@ -460,11 +460,23 @@
     if (edit === undefined) { loading(); try { boot = await call('bootstrap'); } catch (e) { return fail(e); } }
     if (edit !== undefined && edit !== null) return calForm(edit);
     const by = new Map(); boot.calendars.forEach(c => (by.get(c.session) || by.set(c.session, []).get(c.session)).push(c));
+    let lp = []; try { lp = (await call('libps_get')).days || []; } catch (e) { /* the panel still opens */ }
     const el = frame(`<div class="ds-bar"><button type="button" class="ds-btn pri" data-new>New term calendar</button></div>
+      <div class="ds-panel" style="margin-bottom:.8rem"><h3 style="margin:0 0 .3rem">Library / Public Speaking days</h3>
+        <div class="ds-note">The Library/PS period is Library on days 1 to 15 of the month and Public Speaking from the 16th. To use another subject for one special day, pick the day and the subject.</div>
+        <div class="ds-f" style="margin-top:.5rem"><label>Day<input type="date" data-lpd></label><label>Subject for that day<input data-lps list="ds-lps-list" placeholder="Library, Public Speaking or any subject"><datalist id="ds-lps-list"><option value="Library"><option value="Public Speaking"><option value="Math"><option value="English"><option value="Science"></datalist></label>
+        <div style="align-self:end"><button type="button" class="ds-btn sm pri" data-lpset>Set for that day</button></div></div>
+        ${lp.length ? `<div style="margin-top:.5rem">${lp.map(x => `<div class="ds-sub" style="display:flex;gap:.5rem;align-items:center;margin:.2rem 0"><b>${dtl(x.date)}</b> ${esc(x.subject)} <button type="button" class="ds-btn sm bad" data-lpclear="${esc(x.date)}">Remove</button></div>`).join('')}</div>` : '<div class="ds-sub" style="margin-top:.4rem">No special days set.</div>'}</div>
       <div class="ds-note">A calendar says which classes (or which student group) follow which terms, and when the exams are. Holidays always come from the academic calendar.</div>
       ${[...by.entries()].map(([ses, list]) => `<div class="ds-h">Session ${esc(ses)}</div><div class="ds-grid">${list.map(c => `<div class="ds-card"><div><h4>${esc(c.name)}</h4><div class="ds-sub">${c.group_id ? 'Group: ' + esc((boot.groups.find(g => g.id === c.group_id) || {}).name || '') : 'Classes: ' + esc((c.classes || []).join(', '))}</div></div>
         ${(c.terms || []).map(t => `<div class="ds-sub"><b>${esc(t.name)}</b>: ${dtl(t.start_date)} to ${dtl(t.end_date)}${t.exam_name ? ' · ' + esc(t.exam_name) : ''}</div>`).join('') || '<div class="ds-warn" style="margin:0">No terms yet.</div>'}
         <div style="display:flex;gap:.4rem"><button type="button" class="ds-btn sm" data-edit="${c.id}">Edit</button><button type="button" class="ds-btn sm bad" data-del="${c.id}">Delete</button></div></div>`).join('')}</div>`).join('') || '<p class="ds-note" style="margin-top:1rem">No term calendars yet.</p>'}`);
+    on(el, '[data-lpset]', 'click', b => guard(b, async () => {
+      const date = el.querySelector('[data-lpd]').value, subject = el.querySelector('[data-lps]').value.trim();
+      if (!date || !subject) return toast('Pick the day and the subject.', 'error');
+      await call('libps_set', { date, subject }); toast('Saved.', 'success'); drawCalendars();
+    }));
+    on(el, '[data-lpclear]', 'click', b => guard(b, async () => { await call('libps_set', { date: b.dataset.lpclear, subject: '' }); toast('Removed.', 'success'); drawCalendars(); }));
     on(el, '[data-new]', 'click', () => calForm(null));
     on(el, '[data-edit]', 'click', b => calForm(boot.calendars.find(c => c.id === Number(b.dataset.edit))));
     on(el, '[data-del]', 'click', b => guard(b, async () => {

@@ -388,3 +388,18 @@ test('class XP: only an Admin starts the count; before that nothing is started',
   assert.equal(c.start_date, '2027-01-05'); assert.equal(c.frozen_through, '2027-01-04'); assert.equal(c.set_by, '99');
   assert.equal(t.db.get('regular_class_log').length, 0);       // days counted before are dropped when the date is set again
 });
+
+test('Library/PS period: Library on days 1-15, Public Speaking after; Admin, Cord or VP can set a subject for one day', async () => {
+  const t = setup('2027-01-01');
+  t.db.tables.system_settings = [];
+  t.db.get('routine_slots').push(slot('VI-A', 'VI', 'A', 0, '5th', ['12'], ['EF'], 'Library/PS'));
+  const part = async d => Object.values((await t.run('day', { date: d }, T12)).rows).map(r => r.subject_part);
+  assert.deepEqual((await part('2027-01-03')).filter(p => /lib|ps/i.test(p)), ['Library']);   // Sunday the 3rd
+  assert.deepEqual((await part('2027-01-17')).filter(p => /lib|ps/i.test(p)), ['PS']);        // Sunday the 17th
+  assert.match((await t.run('libps_set', { date: '2027-01-17', subject: 'Math' }, T12)).error, /Only Cord/);
+  assert.equal((await t.run('libps_set', { date: '2027-01-17', subject: 'Math' }, CORD)).days.length, 1);
+  const later = createApi(t.db.sb, { now: () => '2027-01-01' });          // a fresh cache, as on the next request
+  const rows = Object.values((await later.run('day', { date: '2027-01-17' }, T12)).rows).map(r => r.subject_part);
+  assert.ok(rows.includes('Math') && !rows.includes('PS'));
+  assert.equal((await later.run('libps_set', { date: '2027-01-17', subject: '' }, CORD)).days.length, 0);   // cleared again
+});
