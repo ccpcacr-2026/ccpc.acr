@@ -1521,6 +1521,10 @@ async function _syncGoogleHolidaysCore(triggeredBy) {
   if (!holidays.length) throw new Error('No events parsed from the Google feed — it may have changed format.');
   let added = 0, corrected = 0;
   for (const h of holidays) {
+    // 2027 comes from the school / college / honours academic calendar PDFs (imported as-is), so Google's
+    // guesses for that year are not added. The rest of 2026 is only the school's: college and honours have
+    // their own entries from the calendar PDFs.
+    if (h.event_date >= '2027-01-01' && h.event_date < '2028-01-01') continue;
     const existing = await supabaseRequest(`calendar_events?event_date=eq.${encodeURIComponent(h.event_date)}&title=eq.${encodeURIComponent(h.title)}&select=id,is_observance`);
     if (Array.isArray(existing) && existing.length) {
       // Self-heals rows imported by an earlier version of this sync, before
@@ -1533,7 +1537,8 @@ async function _syncGoogleHolidaysCore(triggeredBy) {
       continue;
     }
     await supabaseRequest('calendar_events', 'post', {
-      title: h.title, event_date: h.event_date, event_type: 'holiday', audience: { mode: 'all' },
+      title: h.title, event_date: h.event_date, event_type: 'holiday',
+      audience: h.event_date >= '2026-07-01' && h.event_date < '2027-01-01' ? { mode: 'all', sections: ['school'] } : { mode: 'all' },
       source: 'google_holiday', created_by: triggeredBy || null, is_observance: h.is_observance,
     });
     added++;
