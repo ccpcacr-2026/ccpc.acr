@@ -3148,20 +3148,130 @@ let allStaffCache = [];
     _loadMyRoutinePeriods();
   }
 
+  // ── Routine as 3 columns: period | class and subject | lesson to teach ─────────────────────
+  // Lessons come from /api/distribute (action "day"). Tapping a row opens the options for that class.
+  const _rtCtx = { key: '', lessons: {}, args: null, loaded: false };
+  const _rtKey = s => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9ঀ-৿]+/g, '');
+  const _rtState = { planned: ['Planned', '#166534', '#dcfce7'], held: ['Held', '#92400e', '#fef3c7'], added: ['+ Next', '#1e40af', '#dbeafe'], reserve: ['Reserve class', '#475569', '#f1f5f9'], taught: ['Taught ✓', '#166534', '#bbf7d0'], noplan: ['No plan yet', '#64748b', '#f1f5f9'], nolink: ['Link the book', '#92400e', '#fef3c7'] };
+  function _rtCall(action, payload) {
+    const me = window.APP_USER && window.APP_USER.user_id;
+    return fetch('/api/distribute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, user_id: me, payload: payload || {} }) })
+      .then(r => r.json().catch(() => ({}))).then(j => { if (j.result !== 'success') throw new Error(j.message || 'Something went wrong. Please try again.'); return j; });
+  }
+  function _rtInjectCss() {
+    if (document.getElementById('rtCss')) return;
+    const st = document.createElement('style'); st.id = 'rtCss';
+    st.textContent = `.rt{display:flex;flex-direction:column;gap:3px;font-size:12px}
+.rt-h,.rt-r{display:grid;grid-template-columns:64px minmax(0,1fr) minmax(0,1.25fr);gap:3px;align-items:stretch}
+.rt-h div{font-size:10px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#64748b;padding:2px 8px}
+.rt-r{border:0;padding:0;background:transparent;text-align:left;width:100%;font:inherit;cursor:pointer}
+.rt-r.free{cursor:default;opacity:.55}
+.rt-r>div{border-radius:10px;padding:8px;min-height:52px;display:flex;flex-direction:column;justify-content:center;min-width:0;overflow-wrap:anywhere}
+.rt-p{font-weight:900;font-style:italic;color:#0f172a}.rt-p small{font-style:normal;font-weight:700;font-size:9px;opacity:.75}
+.rt-c{background:#f1f5f9;color:#0f172a}.rt-c b{font-weight:900;font-style:italic}.rt-c span{font-weight:700;color:#475569}
+.rt-l{background:#fff;border:1px solid #e2e8f0}.rt-l .t{font-weight:700;color:#0f172a}.rt-l .ch{font-size:10px;font-weight:600;color:#64748b}
+.rt-chip{display:inline-block;align-self:flex-start;font-size:10px;font-weight:800;border-radius:999px;padding:1px 8px;margin-bottom:3px}
+.rt-r:focus-visible>div{outline:2px solid #2563eb}
+.rt-sheet{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:95;display:flex;align-items:flex-end;justify-content:center}
+.rt-sheet>div{background:#fff;width:100%;max-width:460px;border-radius:20px 20px 0 0;padding:16px;max-height:88vh;overflow:auto}
+.rt-sheet h3{margin:0;font-size:16px;font-weight:900;color:#0f172a}.rt-sheet p{margin:2px 0 0;font-size:12px;font-weight:600;color:#64748b}
+.rt-b{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid #e2e8f0;background:#fff;border-radius:14px;padding:12px 14px;margin-top:8px;font:inherit;font-size:14px;font-weight:800;color:#0f172a;cursor:pointer;min-height:50px}
+.rt-b small{display:block;font-size:11px;font-weight:600;color:#64748b}.rt-b.pri{background:#2563eb;border-color:#2563eb;color:#fff}.rt-b.pri small{color:#dbeafe}.rt-b.warn{background:#fff7ed;border-color:#fed7aa;color:#9a3412}
+.rt-b:disabled{opacity:.5}
+@media(min-width:768px){.rt-sheet{align-items:center}.rt-sheet>div{border-radius:20px}}`;
+    document.head.appendChild(st);
+  }
+  function _rtParse(value) {
+    const i = String(value || '').indexOf(' — ');
+    return i < 0 ? { cls: '', subj: '', raw: String(value || '') } : { cls: value.slice(0, i).trim(), subj: value.slice(i + 3).trim(), raw: value };
+  }
+  function _rtLesson(cls, p, subj) {
+    const parts = String(subj || '').split('/').map(x => x.trim()).filter(Boolean);
+    for (const part of (parts.length ? parts : [''])) { const l = _rtCtx.lessons[`${cls}|${p}|${_rtKey(part)}`]; if (l) return l; }
+    return null;
+  }
   function _renderPeriodBlocksHtml(periods, dayData, adjustedPeriods) {
-    return periods.map((p, i) => {
+    _rtInjectCss();
+    const rows = periods.map((p, i) => {
       const color = PERIOD_COLORS[i % PERIOD_COLORS.length];
-      const times = PERIOD_TIMES[p];
       const value = (adjustedPeriods && adjustedPeriods[p]) || dayData[p] || '';
-      return `
-        <div class="flex text-xs" style="gap:2px">
-          <div class="w-[42%] shrink-0 flex flex-col" style="gap:2px">
-            <div class="px-3 py-2 font-black italic text-slate-900 rounded-t-lg" style="background:${color}">${p}</div>
-            ${times ? `<div class="px-3 py-1.5 font-bold text-slate-800 rounded-b-lg" style="background:${color};opacity:0.8">Sum: ${times[0]}<br>Win: ${times[1]}</div>` : ''}
-          </div>
-          <div class="flex-1 flex items-center justify-center px-3 text-center font-black italic text-slate-900 rounded-lg" style="background:${color}">${value || ''}</div>
-        </div>`;
+      const [main, sub] = String(p).split('/');
+      const pcell = `<div class="rt-p" style="background:${color}">${_escHtml(main)}${sub ? `<small>${_escHtml(sub)}</small>` : ''}</div>`;
+      if (!value) return `<div class="rt-r free">${pcell}<div class="rt-c"><span>Free</span></div><div class="rt-l"><span class="ch">—</span></div></div>`;
+      const v = _rtParse(value), l = v.cls ? _rtLesson(v.cls, p, v.subj) : null;
+      let lesson;
+      if (!v.cls) lesson = '<span class="ch">—</span>';
+      else if (!_rtCtx.loaded) lesson = '<span class="ch">…</span>';
+      else if (!l) lesson = '<span class="ch">—</span>';
+      else {
+        const st = _rtState[l.state] || _rtState.noplan, first = (l.lessons || [])[0];
+        lesson = `<span class="rt-chip" style="color:${st[1]};background:${st[2]}">${st[0]}</span>${l.adjusted ? `<span class="rt-chip" style="color:#9a3412;background:#ffedd5;margin-left:4px">Adjusted${l.for ? ' for ' + _escHtml(l.for) : ''}</span>` : ''}` +
+          (first ? `<span class="t">${_escHtml(first.topic || 'Lesson')}${l.lessons.length > 1 ? ` <span class="ch">+${l.lessons.length - 1} more</span>` : ''}</span>${first.chapter ? `<span class="ch">${_escHtml(first.chapter)}</span>` : ''}` : '');
+      }
+      return `<button type="button" class="rt-r" data-rt-row="${_escHtml(p)}" aria-label="${_escHtml(p)} ${_escHtml(value)}">${pcell}<div class="rt-c">${v.cls ? `<b>${_escHtml(v.cls)}</b><span>${_escHtml(v.subj)}</span>` : `<b>${_escHtml(v.raw)}</b>`}</div><div class="rt-l">${lesson}</div></button>`;
     }).join('');
+    return `<div class="rt"><div class="rt-h"><div>Period</div><div>Class &amp; subject</div><div>Lesson</div></div>${rows}</div>`;
+  }
+  function _paintRoutine(el, periods, dayData, adj) {
+    const dateEl = document.getElementById('routineDateInput'), date = dateEl ? dateEl.value : new Date().toISOString().slice(0, 10);
+    const key = date + '|' + _routineShortname + '|' + _routineSection;
+    _rtCtx.args = [periods, dayData, adj];
+    el.onclick = ev => { const b = ev.target.closest('[data-rt-row]'); if (b) _openRoutineRow(b.dataset.rtRow); };
+    if (_rtCtx.key !== key) {
+      _rtCtx.key = key; _rtCtx.lessons = {}; _rtCtx.loaded = false;
+      _rtCall('day', { date, shortname: _routineShortname }).then(r => { if (_rtCtx.key === key) { _rtCtx.lessons = r.rows || {}; _rtCtx.loaded = true; _repaintRoutine(); } })
+        .catch(() => { if (_rtCtx.key === key) { _rtCtx.loaded = true; _repaintRoutine(); } });
+    }
+    el.innerHTML = _renderPeriodBlocksHtml(periods, dayData, adj);
+  }
+  function _repaintRoutine() {
+    const el = document.getElementById('routinePeriodBlocks');
+    if (el && _rtCtx.args) el.innerHTML = _renderPeriodBlocksHtml(..._rtCtx.args);
+  }
+  function _rtReload() { _rtCtx.key = ''; _loadMyRoutinePeriods(); }
+  function _rtClose() { const s = document.getElementById('rtSheet'); if (s) s.remove(); }
+  function _rtSheet(html) {
+    _rtClose(); const s = document.createElement('div'); s.id = 'rtSheet'; s.className = 'rt-sheet';
+    s.innerHTML = `<div role="dialog" aria-modal="true">${html}</div>`;
+    s.addEventListener('click', e => { if (e.target === s) _rtClose(); });
+    document.body.appendChild(s); return s.firstElementChild;
+  }
+  // The options for one tapped period
+  function _openRoutineRow(p) {
+    const args = _rtCtx.args; if (!args) return;
+    const value = (args[2] && args[2][p]) || args[1][p] || '', v = _rtParse(value);
+    if (!v.cls) return;
+    const dateEl = document.getElementById('routineDateInput'), date = dateEl ? dateEl.value : '';
+    const l = _rtLesson(v.cls, p, v.subj), subjPart = (l && l.subject_part) || v.subj.split('/')[0].trim();
+    const mine = _routineMode === 'self' || (window.APP_USER && window.APP_USER.profile && String(window.APP_USER.profile.shortname || '').toLowerCase() === String(_routineShortname || '').toLowerCase());
+    const first = l && (l.lessons || [])[0];
+    const btn = (id, title, sub, cls) => `<button type="button" class="rt-b ${cls || ''}" data-a="${id}"><span style="flex:1">${title}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
+    const planned = l && l.schedule_id && ['planned', 'added', 'held', 'reserve'].includes(l.state);
+    const box = _rtSheet(`<h3>${_escHtml(v.cls)} · ${_escHtml(subjPart)}</h3><p>${_escHtml(p)} · ${_escHtml(_formatRoutineDate(date))}</p>
+      ${first ? `<p style="color:#0f172a;font-size:14px;font-weight:800;margin-top:10px">${_escHtml(first.topic || '')}</p><p>${_escHtml(first.chapter || '')}</p>` : `<p style="margin-top:10px">${l && l.state === 'nolink' ? 'This subject is not linked to its book yet.' : l && l.state === 'noplan' ? 'No lesson plan for this term yet.' : l && l.state === 'taught' ? 'Taught.' : 'No lesson in this class.'}</p>`}
+      ${mine && planned ? btn('hold', 'Hold this lesson', 'It moves to the next class and the later lessons shift by one', 'warn') + btn('next', 'Add the next lesson here too', 'Teach two lessons in this class') : ''}
+      ${mine && l && l.adjusted && l.schedule_id && l.state !== 'taught' ? btn('taught', 'Mark as taught', 'Tells the subject teacher, Cord and VP, and earns 15 XP', 'pri') : ''}
+      ${btn('partners', 'Partners of this subject', 'Teachers of ' + _escHtml(subjPart) + ' in ' + _escHtml(v.cls))}
+      ${btn('plan', l && l.state === 'nolink' ? 'Link the book and plan lessons' : 'Open the lesson plan', 'Term dates, all classes, move lessons')}
+      <div id="rtMsg"></div>
+      <button type="button" class="rt-b" data-a="close" style="justify-content:center">Close</button>`);
+    box.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', async () => {
+      const a = b.dataset.a, msg = box.querySelector('#rtMsg');
+      if (a === 'close') return _rtClose();
+      if (a === 'plan') { _rtClose(); return loadDistributionView({ class_name: v.cls, subject_part: subjPart }); }
+      if (a === 'partners') {
+        try { const r = await _rtCall('partners', { class_name: v.cls, subject_part: subjPart }); msg.innerHTML = `<p style="margin-top:10px;color:#0f172a;font-weight:700">${r.partners.length ? r.partners.map(x => _escHtml(x.name || x.short)).join(', ') : 'No other teachers.'}</p>`; }
+        catch (e) { msg.innerHTML = `<p style="color:#b91c1c;margin-top:10px">${_escHtml(e.message)}</p>`; }
+        return;
+      }
+      b.disabled = true;
+      try {
+        if (a === 'hold') await _rtCall('hold', { schedule_id: l.schedule_id, track_id: l.track_id, date, period: p });
+        else if (a === 'next') await _rtCall('add_next', { schedule_id: l.schedule_id, track_id: l.track_id, date, period: p });
+        else if (a === 'taught') await _rtCall('mark_taught', { schedule_id: l.schedule_id, date, period: p });
+        _rtClose(); showToast(a === 'hold' ? 'Held. The lesson moves to the next class.' : a === 'next' ? 'Next lesson added.' : 'Marked as taught. Thank you!', 'success'); _rtReload();
+      } catch (e) { b.disabled = false; msg.innerHTML = `<p style="color:#b91c1c;margin-top:10px;font-weight:700">${_escHtml(e.message)}</p>`; }
+    }));
   }
 
   function _loadMyRoutinePeriods() {
@@ -3194,22 +3304,22 @@ let allStaffCache = [];
           const sheetDate = (board && !board.error) ? board.isoDate : '';
           if (sheetDate && dateStr === sheetDate) {
             const row = (board.rows || []).find(r => r.shortname.toLowerCase() === _routineShortname.trim().toLowerCase());
-            el.innerHTML = _renderPeriodBlocksHtml(weekRes.periods, dayData, row ? row.periods : null);
+            _paintRoutine(el, weekRes.periods, dayData, row ? row.periods : null);
           } else if (sheetDate && dateStr < sheetDate) {
             google.script.run.withSuccessHandler(function (archiveRes) {
               const arow = (archiveRes && !archiveRes.error) ? (archiveRes.rows || []).find(r => r.shortname.toLowerCase() === _routineShortname.trim().toLowerCase()) : null;
-              el.innerHTML = _renderPeriodBlocksHtml(weekRes.periods, dayData, arow ? arow.periods : null);
+              _paintRoutine(el, weekRes.periods, dayData, arow ? arow.periods : null);
             }).withFailureHandler(function () {
-              el.innerHTML = _renderPeriodBlocksHtml(weekRes.periods, dayData, null);
+              _paintRoutine(el, weekRes.periods, dayData, null);
             }).getArchivedAdjustmentDay(_routineSection, dateStr);
           } else {
-            el.innerHTML = _renderPeriodBlocksHtml(weekRes.periods, dayData, null);
+            _paintRoutine(el, weekRes.periods, dayData, null);
           }
         }).withFailureHandler(function () {
-          el.innerHTML = _renderPeriodBlocksHtml(weekRes.periods, dayData, null);
+          _paintRoutine(el, weekRes.periods, dayData, null);
         }).getTodayRoutineBoard(_routineSection);
       } else {
-        el.innerHTML = _renderPeriodBlocksHtml(weekRes.periods, dayData, null);
+        _paintRoutine(el, weekRes.periods, dayData, null);
       }
     }).withFailureHandler(function () {
       el.innerHTML = '<div class="p-8 text-center text-red-400 text-xs font-bold">Network error loading routine.</div>';
@@ -3253,14 +3363,37 @@ let allStaffCache = [];
             ${weekRes.periods.map(p => `
               <tr class="border-t border-slate-100">
                 <td class="px-3 py-2 font-black text-slate-700 whitespace-nowrap">${p}</td>
-                ${days.map(d => `<td class="px-3 py-2 text-center font-bold text-slate-600">${(weekRes.days[d] && weekRes.days[d][p]) || '—'}</td>`).join('')}
+                ${days.map(d => { const v = (weekRes.days[d] && weekRes.days[d][p]) || ''; const q = _rtParse(v); return `<td class="px-3 py-2 text-center font-bold text-slate-600">${q.cls ? `<button type="button" data-wk-subj="${_escHtml(q.cls)}|${_escHtml(q.subj)}" class="font-bold text-slate-600 underline decoration-dotted underline-offset-2" style="min-height:32px">${_escHtml(v)}</button>` : '—'}</td>`; }).join('')}
               </tr>`).join('')}
           </tbody>
-        </table>`;
+        </table>
+        <div id="weeklyPartners" class="mt-5 text-xs leading-relaxed text-slate-700"></div>
+        <p class="mt-2 text-[11px] font-semibold text-slate-400">Tap a subject to choose a section and plan its lessons.</p>`;
+      _loadWeeklyPartners(el);
     }).withFailureHandler(function () {
       const el = document.getElementById('weeklyRoutineBody');
       if (el) el.innerHTML = '<div class="text-red-400 text-xs font-bold text-center py-6">Network error.</div>';
     }).getWeeklyRoutine(_routineSection, _routineShortname);
+  }
+
+  // Partners of my subjects by class (not section), comma separated, at the foot of the weekly table.
+  // Tapping a subject lists the sections where I teach it; picking one opens the lesson planner.
+  function _loadWeeklyPartners(body) {
+    _rtInjectCss();
+    _rtCall('my_classes', { shortname: _routineShortname }).then(r => {
+      const foot = document.getElementById('weeklyPartners'); if (!foot) return;
+      const by = Object.entries(r.partners || {});
+      foot.innerHTML = by.length ? `<div class="font-black text-slate-800 mb-1">Partners by class</div>` + by.map(([g, subs]) => `<div><b>${_escHtml(g)}</b>: ${Object.entries(subs).map(([n, names]) => `${_escHtml(n)} - ${_escHtml(names.join(', '))}`).join(' · ')}</div>`).join('') : '<div class="text-slate-400 font-semibold">No partners share these subjects.</div>';
+      body.onclick = ev => {
+        const b = ev.target.closest('[data-wk-subj]'); if (!b) return;
+        const [cls, subj] = b.dataset.wkSubj.split('|'), grade = String(cls).split('-')[0];
+        const key = x => _rtKey(String(x).split('/')[0]);
+        const list = (r.classes || []).filter(c => String(c.grade) === grade && (_rtKey(c.subject_part) === key(subj) || String(subj).split('/').some(p => _rtKey(p) === _rtKey(c.subject_part))));
+        const box = _rtSheet(`<h3>${_escHtml(subj)} · class ${_escHtml(grade)}</h3><p>Pick the section to plan.</p>${list.length ? list.map((c, i) => `<button type="button" class="rt-b" data-i="${i}"><span style="flex:1">${_escHtml(c.class_name)}<small>${c.periods} period${c.periods === 1 ? '' : 's'} a week${c.link ? '' : ' · book not linked yet'}</small></span></button>`).join('') : '<p style="margin-top:10px">You do not teach this subject in any section of this class.</p>'}<button type="button" class="rt-b" data-close style="justify-content:center">Close</button>`);
+        box.querySelectorAll('[data-i]').forEach(x => x.addEventListener('click', () => { const c = list[Number(x.dataset.i)]; _rtClose(); const m = document.getElementById('weeklyRoutineModal'); if (m) m.remove(); loadDistributionView({ class_name: c.class_name, subject_part: c.subject_part }); }));
+        box.querySelectorAll('[data-close]').forEach(x => x.addEventListener('click', _rtClose));
+      };
+    }).catch(() => { const foot = document.getElementById('weeklyPartners'); if (foot) foot.innerHTML = ''; });
   }
 
   // Read-only browser for the "archive" tab — many past days' adjustment

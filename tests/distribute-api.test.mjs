@@ -266,3 +266,48 @@ test('a chapter with no lessons can be planned from the Gemini draft', async () 
   const without = await t.run('preview', { class_name: 'VI-A', subject_part: 'Math', term_id: term.id, scope: 'shared', reserve: 2, selection: [{ chapter_id: 4, lectures: 'all' }] }, T10);
   assert.equal(without.tracks[0].lessons, 0);
 });
+
+test('adjusted teacher: sees the lesson on the day, marks it taught once, subject teacher can reject', async () => {
+  const t = setup('2027-01-04');
+  const { saved } = await planned(t, 4);
+  const first = t.db.get('lesson_schedule_items').filter(i => i.kind === 'lesson').sort((a, b) => a.class_date.localeCompare(b.class_date))[0];
+  const date = first.class_date;                                    // a class on or after today
+  t.clock.d = date;                                                 // that day
+  t.db.get('routine_adjustment_days').push({ id: 1, section: 'school', adjustment_date: date });
+  t.db.get('routine_adjustments').push({ id: 1, day_id: 1, period_label: '1st', original_class_name: 'VI-A', original_subject: 'Math', absent_teacher_shortname: 'AB', substitute_teacher_shortname: 'CD' });
+  const day = await t.run('day', { date }, T11);
+  const cell = day.rows['VI-A|1st|math'];
+  assert.equal(cell.adjusted, true); assert.equal(cell.for, 'AB'); assert.equal(cell.lessons[0].topic, 'Topic 1');
+  // another teacher can look at AB's day (read only) by short name
+  assert.equal((await t.run('day', { date, shortname: 'AB' }, T12)).rows['VI-A|1st|math'].state, 'planned');
+  const p = { schedule_id: saved.schedule_id, date, period: '1st' };
+  assert.match((await t.run('mark_taught', p, T12)).error, /Only the teacher who was adjusted/);
+  assert.match((await t.run('mark_taught', { ...p, date: '2027-02-01' }, T11)).error, /not before/);
+  const r = await t.run('mark_taught', p, T11);
+  assert.equal(r.marked, true);
+  const types = t.db.get('notifications').filter(n => n.type === 'lesson_taught').map(n => n.user_id).sort();
+  assert.deepEqual(types, ['1', '10']);                             // subject teacher and Cord, not the marker
+  assert.equal((await t.run('mark_taught', p, T11)).already, true);
+  assert.equal((await t.run('day', { date }, T11)).rows['VI-A|1st|math'].state, 'taught');
+  assert.match((await t.run('review_taught', { ...p, reject: true }, T12)).error, /Only the subject teacher/);
+  assert.equal((await t.run('review_taught', { ...p, reject: true }, T10)).status, 'rejected');
+  assert.equal((await t.run('day', { date }, T11)).rows['VI-A|1st|math'].state, 'planned');
+  assert.equal(t.db.get('notifications').filter(n => n.type === 'lesson_taught').length, 2);
+  t.clock.d = '2027-01-30';
+  assert.match((await t.run('mark_taught', { ...p }, T11)).error, /last 2 days/);
+});
+
+test('classes already gone are kept per section and subject for review, and cannot be deleted away', async () => {
+  const t = setup('2027-01-04');
+  const { term, saved } = await planned(t, 4);
+  t.clock.d = '2027-01-20';                                         // time passes: some classes are now over
+  const h = await t.run('history', { class_name: 'VI-A', subject_part: 'Math' }, T10);
+  assert.equal(h.terms.length, 1); assert.equal(h.terms[0].session, '2027');
+  assert.ok(h.terms[0].taught >= 3 && h.terms[0].rows.every(r => r.date < '2027-01-20'));
+  assert.equal(h.terms[0].rows[0].lessons[0].topic, 'Topic 1');
+  assert.match((await t.run('history', { class_name: 'VI-A', subject_part: 'Math' }, T12)).error, /Only a teacher/);
+  assert.match((await t.run('term_delete', { id: term.id, confirm: true }, CORD)).error, /kept for review/);
+  const cal = t.db.get('term_calendars')[0];
+  assert.match((await t.run('calendar_delete', { id: cal.id, confirm: true }, CORD)).error, /kept for review/);
+  assert.equal(t.db.get('lesson_schedules').length, 1); assert.ok(saved.schedule_id);
+});

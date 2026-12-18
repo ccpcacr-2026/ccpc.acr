@@ -393,8 +393,10 @@
           <div data-cells="${t.id}">${cellsHtml(t.cells.slice(Math.max(0, t.floor - 6)), t.floor - Math.max(0, t.floor - 6), t.id, !canEdit)}</div></div>`;
       }).join('')}
       <div class="ds-foot"><span class="n">${s.hidden ? 'Hidden from students.' : 'Students see the lesson in their routine.'}</span>
+        <button type="button" class="ds-btn sm" data-history>Past classes</button>
         ${canEdit ? `<button type="button" class="ds-btn sm" data-hide>${s.hidden ? 'Show to students' : 'Hide from students'}</button>` : ''}</div></div>`;
     bindActions(box);
+    const hi = box.querySelector('[data-history]'); if (hi) hi.addEventListener('click', () => guard(hi, () => showHistory(pl.ctx.class_name, pl.ctx.subject_part)));
     const hb = box.querySelector('[data-hide]'); if (hb) hb.addEventListener('click', () => guard(hb, async () => { await call('set_hidden', { schedule_id: s.id, hidden: !s.hidden }); await loadPlan(s.id); }));
   }
   function bindActions(box) {
@@ -417,6 +419,15 @@
         el.querySelectorAll('[data-to]').forEach(x => x.addEventListener('click', () => { const [d, p] = x.dataset.to.split('|'); close(); send('move', b.dataset.move, { to: { date: d, period: p } }); }));
       });
     }));
+  }
+  // what was already taught, kept per section and subject for review
+  async function showHistory(className, part) {
+    const h = await call('history', { class_name: className, subject_part: part });
+    sheet(`<h3 style="margin:0 0 .2rem;font-size:16px;color:#0f172a">${esc(className)} · ${esc(part)}: past classes</h3><div class="ds-sub">Kept for review. The record stays even after the term is over.</div>
+      ${h.terms.length ? h.terms.map(t => `<div class="ds-h">${esc(t.session)} · ${esc(t.term)} <span class="ds-chip ok">${plural(t.taught, 'class', 'classes')} taught</span>${t.held ? ` <span class="ds-chip warn">${t.held} held</span>` : ''}</div>
+        ${t.rows.length ? t.rows.map(r => `<div class="ds-cell" style="grid-template-columns:minmax(0,1fr);grid-template-areas:none"><div class="when" style="grid-area:auto">${dt(r.date)} · ${esc(period(r.period))}${r.taught_by ? ` <span class="ds-chip ok">taught by ${esc(r.taught_by)}</span>` : ''}${r.held ? ' <span class="ds-chip warn">held</span>' : ''}</div>
+          <div class="what" style="grid-area:auto">${r.lessons.length ? r.lessons.map(l => esc(l.topic || 'Lesson') + (l.chapter ? ` <i>${esc(l.chapter)}</i>` : '')).join('<br>') : '<span class="ds-note">No lesson in this class</span>'}</div></div>`).join('') : '<p class="ds-note">No classes have passed yet.</p>'}`).join('') : '<p class="ds-note" style="margin-top:1rem">Nothing has been planned for this section and subject yet.</p>'}
+      <button type="button" class="ds-btn" style="margin-top:.8rem;width:100%" data-close>Close</button>`);
   }
   function close() { const s = document.querySelector('.ds-sheet'); if (s) s.remove(); }
   function sheet(html, wire) {
