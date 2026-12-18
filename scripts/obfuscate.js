@@ -491,7 +491,7 @@ const RESERVED = [
   // Admission Admin Phase 3 (SMS/OTP settings + Scan) — onclick strings in
   // _admRenderSettingsSections()'s adm-set-sms/adm-set-scan panels and in
   // _admRenderScanResult()'s dynamically-built status-select onclick.
-  '_admSaveSmsSettings','_admSendTestSms','_admStartScan','_admStopScan','_admConfirmScanStatus','_admRenderScanLog',
+  '_admSaveSmsSettings','_admSendTestSms','_admStartScan','_admStopScan','_admConfirmScanStatus','_admRenderScanLog','_admCandToggleScanList',
 
   // Admission Admin Phase 4 (Form Designer canvas + Admit Card Designer +
   // native print) — two groups:

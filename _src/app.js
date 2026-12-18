@@ -55153,22 +55153,6 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <div id="adm-scan-box"></div>
         </div>
         <div id="adm-scan-result" class="hidden ${box}"></div>
-        <div class="${box}">
-          <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
-            <p class="text-xs font-black text-slate-700 uppercase tracking-widest">Scanned this session</p>
-            <div class="flex items-center gap-2 flex-wrap">
-              <select id="adm-scan-log-sort" onchange="_admRenderScanLog()" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] font-bold">
-                <option value="desc">Newest first</option>
-                <option value="asc">Oldest first</option>
-              </select>
-              <input type="datetime-local" id="adm-scan-log-from" onchange="_admRenderScanLog()" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px]">
-              <span class="text-slate-300 text-[10px]">to</span>
-              <input type="datetime-local" id="adm-scan-log-to" onchange="_admRenderScanLog()" class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px]">
-            </div>
-          </div>
-          <p id="adm-scan-log-count" class="text-[10px] text-slate-400 font-bold mb-2"></p>
-          <div id="adm-scan-log" class="text-xs text-slate-400">Nothing scanned yet.</div>
-        </div>
       </div>
 
       <div id="adm-set-form" class="hidden space-y-3">
@@ -56578,7 +56562,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const note = document.getElementById('adm-scan-note'); if (note) note.textContent = '';
     _admScanBusy = false;
   }
+  let _admScanSeq = 0;
   async function _admHandleScannedCode(code) {
+    const my = ++_admScanSeq;
     const note = document.getElementById('adm-scan-note');
     if (note) note.textContent = 'Looking up ' + code + '…';
     try {
@@ -56588,6 +56574,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         setTimeout(() => { _admScanBusy = false; }, 1200);
         return;
       }
+      if (my !== _admScanSeq) return;                                   // another code was read meanwhile
       _admRenderScanResult(r.application);
       if (note) note.textContent = 'Found — pick a status below, or keep scanning for the next one.';
     } catch (e) {
@@ -56601,6 +56588,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const host = document.getElementById('adm-scan-result');
     if (!host) return;
     host.classList.remove('hidden');
+    host.onpointerdown = host.onfocusin = host.onchange = () => _scanPopupArm('adm-scan-result', 7000);   // still choosing a status: keep it open
+    _scanPopupArm('adm-scan-result', 7000);
     host.innerHTML = `<div class="flex items-center gap-4">
         ${app.student_photo ? `<img src="${_escHtml(app.student_photo)}" style="width:56px;height:56px;object-fit:cover;border-radius:10px">` : ''}
         <div class="flex-1">
@@ -56653,6 +56642,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         status, at: new Date(),
       });
       _admRenderScanLog();
+      _scanPopupCloseNow();
       showToast('Status updated');
     } catch (e) { showToast(e.message || 'Failed', 'error'); }
   }
@@ -57655,6 +57645,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <p id="admCandScanNote" class="text-xs text-white font-bold" style="position:fixed;left:16px;right:16px;bottom:16px;z-index:9400;background:rgba(0,0,0,0.75);padding:10px 14px;border-radius:10px;text-align:center;"></p>
           <div id="admCandScanResult" class="hidden" style="position:fixed;left:0;right:0;bottom:0;z-index:9500;max-height:70vh;overflow-y:auto;background:#fff;border-top-left-radius:16px;border-top-right-radius:16px;box-shadow:0 -4px 24px rgba(0,0,0,0.25);padding:16px;"></div>
         </div>
+        <button type="button" id="admCandScanListToggle" onclick="_admCandToggleScanList()" class="mt-3 px-3 py-2 border border-slate-200 text-slate-500 rounded-lg text-[10px] font-black uppercase">Show scanned list</button>
         <div id="admCandScanDataBox" class="hidden bg-white rounded-2xl shadow-sm border border-slate-100 p-5 mt-3">
           <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
             <p class="text-[10px] uppercase text-slate-400 font-bold">Scan data for this option</p>
@@ -67517,11 +67508,17 @@ ${floorCardHtml}
     });
     return { opt, rows };
   }
+  let _admCandScanListOpen = false;
+  function _admCandToggleScanList() {
+    _admCandScanListOpen = !_admCandScanListOpen;
+    const b = document.getElementById('admCandScanListToggle'); if (b) b.textContent = _admCandScanListOpen ? 'Hide scanned list' : 'Show scanned list';
+    _admCandRenderScanDataTable();
+  }
   function _admCandRenderScanDataTable() {
     const box = document.getElementById('admCandScanDataBox');
     if (!box) return;
     const opt = _admCandScanSelectedOption;
-    if (!opt) { box.classList.add('hidden'); return; }
+    if (!opt || !_admCandScanListOpen) { box.classList.add('hidden'); return; }   // the list is not shown while scanning; it is not even built, so scanning stays quick
     box.classList.remove('hidden');
     _admCandScanDataRenderSortOptions();
     const all = _admAllApps || [];
@@ -68051,6 +68048,50 @@ ${floorCardHtml}
   let _scanCamRun = 0, _scanCamStream = null, _scanCamEl = null, _scanCamLast = null;
   // Handheld devices only by default (a desktop is better served by a USB scanner or typing); any camera at all when anyCamera is true.
   function _scanCamAvailable(anyCamera) { return anyCamera ? !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) : _admCandHasBarcodeCamera(); }
+  // Reads one camera frame. The phone's own detector (BarcodeDetector) is used when it has one: it reads
+  // the live video directly and is much faster. Otherwise ZXing: a quick pass on a small picture every
+  // frame and a careful pass on a bigger one every fourth frame, so a clear code is read at once.
+  let _scanDet;
+  async function _scanReadFrame(video, canvas, ctx, st) {
+    if (_scanDet === undefined) {
+      _scanDet = null;
+      try {
+        if ('BarcodeDetector' in window) {
+          const have = await window.BarcodeDetector.getSupportedFormats();
+          const want = ['qr_code', 'code_128', 'code_39'].filter(f => have.includes(f));
+          if (want.includes('qr_code')) _scanDet = new window.BarcodeDetector({ formats: want });
+        }
+      } catch (e) { _scanDet = null; }
+    }
+    if (_scanDet) {
+      try {
+        const found = await _scanDet.detect(video);
+        return found.filter(f => f.rawValue).map(f => ({ text: f.rawValue, format: f.format === 'qr_code' ? 'QRCode' : 'Code128' }));
+      } catch (e) { _scanDet = null; }
+    }
+    st.n = (st.n || 0) + 1;
+    const deep = st.n % 4 === 0, max = deep ? 1280 : 640;
+    const scale = Math.min(1, max / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return window.ZXingWASM.readBarcodes(ctx.getImageData(0, 0, canvas.width, canvas.height), { formats: ['Code128', 'Code39', 'QRCode'], tryHarder: deep, tryRotate: deep, maxNumberOfSymbols: 2 });
+  }
+  // A card that shows what was just scanned closes by itself after a few seconds, and at once when
+  // another code is read. (The marks form is never closed this way: someone is typing in it.)
+  let _scanPopupTimer = null;
+  function _scanPopupArm(hostId, ms) {
+    clearTimeout(_scanPopupTimer);
+    _scanPopupTimer = setTimeout(() => {
+      if (hostId === 'admCandScanResult' && _admCandMarksFormOpen) return;
+      document.getElementById(hostId)?.classList.add('hidden');
+    }, ms);
+  }
+  function _scanPopupCloseNow() {
+    clearTimeout(_scanPopupTimer);
+    document.getElementById('adm-scan-result')?.classList.add('hidden');
+    if (!_admCandMarksFormOpen) document.getElementById('admCandScanResult')?.classList.add('hidden');
+  }
   function _scanCamClose(byPerson) {
     _scanCamRun++;
     if (_scanCamStream) { _scanCamStream.getTracks().forEach(t => t.stop()); _scanCamStream = null; }
@@ -68099,18 +68140,15 @@ ${floorCardHtml}
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     let last = '', seenAt = 0, busy = false;
+    const frame = {};
     while (run === _scanCamRun) {
-      await new Promise(resolve => setTimeout(resolve, 200));
+      await new Promise(resolve => setTimeout(resolve, 40));
       if (run !== _scanCamRun) break;
       if (inline && !video.offsetParent) { _scanCamClose(false); break; }   // the page was left
       if (!video.videoWidth) continue;
-      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       let found;
       try {
-        found = await window.ZXingWASM.readBarcodes(ctx.getImageData(0, 0, canvas.width, canvas.height), { formats: ['Code128', 'Code39', 'QRCode'], tryHarder: true, tryRotate: true, maxNumberOfSymbols: 4 });
+        found = await _scanReadFrame(video, canvas, ctx, frame);
       } catch (e) { say('The barcode reader could not start — check your connection.'); break; }
       const hit = found.find(f => f.text && f.format !== 'QRCode') || found.find(f => f.text);
       if (!hit || run !== _scanCamRun) continue;
@@ -68119,6 +68157,7 @@ ${floorCardHtml}
       if (value === last && now - seenAt < 2000) { seenAt = now; continue; }
       last = value; seenAt = now;
       _admPlayScanBeep();
+      _scanPopupCloseNow();
       if (opts.once) { _scanCamClose(false); opts.onCode(value); return; }
       busy = true;
       try { await opts.onCode(value); } catch (e) {}
@@ -68144,18 +68183,15 @@ ${floorCardHtml}
     // the paper stays in view after a mark is saved, so the same code is not
     // taken again until it has been away for two seconds
     let last = '', seenAt = 0;
+    const frame = {};
     while (run === _admCandBarcodeRun) {
-      await new Promise(resolve => setTimeout(resolve, 200));
+      await new Promise(resolve => setTimeout(resolve, 40));
       if (run !== _admCandBarcodeRun) break;
       if (!video.offsetParent) { _admCandScanStop(); break; } // left the Scan tab
       if (!video.videoWidth) continue;
-      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       let found;
       try {
-        found = await window.ZXingWASM.readBarcodes(ctx.getImageData(0, 0, canvas.width, canvas.height), { formats: ['Code128', 'Code39', 'QRCode'], tryHarder: true, tryRotate: true, maxNumberOfSymbols: 4 });
+        found = await _scanReadFrame(video, canvas, ctx, frame);
       } catch (e) { if (note) note.textContent = 'The barcode reader could not start — check your connection.'; break; }
       // a cover page may carry both: the barcode wins over the QR
       const hit = found.find(f => f.text && f.format !== 'QRCode') || found.find(f => f.text);
@@ -68166,6 +68202,7 @@ ${floorCardHtml}
       last = value; seenAt = now;
       if (same) continue;
       _admPlayScanBeep();
+      _scanPopupCloseNow();
       _admCandScanBusy = true;
       await _admCandResolveScan(value);
       _admCandScanBusy = false;
@@ -68358,6 +68395,7 @@ ${floorCardHtml}
       </div>
     </div>`;
     if (window.lucide) lucide.createIcons();
+    _scanPopupArm('admCandScanResult', 6000);
   }
 
   // ── CLUBS (Part 19) ───────────────────────────────────────────────────────
