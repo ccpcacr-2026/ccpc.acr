@@ -389,17 +389,31 @@ test('class XP: only an Admin starts the count; before that nothing is started',
   assert.equal(t.db.get('regular_class_log').length, 0);       // days counted before are dropped when the date is set again
 });
 
-test('Library/PS period: Library on days 1-15, Public Speaking after; Admin, Cord or VP can set a subject for one day', async () => {
+test('Library/PS period: Library on days 1-15, Public Speaking after; Admin, Cord or VP can set a subject for a day or a range', async () => {
   const t = setup('2027-01-01');
   t.db.tables.system_settings = [];
   t.db.get('routine_slots').push(slot('VI-A', 'VI', 'A', 0, '5th', ['12'], ['EF'], 'Library/PS'));
-  const part = async d => Object.values((await t.run('day', { date: d }, T12)).rows).map(r => r.subject_part);
-  assert.deepEqual((await part('2027-01-03')).filter(p => /lib|ps/i.test(p)), ['Library']);   // Sunday the 3rd
-  assert.deepEqual((await part('2027-01-17')).filter(p => /lib|ps/i.test(p)), ['PS']);        // Sunday the 17th
-  assert.match((await t.run('libps_set', { date: '2027-01-17', subject: 'Math' }, T12)).error, /Only Cord/);
-  assert.equal((await t.run('libps_set', { date: '2027-01-17', subject: 'Math' }, CORD)).days.length, 1);
+  const part = async (api, d) => Object.values((await api.run('day', { date: d }, T12)).rows).map(r => r.subject_part);
+  assert.deepEqual((await part(t.api, '2027-01-03')).filter(p => /lib|ps/i.test(p)), ['Library']);   // Sunday the 3rd
+  assert.deepEqual((await part(t.api, '2027-01-17')).filter(p => /lib|ps/i.test(p)), ['PS']);        // Sunday the 17th
+  assert.match((await t.run('rotation_set', { pairs: [], days: [] }, T12)).error, /Only Cord/);
+  assert.match((await t.run('rotation_set', { pairs: [{ first: 'Art', second: '' }], days: [] }, CORD)).error, /Each pair/);
+  assert.match((await t.run('rotation_set', { pairs: [], days: [{ from: '2027-01-20', to: '2027-01-18', subject: 'Math' }] }, CORD)).error, /cannot be before/);
+  const cur = await t.run('rotation_get', {}, T12);
+  assert.equal(cur.pairs.length, 2);
+  const saved = await t.run('rotation_set', { pairs: cur.pairs, days: [{ from: '2027-01-17', to: '2027-01-24', subject: 'Math' }] }, CORD);
+  assert.equal(saved.days.length, 1);
   const later = createApi(t.db.sb, { now: () => '2027-01-01' });          // a fresh cache, as on the next request
-  const rows = Object.values((await later.run('day', { date: '2027-01-17' }, T12)).rows).map(r => r.subject_part);
-  assert.ok(rows.includes('Math') && !rows.includes('PS'));
-  assert.equal((await later.run('libps_set', { date: '2027-01-17', subject: '' }, CORD)).days.length, 0);   // cleared again
+  assert.ok((await part(later, '2027-01-24')).includes('Math'));          // inside the range (Sunday the 24th)
+  assert.ok(!(await part(later, '2027-01-31')).includes('Math'));         // after the range
+  await later.run('rotation_set', { pairs: cur.pairs, days: [] }, CORD);  // cleared again
+});
+
+test('Library/PS with two teachers: only the teacher whose subject runs that half of the month has the period', async () => {
+  const t = setup('2027-01-01');
+  t.db.tables.system_settings = [];
+  t.db.get('routine_slots').push(slot('VI-A', 'VI', 'A', 0, '5th', ['12', '11'], ['EF', 'CD'], 'Library/PS'));
+  const mine = async (w, d) => Object.values((await t.run('day', { date: d }, w)).rows).map(r => r.subject_part).filter(p => /lib|ps/i.test(p));
+  assert.deepEqual(await mine(T12, '2027-01-03'), ['Library']); assert.deepEqual(await mine(T11, '2027-01-03'), []);
+  assert.deepEqual(await mine(T12, '2027-01-17'), []);          assert.deepEqual(await mine(T11, '2027-01-17'), ['PS']);
 });

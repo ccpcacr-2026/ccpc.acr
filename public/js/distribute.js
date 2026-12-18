@@ -460,23 +460,14 @@
     if (edit === undefined) { loading(); try { boot = await call('bootstrap'); } catch (e) { return fail(e); } }
     if (edit !== undefined && edit !== null) return calForm(edit);
     const by = new Map(); boot.calendars.forEach(c => (by.get(c.session) || by.set(c.session, []).get(c.session)).push(c));
-    let lp = []; try { lp = (await call('libps_get')).days || []; } catch (e) { /* the panel still opens */ }
+    let rot = { pairs: [], days: [] }; try { rot = await call('rotation_get'); } catch (e) { /* the panel still opens */ }
     const el = frame(`<div class="ds-bar"><button type="button" class="ds-btn pri" data-new>New term calendar</button></div>
-      <div class="ds-panel" style="margin-bottom:.8rem"><h3 style="margin:0 0 .3rem">Library / Public Speaking days</h3>
-        <div class="ds-note">The Library/PS period is Library on days 1 to 15 of the month and Public Speaking from the 16th. To use another subject for one special day, pick the day and the subject.</div>
-        <div class="ds-f" style="margin-top:.5rem"><label>Day<input type="date" data-lpd></label><label>Subject for that day<input data-lps list="ds-lps-list" placeholder="Library, Public Speaking or any subject"><datalist id="ds-lps-list"><option value="Library"><option value="Public Speaking"><option value="Math"><option value="English"><option value="Science"></datalist></label>
-        <div style="align-self:end"><button type="button" class="ds-btn sm pri" data-lpset>Set for that day</button></div></div>
-        ${lp.length ? `<div style="margin-top:.5rem">${lp.map(x => `<div class="ds-sub" style="display:flex;gap:.5rem;align-items:center;margin:.2rem 0"><b>${dtl(x.date)}</b> ${esc(x.subject)} <button type="button" class="ds-btn sm bad" data-lpclear="${esc(x.date)}">Remove</button></div>`).join('')}</div>` : '<div class="ds-sub" style="margin-top:.4rem">No special days set.</div>'}</div>
+      <div class="ds-panel" data-rot style="margin-bottom:.8rem"></div>
       <div class="ds-note">A calendar says which classes (or which student group) follow which terms, and when the exams are. Holidays always come from the academic calendar.</div>
       ${[...by.entries()].map(([ses, list]) => `<div class="ds-h">Session ${esc(ses)}</div><div class="ds-grid">${list.map(c => `<div class="ds-card"><div><h4>${esc(c.name)}</h4><div class="ds-sub">${c.group_id ? 'Group: ' + esc((boot.groups.find(g => g.id === c.group_id) || {}).name || '') : 'Classes: ' + esc((c.classes || []).join(', '))}</div></div>
         ${(c.terms || []).map(t => `<div class="ds-sub"><b>${esc(t.name)}</b>: ${dtl(t.start_date)} to ${dtl(t.end_date)}${t.exam_name ? ' · ' + esc(t.exam_name) : ''}</div>`).join('') || '<div class="ds-warn" style="margin:0">No terms yet.</div>'}
         <div style="display:flex;gap:.4rem"><button type="button" class="ds-btn sm" data-edit="${c.id}">Edit</button><button type="button" class="ds-btn sm bad" data-del="${c.id}">Delete</button></div></div>`).join('')}</div>`).join('') || '<p class="ds-note" style="margin-top:1rem">No term calendars yet.</p>'}`);
-    on(el, '[data-lpset]', 'click', b => guard(b, async () => {
-      const date = el.querySelector('[data-lpd]').value, subject = el.querySelector('[data-lps]').value.trim();
-      if (!date || !subject) return toast('Pick the day and the subject.', 'error');
-      await call('libps_set', { date, subject }); toast('Saved.', 'success'); drawCalendars();
-    }));
-    on(el, '[data-lpclear]', 'click', b => guard(b, async () => { await call('libps_set', { date: b.dataset.lpclear, subject: '' }); toast('Removed.', 'success'); drawCalendars(); }));
+    rotPanel(el.querySelector('[data-rot]'), rot);
     on(el, '[data-new]', 'click', () => calForm(null));
     on(el, '[data-edit]', 'click', b => calForm(boot.calendars.find(c => c.id === Number(b.dataset.edit))));
     on(el, '[data-del]', 'click', b => guard(b, async () => {
@@ -484,6 +475,38 @@
       if (r.needs_confirm) { if (!window.confirm(`${plural(r.plans, 'lesson plan')} use this calendar and will be deleted with it. Delete anyway?`)) return; r = await call('calendar_delete', { id, confirm: true }); }
       toast('Calendar deleted.', 'success'); boot = await call('bootstrap'); drawCalendars();
     }));
+  }
+  // Rotating subjects: two subjects in one routine cell (Library/PS, P.Edu./CE ...). Days 1-15 the first runs and the second's
+  // teacher is free, from the 16th the other way round. A day or a range of days can be set to any subject by hand.
+  function rotPanel(host, rot) {
+    const st = { pairs: (rot.pairs || []).map(p => ({ first: (p.first || []).join(', '), second: (p.second || []).join(', ') })), days: (rot.days || []).map(d => ({ ...d })) };
+    const draw = () => {
+      host.innerHTML = `<h3 style="margin:0 0 .3rem">Rotating subjects (Library/PS, P.Edu./CE ...)</h3>
+        <div class="ds-note">When one routine period holds two subjects and two teachers, the first subject runs on days 1 to 15 of the month and the second subject's teacher is free (can be given an adjustment, no class counted). From the 16th it is the other way round.</div>
+        <div class="ds-h">Subject pairs</div>
+        ${st.pairs.map((p, i) => `<div class="ds-f" style="margin:.3rem 0;align-items:end"><label>Days 1 to 15<input data-pf="${i}" value="${esc(p.first)}" placeholder="Library, Lib"></label><label>From the 16th<input data-ps="${i}" value="${esc(p.second)}" placeholder="PS, Public Speaking"></label><div><button type="button" class="ds-btn sm bad" data-rmpair="${i}">Remove</button></div></div>`).join('') || '<div class="ds-sub">No pairs.</div>'}
+        <button type="button" class="ds-btn sm" data-addpair>Add a pair</button>
+        <div class="ds-h">Special days</div>
+        <div class="ds-note">Use another subject for one day or a range of days (for example Library on a day when P.Edu. is not held). Adjustments and class counts follow it.</div>
+        ${st.days.map((d, i) => `<div class="ds-f" style="margin:.3rem 0;align-items:end"><label>From<input type="date" data-df="${i}" value="${esc(String(d.from || '').slice(0, 10))}"></label><label>To (same day if empty)<input type="date" data-dt="${i}" value="${esc(String(d.to || '').slice(0, 10))}"></label><label>Subject<input data-ds="${i}" value="${esc(d.subject || '')}" list="ds-rot-subj" placeholder="Library, P.Edu., Math ..."></label><div><button type="button" class="ds-btn sm bad" data-rmday="${i}">Remove</button></div></div>`).join('') || '<div class="ds-sub">No special days set.</div>'}
+        <datalist id="ds-rot-subj">${[...new Set(st.pairs.flatMap(p => [p.first, p.second]).flatMap(x => x.split(',')).map(x => x.trim()).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+        <div style="display:flex;gap:.4rem;margin-top:.4rem"><button type="button" class="ds-btn sm" data-addday>Add a special day</button><button type="button" class="ds-btn sm pri" data-rotsave>Save</button></div>`;
+      const read = () => {
+        st.pairs.forEach((p, i) => { p.first = host.querySelector(`[data-pf="${i}"]`).value; p.second = host.querySelector(`[data-ps="${i}"]`).value; });
+        st.days.forEach((d, i) => { d.from = host.querySelector(`[data-df="${i}"]`).value; d.to = host.querySelector(`[data-dt="${i}"]`).value; d.subject = host.querySelector(`[data-ds="${i}"]`).value.trim(); });
+      };
+      on(host, '[data-addpair]', 'click', () => { read(); st.pairs.push({ first: '', second: '' }); draw(); });
+      on(host, '[data-rmpair]', 'click', b => { read(); st.pairs.splice(Number(b.dataset.rmpair), 1); draw(); });
+      on(host, '[data-addday]', 'click', () => { read(); st.days.push({ from: '', to: '', subject: '' }); draw(); });
+      on(host, '[data-rmday]', 'click', b => { read(); st.days.splice(Number(b.dataset.rmday), 1); draw(); });
+      on(host, '[data-rotsave]', 'click', b => guard(b, async () => {
+        read();
+        const r = await call('rotation_set', { pairs: st.pairs.map(p => ({ first: p.first.split(','), second: p.second.split(',') })), days: st.days.filter(d => d.from || d.subject) });
+        st.pairs = (r.pairs || []).map(p => ({ first: p.first.join(', '), second: p.second.join(', ') })); st.days = r.days || [];
+        toast('Saved.', 'success'); draw();
+      }));
+    };
+    draw();
   }
   function calForm(cal) {
     const c = cal ? JSON.parse(JSON.stringify(cal)) : { name: '', session: boot.sessions[0] || String(new Date().getFullYear()), classes: [], group_id: null, terms: [blankTerm()] };

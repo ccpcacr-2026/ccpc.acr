@@ -3,6 +3,7 @@ import { rolesOf as _feedRolesOf } from '../../../lib/staff-session.mjs';
 import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import { rankSubstitutes } from '../../../lib/substitute-rank.mjs';
+import * as _distCore from '../../../lib/distribute-core.mjs';
 import { makeApi as _makeDistributeApi } from '../../../lib/distribute-db.mjs';
 import { decide, runGranted, setupGranted } from '../../../lib/setup-access.mjs';
 import { supabaseRequest, castToArray, supabaseStorageUpload, supabaseStoragePublicUrl, supabaseStorageRemove, supabaseCreateSignedUploadUrl } from '@/lib/supabase';
@@ -1323,14 +1324,28 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
 
   // Flatten routine_slots' co-teacher arrays into one row per shortname,
   // same shape the old Sheet's Name+period columns had ("Class;Subject").
+  // Rotating subjects (Library/PS, P.Edu./CE ...): days 1-15 the first subject runs and the second one's teacher is free,
+  // from the 16th the other way round; a day or range set in the routine settings wins. A free cell is marked "(free)".
+  let rot = _distCore.makeRotation(null);
+  try {
+    const set = await supabaseRequest(`system_settings?key=eq.${_distCore.ROTATION_KEY}&select=value`);
+    if (Array.isArray(set) && set[0] && set[0].value && Array.isArray(set[0].value.pairs)) rot = _distCore.makeRotation(set[0].value);
+  } catch { /* the built-in pairs apply */ }
   const byTeacher = {};
   slots.forEach(slot => {
     const shortnames = slot.teacher_shortnames || [];
     const subjParts = String(slot.subject || '').split('/').map(s => s.trim());
     const oneToOne = subjParts.length === shortnames.length;
+    const rotates = _distCore.rotationPair(subjParts, rot) ? _distCore.activePart(subjParts, dayRow.adjustment_date, rot) : null;
     shortnames.forEach((sn, i) => {
       byTeacher[sn] = byTeacher[sn] || {};
-      const subj = oneToOne ? subjParts[i] : (slot.subject || '');
+      let subj = oneToOne ? subjParts[i] : (slot.subject || '');
+      if (rotates) {
+        const mine = oneToOne ? subjParts[i] : '';
+        if (!subjParts.some(p => _distCore.normKey(p) === _distCore.normKey(rotates))) subj = rotates;                       // another subject set for the day
+        else if (oneToOne && _distCore.normKey(mine) !== _distCore.normKey(rotates)) subj = `${mine} (free)`;                // my subject is off today
+        else subj = rotates;
+      }
       byTeacher[sn][slot.period_label] = { class: slot.class_name, subject: subj };
     });
   });

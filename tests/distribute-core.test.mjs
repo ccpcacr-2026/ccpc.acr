@@ -187,14 +187,33 @@ test('partners by class: other teachers of my subject in the same class (any sec
 });
 
 test('Library/PS: one period, Library to the 15th, Public Speaking after, a set day wins', () => {
+  const set = core.makeRotation({ ...core.DEFAULT_ROTATION, days: [{ from: '2027-01-20', subject: 'Library' }] });
   const both = core.subjectParts('Library/PS', ['5'], ['EF']);
   assert.equal(both.length, 2); assert.ok(both.every(p => !p.choose));
   assert.deepEqual(core.subjectParts('Library/PS', ['5'], ['EF'], '2027-01-15').map(p => p.part), ['Library']);
   assert.deepEqual(core.subjectParts('Library/PS', ['5'], ['EF'], '2027-01-16').map(p => p.part), ['PS']);
-  assert.deepEqual(core.subjectParts('Library/PS', ['5'], ['EF'], '2027-01-16', { '2027-01-16': 'Science' }).map(p => p.part), ['Science']);
+  assert.deepEqual(core.subjectParts('Library/PS', ['5'], ['EF'], '2027-01-16', core.makeRotation({ ...core.DEFAULT_ROTATION, days: [{ from: '2027-01-16', subject: 'Science' }] })).map(p => p.part), ['Science']);
   assert.equal(core.libPsHappens('Library', '2027-01-10'), true);
   assert.equal(core.libPsHappens('Library', '2027-01-20'), false);
   assert.equal(core.libPsHappens('PS', '2027-01-20'), true);
   assert.equal(core.libPsHappens('Math', '2027-01-20'), true);
-  assert.equal(core.libPsHappens('Library', '2027-01-20', { '2027-01-20': 'Library' }), true);
+  assert.equal(core.libPsHappens('Library', '2027-01-20', set), true);
+  const custom = core.makeRotation({ pairs: [{ first: ['Art'], second: ['Craft'] }], days: [] });   // a pair added in the routine settings
+  assert.deepEqual(core.subjectParts('Art/Craft', ['A', 'B'], [], '2027-01-03', custom).map(p => p.part), ['Art']);
+  assert.deepEqual(core.subjectParts('Art/Craft', ['A', 'B'], [], '2027-01-20', custom).map(p => p.part), ['Craft']);
+  assert.equal(core.subjectParts('Library/PS', ['A', 'B'], [], '2027-01-03', custom).length, 2);   // not a pair here: both teach
+});
+
+test('rotating pair with two teachers: first teacher runs on days 1-15, second from the 16th; the other is free', () => {
+  const run = (subject, d, days) => core.subjectParts(subject, ['A', 'B'], ['aa', 'bb'], d, days && core.makeRotation({ ...core.DEFAULT_ROTATION, days })).map(p => `${p.part}:${p.teacher_ids}`);
+  assert.deepEqual(run('Library/PS', '2027-01-03'), ['Library:A']);
+  assert.deepEqual(run('Library/PS', '2027-01-17'), ['PS:B']);
+  assert.deepEqual(run('P.Edu./CE', '2027-01-03'), ['P.Edu.:A']);
+  assert.deepEqual(run('P.Edu./CE', '2027-01-17'), ['CE:B']);
+  assert.deepEqual(run('P.Edu./CE', '2027-01-17', [{ from: '2027-01-16', to: '2027-01-18', subject: 'P.Edu.' }]), ['P.Edu.:A']);   // switched for one day
+  assert.deepEqual(run('Library/PS', '2027-01-17', [{ from: '2027-01-17', subject: 'Math' }]), ['Math:A,B']);     // any other subject: both teach it
+  assert.equal(core.subjectParts('Library/PS', ['A', 'B'], []).length, 2);                         // no date: both parts
+  assert.equal(core.subjectParts('Dance/Music', ['A', 'B'], []).length, 2);                        // not a rotating pair
+  assert.equal(core.libPsHappens('P.Edu.', '2027-01-20'), false);
+  assert.equal(core.libPsHappens('CE', '2027-01-20'), true);
 });

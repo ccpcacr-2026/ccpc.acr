@@ -7,16 +7,18 @@ const row = (shortname, periods) => ({ shortname, periods });
 const rows = [
   row('AB', { '1st': 'VI-A;Math', '2nd': 'VI-B;Math', '3rd': '', '4th/junior tiffin': 'VII-A;Sci' }),   // busy right before and after the 3rd
   row('CD', { '1st': 'VI-A;Eng' }),                                                                      // light day
-  row('EF', { '1st': 'VI-A;Eng', '2nd': 'VI-A;Eng', '3rd': 'VI-A;Lib' }),                                 // Library counts as free
+  row('EF', { '1st': 'VI-A;Eng', '2nd': 'VI-A;Eng', '3rd': 'VI-A;Lib (free)' }),                          // Library is not running this half of the month: free
   row('GH', { '3rd': 'VI-C;Math' }),                                                                     // busy in the 3rd
   row('IJ', { '3rd': 'ZZ' }),                                                                            // class covered by someone else
   row('XY', { '1st': 'VI-A;Math' }),                                                                     // the absent teacher
 ];
 
-test('Library and Public Speaking count as free, a real class does not', () => {
+test('a rotating subject that is off this half of the month is free, a running one is not', () => {
   assert.ok(isLibPs('Lib') && isLibPs('L./PS') && isLibPs('Public Speaking') && isLibPs('PS') && !isLibPs('Math') && !isLibPs('Physics'));
   const r = rankSubstitutes({ rows, period: '3rd', absent: 'XY' });
   assert.deepEqual(r.map(x => x.shortname).sort(), ['AB', 'CD', 'EF']);
+  const on = rankSubstitutes({ rows: [row('EF', { '3rd': 'VI-A;Lib' })], period: '3rd' });      // Library running: busy
+  assert.equal(on.length, 0);
 });
 
 test('numbers: in a row, in a day, Library periods', () => {
