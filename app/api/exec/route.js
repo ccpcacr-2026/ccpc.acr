@@ -1715,8 +1715,26 @@ const handlers = {
     return { success: false };
   },
 
+  // Each user also carries `sections`: the sections (school / college / honours) whose published routine they teach in.
   async getAppUsers() {
-    return supabaseRequest('app_users?select=*&order=created_at.desc');
+    const [users, slots, profs] = await Promise.all([
+      supabaseRequest('app_users?select=*&order=created_at.desc'),
+      supabaseRequest('routine_slots?select=section,teacher_ids,teacher_shortnames&limit=20000'),
+      supabaseRequest('users_profile?select=teacher_id,shortname&limit=2000'),
+    ]);
+    if (!Array.isArray(users)) return users;
+    const shortOf = {}; (Array.isArray(profs) ? profs : []).forEach(p => { if (p.shortname) shortOf[String(p.teacher_id)] = String(p.shortname).trim().toUpperCase(); });
+    const byId = {}, byShort = {};
+    (Array.isArray(slots) ? slots : []).forEach(r => {
+      (r.teacher_ids || []).forEach(id => { if (id) (byId[id] ||= new Set()).add(r.section); });
+      (r.teacher_shortnames || []).forEach(sn => { const k = String(sn).trim().toUpperCase(); if (k) (byShort[`${r.section}|${k}`] = true); });
+    });
+    return users.map(u => {
+      const set = new Set(byId[u.user_id] || []);
+      const sn = shortOf[String(u.user_id)];
+      if (sn) ROUTINE_SECTIONS.forEach(sec => { if (byShort[`${sec}|${sn}`]) set.add(sec); });
+      return { ...u, sections: ROUTINE_SECTIONS.filter(k => set.has(k)) };
+    });
   },
 
   async saveAppUser([data]) {

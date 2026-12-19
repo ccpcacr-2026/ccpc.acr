@@ -4705,6 +4705,9 @@ let allStaffCache = [];
           <p class="font-black text-slate-800 text-sm">Portal Access Accounts
             ${!canEdit ? '<span class="ml-2 px-2 py-0.5 bg-amber-100 text-amber-600 text-[9px] font-black uppercase rounded-full">View Only</span>' : ''}
           </p>
+          <select id="userSectionFilter" onchange="filterUserList()" class="px-3 py-2.5 bg-white border border-slate-200 rounded-xl outline-none font-bold text-xs mr-2">
+            <option value="">All sections</option><option value="school">School teachers</option><option value="college">College teachers</option><option value="honours">Honours teachers</option><option value="none">No routine</option>
+          </select>
           <div class="relative w-56">
             <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400"></i>
             <input type="search" id="userSearchInput" oninput="filterUserList()" placeholder="Search users…" autocomplete="off"
@@ -70320,10 +70323,15 @@ ${floorCardHtml}
   // The whole routine of one section as a spreadsheet: one row per class, 8 periods under each day
   // (Sunday..Saturday). A cell reads "SUBJECT — TEACHER" (several teachers: "SB/MMR"; two subjects:
   // "ED/BIO — EH/KKA"). Saving publishes the sheet the same way the CSV import does.
+  // Sheet behaviour: cells are plain text; one <input> exists only in the cell being edited. Range
+  // selection (click, drag, Shift+click/arrows, row/column headers, Ctrl+A), copy/cut/paste as TSV,
+  // Delete, undo (20 steps), fill handle, auto-scroll while dragging, per-column filters.
   const _RE_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const _RE_PERIODS = ['1st', '2nd', '3rd', '4th (J)', '4th (S)', '5th', '6th', '7th'];
   const _RE_GRADE_ORDER = ['NUR.', 'NUR', 'KG', 'One', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'BBA', 'Mgt'];
-  let _reScope = null, _reSection = 'school', _reRows = [], _reOrig = {}, _reInputs = [], _reCur = null, _reBusy = false;
+  const _RE_HEAD_H = 72, _RE_STICKY_W = 116, _RE_GREEN = '#217346';
+  let _reScope = null, _reSection = 'school', _reRows = [], _reOrig = {}, _reVis = [], _reFilters = {}, _reTd = [], _reSel = null, _reEdit = null;
+  let _reSelecting = false, _reFill = null, _reUndo = [], _reBusy = false, _rePainted = [], _reFillPainted = [], _reMouse = { x: 0, y: 0 }, _reRaf = 0, _reFilterTimer = 0;
 
   function _reCellText(teacher, subject) {
     const t = String(teacher || '').trim(), s = String(subject || '').trim();
@@ -70353,6 +70361,12 @@ ${floorCardHtml}
     Object.keys(_reOrig).forEach(k => { if (!_reRows.some(r => r.cls === k)) n++; });
     return n;
   }
+  const _reWrap = () => document.getElementById('reWrap');
+  const _reRow = vr => _reRows[_reVis[vr]];
+  function _reNorm() { // the selection as a top-left / bottom-right rectangle
+    if (!_reSel) return null;
+    return { a: Math.min(_reSel.r1, _reSel.r2), b: Math.max(_reSel.r1, _reSel.r2), l: Math.min(_reSel.c1, _reSel.c2), z: Math.max(_reSel.c1, _reSel.c2) };
+  }
 
   function loadRoutineEditorView() {
     _setViewHash('routine_editor');
@@ -70368,40 +70382,52 @@ ${floorCardHtml}
       container.innerHTML = '<div class="max-w-md mx-auto mt-10 p-6 bg-white rounded-2xl border border-slate-200 text-center"><div class="text-sm font-black text-slate-800 mb-1">Open this on a computer</div><p class="text-xs font-semibold text-slate-500">The routine sheet is wide (7 days x 8 periods for every class), so it can only be edited on a desktop or laptop screen.</p></div>';
       return;
     }
+    _reFilters = {}; _reSel = null; _reEdit = null; _reUndo = [];
     container.innerHTML = `
       <style>
-        .re-wrap{overflow:auto;max-height:calc(100vh - 235px);border:1px solid #b7b7b7;background:#fff;border-radius:4px}
+        .re-wrap{overflow:auto;max-height:calc(100vh - 245px);border:1px solid #b7b7b7;background:#fff;border-radius:4px;outline:none;user-select:none}
         table.re-t{border-collapse:separate;border-spacing:0;font:12px/1.2 Calibri,"Segoe UI",Arial,sans-serif;color:#1f1f1f}
         .re-t th,.re-t td{border-right:1px solid #d4d4d4;border-bottom:1px solid #d4d4d4;padding:0;white-space:nowrap}
-        .re-t thead th{position:sticky;background:#e9eaec;text-align:center;font-weight:700;color:#444;height:24px;z-index:3}
-        .re-t thead tr:first-child th{top:0}
+        .re-t thead th{position:sticky;background:#e9eaec;text-align:center;font-weight:700;color:#444;height:24px;z-index:3;cursor:pointer}
+        .re-t thead tr:nth-child(1) th{top:0}
         .re-t thead tr:nth-child(2) th{top:24px;font-weight:600;font-size:11px;color:#666}
-        .re-t th.re-corner{left:0;z-index:5;min-width:116px;text-align:left;padding:0 8px;top:0}
-        .re-t th.re-rh{position:sticky;left:0;z-index:2;background:#e9eaec;text-align:left;font-weight:700;padding:0 6px 0 8px;min-width:116px;height:24px}
+        .re-t thead tr.re-fr th{top:48px;background:#f4f5f6;cursor:default;font-weight:400;padding:0}
+        .re-t th.re-corner{left:0;z-index:5;min-width:116px;text-align:left;padding:0 8px;top:0;cursor:default}
+        .re-t th.re-corner2{left:0;z-index:5;min-width:116px}
+        .re-t th.re-rh{position:sticky;left:0;z-index:2;background:#e9eaec;text-align:left;font-weight:700;padding:0 6px 0 8px;min-width:116px;height:24px;cursor:pointer}
         .re-t th.re-rh button{display:none;float:right;border:0;background:none;color:#a33;font-weight:900;cursor:pointer;padding:0 2px}
         .re-t tr:hover th.re-rh button{display:inline}
-        .re-t td{background:#fff;min-width:122px;max-width:122px;position:relative}
+        .re-t td{background:#fff;min-width:122px;max-width:122px;position:relative;cursor:cell}
         .re-t td.re-d0{border-left:2px solid #9aa0a6}
         .re-t td.re-off{background:#f6f6f7}
-        .re-t td.re-dirty{background:#fff6c9}
-        .re-t td.re-bad{background:#ffd9d9}
-        .re-t td input{width:100%;box-sizing:border-box;border:0;outline:0;background:transparent;font:inherit;padding:3px 5px;height:24px;color:inherit}
-        .re-t td:focus-within{outline:2px solid #217346;outline-offset:-2px;z-index:1}
-        .re-t tr:nth-child(even) td:not(.re-dirty):not(.re-bad):not(.re-off){background:#fcfcfd}
+        .re-t td.re-dirty{background-color:#fff6c9}
+        .re-t td.re-bad{background-color:#ffd9d9}
+        .re-t td.re-in{background-image:linear-gradient(rgba(33,115,70,.13),rgba(33,115,70,.13))}
+        .re-t td.re-act{background-image:none}
+        .re-t td.re-fp{background-image:linear-gradient(rgba(0,0,0,.09),rgba(0,0,0,.09));outline:1px dashed #555;outline-offset:-1px}
+        .re-v{height:24px;line-height:24px;padding:0 5px;overflow:hidden;text-overflow:ellipsis}
+        .re-ed{width:100%;box-sizing:border-box;border:0;outline:2px solid ${_RE_GREEN};outline-offset:-2px;background:#fff;font:inherit;padding:0 5px;height:24px;position:relative;z-index:4;user-select:text}
+        .re-fh{position:absolute;right:-4px;bottom:-4px;width:7px;height:7px;background:${_RE_GREEN};border:1px solid #fff;cursor:crosshair;z-index:4}
+        .re-flt{width:100%;box-sizing:border-box;border:0;border-bottom:1px solid #d4d4d4;background:transparent;font:11px Calibri,"Segoe UI",Arial,sans-serif;padding:0 4px;height:24px;outline:none;user-select:text}
+        .re-flt:focus{background:#fff}
+        .re-t tr:nth-child(even) td:not(.re-dirty):not(.re-bad):not(.re-off){background-color:#fcfcfd}
       </style>
       <div class="pt-2 pb-6">
         <div class="flex items-center gap-2 mb-2 flex-wrap">
           <div id="reSections" class="flex gap-1"></div>
           <button type="button" onclick="_reAddClass()" class="px-3 h-8 rounded-md border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50">+ Add class</button>
+          <button type="button" onclick="_reUndoClick()" class="px-3 h-8 rounded-md border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50" title="Ctrl+Z">Undo</button>
+          <button type="button" onclick="_reClearFilters()" class="px-3 h-8 rounded-md border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50">Clear filters</button>
+          <button type="button" onclick="_reExportCsv()" class="px-3 h-8 rounded-md border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50">Export CSV</button>
           <span id="reStatus" class="text-xs font-bold text-slate-500 ml-1"></span>
           <div class="ml-auto flex gap-2">
             <button type="button" onclick="_reDiscard()" class="px-3 h-8 rounded-md border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50">Discard changes</button>
-            <button type="button" id="reSave" onclick="_reSave()" class="px-4 h-8 rounded-md bg-emerald-700 text-white text-xs font-black hover:bg-emerald-800">Save routine</button>
+            <button type="button" id="reSave" onclick="_reSave()" class="px-4 h-8 rounded-md bg-emerald-700 text-white text-xs font-black hover:bg-emerald-800" title="Ctrl+S">Save routine</button>
           </div>
         </div>
         <div class="flex items-center gap-2 mb-2 text-xs"><span id="reRef" class="px-2 py-1 min-w-[190px] border border-slate-300 bg-white font-bold text-slate-600 rounded-sm">—</span><span class="font-black italic text-slate-400">fx</span><span id="reFx" class="flex-1 px-2 py-1 border border-slate-300 bg-white text-slate-700 rounded-sm truncate">&nbsp;</span></div>
-        <div id="reWrap" class="re-wrap"><div class="p-6 text-sm font-semibold text-slate-400">Loading the routine…</div></div>
-        <p class="mt-2 text-[11px] font-semibold text-slate-400">Cell = SUBJECT — TEACHER (shortname). Several teachers: SB/MMR. Two subjects at once: ED/BIO — EH/KKA. Arrow keys and Enter move between cells, Esc undoes a cell, you can paste a block copied from Excel. 4th (J) / 4th (S) are the two 4th-period slots (before / after tiffin). Yellow = changed, red = cannot be read.</p>
+        <div id="reWrap" class="re-wrap" tabindex="0"><div class="p-6 text-sm font-semibold text-slate-400">Loading the routine…</div></div>
+        <p class="mt-2 text-[11px] font-semibold text-slate-400">Double-click / Enter / F2 / just type to edit · arrows and Shift+arrows select · click a class or a day/period header to select a row or column · Ctrl+A, Ctrl+C / X / V (paste a block from Excel) · Delete clears · drag the green square to fill · Ctrl+Z undo · Ctrl+S save. Cell = SUBJECT — TEACHER (several teachers SB/MMR; two subjects ED/BIO — EH/KKA). 4th (J) / 4th (S) = the two 4th-period slots. Yellow = changed, red = cannot be read.</p>
       </div>`;
     const startEditor = () => {
       const ok = _reAllowedSections();
@@ -70420,10 +70446,10 @@ ${floorCardHtml}
   function _reSetSection(k) {
     if (k === _reSection) return;
     if (_reDirtyCount() && !confirm('Leave this section? The changes you have not saved will be lost.')) return;
-    _reSection = k; _reRenderSections(); _reLoad();
+    _reSection = k; _reFilters = {}; _reUndo = []; _reSel = null; _reEdit = null; _reRenderSections(); _reLoad();
   }
   function _reLoad() {
-    const wrap = document.getElementById('reWrap'); if (wrap) wrap.innerHTML = '<div class="p-6 text-sm font-semibold text-slate-400">Loading the routine…</div>';
+    const wrap = _reWrap(); if (wrap) { wrap.innerHTML = '<div class="p-6 text-sm font-semibold text-slate-400">Loading the routine…</div>'; wrap._reBound = false; }
     const myId = window.APP_USER && window.APP_USER.user_id;
     google.script.run.withSuccessHandler(res => {
       if (!res || res.error) { showToast((res && res.error) || 'Could not load the routine', 'error'); return; }
@@ -70433,111 +70459,371 @@ ${floorCardHtml}
         return { cls: r.className, cells };
       }).sort(_reClassSort);
       _reOrig = {}; _reRows.forEach(r => { _reOrig[r.cls] = r.cells.slice(); });
+      _reSel = null; _reEdit = null;
       _reRenderGrid();
     }).withFailureHandler(() => showToast('Network error', 'error')).exportRoutineRows(myId, _reSection);
   }
+
+  // ── drawing ──
+  function _reCellCls(row, c) {
+    const o = _reOrig[row.cls], v = row.cells[c] || '';
+    const bad = !!_reParseCell(v).error;
+    return (c % 8 === 0 ? 're-d0 ' : '') + (c >= 40 ? 're-off ' : '') + (bad ? 're-bad' : (v !== ((o && o[c]) || '') ? 're-dirty' : ''));
+  }
   function _reRenderGrid() {
-    const wrap = document.getElementById('reWrap'); if (!wrap) return;
-    if (!_reRows.length) { wrap.innerHTML = '<div class="p-6 text-sm font-semibold text-slate-400">No classes in this section yet. Use “+ Add class”.</div>'; _reUpdateStatus(); return; }
-    const head1 = _RE_DAYS.map((d, i) => `<th colspan="8" style="${i ? 'border-left:2px solid #9aa0a6' : ''}">${d}</th>`).join('');
-    const head2 = _RE_DAYS.map((d, i) => _RE_PERIODS.map((p, j) => `<th style="${j === 0 && i ? 'border-left:2px solid #9aa0a6' : ''}">${p}</th>`).join('')).join('');
-    const body = _reRows.map((r, ri) => `<tr><th class="re-rh">${_escHtml(r.cls)}<button type="button" title="Clear every period of this class" onclick="_reClearRow(${ri})">×</button></th>${r.cells.map((v, c) => `<td class="${c % 8 === 0 ? 're-d0 ' : ''}${c >= 40 ? 're-off' : ''}"><input data-r="${ri}" data-c="${c}" value="${_escHtml(v)}" spellcheck="false" autocomplete="off"></td>`).join('')}</tr>`).join('');
-    wrap.innerHTML = `<table class="re-t"><thead><tr><th class="re-corner" rowspan="2" style="top:0">Class</th>${head1}</tr><tr>${head2}</tr></thead><tbody>${body}</tbody></table>`;
-    _reInputs = _reRows.map(() => new Array(56));
-    wrap.querySelectorAll('input').forEach(inp => { _reInputs[+inp.dataset.r][+inp.dataset.c] = inp; });
-    _reRows.forEach((r, ri) => { for (let c = 0; c < 56; c++) _reMark(ri, c); });
+    const wrap = _reWrap(); if (!wrap) return;
+    const head1 = _RE_DAYS.map((d, i) => `<th colspan="8" data-hc="${i * 8}-${i * 8 + 7}" style="${i ? 'border-left:2px solid #9aa0a6' : ''}">${d}</th>`).join('');
+    const head2 = _RE_DAYS.map((d, i) => _RE_PERIODS.map((p, j) => `<th data-hc="${i * 8 + j}-${i * 8 + j}" style="${j === 0 && i ? 'border-left:2px solid #9aa0a6' : ''}">${p}</th>`).join('')).join('');
+    const filt = Array.from({ length: 56 }, (_, c) => `<th style="${c % 8 === 0 && c ? 'border-left:2px solid #9aa0a6' : ''}"><input class="re-flt" data-f="${c}" placeholder="filter" value="${_escHtml(_reFilters[c] || '')}"></th>`).join('');
+    wrap.innerHTML = `<table class="re-t"><thead><tr><th class="re-corner" rowspan="2">Class</th>${head1}</tr><tr>${head2}</tr><tr class="re-fr"><th class="re-corner2"><input class="re-flt" data-f="cls" placeholder="filter class" value="${_escHtml(_reFilters.cls || '')}"></th>${filt}</tr></thead><tbody id="reBody"></tbody></table>`;
     if (!wrap._reBound) { wrap._reBound = true; _reBind(wrap); }
+    _reRenderBody();
+  }
+  function _reVisible() {
+    const f = _reFilters, fc = Object.keys(f).filter(k => k !== 'cls' && f[k]);
+    const out = [];
+    _reRows.forEach((r, i) => {
+      if (f.cls && !r.cls.toLowerCase().includes(f.cls.toLowerCase())) return;
+      for (const k of fc) if (!(r.cells[+k] || '').toLowerCase().includes(f[k].toLowerCase())) return;
+      out.push(i);
+    });
+    return out;
+  }
+  function _reRenderBody() {
+    const body = document.getElementById('reBody'); if (!body) return;
+    _reVis = _reVisible();
+    body.innerHTML = _reVis.length ? _reVis.map((ri, vr) => {
+      const r = _reRows[ri];
+      return `<tr><th class="re-rh" data-vr="${vr}">${_escHtml(r.cls)}<button type="button" title="Clear every period of this class" onclick="_reClearRow(${vr})">×</button></th>${r.cells.map((v, c) => `<td data-r="${vr}" data-c="${c}" class="${_reCellCls(r, c)}"><div class="re-v" title="${_escHtml(v)}">${_escHtml(v)}</div></td>`).join('')}</tr>`;
+    }).join('') : '<tr><th class="re-rh">—</th><td colspan="56" style="padding:10px;color:#888;background:#fff">No class matches the filters.</td></tr>';
+    _reTd = _reVis.map(() => new Array(56));
+    body.querySelectorAll('td[data-r]').forEach(td => { _reTd[+td.dataset.r][+td.dataset.c] = td; });
+    _rePainted = []; _reFillPainted = [];
+    if (_reSel) { // keep the selection when it still fits
+      const n = _reVis.length;
+      if (_reSel.r1 >= n || _reSel.r2 >= n) _reSel = null;
+    }
+    _rePaintSel();
     _reUpdateStatus();
   }
-  function _reMark(r, c) {
-    const inp = _reInputs[r] && _reInputs[r][c]; if (!inp) return;
-    const td = inp.parentNode, v = _reRows[r].cells[c] || '';
-    const o = _reOrig[_reRows[r].cls];
-    const bad = !!_reParseCell(v).error;
-    td.classList.toggle('re-bad', bad);
-    td.classList.toggle('re-dirty', !bad && v !== ((o && o[c]) || ''));
-    td.title = bad ? _reParseCell(v).error : '';
+  function _reDraw(vr, c) {
+    const td = _reTd[vr] && _reTd[vr][c]; if (!td) return;
+    const row = _reRow(vr), v = row.cells[c] || '', d = td.querySelector('.re-v');
+    if (d) { d.textContent = v; d.title = _reParseCell(v).error || v; }
+    td.className = _reCellCls(row, c) + (td.classList.contains('re-in') ? ' re-in' : '') + (td.classList.contains('re-act') ? ' re-act' : '') + (td.classList.contains('re-fp') ? ' re-fp' : '');
   }
   function _reUpdateStatus() {
     const n = _reDirtyCount();
     const el = document.getElementById('reStatus');
-    if (el) el.textContent = n ? `${n} cell${n > 1 ? 's' : ''} changed — not saved yet` : `${_reRows.length} classes, nothing changed`;
+    if (el) el.textContent = n ? `${n} cell${n > 1 ? 's' : ''} changed — not saved yet` : `${_reRows.length} classes${_reVis.length !== _reRows.length ? ` (${_reVis.length} shown)` : ''}, nothing changed`;
   }
-  function _reFocusCell(r, c) {
-    if (r < 0 || r >= _reRows.length || c < 0 || c > 55) return;
-    const inp = _reInputs[r][c]; if (!inp) return;
-    inp.focus(); inp.select();
-    inp.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  function _reRefresh() {
+    const ref = document.getElementById('reRef'), fx = document.getElementById('reFx');
+    if (!_reSel) { if (ref) ref.textContent = '—'; if (fx) fx.textContent = ' '; return; }
+    const n = _reNorm(), row = _reRow(_reSel.r2); if (!row) return;
+    const one = n.a === n.b && n.l === n.z;
+    if (ref) ref.textContent = one ? `${row.cls} · ${_RE_DAYS[Math.floor(_reSel.c2 / 8)]} · ${_RE_PERIODS[_reSel.c2 % 8]}` : `${n.b - n.a + 1} rows × ${n.z - n.l + 1} columns`;
+    if (fx) fx.textContent = row.cells[_reSel.c2] || ' ';
   }
+  // Selection: tint inside, green outline on the outer edges (inset shadows), a square handle at the bottom-right.
+  function _rePaintSel() {
+    _rePainted.forEach(td => { td.classList.remove('re-in', 're-act'); td.style.boxShadow = ''; const h = td.querySelector('.re-fh'); if (h) h.remove(); });
+    _rePainted = [];
+    const n = _reNorm();
+    if (!n || !_reTd[n.b]) { _reRefresh(); return; }
+    for (let r = n.a; r <= n.b; r++) for (let c = n.l; c <= n.z; c++) {
+      const td = _reTd[r] && _reTd[r][c]; if (!td) continue;
+      const sh = [];
+      if (r === n.a) sh.push(`inset 0 2px 0 0 ${_RE_GREEN}`);
+      if (r === n.b) sh.push(`inset 0 -2px 0 0 ${_RE_GREEN}`);
+      if (c === n.l) sh.push(`inset 2px 0 0 0 ${_RE_GREEN}`);
+      if (c === n.z) sh.push(`inset -2px 0 0 0 ${_RE_GREEN}`);
+      td.style.boxShadow = sh.join(',');
+      td.classList.add('re-in');
+      _rePainted.push(td);
+    }
+    const act = _reTd[_reSel.r2][_reSel.c2]; if (act) act.classList.add('re-act');
+    if (!_reEdit) { const h = document.createElement('div'); h.className = 're-fh'; _reTd[n.b][n.z].appendChild(h); }
+    _reRefresh();
+  }
+  function _reSelect(r1, c1, r2, c2) { _reSel = { r1, c1, r2, c2 }; _rePaintSel(); }
+  function _reEnsureVisible(td) {
+    const w = _reWrap(); if (!w || !td) return;
+    const cr = w.getBoundingClientRect(), tr = td.getBoundingClientRect();
+    const top = cr.top + _RE_HEAD_H, left = cr.left + _RE_STICKY_W, bottom = cr.top + w.clientHeight, right = cr.left + w.clientWidth;
+    if (tr.top < top) w.scrollTop -= top - tr.top; else if (tr.bottom > bottom) w.scrollTop += tr.bottom - bottom;
+    if (tr.left < left) w.scrollLeft -= left - tr.left; else if (tr.right > right) w.scrollLeft += tr.right - right;
+  }
+
+  // ── data changes (all go through here so undo and the changed-colours stay right) ──
+  function _rePushUndo() {
+    _reUndo.push(_reRows.map(r => ({ cls: r.cls, cells: r.cells.slice() })));
+    if (_reUndo.length > 20) _reUndo.shift();
+  }
+  function _reApply(changes) { // [[vr, c, value], ...] as one undo step
+    const todo = changes.filter(([vr, c, v]) => (_reRow(vr).cells[c] || '') !== v);
+    if (!todo.length) return;
+    _rePushUndo();
+    todo.forEach(([vr, c, v]) => { _reRow(vr).cells[c] = v; _reDraw(vr, c); });
+    _reUpdateStatus(); _reRefresh();
+  }
+  function _reUndoClick() {
+    const snap = _reUndo.pop();
+    if (!snap) { showToast('Nothing to undo', 'info'); return; }
+    if (_reEdit) _reEndEdit(false);
+    const w = _reWrap(), st = w ? w.scrollTop : 0, sl = w ? w.scrollLeft : 0;
+    _reRows = snap; _reRenderBody();
+    if (w) { w.scrollTop = st; w.scrollLeft = sl; w.focus({ preventScroll: true }); }
+  }
+
+  // ── editing: one <input>, only in the cell being edited ──
+  function _reStartEdit(r, c, typed) {
+    if (_reEdit) _reEndEdit(true);
+    const td = _reTd[r] && _reTd[r][c]; if (!td) return;
+    const cur = _reRow(r).cells[c] || '';
+    const inp = document.createElement('input');
+    inp.className = 're-ed'; inp.spellcheck = false; inp.autocomplete = 'off';
+    inp.value = typed != null ? typed : cur;
+    td.querySelector('.re-v').style.display = 'none';
+    const fh = td.querySelector('.re-fh'); if (fh) fh.remove();
+    td.appendChild(inp);
+    _reEdit = { r, c };
+    inp.focus();
+    if (typed != null) inp.setSelectionRange(inp.value.length, inp.value.length); else inp.select();
+    if (_reSel.r1 !== r || _reSel.c1 !== c || _reSel.r2 !== r || _reSel.c2 !== c) _reSelect(r, c, r, c);
+    _reEnsureVisible(td);
+  }
+  function _reEndEdit(apply) {
+    if (!_reEdit) return;
+    const { r, c } = _reEdit, td = _reTd[r] && _reTd[r][c];
+    _reEdit = null;
+    if (!td) return;
+    const inp = td.querySelector('.re-ed'), val = inp ? inp.value.trim() : null;
+    if (inp) inp.remove();
+    const d = td.querySelector('.re-v'); if (d) d.style.display = '';
+    if (apply && val != null) _reApply([[r, c, val]]);
+    _rePaintSel();
+  }
+
+  // ── range operations ──
+  function _reRangeCells() {
+    const n = _reNorm(), out = [];
+    if (!n) return out;
+    for (let r = n.a; r <= n.b; r++) for (let c = n.l; c <= n.z; c++) out.push([r, c]);
+    return out;
+  }
+  function _reCopyText() {
+    const n = _reNorm(); if (!n) return '';
+    const lines = [];
+    for (let r = n.a; r <= n.b; r++) { const row = []; for (let c = n.l; c <= n.z; c++) row.push(_reRow(r).cells[c] || ''); lines.push(row.join('\t')); }
+    return lines.join('\n');
+  }
+  function _reClearRange() { _reApply(_reRangeCells().map(([r, c]) => [r, c, ''])); }
+  function _rePasteText(text) {
+    const n = _reNorm(); if (!n) return;
+    const clean = String(text).replace(/\r/g, '').replace(/\n$/, '');
+    const grid = clean.split('\n').map(l => l.split('\t').map(x => x.trim()));
+    const changes = [];
+    if (grid.length === 1 && grid[0].length === 1) { // one value fills the whole selection
+      _reRangeCells().forEach(([r, c]) => changes.push([r, c, grid[0][0]]));
+    } else {
+      grid.forEach((line, i) => line.forEach((v, j) => { const r = n.a + i, c = n.l + j; if (r < _reVis.length && c < 56) changes.push([r, c, v]); }));
+    }
+    _reApply(changes);
+    if (grid.length > 1 || grid[0].length > 1) { // select what was pasted
+      _reSelect(n.a, n.l, Math.min(_reVis.length - 1, n.a + grid.length - 1), Math.min(55, n.l + Math.max(...grid.map(l => l.length)) - 1));
+    }
+  }
+  // Fill handle: repeat the selected block downward or upward, cycling through its rows.
+  function _reFillApply(target) {
+    const s = _reFill.src, h = s.b - s.a + 1, changes = [];
+    if (target > s.b) {
+      for (let r = s.b + 1; r <= target; r++) for (let c = s.l; c <= s.z; c++) changes.push([r, c, _reRow(s.a + ((r - s.b - 1) % h)).cells[c] || '']);
+    } else if (target < s.a) {
+      for (let r = s.a - 1; r >= target; r--) for (let c = s.l; c <= s.z; c++) changes.push([r, c, _reRow(s.b - ((s.a - 1 - r) % h)).cells[c] || '']);
+    } else return;
+    _reApply(changes);
+    _reSelect(Math.min(s.a, target), s.l, Math.max(s.b, target), s.z);
+  }
+  function _reFillPreview(target) {
+    _reFillPainted.forEach(td => td.classList.remove('re-fp')); _reFillPainted = [];
+    const s = _reFill.src, lo = target > s.b ? s.b + 1 : target, hi = target > s.b ? target : s.a - 1;
+    if (target >= s.a && target <= s.b) return;
+    for (let r = lo; r <= hi; r++) for (let c = s.l; c <= s.z; c++) { const td = _reTd[r] && _reTd[r][c]; if (td) { td.classList.add('re-fp'); _reFillPainted.push(td); } }
+  }
+
+  // ── mouse: select, drag, fill, auto-scroll at the edges ──
+  function _reCellAt(el) { const td = el && el.closest ? el.closest('td[data-r]') : null; return td ? [+td.dataset.r, +td.dataset.c] : null; }
+  function _reExtendTo(r, c) {
+    if (_reFill) { if (_reFill.target !== r) { _reFill.target = r; _reFillPreview(r); } return; }
+    if (_reSelecting && _reSel && (_reSel.r2 !== r || _reSel.c2 !== c)) { _reSel.r2 = r; _reSel.c2 = c; _rePaintSel(); }
+  }
+  function _reAutoTick() {
+    if (!_reSelecting && !_reFill) { _reRaf = 0; return; }
+    const w = _reWrap(); if (!w) { _reRaf = 0; return; }
+    const cr = w.getBoundingClientRect(), x = _reMouse.x, y = _reMouse.y, E = 44, T = 68;
+    const leftEdge = cr.left + _RE_STICKY_W + E, rightEdge = cr.left + w.clientWidth - E, bottomEdge = cr.top + w.clientHeight - E, topEdge = cr.top + T;
+    const speed = d => Math.min(24, 6 + d / 5);
+    if (x < leftEdge) w.scrollLeft -= speed(leftEdge - x); else if (x > rightEdge) w.scrollLeft += speed(x - rightEdge);
+    if (y < topEdge) w.scrollTop -= speed(topEdge - y); else if (y > bottomEdge) w.scrollTop += speed(y - bottomEdge);
+    const px = Math.max(cr.left + _RE_STICKY_W + 2, Math.min(cr.left + w.clientWidth - 2, x));
+    const py = Math.max(cr.top + _RE_HEAD_H + 2, Math.min(cr.top + w.clientHeight - 2, y));
+    const hit = _reCellAt(document.elementFromPoint(px, py));
+    if (hit) _reExtendTo(hit[0], hit[1]);
+    _reRaf = requestAnimationFrame(_reAutoTick);
+  }
+  function _reStartAuto() { if (!_reRaf) _reRaf = requestAnimationFrame(_reAutoTick); }
+  function _reStopDrag() {
+    if (_reFill) {
+      const f = _reFill;
+      _reFillPainted.forEach(td => td.classList.remove('re-fp')); _reFillPainted = [];
+      if (f.target != null) _reFillApply(f.target);
+      _reFill = null;
+    }
+    _reSelecting = false;
+  }
+  window.addEventListener('mouseup', _reStopDrag);
+  window.addEventListener('mousemove', e => { _reMouse.x = e.clientX; _reMouse.y = e.clientY; });
+
   function _reBind(wrap) {
-    wrap.addEventListener('input', e => {
-      const t = e.target; if (t.tagName !== 'INPUT') return;
-      const r = +t.dataset.r, c = +t.dataset.c;
-      _reRows[r].cells[c] = t.value; _reMark(r, c); _reUpdateStatus();
-      const fx = document.getElementById('reFx'); if (fx) fx.textContent = t.value || '\u00a0';
-    });
-    wrap.addEventListener('focusin', e => {
-      const t = e.target; if (t.tagName !== 'INPUT') return;
-      const r = +t.dataset.r, c = +t.dataset.c; _reCur = { r, c };
-      const ref = document.getElementById('reRef'), fx = document.getElementById('reFx');
-      if (ref) ref.textContent = `${_reRows[r].cls} · ${_RE_DAYS[Math.floor(c / 8)]} · ${_RE_PERIODS[c % 8]}`;
-      if (fx) fx.textContent = t.value || '\u00a0';
-    });
-    wrap.addEventListener('keydown', e => {
-      const t = e.target; if (t.tagName !== 'INPUT') return;
-      const r = +t.dataset.r, c = +t.dataset.c;
-      if (e.key === 'Enter') { e.preventDefault(); _reFocusCell(r + (e.shiftKey ? -1 : 1), c); }
-      else if (e.key === 'ArrowDown') { e.preventDefault(); _reFocusCell(r + 1, c); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); _reFocusCell(r - 1, c); }
-      else if (e.key === 'ArrowLeft' && t.selectionStart === 0 && t.selectionEnd === 0) { e.preventDefault(); _reFocusCell(r, c - 1); }
-      else if (e.key === 'ArrowRight' && t.selectionStart === t.value.length) { e.preventDefault(); _reFocusCell(r, c + 1); }
-      else if (e.key === 'Escape') {
-        const o = _reOrig[_reRows[r].cls]; t.value = (o && o[c]) || ''; _reRows[r].cells[c] = t.value; _reMark(r, c); _reUpdateStatus();
+    wrap.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      const t = e.target;
+      _reMouse.x = e.clientX; _reMouse.y = e.clientY;
+      if (t.classList && t.classList.contains('re-ed')) return;
+      if (t.classList && t.classList.contains('re-flt')) return;
+      if (t.tagName === 'BUTTON') return;
+      if (_reEdit) _reEndEdit(true);
+      if (t.classList && t.classList.contains('re-fh')) { // fill handle
+        e.preventDefault(); wrap.focus({ preventScroll: true });
+        _reFill = { src: _reNorm(), target: null }; _reStartAuto(); return;
+      }
+      const rh = t.closest && t.closest('th.re-rh');
+      if (rh && rh.dataset.vr != null) { e.preventDefault(); wrap.focus({ preventScroll: true }); const vr = +rh.dataset.vr; _reSelect(vr, 0, vr, 55); return; }
+      const ch = t.closest && t.closest('th[data-hc]');
+      if (ch && _reVis.length) { e.preventDefault(); wrap.focus({ preventScroll: true }); const [a, b] = ch.dataset.hc.split('-').map(Number); _reSelect(0, a, _reVis.length - 1, b); return; }
+      const hit = _reCellAt(t);
+      if (hit) {
+        e.preventDefault(); wrap.focus({ preventScroll: true });
+        if (e.shiftKey && _reSel) { _reSel.r2 = hit[0]; _reSel.c2 = hit[1]; _rePaintSel(); }
+        else _reSelect(hit[0], hit[1], hit[0], hit[1]);
+        _reSelecting = true; _reStartAuto();
       }
     });
-    wrap.addEventListener('paste', e => {
-      const t = e.target; if (t.tagName !== 'INPUT') return;
-      const text = (e.clipboardData || window.clipboardData).getData('text');
-      if (!/[\t\n]/.test(text.replace(/\r?\n$/, ''))) return; // a single value pastes normally
-      e.preventDefault();
-      const r0 = +t.dataset.r, c0 = +t.dataset.c;
-      text.replace(/\r?\n$/, '').split(/\r?\n/).forEach((line, i) => line.split('\t').forEach((val, j) => {
-        const r = r0 + i, c = c0 + j;
-        if (r >= _reRows.length || c > 55) return;
-        _reRows[r].cells[c] = val.trim(); _reInputs[r][c].value = val.trim(); _reMark(r, c);
-      }));
-      _reUpdateStatus();
+    wrap.addEventListener('mouseover', e => {
+      if (!_reSelecting && !_reFill) return;
+      const hit = _reCellAt(e.target); if (hit) _reExtendTo(hit[0], hit[1]);
     });
+    wrap.addEventListener('dblclick', e => {
+      const hit = _reCellAt(e.target); if (hit) { _reSelect(hit[0], hit[1], hit[0], hit[1]); _reStartEdit(hit[0], hit[1]); }
+    });
+    wrap.addEventListener('input', e => {
+      const t = e.target;
+      if (t.classList.contains('re-flt')) { // per-column filters
+        _reFilters[t.dataset.f] = t.value;
+        clearTimeout(_reFilterTimer);
+        _reFilterTimer = setTimeout(() => { if (_reEdit) _reEndEdit(true); _reSel = null; _reRenderBody(); }, 160);
+      } else if (t.classList.contains('re-ed')) {
+        const fx = document.getElementById('reFx'); if (fx) fx.textContent = t.value || ' ';
+      }
+    });
+    wrap.addEventListener('copy', e => {
+      if (e.target.tagName === 'INPUT' || !_reSel) return;
+      e.preventDefault(); e.clipboardData.setData('text/plain', _reCopyText());
+    });
+    wrap.addEventListener('cut', e => {
+      if (e.target.tagName === 'INPUT' || !_reSel) return;
+      e.preventDefault(); e.clipboardData.setData('text/plain', _reCopyText()); _reClearRange();
+    });
+    wrap.addEventListener('paste', e => {
+      if (e.target.tagName === 'INPUT' || !_reSel) return;
+      e.preventDefault(); _rePasteText((e.clipboardData || window.clipboardData).getData('text'));
+    });
+    wrap.addEventListener('keydown', _reKey);
   }
+  function _reMove(dr, dc, extend) {
+    if (!_reSel) return;
+    const r = Math.max(0, Math.min(_reVis.length - 1, _reSel.r2 + dr)), c = Math.max(0, Math.min(55, _reSel.c2 + dc));
+    if (extend) { _reSel.r2 = r; _reSel.c2 = c; _rePaintSel(); } else _reSelect(r, c, r, c);
+    _reEnsureVisible(_reTd[r][c]);
+  }
+  function _reKey(e) {
+    const t = e.target, k = e.key, ctrl = e.ctrlKey || e.metaKey;
+    if (t.classList && t.classList.contains('re-flt')) return;
+    if (t.classList && t.classList.contains('re-ed')) { // inside the cell being edited
+      if (k === 'Enter') { e.preventDefault(); _reEndEdit(true); _reMove(e.shiftKey ? -1 : 1, 0, false); _reWrap().focus({ preventScroll: true }); }
+      else if (k === 'Tab') { e.preventDefault(); _reEndEdit(true); _reMove(0, e.shiftKey ? -1 : 1, false); _reWrap().focus({ preventScroll: true }); }
+      else if (k === 'Escape') { e.preventDefault(); _reEndEdit(false); _reWrap().focus({ preventScroll: true }); }
+      return;
+    }
+    if (ctrl && (k === 's' || k === 'S')) { e.preventDefault(); _reSave(); return; }
+    if (!_reVis.length) return;
+    if (ctrl && (k === 'a' || k === 'A')) { e.preventDefault(); _reSelect(0, 0, _reVis.length - 1, 55); return; }
+    if (ctrl && (k === 'z' || k === 'Z')) { e.preventDefault(); _reUndoClick(); return; }
+    if (ctrl) return; // copy / cut / paste run through their own events
+    if (!_reSel) { if (k.startsWith('Arrow')) { e.preventDefault(); _reSelect(0, 0, 0, 0); } return; }
+    if (k === 'ArrowDown') { e.preventDefault(); _reMove(1, 0, e.shiftKey); }
+    else if (k === 'ArrowUp') { e.preventDefault(); _reMove(-1, 0, e.shiftKey); }
+    else if (k === 'ArrowLeft') { e.preventDefault(); _reMove(0, -1, e.shiftKey); }
+    else if (k === 'ArrowRight') { e.preventDefault(); _reMove(0, 1, e.shiftKey); }
+    else if (k === 'Tab') { e.preventDefault(); _reMove(0, e.shiftKey ? -1 : 1, false); }
+    else if (k === 'Enter' || k === 'F2') { e.preventDefault(); _reStartEdit(_reSel.r2, _reSel.c2); }
+    else if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); _reClearRange(); }
+    else if (k === 'Escape') { _reSel = null; _rePaintSel(); }
+    else if (k.length === 1 && !e.altKey) { e.preventDefault(); _reStartEdit(_reSel.r2, _reSel.c2, k); }
+  }
+
+  // ── toolbar actions ──
   function _reAddClass() {
     const name = (prompt('Name of the new class (for example XI-Sc-I or VI-F)') || '').trim();
     if (!name) return;
     if (_reRows.some(r => r.cls.toLowerCase() === name.toLowerCase())) { showToast('That class is already in the sheet', 'error'); return; }
+    _rePushUndo();
     _reRows.push({ cls: name, cells: new Array(56).fill('') });
     _reRows.sort(_reClassSort);
-    _reRenderGrid();
-    _reFocusCell(_reRows.findIndex(r => r.cls === name), 0);
+    _reFilters = {}; _reSel = null; _reRenderGrid();
+    const vr = _reVis.indexOf(_reRows.findIndex(r => r.cls === name));
+    if (vr >= 0) { _reSelect(vr, 0, vr, 0); _reEnsureVisible(_reTd[vr][0]); _reWrap().focus({ preventScroll: true }); }
   }
-  function _reClearRow(ri) {
-    const r = _reRows[ri]; if (!r) return;
+  function _reClearRow(vr) {
+    const r = _reRow(vr); if (!r) return;
     if (!confirm(`Clear every period of ${r.cls}? (It is removed from the routine when you save.)`)) return;
-    r.cells = new Array(56).fill('');
-    for (let c = 0; c < 56; c++) { _reInputs[ri][c].value = ''; _reMark(ri, c); }
-    _reUpdateStatus();
+    _reApply(Array.from({ length: 56 }, (_, c) => [vr, c, '']));
+  }
+  function _reClearFilters() {
+    _reFilters = {}; _reSel = null;
+    document.querySelectorAll('#reWrap .re-flt').forEach(i => { i.value = ''; });
+    _reRenderBody();
   }
   function _reDiscard() {
     if (!_reDirtyCount()) { showToast('Nothing to discard', 'info'); return; }
-    if (confirm('Throw away every change you have not saved?')) _reLoad();
+    if (confirm('Throw away every change you have not saved?')) { _reUndo = []; _reLoad(); }
+  }
+  function _reExportCsv() {
+    const q = v => /[",\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+    const head = ['Class'];
+    _RE_DAYS.forEach(d => _RE_PERIODS.forEach(p => head.push(d.slice(0, 3) + ' ' + p)));
+    const lines = [head.map(q).join(',')].concat(_reRows.map(r => [r.cls].concat(r.cells).map(q).join(',')));
+    const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = `routine_${_reSection}_sheet.csv`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(a.href);
   }
   function _reSave() {
     if (_reBusy) return;
+    if (_reEdit) _reEndEdit(true);
     const teacherRows = [];
     for (let ri = 0; ri < _reRows.length; ri++) {
       const r = _reRows[ri], teacherCells = new Array(56).fill(''), subjectCells = new Array(56).fill('');
       let any = false;
       for (let c = 0; c < 56; c++) {
         const p = _reParseCell(r.cells[c]);
-        if (p.error) { showToast(`${r.cls} · ${_RE_DAYS[Math.floor(c / 8)]} · ${_RE_PERIODS[c % 8]}: ${p.error}`, 'error'); _reFocusCell(ri, c); return; }
+        if (p.error) {
+          showToast(`${r.cls} · ${_RE_DAYS[Math.floor(c / 8)]} · ${_RE_PERIODS[c % 8]}: ${p.error}`, 'error');
+          const vr = _reVis.indexOf(ri);
+          if (vr >= 0) { _reSelect(vr, c, vr, c); _reEnsureVisible(_reTd[vr][c]); }
+          return;
+        }
         if (p.empty) continue;
         teacherCells[c] = p.teachers; subjectCells[c] = p.subject; any = true;
       }
@@ -70557,7 +70843,7 @@ ${floorCardHtml}
       if (!res || !res.success) { showToast((res && res.message) || 'Could not save the routine', 'error'); return; }
       const un = res.unmatched_shortnames || [];
       showToast(`Saved — ${res.matched_teacher_count} teacher(s) matched${un.length ? `; no profile found for ${un.slice(0, 8).join(', ')}${un.length > 8 ? '…' : ''}` : ''}`, un.length ? 'info' : 'success');
-      _reLoad();
+      _reUndo = []; _reLoad();
     }).withFailureHandler(() => { done(); showToast('Network error', 'error'); }).publishRoutineImport(myId, { section: _reSection, rows: teacherRows });
   }
 
@@ -71271,6 +71557,13 @@ ${floorCardHtml}
     }).getAppUsers();
   }
 
+
+  // Small coloured tags for the sections a person teaches in (School / College / Honours).
+  function _secChips(u) {
+    const col = { school: 'bg-sky-100 text-sky-700', college: 'bg-violet-100 text-violet-700', honours: 'bg-amber-100 text-amber-700' };
+    return (u && u.sections || []).map(k => `<span class="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider ${col[k] || 'bg-slate-100 text-slate-500'}">${k}</span>`).join(' ');
+  }
+
   function renderUserTable(users) {
     const tbody = document.getElementById('userListBody');
     if (!tbody) return;
@@ -71290,7 +71583,7 @@ ${floorCardHtml}
       <tr class="hover:bg-slate-50 transition-colors group/row">
         <td class="px-6 py-4" data-label="Name &amp; ID">
           <p class="text-sm font-black text-slate-800 tracking-tight">${label}</p>
-          <p class="text-[10px] text-slate-400 font-bold">${u.user_id}${staff && staff.designation ? ' · ' + staff.designation : ''}</p>
+          <p class="text-[10px] text-slate-400 font-bold">${u.user_id}${staff && staff.designation ? ' · ' + staff.designation : ''} ${_secChips(u)}</p>
         </td>
         <td class="px-6 py-4" data-label="Email &amp; Phone">
           <p class="text-sm font-bold text-slate-600">${u.email || '—'}</p>
@@ -71336,7 +71629,7 @@ ${floorCardHtml}
             <button onclick="deleteUser('${u.user_id}')" title="Delete" class="p-2 hover:bg-red-50 text-red-500 rounded-xl transition-all"><i data-lucide="trash-2" class="h-4 w-4"></i></button>
           </div></td>` : '';
         return `<tr class="hover:bg-slate-50 transition-colors group/row">
-          <td class="px-6 py-4" data-label="Name &amp; ID"><p class="text-sm font-black text-slate-800">${staffLabel(u.user_id)}</p><p class="text-[10px] text-slate-400 font-bold">${u.user_id}</p></td>
+          <td class="px-6 py-4" data-label="Name &amp; ID"><p class="text-sm font-black text-slate-800">${staffLabel(u.user_id)}</p><p class="text-[10px] text-slate-400 font-bold">${u.user_id} ${_secChips(u)}</p></td>
           <td class="px-6 py-4" data-label="Email"><p class="text-sm font-bold text-slate-600">${u.email||'—'}</p></td>
           <td class="px-6 py-4" data-label="Roles"><div class="flex flex-wrap gap-1">${roleBadges}</div></td>
           <td class="px-6 py-4" data-label="Status">${statusBadge}</td>
@@ -71349,7 +71642,8 @@ ${floorCardHtml}
 
   function filterUserList() {
     const query = (document.getElementById('userSearchInput')?.value || '').toLowerCase();
-    const filtered = allUsersCache.filter(u =>
+    const secF = (document.getElementById('userSectionFilter') || {}).value || '';
+    const filtered = allUsersCache.filter(u => !secF || (secF === 'none' ? !(u.sections || []).length : (u.sections || []).includes(secF))).filter(u =>
       u.user_id.toString().toLowerCase().includes(query) ||
       (u.email || '').toLowerCase().includes(query) ||
       (u.role || '').toLowerCase().includes(query) ||

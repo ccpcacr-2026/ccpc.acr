@@ -581,7 +581,7 @@ const RESERVED = [
   // Calendar + Dashboard -- Part 20
   'loadMainDashboard','loadCalendarView','_calShowTab','_calMonthPrev','_calMonthNext',
   '_calOpenDayDetail','_calOpenEventDetail','_calEventDelete','_calEventFormSave',
-  '_calEvtHandleImportFile','_calOpenExport','loadExamCommitteeView','loadRoutineEditorView','_reSetSection','_reAddClass','_reDiscard','_reSave','_reClearRow','saveRoutineCoordCard','_ecShowTab','_ecSetSection','_ecTemplate','_ecReadFile','_ecPublish','_ecRemove','_ecStaffSearchInput','_ecAddMember','_ecPullCommittees','_ecRemoveMember','_openPostponeDialog','_dailySetupCheck','_dailySetupPick','_openAbsenceDialog','_calMgFilter','_calMgEdit','_calMgSave','_calMgDelete','_calExportFill','_calDoExport','_calEvtConfirmImport','_calSyncGoogleHolidays',
+  '_calEvtHandleImportFile','_calOpenExport','loadExamCommitteeView','loadRoutineEditorView','_reSetSection','_reAddClass','_reDiscard','_reSave','_reClearRow','_reUndoClick','_reClearFilters','_reExportCsv','saveRoutineCoordCard','_ecShowTab','_ecSetSection','_ecTemplate','_ecReadFile','_ecPublish','_ecRemove','_ecStaffSearchInput','_ecAddMember','_ecPullCommittees','_ecRemoveMember','_openPostponeDialog','_dailySetupCheck','_dailySetupPick','_openAbsenceDialog','_calMgFilter','_calMgEdit','_calMgSave','_calMgDelete','_calExportFill','_calDoExport','_calEvtConfirmImport','_calSyncGoogleHolidays',
   // ID Card Process (QR-scan a card -> show student -> bind a fresh NFC tag,
   // then reopen the scanner; Manage Access tab adds staff individually or
   // bulk-pulled from existing HR committees)
