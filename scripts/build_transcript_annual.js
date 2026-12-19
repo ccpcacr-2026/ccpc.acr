@@ -9,9 +9,11 @@
 const fs = require('fs');
 const root = 'E:/important/vs code/CCPC_ACR/ccpc-teachers';
 const env = Object.fromEntries(fs.readFileSync(root + '/.env.local', 'utf8').split(/\r?\n/).filter(l => l.includes('=')).map(l => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]));
-const H = { apikey: env.SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + env.SUPABASE_SERVICE_KEY, 'Accept-Profile': 'exam', 'Content-Profile': 'exam', 'Content-Type': 'application/json', Prefer: 'return=representation' };
+// The live portal runs on the self-hosted Supabase; the plain SUPABASE_URL/KEY in .env.local is the old cloud one.
+const URL_ = env.SUPABASE_URL_SELFHOSTED || env.SUPABASE_URL, KEY = env.SUPABASE_SERVICE_KEY_SELFHOSTED || env.SUPABASE_SERVICE_KEY;
+const H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Accept-Profile': 'exam', 'Content-Profile': 'exam', 'Content-Type': 'application/json', Prefer: 'return=representation' };
 const req = async (p, m = 'GET', b) => {
-  const r = await fetch(env.SUPABASE_URL + '/rest/v1/' + p, { method: m, headers: H, ...(b ? { body: JSON.stringify(b) } : {}) });
+  const r = await fetch(URL_ + '/rest/v1/' + p, { method: m, headers: H, ...(b ? { body: JSON.stringify(b) } : {}) });
   const t = await r.text();
   if (!r.ok) throw new Error(`${p} ${r.status} ${t.slice(0, 300)}`);
   return t ? JSON.parse(t) : null;
