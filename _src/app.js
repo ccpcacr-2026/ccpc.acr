@@ -705,7 +705,8 @@ let allStaffCache = [];
     db_backup:     () => loadDbBackupView(),
     setup:         () => window.CCPCSetup.route(),
     id_card_process: () => loadIdCardProcessView(),
-    exam_committee: () => loadExamCommitteeView()
+    exam_committee: () => loadExamCommitteeView(),
+    routine_editor: () => loadRoutineEditorView()
   };
 
   function _setViewHash(key) {
@@ -70256,6 +70257,244 @@ ${floorCardHtml}
   // Open to Cord / VP / Admin and to the people the Admin or Cord adds in the Committee tab. The server checks every action again.
   let _ecTab = 'upload', _ecSection = 'school', _ecData = null, _ecManager = false, _ecAddUserId = '', _ecMembers = [];
   const _EC_SECTIONS = { school: 'School', college: 'College', honours: 'Honours' };
+
+  // ── Routine editor (Admin / Cord, computer screens only) ─────────────────────────────────────────
+  // The whole routine of one section as a spreadsheet: one row per class, 8 periods under each day
+  // (Sunday..Saturday). A cell reads "SUBJECT — TEACHER" (several teachers: "SB/MMR"; two subjects:
+  // "ED/BIO — EH/KKA"). Saving publishes the sheet the same way the CSV import does.
+  const _RE_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const _RE_PERIODS = ['1st', '2nd', '3rd', '4th (J)', '4th (S)', '5th', '6th', '7th'];
+  const _RE_GRADE_ORDER = ['NUR.', 'NUR', 'KG', 'One', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'BBA', 'Mgt'];
+  let _reSection = 'school', _reRows = [], _reOrig = {}, _reInputs = [], _reCur = null, _reBusy = false;
+
+  function _reCellText(teacher, subject) {
+    const t = String(teacher || '').trim(), s = String(subject || '').trim();
+    if (!t && !s) return '';
+    return s ? (t ? s + ' — ' + t : s) : '— ' + t;
+  }
+  // "ENG — PB" -> {subject:'ENG', teachers:'PB'}; '' -> {empty:true}; anything else unreadable -> {error}
+  function _reParseCell(text) {
+    const v = String(text || '').trim();
+    if (!v) return { empty: true };
+    let m = v.match(/^(.*?)(?:\s[—–|-]\s|\s*[—–|]\s*)([^—–|]+?)\s*$/);
+    if (!m) m = v.match(/^()[—–|-]\s*([^—–|]+?)\s*$/);
+    if (!m) return { error: 'Write the cell as  SUBJECT — TEACHER  (for example ENG — PB)' };
+    const teachers = m[2].split(/[\/,]/).map(x => x.trim()).filter(Boolean);
+    if (!teachers.length || teachers.some(x => !/^[A-Za-z0-9.()-]+$/.test(x))) return { error: 'The teacher must be a shortname (several: SB/MMR)' };
+    return { subject: m[1].trim(), teachers: teachers.join('/') };
+  }
+  function _reClassSort(a, b) {
+    const ga = a.cls.split('-')[0], gb = b.cls.split('-')[0];
+    const ia = _RE_GRADE_ORDER.indexOf(ga), ib = _RE_GRADE_ORDER.indexOf(gb);
+    if (ia !== ib) return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    return a.cls.localeCompare(b.cls, undefined, { numeric: true });
+  }
+  function _reDirtyCount() {
+    let n = 0;
+    _reRows.forEach(r => { const o = _reOrig[r.cls]; for (let c = 0; c < 56; c++) if ((r.cells[c] || '') !== ((o && o[c]) || '')) n++; });
+    Object.keys(_reOrig).forEach(k => { if (!_reRows.some(r => r.cls === k)) n++; });
+    return n;
+  }
+
+  function loadRoutineEditorView() {
+    _setViewHash('routine_editor');
+    setActiveNavLink('nav-dashboard');
+    setContentHeader('Routine editor', 'table');
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    if (!['Admin', 'Cord'].includes(window.ACTIVE_ROLE)) {
+      container.innerHTML = '<div class="p-8 text-center text-sm font-bold text-slate-500">Only an Admin or Cord can edit the routine.</div>';
+      return;
+    }
+    if (window.innerWidth < 1024) {
+      container.innerHTML = '<div class="max-w-md mx-auto mt-10 p-6 bg-white rounded-2xl border border-slate-200 text-center"><div class="text-sm font-black text-slate-800 mb-1">Open this on a computer</div><p class="text-xs font-semibold text-slate-500">The routine sheet is wide (7 days x 8 periods for every class), so it can only be edited on a desktop or laptop screen.</p></div>';
+      return;
+    }
+    container.innerHTML = `
+      <style>
+        .re-wrap{overflow:auto;max-height:calc(100vh - 235px);border:1px solid #b7b7b7;background:#fff;border-radius:4px}
+        table.re-t{border-collapse:separate;border-spacing:0;font:12px/1.2 Calibri,"Segoe UI",Arial,sans-serif;color:#1f1f1f}
+        .re-t th,.re-t td{border-right:1px solid #d4d4d4;border-bottom:1px solid #d4d4d4;padding:0;white-space:nowrap}
+        .re-t thead th{position:sticky;background:#e9eaec;text-align:center;font-weight:700;color:#444;height:24px;z-index:3}
+        .re-t thead tr:first-child th{top:0}
+        .re-t thead tr:nth-child(2) th{top:24px;font-weight:600;font-size:11px;color:#666}
+        .re-t th.re-corner{left:0;z-index:5;min-width:116px;text-align:left;padding:0 8px;top:0}
+        .re-t th.re-rh{position:sticky;left:0;z-index:2;background:#e9eaec;text-align:left;font-weight:700;padding:0 6px 0 8px;min-width:116px;height:24px}
+        .re-t th.re-rh button{display:none;float:right;border:0;background:none;color:#a33;font-weight:900;cursor:pointer;padding:0 2px}
+        .re-t tr:hover th.re-rh button{display:inline}
+        .re-t td{background:#fff;min-width:122px;max-width:122px;position:relative}
+        .re-t td.re-d0{border-left:2px solid #9aa0a6}
+        .re-t td.re-off{background:#f6f6f7}
+        .re-t td.re-dirty{background:#fff6c9}
+        .re-t td.re-bad{background:#ffd9d9}
+        .re-t td input{width:100%;box-sizing:border-box;border:0;outline:0;background:transparent;font:inherit;padding:3px 5px;height:24px;color:inherit}
+        .re-t td:focus-within{outline:2px solid #217346;outline-offset:-2px;z-index:1}
+        .re-t tr:nth-child(even) td:not(.re-dirty):not(.re-bad):not(.re-off){background:#fcfcfd}
+      </style>
+      <div class="pt-2 pb-6">
+        <div class="flex items-center gap-2 mb-2 flex-wrap">
+          <div id="reSections" class="flex gap-1"></div>
+          <button type="button" onclick="_reAddClass()" class="px-3 h-8 rounded-md border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50">+ Add class</button>
+          <span id="reStatus" class="text-xs font-bold text-slate-500 ml-1"></span>
+          <div class="ml-auto flex gap-2">
+            <button type="button" onclick="_reDiscard()" class="px-3 h-8 rounded-md border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50">Discard changes</button>
+            <button type="button" id="reSave" onclick="_reSave()" class="px-4 h-8 rounded-md bg-emerald-700 text-white text-xs font-black hover:bg-emerald-800">Save routine</button>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 mb-2 text-xs"><span id="reRef" class="px-2 py-1 min-w-[190px] border border-slate-300 bg-white font-bold text-slate-600 rounded-sm">—</span><span class="font-black italic text-slate-400">fx</span><span id="reFx" class="flex-1 px-2 py-1 border border-slate-300 bg-white text-slate-700 rounded-sm truncate">&nbsp;</span></div>
+        <div id="reWrap" class="re-wrap"><div class="p-6 text-sm font-semibold text-slate-400">Loading the routine…</div></div>
+        <p class="mt-2 text-[11px] font-semibold text-slate-400">Cell = SUBJECT — TEACHER (shortname). Several teachers: SB/MMR. Two subjects at once: ED/BIO — EH/KKA. Arrow keys and Enter move between cells, Esc undoes a cell, you can paste a block copied from Excel. 4th (J) / 4th (S) are the two 4th-period slots (before / after tiffin). Yellow = changed, red = cannot be read.</p>
+      </div>`;
+    _reRenderSections();
+    _reLoad();
+  }
+  function _reRenderSections() {
+    const h = document.getElementById('reSections'); if (!h) return;
+    h.innerHTML = ROUTINE_SECTIONS.map(s => `<button type="button" onclick="_reSetSection('${s.key}')" class="px-4 h-8 rounded-md text-xs font-black ${_reSection === s.key ? 'bg-slate-800 text-white' : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50'}">${_escHtml(s.label)}</button>`).join('');
+  }
+  function _reSetSection(k) {
+    if (k === _reSection) return;
+    if (_reDirtyCount() && !confirm('Leave this section? The changes you have not saved will be lost.')) return;
+    _reSection = k; _reRenderSections(); _reLoad();
+  }
+  function _reLoad() {
+    const wrap = document.getElementById('reWrap'); if (wrap) wrap.innerHTML = '<div class="p-6 text-sm font-semibold text-slate-400">Loading the routine…</div>';
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.error) { showToast((res && res.error) || 'Could not load the routine', 'error'); return; }
+      _reRows = (res.rows || []).map(r => {
+        const cells = [];
+        for (let i = 0; i < 56; i++) cells.push(_reCellText((r.teacherCells || [])[i], (r.subjectCells || [])[i]));
+        return { cls: r.className, cells };
+      }).sort(_reClassSort);
+      _reOrig = {}; _reRows.forEach(r => { _reOrig[r.cls] = r.cells.slice(); });
+      _reRenderGrid();
+    }).withFailureHandler(() => showToast('Network error', 'error')).exportRoutineRows(myId, _reSection);
+  }
+  function _reRenderGrid() {
+    const wrap = document.getElementById('reWrap'); if (!wrap) return;
+    if (!_reRows.length) { wrap.innerHTML = '<div class="p-6 text-sm font-semibold text-slate-400">No classes in this section yet. Use “+ Add class”.</div>'; _reUpdateStatus(); return; }
+    const head1 = _RE_DAYS.map((d, i) => `<th colspan="8" style="${i ? 'border-left:2px solid #9aa0a6' : ''}">${d}</th>`).join('');
+    const head2 = _RE_DAYS.map((d, i) => _RE_PERIODS.map((p, j) => `<th style="${j === 0 && i ? 'border-left:2px solid #9aa0a6' : ''}">${p}</th>`).join('')).join('');
+    const body = _reRows.map((r, ri) => `<tr><th class="re-rh">${_escHtml(r.cls)}<button type="button" title="Clear every period of this class" onclick="_reClearRow(${ri})">×</button></th>${r.cells.map((v, c) => `<td class="${c % 8 === 0 ? 're-d0 ' : ''}${c >= 40 ? 're-off' : ''}"><input data-r="${ri}" data-c="${c}" value="${_escHtml(v)}" spellcheck="false" autocomplete="off"></td>`).join('')}</tr>`).join('');
+    wrap.innerHTML = `<table class="re-t"><thead><tr><th class="re-corner" rowspan="2" style="top:0">Class</th>${head1}</tr><tr>${head2}</tr></thead><tbody>${body}</tbody></table>`;
+    _reInputs = _reRows.map(() => new Array(56));
+    wrap.querySelectorAll('input').forEach(inp => { _reInputs[+inp.dataset.r][+inp.dataset.c] = inp; });
+    _reRows.forEach((r, ri) => { for (let c = 0; c < 56; c++) _reMark(ri, c); });
+    if (!wrap._reBound) { wrap._reBound = true; _reBind(wrap); }
+    _reUpdateStatus();
+  }
+  function _reMark(r, c) {
+    const inp = _reInputs[r] && _reInputs[r][c]; if (!inp) return;
+    const td = inp.parentNode, v = _reRows[r].cells[c] || '';
+    const o = _reOrig[_reRows[r].cls];
+    const bad = !!_reParseCell(v).error;
+    td.classList.toggle('re-bad', bad);
+    td.classList.toggle('re-dirty', !bad && v !== ((o && o[c]) || ''));
+    td.title = bad ? _reParseCell(v).error : '';
+  }
+  function _reUpdateStatus() {
+    const n = _reDirtyCount();
+    const el = document.getElementById('reStatus');
+    if (el) el.textContent = n ? `${n} cell${n > 1 ? 's' : ''} changed — not saved yet` : `${_reRows.length} classes, nothing changed`;
+  }
+  function _reFocusCell(r, c) {
+    if (r < 0 || r >= _reRows.length || c < 0 || c > 55) return;
+    const inp = _reInputs[r][c]; if (!inp) return;
+    inp.focus(); inp.select();
+    inp.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function _reBind(wrap) {
+    wrap.addEventListener('input', e => {
+      const t = e.target; if (t.tagName !== 'INPUT') return;
+      const r = +t.dataset.r, c = +t.dataset.c;
+      _reRows[r].cells[c] = t.value; _reMark(r, c); _reUpdateStatus();
+      const fx = document.getElementById('reFx'); if (fx) fx.textContent = t.value || '\u00a0';
+    });
+    wrap.addEventListener('focusin', e => {
+      const t = e.target; if (t.tagName !== 'INPUT') return;
+      const r = +t.dataset.r, c = +t.dataset.c; _reCur = { r, c };
+      const ref = document.getElementById('reRef'), fx = document.getElementById('reFx');
+      if (ref) ref.textContent = `${_reRows[r].cls} · ${_RE_DAYS[Math.floor(c / 8)]} · ${_RE_PERIODS[c % 8]}`;
+      if (fx) fx.textContent = t.value || '\u00a0';
+    });
+    wrap.addEventListener('keydown', e => {
+      const t = e.target; if (t.tagName !== 'INPUT') return;
+      const r = +t.dataset.r, c = +t.dataset.c;
+      if (e.key === 'Enter') { e.preventDefault(); _reFocusCell(r + (e.shiftKey ? -1 : 1), c); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); _reFocusCell(r + 1, c); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); _reFocusCell(r - 1, c); }
+      else if (e.key === 'ArrowLeft' && t.selectionStart === 0 && t.selectionEnd === 0) { e.preventDefault(); _reFocusCell(r, c - 1); }
+      else if (e.key === 'ArrowRight' && t.selectionStart === t.value.length) { e.preventDefault(); _reFocusCell(r, c + 1); }
+      else if (e.key === 'Escape') {
+        const o = _reOrig[_reRows[r].cls]; t.value = (o && o[c]) || ''; _reRows[r].cells[c] = t.value; _reMark(r, c); _reUpdateStatus();
+      }
+    });
+    wrap.addEventListener('paste', e => {
+      const t = e.target; if (t.tagName !== 'INPUT') return;
+      const text = (e.clipboardData || window.clipboardData).getData('text');
+      if (!/[\t\n]/.test(text.replace(/\r?\n$/, ''))) return; // a single value pastes normally
+      e.preventDefault();
+      const r0 = +t.dataset.r, c0 = +t.dataset.c;
+      text.replace(/\r?\n$/, '').split(/\r?\n/).forEach((line, i) => line.split('\t').forEach((val, j) => {
+        const r = r0 + i, c = c0 + j;
+        if (r >= _reRows.length || c > 55) return;
+        _reRows[r].cells[c] = val.trim(); _reInputs[r][c].value = val.trim(); _reMark(r, c);
+      }));
+      _reUpdateStatus();
+    });
+  }
+  function _reAddClass() {
+    const name = (prompt('Name of the new class (for example XI-Sc-I or VI-F)') || '').trim();
+    if (!name) return;
+    if (_reRows.some(r => r.cls.toLowerCase() === name.toLowerCase())) { showToast('That class is already in the sheet', 'error'); return; }
+    _reRows.push({ cls: name, cells: new Array(56).fill('') });
+    _reRows.sort(_reClassSort);
+    _reRenderGrid();
+    _reFocusCell(_reRows.findIndex(r => r.cls === name), 0);
+  }
+  function _reClearRow(ri) {
+    const r = _reRows[ri]; if (!r) return;
+    if (!confirm(`Clear every period of ${r.cls}? (It is removed from the routine when you save.)`)) return;
+    r.cells = new Array(56).fill('');
+    for (let c = 0; c < 56; c++) { _reInputs[ri][c].value = ''; _reMark(ri, c); }
+    _reUpdateStatus();
+  }
+  function _reDiscard() {
+    if (!_reDirtyCount()) { showToast('Nothing to discard', 'info'); return; }
+    if (confirm('Throw away every change you have not saved?')) _reLoad();
+  }
+  function _reSave() {
+    if (_reBusy) return;
+    const teacherRows = [];
+    for (let ri = 0; ri < _reRows.length; ri++) {
+      const r = _reRows[ri], teacherCells = new Array(56).fill(''), subjectCells = new Array(56).fill('');
+      let any = false;
+      for (let c = 0; c < 56; c++) {
+        const p = _reParseCell(r.cells[c]);
+        if (p.error) { showToast(`${r.cls} · ${_RE_DAYS[Math.floor(c / 8)]} · ${_RE_PERIODS[c % 8]}: ${p.error}`, 'error'); _reFocusCell(ri, c); return; }
+        if (p.empty) continue;
+        teacherCells[c] = p.teachers; subjectCells[c] = p.subject; any = true;
+      }
+      if (any) teacherRows.push({ className: r.cls, teacherCells, subjectCells });
+    }
+    if (!teacherRows.length) { showToast('The sheet is empty — nothing to save', 'error'); return; }
+    const n = _reDirtyCount();
+    if (!n) { showToast('Nothing has changed', 'info'); return; }
+    const label = (ROUTINE_SECTIONS.find(s => s.key === _reSection) || {}).label || _reSection;
+    if (!confirm(`Save the ${label} routine with ${n} changed cell${n > 1 ? 's' : ''}? Teachers and students see the new routine from the next class they open.`)) return;
+    _reBusy = true;
+    const btn = document.getElementById('reSave'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    const done = () => { _reBusy = false; if (btn) { btn.disabled = false; btn.textContent = 'Save routine'; } };
+    google.script.run.withSuccessHandler(res => {
+      done();
+      if (!res || !res.success) { showToast((res && res.message) || 'Could not save the routine', 'error'); return; }
+      const un = res.unmatched_shortnames || [];
+      showToast(`Saved — ${res.matched_teacher_count} teacher(s) matched${un.length ? `; no profile found for ${un.slice(0, 8).join(', ')}${un.length > 8 ? '…' : ''}` : ''}`, un.length ? 'info' : 'success');
+      _reLoad();
+    }).withFailureHandler(() => { done(); showToast('Network error', 'error'); }).publishRoutineImport(myId, { section: _reSection, rows: teacherRows });
+  }
 
   function loadExamCommitteeView() {
     _setViewHash('exam_committee');

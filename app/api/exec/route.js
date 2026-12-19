@@ -1311,18 +1311,35 @@ async function _resolveUserIdsByShortnames(shortnames) {
 async function _resolveShortnamesForSection(sectionKey, shortnames) {
   const [directory, profiles] = await Promise.all([
     handlers.getRoutineDirectory([sectionKey]),
-    supabaseRequest('users_profile?select=teacher_id,full_name'),
+    supabaseRequest('users_profile?select=teacher_id,full_name,shortname'),
   ]);
   const profileByName = {};
   (Array.isArray(profiles) ? profiles : []).forEach(p => {
     const key = _normalizeName(p.full_name);
     if (key) profileByName[key] = p.teacher_id;
   });
+  // Fallbacks for a section with no staff sheet (college, honours): a shortname that belongs to exactly one profile,
+  // then the person this shortname already is in that section's published routine (so an edit never loses a match).
+  const profileByShort = {};
+  (Array.isArray(profiles) ? profiles : []).forEach(p => {
+    const k = String(p.shortname || '').trim().toUpperCase();
+    if (!k) return;
+    profileByShort[k] = k in profileByShort ? null : p.teacher_id;
+  });
+  const knownByShort = {};
+  try {
+    const cur = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&select=teacher_shortnames,teacher_ids&limit=10000`);
+    (Array.isArray(cur) ? cur : []).forEach(r => (r.teacher_shortnames || []).forEach((sn, i) => {
+      const id = (r.teacher_ids || [])[i];
+      if (id) knownByShort[String(sn).trim().toUpperCase()] = id;
+    }));
+  } catch (e) { /* the fallbacks are optional */ }
   const out = {};
   shortnames.forEach(sn => {
     const entry = (directory || []).find(d => d.shortname.toLowerCase() === String(sn || '').trim().toLowerCase());
     const fullNameKey = entry ? _normalizeName(entry.fullName) : '';
-    out[sn] = fullNameKey ? (profileByName[fullNameKey] || null) : null;
+    const key = String(sn || '').trim().toUpperCase();
+    out[sn] = (fullNameKey && profileByName[fullNameKey]) || knownByShort[key] || profileByShort[key] || null;
   });
   return out;
 }

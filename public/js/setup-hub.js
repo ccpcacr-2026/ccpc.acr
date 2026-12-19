@@ -25,6 +25,7 @@
       I('committees', 'Committees', 'Create committees and choose their members', activeAdmin, 'nav-dashboard', hub('adm-committees')),
       I('parameters', 'Parameters', 'Weights and limits for committee evaluation', activeAdmin, 'nav-dashboard', hub('adm-params')),
       I('club-management', 'Club management', 'Clubs, branches, club teachers, members and self-assignment', () => roles().some(r => r === 'Admin' || r === 'Cord'), 'nav-clubs', call('loadClubsView'), ['#clubsTabs [data-club-tab="manage"]'], 'clubs activity members'),
+      I('routine-editor', 'Routine editor', 'Edit every class routine in a spreadsheet (computer only)', () => ['Admin', 'Cord'].includes(window.ACTIVE_ROLE), 'nav-dashboard', call('loadRoutineEditorView'), [], 'timetable periods classes teachers'),
       I('routine-settings', 'Routine settings', 'Sheet links behind the class routines', activeAdmin, 'nav-dashboard', hub('sys-routine-settings')),
       I('appearance', 'Appearance', 'Colours of the portal for everyone', activeAdmin, 'nav-dashboard', hub('adm-theme'), [], 'theme color'),
       I('db-backups', 'Database backups', 'Daily backup and manual backup', has('db_backup'), 'nav-db-backup', call('loadDbBackupView')),

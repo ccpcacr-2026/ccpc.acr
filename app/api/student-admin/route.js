@@ -840,6 +840,9 @@ const ADMIN_TAB_ACTIONS = {
   payroll: new Set(['get_leave_types', 'save_leave_type', 'get_leave_requests', 'approve_leave_request']),
   transport: new Set(['get_transport_routes', 'save_transport_route', 'get_transport_vehicles', 'save_transport_vehicle', 'get_pickup_points', 'save_pickup_point', 'assign_route_pickup_point', 'get_route_pickup_points', 'assign_vehicle_to_route', 'get_vehicle_assignments', 'get_transport_fee_master', 'save_transport_fee_master', 'generate_student_transport_fee', 'get_student_transport_fees']),
   registration_admin: new Set(['get_students_for_photo_download']),
+  // The Exam Committee's Seat Plan (rooms, layouts, allocation, print sheets) - only the seat plan actions, so the committee
+  // never reaches marks or results. Admin / Cord / VP by role; others when added to the committee (kept in step by ccpc-teachers).
+  exam_seatplan: new Set(['get_exams', 'get_exam_component_types', 'get_exam_patterns', 'listExamRooms', 'saveExamRoom', 'deleteExamRoom', 'saveGlobalRoomLayouts', 'runExamSeatAllocation', 'clearExamSeatAllocation', 'getExamSeatPlanData']),
   omr_results: new Set(['save_omr_batch', 'get_omr_batches', 'set_omr_batch_published', 'delete_omr_batch', 'get_subject_class_matrix', 'get_omr_batch_detail', 'rescore_omr_batch']),
   setup: new Set(['get_tabs', 'get_profile_sections', 'get_student_data_headers', 'get_editable_fields', 'save_editable_fields', 'get_permanent_tabs_config', 'set_permanent_tabs_config', 'get_login_password_columns', 'set_login_password_columns', 'promote_tab_to_profile', 'unpromote_tab_from_profile', 'delete_tab', 'save_tab', 'admin_reset_pin', 'get_house_values', 'get_house_colors', 'save_house_colors']),
   add_custom_form: new Set(['get_tabs', 'get_student_data_headers', 'save_tab', 'delete_tab']),
@@ -915,6 +918,7 @@ const ADMIN_TAB_DEFAULTS = {
   // really just naming the one other role that should reach it.
   registration_admin: ['Registration Admin'],
   omr_results: ['Admin', 'Student Portal Admin'],
+  exam_seatplan: ['Admin', 'Student Portal Admin', 'Cord', 'VP'],
 };
 
 // An action can legitimately belong to more than one tab's Set (shared
@@ -1217,7 +1221,7 @@ async function _POST(req) {
     // fees_setup is an Accounts Admin screen, not a Student Portal tab - listing
     // it would flip the frontend's "has Student Portal access" flag for every
     // Accounts Admin user.
-    tabs = tabs.filter(tab => tab !== 'fees_setup');
+    tabs = tabs.filter(tab => tab !== 'fees_setup' && tab !== 'exam_seatplan');
     return NextResponse.json({ result: 'success', tabs });
   }
 
