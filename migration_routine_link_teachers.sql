@@ -3,3 +3,7 @@
 -- 2) owner-confirmed college/honours links: HB=22009126 Hamida Begum, MDA=22015139 Md Didarul Alam, MR=22021162 Md. Riyad,
 --    MTI=22011128 Md Tohidul Islam, TA=22025175 Tareq Aziz, DAM=22001113 Md Didarul Alam Mojumder, YC=21996105 Meah Md Yousuf Chowdhury.
 -- (applied directly as postgres; same array-rebuild update per shortname)
+-- 3) owner-confirmed (college+honours): MSA=22013137 Sheikh Md Shahin Alam, NAE=21996106 Mohammad Nurul Alam; school: N. Ara=12006118 Naznin Ara.
+--    Matched by profile department + initials (accepted): BB DS FHB GM LN MDI MFR MG MIH MMK MNL SPM TS.
+--    Profile shortnames written where empty (and LN "L N" -> LN, MIH "Ismail" -> MIH).
+--    Still open: AT, MMH, MAK (college/honours), NT-1..NT-8 (school).
