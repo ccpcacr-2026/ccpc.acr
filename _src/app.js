@@ -2909,6 +2909,15 @@ let allStaffCache = [];
     '6th': ['12:00-12:45', '12:30-1:15'],
     '7th': ['12:45-1:30', '1:15-2:00'],
   };
+  // College / honours run one timetable all year (from the routine PDF); school has a summer and a winter one.
+  const COLLEGE_PERIOD_TIMES = { '1st': '7:45-8:30', '2nd': '8:30-9:15', '3rd': '9:15-10:00', '4th/senior tiffin': '10:30-11:15', '5th': '11:15-12:00', '6th': '12:00-12:45', '7th': '12:45-1:30' };
+  // The clock time of a period for a section on a date (winter = November to February at school).
+  function _periodTimeText(section, label, dateStr) {
+    if (section && section !== 'school') return COLLEGE_PERIOD_TIMES[label] || '';
+    const t = PERIOD_TIMES[label]; if (!t) return '';
+    const m = Number(String(dateStr || new Date().toISOString()).slice(5, 7));
+    return (m >= 11 || m <= 2) ? t[1] : t[0];
+  }
   const PERIOD_COLORS = ['#8fb3b0', '#c2b280', '#4fb8b8', '#c7c7c7', '#5ec8f2', '#9ccc65', '#3d9999', '#a0a050'];
   const DAY_ORDER = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -3185,12 +3194,12 @@ let allStaffCache = [];
     if (document.getElementById('rtCss')) return;
     const st = document.createElement('style'); st.id = 'rtCss';
     st.textContent = `.rt{display:flex;flex-direction:column;gap:3px;font-size:12px}
-.rt-h,.rt-r{display:grid;grid-template-columns:64px minmax(0,1fr) minmax(0,1.25fr);gap:3px;align-items:stretch}
+.rt-h,.rt-r{display:grid;grid-template-columns:72px minmax(0,1fr) minmax(0,1.25fr);gap:3px;align-items:stretch}
 .rt-h div{font-size:10px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#64748b;padding:2px 8px}
 .rt-r{border:0;padding:0;background:transparent;text-align:left;width:100%;font:inherit;cursor:pointer}
 .rt-r.free{cursor:default;opacity:.55}
 .rt-r>div{border-radius:10px;padding:8px;min-height:52px;display:flex;flex-direction:column;justify-content:center;min-width:0;overflow-wrap:anywhere}
-.rt-p{font-weight:900;font-style:italic;color:#0f172a}.rt-p small{font-style:normal;font-weight:700;font-size:9px;opacity:.75}
+.rt-p{font-weight:900;font-style:italic;color:#0f172a}.rt-p small{display:block;font-style:normal;font-weight:700;font-size:9px;opacity:.75;white-space:nowrap}
 .rt-c{background:#f1f5f9;color:#0f172a}.rt-c b{font-weight:900;font-style:italic}.rt-c span{font-weight:700;color:#475569}
 .rt-l{background:#fff;border:1px solid #e2e8f0}.rt-l .t{font-weight:700;color:#0f172a}.rt-l .ch{font-size:10px;font-weight:600;color:#64748b}
 .rt-chip{display:inline-block;align-self:flex-start;font-size:10px;font-weight:800;border-radius:999px;padding:1px 8px;margin-bottom:3px}
@@ -3215,11 +3224,13 @@ let allStaffCache = [];
   }
   function _renderPeriodBlocksHtml(periods, dayData, adjustedPeriods) {
     _rtInjectCss();
+    const _di = document.getElementById('routineDateInput'), _dv = _di ? _di.value : '';
     const rows = periods.map((p, i) => {
       const color = PERIOD_COLORS[i % PERIOD_COLORS.length];
       const value = (adjustedPeriods && adjustedPeriods[p]) || dayData[p] || '';
       const [main, sub] = String(p).split('/');
-      const pcell = `<div class="rt-p" style="background:${color}">${_escHtml(main)}${sub ? `<small>${_escHtml(sub)}</small>` : ''}</div>`;
+      const tm = _periodTimeText(_routineSection, p, _dv);
+      const pcell = `<div class="rt-p" style="background:${color}">${_escHtml(main)}${sub ? `<small>${_escHtml(sub)}</small>` : ''}${tm ? `<small>${_escHtml(tm)}</small>` : ''}</div>`;
       if (!value) return `<div class="rt-r free">${pcell}<div class="rt-c"><span>Free</span></div><div class="rt-l"><span class="ch">—</span></div></div>`;
       const v = _rtParse(value), l = v.cls ? _rtLesson(v.cls, p, v.subj) : null;
       let lesson;
@@ -3386,7 +3397,7 @@ let allStaffCache = [];
           <tbody>
             ${weekRes.periods.map(p => `
               <tr class="border-t border-slate-100">
-                <td class="px-3 py-2 font-black text-slate-700 whitespace-nowrap">${p}</td>
+                <td class="px-3 py-2 font-black text-slate-700 whitespace-nowrap">${p}${_periodTimeText(_routineSection, p) ? `<div class="text-[10px] font-bold text-slate-400">${_periodTimeText(_routineSection, p)}</div>` : ''}</td>
                 ${days.map(d => { const v = (weekRes.days[d] && weekRes.days[d][p]) || ''; const q = _rtParse(v); return `<td class="px-3 py-2 text-center font-bold text-slate-600">${q.cls ? `<button type="button" data-wk-subj="${_escHtml(q.cls)}|${_escHtml(q.subj)}" class="font-bold text-slate-600 underline decoration-dotted underline-offset-2" style="min-height:32px">${_escHtml(v)}</button>` : '—'}</td>`; }).join('')}
               </tr>`).join('')}
           </tbody>
@@ -3668,7 +3679,7 @@ let allStaffCache = [];
               onclick='_openAdjustModal(${JSON.stringify(row.shortname)}, ${JSON.stringify(p)}, ${JSON.stringify(val)})'>
               <div class="w-[42%] shrink-0 flex flex-col" style="gap:2px">
                 <div class="px-3 py-2 font-black italic text-slate-900 rounded-t-lg" style="background:${color}">${p}</div>
-                ${times ? `<div class="px-3 py-1.5 font-bold text-slate-800 rounded-b-lg" style="background:${color};opacity:0.8">Sum: ${times[0]}<br>Win: ${times[1]}</div>` : ''}
+                ${times ? `<div class="px-3 py-1.5 font-bold text-slate-800 rounded-b-lg" style="background:${color};opacity:0.8">${_routineSection === 'school' ? `Sum: ${times[0]}<br>Win: ${times[1]}` : _escHtml(COLLEGE_PERIOD_TIMES[p] || '')}</div>` : ''}
               </div>
               <div class="flex-1 flex flex-col items-center justify-center px-3 text-center font-black italic text-slate-900 rounded-lg ${isAdjusted ? 'ring-2 ring-amber-400' : ''}" style="background:${color}">${_escHtml(val)}${abs.length && inAbs && !isAdjusted ? '<span class="not-italic text-[10px] font-black text-rose-700 mt-0.5">Needs cover</span>' : ''}${(() => { const l = (board.adjustments || []).find(x => x.shortname === row.shortname && x.period === p); return l && l.lesson ? `<span class="not-italic font-bold text-[10px] text-slate-700 mt-0.5">${l.lesson.taught ? '✓ ' : ''}${_escHtml(l.lesson.topic || '')}</span>` : ''; })()}</div>
             </div>`;
@@ -70291,6 +70302,7 @@ ${floorCardHtml}
   // Delete, undo (20 steps), fill handle, auto-scroll while dragging, per-column filters.
   const _RE_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const _RE_PERIODS = ['1st', '2nd', '3rd', '4th (J)', '4th (S)', '5th', '6th', '7th'];
+  const _RE_LABELS = ['1st', '2nd', '3rd', '4th/junior tiffin', '4th/senior tiffin', '5th', '6th', '7th'];
   const _RE_GRADE_ORDER = ['NUR.', 'NUR', 'KG', 'One', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'BBA', 'Mgt'];
   const _RE_HEAD_H = 72, _RE_STICKY_W = 116, _RE_GREEN = '#217346';
   let _reScope = null, _reSection = 'school', _reRows = [], _reOrig = {}, _reVis = [], _reFilters = {}, _reTd = [], _reSel = null, _reEdit = null;
@@ -70353,8 +70365,8 @@ ${floorCardHtml}
         .re-t th,.re-t td{border-right:1px solid #d4d4d4;border-bottom:1px solid #d4d4d4;padding:0;white-space:nowrap}
         .re-t thead th{position:sticky;background:#e9eaec;text-align:center;font-weight:700;color:#444;height:24px;z-index:3;cursor:pointer}
         .re-t thead tr:nth-child(1) th{top:0}
-        .re-t thead tr:nth-child(2) th{top:24px;font-weight:600;font-size:11px;color:#666}
-        .re-t thead tr.re-fr th{top:48px;background:#f4f5f6;cursor:default;font-weight:400;padding:0}
+        .re-t thead tr:nth-child(2) th{top:24px;height:34px;line-height:1.15;font-weight:600;font-size:11px;color:#666}.re-t thead tr:nth-child(2) th small{display:block;font-size:9px;font-weight:600;color:#8a8f98}
+        .re-t thead tr.re-fr th{top:58px;background:#f4f5f6;cursor:default;font-weight:400;padding:0}
         .re-t th.re-corner{left:0;z-index:5;min-width:116px;text-align:left;padding:0 8px;top:0;cursor:default}
         .re-t th.re-corner2{left:0;z-index:5;min-width:116px}
         .re-t th.re-rh{position:sticky;left:0;z-index:2;background:#e9eaec;text-align:left;font-weight:700;padding:0 6px 0 8px;min-width:116px;height:24px;cursor:pointer}
@@ -70436,7 +70448,7 @@ ${floorCardHtml}
   function _reRenderGrid() {
     const wrap = _reWrap(); if (!wrap) return;
     const head1 = _RE_DAYS.map((d, i) => `<th colspan="8" data-hc="${i * 8}-${i * 8 + 7}" style="${i ? 'border-left:2px solid #9aa0a6' : ''}">${d}</th>`).join('');
-    const head2 = _RE_DAYS.map((d, i) => _RE_PERIODS.map((p, j) => `<th data-hc="${i * 8 + j}-${i * 8 + j}" style="${j === 0 && i ? 'border-left:2px solid #9aa0a6' : ''}">${p}</th>`).join('')).join('');
+    const head2 = _RE_DAYS.map((d, i) => _RE_PERIODS.map((p, j) => `<th data-hc="${i * 8 + j}-${i * 8 + j}" title="${_escHtml(_periodTimeText(_reSection, _RE_LABELS[j]) || '')}" style="${j === 0 && i ? 'border-left:2px solid #9aa0a6' : ''}">${p}<small>${_escHtml(_periodTimeText(_reSection, _RE_LABELS[j]) || '')}</small></th>`).join('')).join('');
     const filt = Array.from({ length: 56 }, (_, c) => `<th style="${c % 8 === 0 && c ? 'border-left:2px solid #9aa0a6' : ''}"><input class="re-flt" data-f="${c}" placeholder="filter" value="${_escHtml(_reFilters[c] || '')}"></th>`).join('');
     wrap.innerHTML = `<table class="re-t"><thead><tr><th class="re-corner" rowspan="2">Class</th>${head1}</tr><tr>${head2}</tr><tr class="re-fr"><th class="re-corner2"><input class="re-flt" data-f="cls" placeholder="filter class" value="${_escHtml(_reFilters.cls || '')}"></th>${filt}</tr></thead><tbody id="reBody"></tbody></table>`;
     if (!wrap._reBound) { wrap._reBound = true; _reBind(wrap); }
@@ -70485,7 +70497,7 @@ ${floorCardHtml}
     if (!_reSel) { if (ref) ref.textContent = '—'; if (fx) fx.textContent = ' '; return; }
     const n = _reNorm(), row = _reRow(_reSel.r2); if (!row) return;
     const one = n.a === n.b && n.l === n.z;
-    if (ref) ref.textContent = one ? `${row.cls} · ${_RE_DAYS[Math.floor(_reSel.c2 / 8)]} · ${_RE_PERIODS[_reSel.c2 % 8]}` : `${n.b - n.a + 1} rows × ${n.z - n.l + 1} columns`;
+    if (ref) ref.textContent = one ? `${row.cls} · ${_RE_DAYS[Math.floor(_reSel.c2 / 8)]} · ${_RE_PERIODS[_reSel.c2 % 8]}${_periodTimeText(_reSection, _RE_LABELS[_reSel.c2 % 8]) ? ' (' + _periodTimeText(_reSection, _RE_LABELS[_reSel.c2 % 8]) + ')' : ''}` : `${n.b - n.a + 1} rows × ${n.z - n.l + 1} columns`;
     if (fx) fx.textContent = row.cells[_reSel.c2] || ' ';
   }
   // Selection: tint inside, green outline on the outer edges (inset shadows), a square handle at the bottom-right.
@@ -70624,7 +70636,7 @@ ${floorCardHtml}
   function _reAutoTick() {
     if (!_reSelecting && !_reFill) { _reRaf = 0; return; }
     const w = _reWrap(); if (!w) { _reRaf = 0; return; }
-    const cr = w.getBoundingClientRect(), x = _reMouse.x, y = _reMouse.y, E = 44, T = 68;
+    const cr = w.getBoundingClientRect(), x = _reMouse.x, y = _reMouse.y, E = 44, T = 82;
     const leftEdge = cr.left + _RE_STICKY_W + E, rightEdge = cr.left + w.clientWidth - E, bottomEdge = cr.top + w.clientHeight - E, topEdge = cr.top + T;
     const speed = d => Math.min(24, 6 + d / 5);
     if (x < leftEdge) w.scrollLeft -= speed(leftEdge - x); else if (x > rightEdge) w.scrollLeft += speed(x - rightEdge);
