@@ -7,3 +7,11 @@
 --    Matched by profile department + initials (accepted): BB DS FHB GM LN MDI MFR MG MIH MMK MNL SPM TS.
 --    Profile shortnames written where empty (and LN "L N" -> LN, MIH "Ismail" -> MIH).
 --    Still open: AT, MMH, MAK (college/honours), NT-1..NT-8 (school).
+-- 4) 2026-12-20, checked against the HR file "All Data-14-12-2026":
+--    college/honours slots wrongly linked to same-shortname SCHOOL teachers were re-linked by department + initials:
+--    SA 12015158->22017169 Md Shariful Alam, SI 12022200->22015140 Dr. Md Safiqul Islam, SK 12013150->22016150 Sadia Kabir,
+--    SS 12012143->22015143 Sharmin Sultana, MSI 12019184->22008120 Md. Serajul Islam, FA 12026213->22017165 Farzana Akter.
+--    Linked: AT=22008122 Mohammad Abu Taher, MMH=22016146 Md Mahmudul Hasan.
+--    Practical cells {LB,SKS,TA}: LB=Chemistry demonstrator, SKS=Biology demonstrator, TA=Physics ->
+--    subject 'Practical CHEM/Practical BIO/Practical PHY' (was PHY/CHEM/BIO, which gave each the wrong subject).
+--    Profiles: 33 fields updated from the HR file (names, designation, department, spouse/father spelling, blood group).
