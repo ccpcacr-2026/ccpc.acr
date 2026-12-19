@@ -2884,8 +2884,17 @@ let allStaffCache = [];
     { key: 'honours', label: 'Honours' },
   ];
 
+  // The sections this person may run (the Admin gives a Cord / VP their sections in Routine settings). null = not loaded yet / all.
+  let _routineScope = null;
   function _isRoutineCoordinator() {
-    return (window.USER_ROLES || [window.ACTIVE_ROLE]).some(r => ['Cord', 'VP', 'Admin'].includes(r));
+    const byRole = (window.USER_ROLES || [window.ACTIVE_ROLE]).some(r => ['Cord', 'VP', 'Admin'].includes(r));
+    if (!byRole) return false;
+    return !_routineScope || _routineScope.all || (_routineScope.sections || []).includes(_routineSection);
+  }
+  // The sections whose routine this person sees (the ones they teach in or coordinate); everything until it is loaded.
+  function _routineVisibleSections() {
+    const v = _routineScope && Array.isArray(_routineScope.visible) ? _routineScope.visible : null;
+    return v && v.length ? ROUTINE_SECTIONS.filter(s => v.includes(s.key)) : ROUTINE_SECTIONS;
   }
 
   let _routineMode = 'self';
@@ -2920,30 +2929,40 @@ let allStaffCache = [];
     if (!container) return;
     container.innerHTML = `<div class="text-center py-20 text-slate-400 text-xs font-black uppercase tracking-widest">Loading routine…</div>`;
 
-    google.script.run.withSuccessHandler(function (directory) {
-      _routineDirectory = Array.isArray(directory) ? directory : [];
-      // Matched by shortname, not full name — full names are free text and
-      // drift out of sync between the login system and the routine Google
-      // Sheet (spelling, "Md." vs "Mohammad", extra spaces, etc.); shortname
-      // is the compact canonical identifier both systems are meant to agree
-      // on, so it's the far more reliable key. No "Logged in info"
-      // full-name cross-reference involved here at all anymore.
-      const myProfile = window.APP_USER && window.APP_USER.profile;
-      const myShortname = (myProfile && myProfile.shortname) ? String(myProfile.shortname).trim().toLowerCase() : '';
-      const match = _routineDirectory.find(d => String(d.shortname).trim().toLowerCase() === myShortname);
-      // No silent fallback to _routineDirectory[0] here anymore — that used
-      // to show a DIFFERENT teacher's schedule under "Self" with zero
-      // indication anything was wrong, whenever this account's shortname
-      // didn't match the routine directory's shortname column. Land in
-      // 'other' mode with nothing pre-selected instead — _drawRoutineShell
-      // shows an explicit "couldn't find you" notice and the picker, rather
-      // than quietly lying about whose schedule is on screen.
-      _routineShortname = match ? match.shortname : null;
-      _routineMode = match ? 'self' : 'other';
-      _drawRoutineShell();
-    }).withFailureHandler(function () {
-      container.innerHTML = `<div class="p-8 text-center text-red-400 text-xs font-bold">Could not load the teacher directory.</div>`;
-    }).getRoutineDirectory(_routineSection);
+    const _routineProceed = function () {
+      google.script.run.withSuccessHandler(function (directory) {
+        _routineDirectory = Array.isArray(directory) ? directory : [];
+        // Matched by shortname, not full name — full names are free text and
+        // drift out of sync between the login system and the routine Google
+        // Sheet (spelling, "Md." vs "Mohammad", extra spaces, etc.); shortname
+        // is the compact canonical identifier both systems are meant to agree
+        // on, so it's the far more reliable key. No "Logged in info"
+        // full-name cross-reference involved here at all anymore.
+        const myProfile = window.APP_USER && window.APP_USER.profile;
+        const myShortname = (myProfile && myProfile.shortname) ? String(myProfile.shortname).trim().toLowerCase() : '';
+        const match = _routineDirectory.find(d => String(d.shortname).trim().toLowerCase() === myShortname);
+        // No silent fallback to _routineDirectory[0] here anymore — that used
+        // to show a DIFFERENT teacher's schedule under "Self" with zero
+        // indication anything was wrong, whenever this account's shortname
+        // didn't match the routine directory's shortname column. Land in
+        // 'other' mode with nothing pre-selected instead — _drawRoutineShell
+        // shows an explicit "couldn't find you" notice and the picker, rather
+        // than quietly lying about whose schedule is on screen.
+        _routineShortname = match ? match.shortname : null;
+        _routineMode = match ? 'self' : 'other';
+        _drawRoutineShell();
+      }).withFailureHandler(function () {
+        container.innerHTML = `<div class="p-8 text-center text-red-400 text-xs font-bold">Could not load the teacher directory.</div>`;
+      }).getRoutineDirectory(_routineSection);
+    };
+    // Everyone sees the routine of the section they teach in (school / college / honours); Cord and VP also get the
+    // adjustment board for the sections they coordinate.
+    google.script.run.withSuccessHandler(function (r) {
+      _routineScope = r && Array.isArray(r.sections) ? r : null;
+      const vis = _routineVisibleSections();
+      if (vis.length && !vis.some(x => x.key === _routineSection)) _routineSection = vis[0].key;
+      _routineProceed();
+    }).withFailureHandler(function () { _routineScope = null; _routineProceed(); }).getMyRoutineSections(window.APP_USER && window.APP_USER.user_id);
   }
 
   // Switching sections is a full reload, not just a redraw — every one of
@@ -2978,9 +2997,9 @@ let allStaffCache = [];
           <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Personal &amp; class schedule</p>
         </div>
 
-        <div class="flex gap-2">
-          ${ROUTINE_SECTIONS.map(s => `<button onclick="_setRoutineSection('${s.key}')" class="flex-1 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${_routineSection === s.key ? 'bg-slate-800 text-white shadow' : 'bg-white border border-slate-200 text-slate-500 hover:bg-slate-50'}">${s.label}</button>`).join('')}
-        </div>
+        ${_routineVisibleSections().length > 1 ? `<div class="flex gap-2">
+          ${_routineVisibleSections().map(s => `<button onclick="_setRoutineSection('${s.key}')" class="flex-1 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${_routineSection === s.key ? 'bg-slate-800 text-white shadow' : 'bg-white border border-slate-200 text-slate-500 hover:bg-slate-50'}">${s.label}</button>`).join('')}
+        </div>` : `<div class="text-[11px] font-black text-slate-400 uppercase tracking-widest">${_escHtml((_routineVisibleSections()[0] || {}).label || '')} routine</div>`}
 
         ${isCoord ? `
         <div class="flex gap-2">
@@ -4189,8 +4208,10 @@ let allStaffCache = [];
     if (!board || board.error) { showToast("No adjustment board loaded yet", 'error'); return; }
     const adj = board.adjustments || [];
     const duties = (board.absences || []).filter(a => a.cause === 'duty_campus' || a.cause === 'duty_outside');
+    const secLabel = ((ROUTINE_SECTIONS.find(x => x.key === _routineSection) || {}).label) || '';
     const html = `
       <div style="text-align:center;font-weight:900;font-size:14pt;margin-bottom:4pt;">${_escHtml(MPO_INSTITUTION_NAME)}</div>
+      <div style="text-align:center;font-weight:900;font-size:11pt;margin-bottom:4pt;">${_escHtml(secLabel)} Section</div>
       <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;">Adjustment Date: ${_escHtml(_formatRoutineDate(board.isoDate) || board.dateLabel || '')} (${_escHtml(board.weekday || '')})</div>
       <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;margin-bottom:10pt;">Total Adjustments: ${adj.length}</div>
       <table style="width:100%;border-collapse:collapse;font-size:10pt;">
@@ -4215,7 +4236,7 @@ let allStaffCache = [];
           <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(d.periods.join(', '))}${_absTimeText(d) ? ' &middot; ' + _escHtml(_absTimeText(d)) : ''}</td>
           <td style="border:1px solid #000;padding:3px 6px;">${adj.filter(a => a.absenceId === d.id).map(a => _escHtml(a.period) + ': ' + _escHtml(a.coveredBy)).join('<br>') || '—'}</td>
         </tr>`).join('')}</tbody></table>` : ''}`;
-    _gfOpenPrintWindow('Adjustment Notice', html, 'table{border-collapse:collapse;} td,th{border:1px solid #000;}');
+    _gfOpenPrintWindow('Adjustment Notice — ' + secLabel, html, 'table{border-collapse:collapse;} td,th{border:1px solid #000;}');
   }
 
   // ════════════════════════════════════════════════════════════════════════
@@ -4899,6 +4920,17 @@ let allStaffCache = [];
           <div id="routineSettingsBody" class="grid gap-4 mt-4" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));">
             <p class="text-center text-slate-400 text-xs font-black uppercase tracking-widest py-8" style="grid-column:1/-1;">Loading…</p>
           </div>
+          ${window.ACTIVE_ROLE === 'Admin' ? `
+          <div class="mt-6 pt-5 border-t border-slate-200">
+            <div class="flex items-center justify-between flex-wrap gap-3 mb-1">
+              <div>
+                <p class="font-black text-slate-800 text-sm">Section coordinators</p>
+                <p class="text-[11px] text-slate-500 font-semibold mt-1">Tick who runs the adjustment board, causes, postponed periods and the routine import of each section. A Cord or VP who is not ticked anywhere can still run every section.</p>
+              </div>
+              <button id="routineCoordSaveBtn" onclick="saveRoutineCoordCard()" class="px-5 py-2.5 bg-blue-600 text-white text-[10px] font-black rounded-xl hover:bg-black transition-all uppercase tracking-widest">Save coordinators</button>
+            </div>
+            <div id="routineCoordBody" class="grid gap-4 mt-4" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));"><p class="text-slate-400 text-xs font-bold">Loading…</p></div>
+          </div>` : ''}
         </div>`;
   }
 
@@ -4924,7 +4956,33 @@ let allStaffCache = [];
     { key: 'archiveSheetUrl', label: 'Archive Adjustment Address', hint: 'Full Google Sheets link (or bare ID + gid) for the tab holding past days\' adjustment boards, stacked one after another.' },
   ];
 
+  function _loadRoutineCoordCard() {
+    const host = document.getElementById('routineCoordBody'); if (!host) return;
+    google.script.run.withSuccessHandler(r => {
+      if (!r || r.error) { host.innerHTML = `<p class="text-xs font-bold text-red-500">${_escHtml((r && r.error) || 'Could not load')}</p>`; return; }
+      if (!r.people.length) { host.innerHTML = '<p class="text-xs font-bold text-slate-500">No one has the Cord or VP role yet.</p>'; return; }
+      host.innerHTML = ROUTINE_SETTINGS_SECTIONS.map(sec => `
+        <div class="rounded-2xl border border-slate-200 p-3">
+          <p class="text-xs font-black text-slate-700 uppercase tracking-widest mb-2">${sec.label}</p>
+          ${r.people.map(p => `<label class="flex items-center gap-2 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
+            <input type="checkbox" data-rc-sec="${sec.key}" data-rc-id="${_escHtml(p.id)}" ${((r.settings || {})[sec.key] || []).map(String).includes(p.id) ? 'checked' : ''} class="h-4 w-4">
+            ${_escHtml(p.name)}${p.shortname ? ` (${_escHtml(p.shortname)})` : ''} <span class="text-[10px] text-slate-400 font-black">${p.role}</span></label>`).join('')}
+        </div>`).join('');
+    }).withFailureHandler(() => { host.innerHTML = '<p class="text-xs font-bold text-red-500">Network error</p>'; }).getRoutineCoordinators(window.APP_USER && window.APP_USER.user_id);
+  }
+  function saveRoutineCoordCard() {
+    const settings = {};
+    ROUTINE_SETTINGS_SECTIONS.forEach(sec => { settings[sec.key] = []; });
+    document.querySelectorAll('#routineCoordBody input[data-rc-sec]:checked').forEach(i => settings[i.dataset.rcSec].push(i.dataset.rcId));
+    const btn = document.getElementById('routineCoordSaveBtn'); if (btn) btn.disabled = true;
+    google.script.run.withSuccessHandler(r => {
+      if (btn) btn.disabled = false;
+      showToast(r && r.success ? 'Section coordinators saved' : ((r && r.message) || 'Could not save'), r && r.success ? 'success' : 'error');
+    }).withFailureHandler(() => { if (btn) btn.disabled = false; showToast('Network error', 'error'); }).saveRoutineCoordinators(window.APP_USER && window.APP_USER.user_id, settings);
+  }
+
   function loadRoutineSettingsPanel() {
+    _loadRoutineCoordCard();
     google.script.run.withSuccessHandler(function (settings) {
       _routineSettingsConfig = (settings && settings.routine_section_config) || {};
       renderRoutineSettingsPanel();
@@ -70265,7 +70323,7 @@ ${floorCardHtml}
   const _RE_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const _RE_PERIODS = ['1st', '2nd', '3rd', '4th (J)', '4th (S)', '5th', '6th', '7th'];
   const _RE_GRADE_ORDER = ['NUR.', 'NUR', 'KG', 'One', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'BBA', 'Mgt'];
-  let _reSection = 'school', _reRows = [], _reOrig = {}, _reInputs = [], _reCur = null, _reBusy = false;
+  let _reScope = null, _reSection = 'school', _reRows = [], _reOrig = {}, _reInputs = [], _reCur = null, _reBusy = false;
 
   function _reCellText(teacher, subject) {
     const t = String(teacher || '').trim(), s = String(subject || '').trim();
@@ -70345,12 +70403,19 @@ ${floorCardHtml}
         <div id="reWrap" class="re-wrap"><div class="p-6 text-sm font-semibold text-slate-400">Loading the routine…</div></div>
         <p class="mt-2 text-[11px] font-semibold text-slate-400">Cell = SUBJECT — TEACHER (shortname). Several teachers: SB/MMR. Two subjects at once: ED/BIO — EH/KKA. Arrow keys and Enter move between cells, Esc undoes a cell, you can paste a block copied from Excel. 4th (J) / 4th (S) are the two 4th-period slots (before / after tiffin). Yellow = changed, red = cannot be read.</p>
       </div>`;
-    _reRenderSections();
-    _reLoad();
+    const startEditor = () => {
+      const ok = _reAllowedSections();
+      if (!ok.some(x => x.key === _reSection)) _reSection = ok.length ? ok[0].key : 'school';
+      _reRenderSections();
+      _reLoad();
+    };
+    google.script.run.withSuccessHandler(r => { _reScope = r && Array.isArray(r.sections) ? r : null; startEditor(); })
+      .withFailureHandler(() => { _reScope = null; startEditor(); }).getMyRoutineSections(window.APP_USER && window.APP_USER.user_id);
   }
+  function _reAllowedSections() { return ROUTINE_SECTIONS.filter(x => !_reScope || _reScope.all || _reScope.sections.includes(x.key)); }
   function _reRenderSections() {
     const h = document.getElementById('reSections'); if (!h) return;
-    h.innerHTML = ROUTINE_SECTIONS.map(s => `<button type="button" onclick="_reSetSection('${s.key}')" class="px-4 h-8 rounded-md text-xs font-black ${_reSection === s.key ? 'bg-slate-800 text-white' : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50'}">${_escHtml(s.label)}</button>`).join('');
+    h.innerHTML = _reAllowedSections().map(s => `<button type="button" onclick="_reSetSection('${s.key}')" class="px-4 h-8 rounded-md text-xs font-black ${_reSection === s.key ? 'bg-slate-800 text-white' : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50'}">${_escHtml(s.label)}</button>`).join('');
   }
   function _reSetSection(k) {
     if (k === _reSection) return;

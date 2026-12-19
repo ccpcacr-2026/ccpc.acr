@@ -630,6 +630,33 @@ async function _isCordVpOrAdmin(callerId) {
   return String(role || '').split(',').map(r => r.trim()).some(r => ['Cord', 'VP', 'Admin'].includes(r));
 }
 
+// ── Section coordinators ────────────────────────────────────────────────────
+// A Cord / VP may run the routine (adjustment board, causes, postponed periods, set-up of a day, routine import) of the
+// sections the Admin gave them in system_settings 'routine_coordinators' = {school:[userId], college:[userId], honours:[userId]}.
+// A Cord / VP who is in none of the lists keeps every section (as before); the Admin always has every section.
+const _SECTION_DENIED = 'You are not a coordinator of this section.';
+async function _routineScope(callerId) {
+  if (!callerId) return { ok: false };
+  const [users, st] = await Promise.all([
+    supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(callerId)}&select=role`),
+    supabaseRequest('system_settings?key=eq.routine_coordinators&select=value'),
+  ]);
+  const roles = String((Array.isArray(users) && users[0] && users[0].role) || '').split(',').map(r => r.trim());
+  if (roles.includes('Admin')) return { ok: true, all: true, admin: true, cord: true };
+  const cord = roles.includes('Cord');
+  if (!cord && !roles.includes('VP')) return { ok: false };
+  const cfg = (Array.isArray(st) && st[0] && st[0].value) || {};
+  const mine = ROUTINE_SECTIONS.filter(k => Array.isArray(cfg[k]) && cfg[k].map(String).includes(String(callerId)));
+  return mine.length ? { ok: true, all: false, sections: new Set(mine), cord } : { ok: true, all: true, cord };
+}
+// opts.cordOnly: the routine import / export, which a VP never had.
+async function _canRunSection(callerId, section, opts) {
+  const sc = await _routineScope(callerId);
+  if (!sc.ok) return false;
+  if (opts && opts.cordOnly && !sc.cord) return false;
+  return sc.all || sc.sections.has(section);
+}
+
 // ID Card Process is deliberately NOT a role (no "ID Card Admin" role
 // string) — access is the Admin role (unconditional, mirrors the client's
 // own _isModuleVisibleForRole bypass) OR an explicit per-person grant on the
@@ -4266,7 +4293,31 @@ const handlers = {
   // Full staff directory with shortname mapping, sourced from the "Logged in info" sheet.
   async getRoutineDirectory([sectionKey]) {
     const cfg = await _getRoutineSectionConfig(sectionKey);
-    if (!cfg.routineSheetId) return [];
+    if (!cfg.routineSheetId) {
+      // A section with no staff sheet (college, honours): the people are the teachers of its published routine,
+      // named from their profile when the shortname belongs to exactly one profile or the routine already knows the id.
+      if (!ROUTINE_SECTIONS.includes(sectionKey)) return [];
+      const [slots, profs] = await Promise.all([
+        supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&select=teacher_shortnames,teacher_ids&limit=10000`),
+        supabaseRequest('users_profile?select=teacher_id,full_name,shortname,designation'),
+      ]);
+      const byId = {}, byShort = {};
+      (Array.isArray(profs) ? profs : []).forEach(p => {
+        byId[String(p.teacher_id)] = p;
+        const k = String(p.shortname || '').trim().toUpperCase();
+        if (k) byShort[k] = k in byShort ? null : p;
+      });
+      const seen = {};
+      (Array.isArray(slots) ? slots : []).forEach(r => (r.teacher_shortnames || []).forEach((sn, i) => {
+        const key = String(sn).trim(); if (!key) return;
+        const e = seen[key.toUpperCase()] || (seen[key.toUpperCase()] = { shortname: key, id: '' });
+        const id = (r.teacher_ids || [])[i]; if (id && !e.id) e.id = id;
+      }));
+      return Object.values(seen).map(e => {
+        const p = (e.id && byId[e.id]) || byShort[e.shortname.toUpperCase()] || null;
+        return { shortname: e.shortname, fullName: (p && p.full_name) || e.shortname, designation: (p && p.designation) || '' };
+      });
+    }
     const rows = await _fetchSheetRows(cfg.routineSheetId, { name: 'Logged in info' });
     const header = rows[0] || [];
     const fnIdx = header.findIndex(h => String(h).trim() === 'Full Name');
@@ -4311,7 +4362,9 @@ const handlers = {
       const subjParts = String(r.subject || '').split('/').map(s => s.trim());
       const oneToOne = subjParts.length === (r.teacher_ids || []).length;
       const subj = (oneToOne && idx >= 0) ? subjParts[idx] : (r.subject || '');
-      days[dayName][r.period_label] = r.class_name + (subj ? ' — ' + subj : '');
+      const cell = r.class_name + (subj ? ' — ' + subj : '');
+      // two classes at the same time (sections taught together): both are shown
+      days[dayName][r.period_label] = days[dayName][r.period_label] ? days[dayName][r.period_label] + ' + ' + cell : cell;
     });
     return { periods: PERIOD_LABELS, days };
   },
@@ -4325,6 +4378,7 @@ const handlers = {
   async publishRoutineImport([userId, payload]) {
     if (!(await _isCordOrAdmin(userId))) return { success: false, message: 'Only an Admin/Cord can publish a routine.' };
     const section = ROUTINE_SECTIONS.includes(payload && payload.section) ? payload.section : null;
+    if (section && !(await _canRunSection(userId, section, { cordOnly: true }))) return { success: false, message: _SECTION_DENIED };
     if (!section) return { success: false, message: 'Pick a section (School/College/Honours).' };
     const rows = Array.isArray(payload && payload.rows) ? payload.rows : [];
     if (!rows.length) return { success: false, message: 'No parsed rows to publish.' };
@@ -4396,10 +4450,57 @@ const handlers = {
   // "pull" the live routine in the same format they'd paste/upload to
   // replace it (edit in Excel, re-upload). Read-only; same Admin/Cord gate
   // as the publish side, since this exposes every class's full routine.
+  // Which sections this person may run (adjustment board, causes, postponements, import): {all:true} or {sections:[...]}.
+  // Also `visible`: the sections whose routine this person sees — the ones they teach in plus the ones they coordinate
+  // (an Admin, and a Cord / VP without a section of their own, see all of them). Someone teaching in none sees all.
+  async getMyRoutineSections([callerId]) {
+    const sc = await _routineScope(callerId);
+    const mine = sc.ok ? (sc.all ? ROUTINE_SECTIONS.slice() : ROUTINE_SECTIONS.filter(k => sc.sections.has(k))) : [];
+    let teaching = [];
+    if (callerId) {
+      const prof = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(callerId)}&select=shortname`);
+      const sn = String((Array.isArray(prof) && prof[0] && prof[0].shortname) || '').trim().replace(/[(),{}"]/g, '');
+      const cond = `teacher_ids.cs.{${encodeURIComponent(callerId)}}` + (sn ? `,teacher_shortnames.cs.{${encodeURIComponent(sn)}}` : '');
+      const rows = await supabaseRequest(`routine_slots?or=(${cond})&select=section&limit=2000`);
+      teaching = ROUTINE_SECTIONS.filter(k => (Array.isArray(rows) ? rows : []).some(r => r.section === k));
+    }
+    const visible = (sc.ok && sc.all) || (!teaching.length && !mine.length) ? ROUTINE_SECTIONS.slice() : ROUTINE_SECTIONS.filter(k => teaching.includes(k) || mine.includes(k));
+    return { all: !!(sc.ok && sc.all), sections: mine, teaching, visible };
+  },
+  // Admin: the Cord / VP people and the sections each one coordinates.
+  async getRoutineCoordinators([callerId]) {
+    const sc = await _routineScope(callerId);
+    if (!sc.admin) return { error: 'Only the Admin can set the section coordinators.' };
+    const [users, profs, st] = await Promise.all([
+      supabaseRequest('app_users?select=user_id,role'),
+      supabaseRequest('users_profile?select=teacher_id,full_name,shortname'),
+      supabaseRequest('system_settings?key=eq.routine_coordinators&select=value'),
+    ]);
+    const nameOf = {}; (Array.isArray(profs) ? profs : []).forEach(p => { nameOf[String(p.teacher_id)] = p; });
+    const people = (Array.isArray(users) ? users : [])
+      .map(u => ({ id: String(u.user_id), roles: String(u.role || '').split(',').map(r => r.trim()) }))
+      .filter(u => u.roles.includes('Cord') || u.roles.includes('VP'))
+      .map(u => ({ id: u.id, name: (nameOf[u.id] && nameOf[u.id].full_name) || u.id, shortname: (nameOf[u.id] && nameOf[u.id].shortname) || '', role: u.roles.includes('Cord') ? 'Cord' : 'VP' }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { people, settings: (Array.isArray(st) && st[0] && st[0].value) || {} };
+  },
+  async saveRoutineCoordinators([callerId, settings]) {
+    const sc = await _routineScope(callerId);
+    if (!sc.admin) return { success: false, message: 'Only the Admin can set the section coordinators.' };
+    const cur = await handlers.getRoutineCoordinators([callerId]);
+    const allowed = new Set((cur.people || []).map(p => p.id));
+    const clean = {};
+    ROUTINE_SECTIONS.forEach(k => { clean[k] = [...new Set(((settings || {})[k] || []).map(String).filter(id => allowed.has(id)))]; });
+    const res = await supabaseRequest('system_settings?on_conflict=key', 'post', [{ key: 'routine_coordinators', value: clean }]);
+    if (res && res.error) return { success: false, message: res.details || res.error };
+    return { success: true, settings: clean };
+  },
+
   async exportRoutineRows([userId, sectionKey]) {
     if (!(await _isCordOrAdmin(userId))) return { error: 'Only an Admin/Cord can export a routine.' };
     const section = ROUTINE_SECTIONS.includes(sectionKey) ? sectionKey : null;
     if (!section) return { error: 'Pick a section (School/College/Honours).' };
+    if (!(await _canRunSection(userId, section, { cordOnly: true }))) return { error: _SECTION_DENIED };
     const rows = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(section)}&select=class_name,day_of_week,period_idx,teacher_shortnames,subject`);
     const byClass = {};
     (Array.isArray(rows) ? rows : []).forEach(r => {
@@ -4493,7 +4594,7 @@ const handlers = {
   // one INSERT into routine_adjustments for today's set-up day, instead of
   // writing a Sheet cell through the (now-retired) Apps Script web app.
   async submitClassAdjustment([sectionKey, callerId, teacherShortname, periodLabel, substituteValue]) {
-    if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Not authorized to make adjustments.' };
+    if (!(await _canRunSection(callerId, sectionKey))) return { success: false, message: _SECTION_DENIED };
     const board = await _buildRoutineBoard(sectionKey, null);
     if (board.error) return { success: false, message: board.error };
     const row = board.rows.find(r => r.shortname.toLowerCase() === String(teacherShortname || '').trim().toLowerCase());
@@ -4528,7 +4629,7 @@ const handlers = {
   // The days of a range with their working-day status for one section (weekly holiday, calendar holiday or vacation, make-up day),
   // the classes of the section's routine and the periods — for the Setup New Day box and the Postpone dialog.
   async getWorkingDays([callerId, { section, from_date, to_date }]) {
-    if (!(await _isCordVpOrAdmin(callerId))) return { result: 'error', message: 'Not authorized.' };
+    if (!(await _canRunSection(callerId, section))) return { result: 'error', message: _SECTION_DENIED };
     const ok = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
     if (!['school', 'college', 'honours'].includes(section) || !ok(from_date) || !ok(to_date) || to_date < from_date) return { result: 'error', message: 'Bad request.' };
     const span = (new Date(to_date) - new Date(from_date)) / 86400000;
@@ -4552,7 +4653,7 @@ const handlers = {
   // Cord / VP / Admin: the selected periods of the selected working days are not held. Nobody earns class XP for them, an
   // adjustment already made for them is removed, and the lesson planned for each goes on to the next class (lesson plan "hold").
   async savePostponement([callerId, p]) {
-    if (!(await _isCordVpOrAdmin(callerId))) return { result: 'error', message: 'Not authorized.' };
+    if (!(await _canRunSection(callerId, (p || {}).section))) return { result: 'error', message: _SECTION_DENIED };
     const { section } = p || {};
     if (!['school', 'college', 'honours'].includes(section)) return { result: 'error', message: 'Pick a section.' };
     const today = new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10);
@@ -4607,7 +4708,7 @@ const handlers = {
   },
 
   async listPostponements([callerId, { section, from_date }]) {
-    if (!(await _isCordVpOrAdmin(callerId))) return { result: 'error', message: 'Not authorized.' };
+    if (!(await _canRunSection(callerId, section))) return { result: 'error', message: _SECTION_DENIED };
     if (!['school', 'college', 'honours'].includes(section)) return { result: 'error', message: 'Pick a section.' };
     const from = /^\d{4}-\d{2}-\d{2}$/.test(String(from_date || '')) ? from_date : new Date().toISOString().slice(0, 10);
     const rows = await supabaseRequest(`postponed_periods?section=eq.${section}&class_date=gte.${from}&order=class_date.asc,period_label.asc&limit=1000`);
@@ -4618,6 +4719,10 @@ const handlers = {
     if (!(await _isCordVpOrAdmin(callerId))) return { result: 'error', message: 'Not authorized.' };
     const list = (Array.isArray(ids) ? ids : [ids]).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 500);
     if (!list.length) return { result: 'error', message: 'Nothing to remove.' };
+    {
+      const rows = await supabaseRequest(`postponed_periods?id=in.(${list.join(',')})&select=section`);
+      for (const sec of new Set((Array.isArray(rows) ? rows : []).map(r => r.section))) if (!(await _canRunSection(callerId, sec))) return { result: 'error', message: _SECTION_DENIED };
+    }
     await supabaseRequest(`postponed_periods?id=in.(${list.join(',')})`, 'DELETE');
     return { result: 'success' };
   },
@@ -4750,7 +4855,7 @@ const handlers = {
   // or a duty in / outside campus (description + periods + optional time). Saved so it prints on the adjustment list and
   // drives class XP. One cause per teacher per day; saving again changes it.
   async saveAbsence([callerId, p]) {
-    if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
+    if (!(await _canRunSection(callerId, (p || {}).section))) return { success: false, message: _SECTION_DENIED };
     const { section, shortname, cause } = p || {};
     if (!_duty.CAUSES[cause]) return { success: false, message: 'Pick a cause.' };
     const dutyErr = _duty.checkDuty(cause, p.description);
@@ -4794,6 +4899,12 @@ const handlers = {
     if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
     const n = Number(id);
     if (!Number.isInteger(n) || n <= 0) return { success: false, message: 'Bad request.' };
+    {
+      const ab = await supabaseRequest(`routine_absences?id=eq.${n}&select=day_id`);
+      const dd = Array.isArray(ab) && ab[0] ? await supabaseRequest(`routine_adjustment_days?id=eq.${ab[0].day_id}&select=section`) : null;
+      const sec = Array.isArray(dd) && dd[0] ? dd[0].section : null;
+      if (sec && !(await _canRunSection(callerId, sec))) return { success: false, message: _SECTION_DENIED };
+    }
     const del = await supabaseRequest(`routine_adjustments?absence_id=eq.${n}`, 'DELETE');
     if (del && del.error) return { success: false, message: del.details || del.error };
     const res = await supabaseRequest(`routine_absences?id=eq.${n}`, 'DELETE');
@@ -4809,7 +4920,7 @@ const handlers = {
   // Idempotent: re-running it for an already-set-up date is a no-op that
   // still reports success, never wiping that day's existing adjustments.
   async runDailyRoutineSetup([sectionKey, callerId, dateStr, makeupDow]) {
-    if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
+    if (!(await _canRunSection(callerId, sectionKey))) return { success: false, message: _SECTION_DENIED };
     const date = dateStr || new Date().toISOString().slice(0, 10);
     const d = new Date(date + 'T00:00:00');
     if (isNaN(d)) return { success: false, message: 'Invalid date.' };
@@ -7346,7 +7457,7 @@ const CALLER_ARG = {
   deleteAssignmentRule: 0, suggestHandlersForCase: 0, getIncomingCommitteeCases: 0, triageCase: 0, referCase: 0, closeCase: 0,
   getCaseReferralTrail: 0, getCaseDetail: 0, getMyCommitteeCases: 0, addDiaryEntryReply: 0, getDiaryEntryReplies: 0, sendDirectMessage: 0,
   getConversation: 0, getMyDmInbox: 0, markDmRead: 0, countUnreadDms: 0, getMessagingOverview: 0, deleteDirectMessage: 1, publishRoutineImport: 0,
-  exportRoutineRows: 0, submitClassAdjustment: 1, runDailyRoutineSetup: 1, getMyTabDataAccess: 0, getTabDataForUser: 0, getMyClassAssignments: 0,
+  exportRoutineRows: 0, getMyRoutineSections: 0, getRoutineCoordinators: 0, saveRoutineCoordinators: 0, submitClassAdjustment: 1, runDailyRoutineSetup: 1, getMyTabDataAccess: 0, getTabDataForUser: 0, getMyClassAssignments: 0,
   getMyClassRoster: 0, listClubs: 0, saveClubBranch: 0, deleteClubBranch: 0, setClubSelfAssignLock: 0, createClub: 0, updateClub: 0, deleteClub: 0,
   assignClubTeacher: 0, removeClubTeacher: 0, getMyClubTeacherClubs: 0, listAllClubsBasic: 0, listClubNotices: 0, postClubNotice: 0,
   deleteClubNotice: 0, getClubRoster: 0, assignStudentToClub: 0, removeStudentFromClub: 0, getMyClassTodayAttendance: 0,
