@@ -20407,8 +20407,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (field === 'term_id') { const names = _rbExamNamesForTerm(value); src.exam_name = names.length ? names[0] : ''; }
     _rbRenderSources();
   }
+  // Settings the Result Process screen has no control for (result blocks, which subjects the GPA leaves out); kept as they are on save.
+  let _rbExtraCfg = {};
+  const _RB_EXTRA_KEYS = ['groups', 'gpa_pair_papers', 'gpa_skip_empty', 'gpa_exclude', 'gpa_exclude_names'];
   function _rbConfig() {
     return {
+      ..._rbExtraCfg,
       sources: _rbSourcesState.filter(s => s.term_id).map(s => ({ term_id: Number(s.term_id), exam_name: s.exam_name || '', share: Number(s.share) || 0 })),
       method: document.getElementById('rbMethod').value,
       out_of: document.getElementById('rbOutOf').value,
@@ -20422,6 +20426,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
   function _rbApplyConfig(cfg) {
     cfg = cfg || {};
+    _rbExtraCfg = {};
+    _RB_EXTRA_KEYS.forEach(k => { if (cfg[k] !== undefined) _rbExtraCfg[k] = JSON.parse(JSON.stringify(cfg[k])); });
     _rbSourcesState = (cfg.sources || []).map(s => ({ term_id: String(s.term_id || ''), exam_name: s.exam_name || '', share: s.share ?? '' }));
     if (!_rbSourcesState.length) _rbSourcesState = [{ term_id: '', exam_name: '', share: 100 }];
     document.getElementById('rbMethod').value = cfg.method || 'weighted';
@@ -20572,6 +20578,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   const _RC_SOURCE = [['final', 'Converted total'], ['raw', 'Marks total'], ['raw_full', 'Marks out of'], ['full', 'Converted out of'], ['percent', '%'], ['pass', 'Pass / Fail']];
   const _RC_OPS = [['==', '='], ['!=', '≠'], ['>', '>'], ['>=', '≥'], ['<', '<'], ['<=', '≤'], ['contains', 'contains'], ['in', 'is one of (a, b, c)'], ['empty', 'is empty'], ['notempty', 'is not empty']];
   function _rcId() { return 'c' + Math.random().toString(36).slice(2, 8); }
+  const _RC_GROUP_RESULT = [['total', 'Total marks'], ['full', 'Out of'], ['percentage', 'Percentage'], ['gpa', 'GPA'], ['gp_total', 'Total grade points'], ['gpa_subjects', 'Subjects counted for GPA'], ['letter_grade', 'Grade'], ['position', 'Position in class'], ['section_position', 'Position in section'], ['pass', 'Pass / Fail']];
+  // The result blocks (Half Yearly / Annual / Aggregated) a template defines, if any.
+  function _rcGroupLabels() {
+    if (_rbLast && _rbLast.groups) return _rbLast.groups;
+    return ((_rbExtraCfg && _rbExtraCfg.groups) || []).map((g, i) => g.label || `Block ${i + 1}`);
+  }
   function _rcSourceLabels() {
     if (_rbLast && _rbLast.sources) return _rbLast.sources.map(s => s.label);
     return _rbSourcesState.filter(s => s.term_id).map(s => {
@@ -20589,11 +20601,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const p = String(path || '').split('.');
     if (p[0] === 'sl') return 'SL';
     if (p[0] === 'student') return (_RC_STUDENT.find(x => x[0] === p[1]) || [, p[1]])[1];
+    if (p[0] === 'result' && p[1] === 'grp') return `${_rcGroupLabels()[Number(p[2])] || 'Block ' + (Number(p[2]) + 1)} · ${(_RC_GROUP_RESULT.find(x => x[0] === p[3]) || [, p[3]])[1]}`;
     if (p[0] === 'result') return (_RC_RESULT.find(x => x[0] === p[1]) || [, p[1]])[1];
     if (p[0] === 'col') { const c = _rcFindCol(p[1]); return c ? c.label : 'Column'; }
     if (p[0] === 'sub') {
       const subj = p[1] === '@' ? '' : _rcSubjectName(p[1]) + ' · ';
       if (p[2] === 'combined') return subj + (_RC_COMBINED.find(x => x[0] === p[3]) || [, p[3]])[1];
+      if (p[2] === 'grp') {
+        const gl = _rcGroupLabels()[Number(p[3])] || `Block ${Number(p[3]) + 1}`;
+        const suffix = { part: '', partfull: ' out of', partconv: ' converted' }[p[4]];
+        return `${subj}${gl} · ${suffix !== undefined ? p.slice(5).join('.') + suffix : (_RC_COMBINED.find(x => x[0] === p[4]) || [, p[4]])[1]}`;
+      }
       if (p[2] === 'src') {
         const src = _rcSourceLabels()[Number(p[3])] || `Exam ${Number(p[3]) + 1}`;
         const suffix = { part: '', partfull: ' out of', partconv: ' converted' }[p[4]];
@@ -20607,13 +20625,16 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _rcPathOptionsHtml(selected, relative) {
     const opt = (v, l) => `<option value="${_escHtml(v)}" ${v === selected ? 'selected' : ''}>${_escHtml(l)}</option>`;
     const srcs = _rcSourceLabels();
+    const grpLabels = _rcGroupLabels();
     const subjGroup = (sid, title) => `<optgroup label="${_escHtml(title)}">
       ${_RC_COMBINED.map(([k, l]) => opt(`sub.${sid}.combined.${k}`, `Combined · ${l}`)).join('')}
+      ${grpLabels.map((gl, gi) => [..._RC_COMBINED.map(([k, l]) => opt(`sub.${sid}.grp.${gi}.${k}`, `${gl} · ${l}`)), ..._rbPartNames.map(n => opt(`sub.${sid}.grp.${gi}.partconv.${n}`, `${gl} · ${n} converted`))].join('')).join('')}
       ${srcs.map((s, i) => [..._RC_SOURCE.map(([k, l]) => opt(`sub.${sid}.src.${i}.${k}`, `${s} · ${l}`)),
         ..._rbPartNames.flatMap(n => [opt(`sub.${sid}.src.${i}.part.${n}`, `${s} · ${n}`), opt(`sub.${sid}.src.${i}.partfull.${n}`, `${s} · ${n} out of`), opt(`sub.${sid}.src.${i}.partconv.${n}`, `${s} · ${n} converted`)])].join('')).join('')}
     </optgroup>`;
     let html = `<optgroup label="Student">${opt('sl', 'SL (serial number)')}${_RC_STUDENT.map(([k, l]) => opt(`student.${k}`, l)).join('')}</optgroup>
-      <optgroup label="Overall result">${_RC_RESULT.map(([k, l]) => opt(`result.${k}`, l)).join('')}</optgroup>`;
+      <optgroup label="Overall result">${_RC_RESULT.map(([k, l]) => opt(`result.${k}`, l)).join('')}</optgroup>
+      ${grpLabels.map((gl, gi) => `<optgroup label="${_escHtml(gl)}">${_RC_GROUP_RESULT.map(([k, l]) => opt(`result.grp.${gi}.${k}`, `${gl} · ${l}`)).join('')}</optgroup>`).join('')}`;
     if (relative) html += subjGroup('@', 'This subject');
     (_rbLast && _rbLast.subjects ? _rbLast.subjects : []).forEach(s => { html += subjGroup(s.id, s.name); });
     const others = (_rbCols || []).filter(c => c.kind !== 'block');
@@ -20627,6 +20648,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (p[0] === 'sl') return r._sl ?? '';
     if (p[0] === 'student') { const v = (r.info || {})[p[1]]; return v != null && v !== '' ? v : (r[p[1]] ?? ''); }
     if (p[0] === 'result') {
+      if (p[1] === 'grp') { const g = (r.grp || {})[p[2]]; return g ? (p[3] === 'pass' ? (g.pass ? 'Pass' : 'Fail') : (g[p[3]] ?? '')) : ''; }
       if (p[1] === 'pass') return r.pass ? 'Pass' : 'Fail';
       if (String(p[1]).startsWith('attendance_')) return r.attendance ? (r.attendance[p[1].slice(11)] ?? '') : '';
       return r[p[1]] ?? '';
@@ -20642,6 +20664,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const sv = (r.subjects || {})[sid];
       if (!sv) return '';
       if (p[2] === 'combined') return p[3] === 'pass' ? (sv.pass ? 'Pass' : 'Fail') : (sv[p[3]] ?? '');
+      if (p[2] === 'grp') {
+        const c = (sv.grp || {})[p[3]];
+        if (!c) return '';
+        if (p[4] === 'pass') return c.pass ? 'Pass' : 'Fail';
+        if (p[4] === 'part' || p[4] === 'partfull' || p[4] === 'partconv') { const m = { part: c.parts, partfull: c.part_full, partconv: c.part_conv }[p[4]]; return m ? (m[p.slice(5).join('.')] ?? '') : ''; }
+        return c[p[4]] ?? '';
+      }
       if (p[2] === 'src') {
         const one = (sv.sources || [])[Number(p[3])];
         if (!one) return sv.by_source && p[4] === 'final' ? (sv.by_source[Number(p[3])] ?? '') : '';
@@ -20753,11 +20782,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // Subject values read from a failed subject (or failed exam) show in red.
   function _rcFailed(r, path, subjId) {
     const p = String(path || '').split('.');
+    if (p[0] === 'result' && p[1] === 'grp') { const g = (r.grp || {})[p[2]]; return !!g && !g.pass && (p[3] === 'pass' || p[3] === 'letter_grade'); }
     if (p[0] === 'result') return !r.pass && (p[1] === 'pass' || p[1] === 'letter_grade');
     if (p[0] !== 'sub') return false;
     const sv = (r.subjects || {})[p[1] === '@' ? subjId : p[1]];
     if (!sv) return false;
     if (p[2] === 'combined') return !sv.pass;
+    if (p[2] === 'grp') { const c = (sv.grp || {})[p[3]]; return !!c && !c.pass; }
     const one = (sv.sources || [])[Number(p[3])];
     return !!one && !one.pass;
   }

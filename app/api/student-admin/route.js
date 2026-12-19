@@ -1,5 +1,6 @@
 import { guarded } from '../../../lib/staff-session.mjs';
 import { setupGranted } from '../../../lib/setup-access.mjs';
+import { computeResultGroups } from '../../../lib/result-groups.mjs';
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { parseTimetableCsv, buildClassRoutine, buildPersonalRoutine, buildPersonalRoutineInline, buildAllInlineRoutines } from '@/lib/timetable-parser';
@@ -6041,7 +6042,7 @@ async function _POST(req) {
               raw += Number(p.marks) || 0;
               raw_full += Number(p.full) || 0;
             });
-            return { final: _r2(v.final), full: _r2(v.full), pass: v.pass, percent: v.full ? _r2(v.final / v.full * 100) : 0, raw: _r2(raw), raw_full: _r2(raw_full), parts, part_full, part_conv, part_weight };
+            return { final: _r2(v.final), full: _r2(v.full), pass: v.pass, pass_needed: _r2(v.passNeeded), percent: v.full ? _r2(v.final / v.full * 100) : 0, raw: _r2(raw), raw_full: _r2(raw_full), parts, part_full, part_conv, part_weight };
           }),
         };
       });
@@ -6072,6 +6073,7 @@ async function _POST(req) {
       groups.get(key).push(sub.id);
     });
     const excluded = new Set((Array.isArray(cfg.gpa_exclude) ? cfg.gpa_exclude : []).map(String));
+    { const exNames = new Set((Array.isArray(cfg.gpa_exclude_names) ? cfg.gpa_exclude_names : []).map(x => String(x).trim().toLowerCase())); subjects.forEach(s => { if (exNames.has(String(s.name || '').trim().toLowerCase())) excluded.add(String(s.id)); }); }
     results.forEach(r => {
       let gpSum = 0, counted = 0, anyFail = false;
       groups.forEach(ids => {
@@ -6109,6 +6111,12 @@ async function _POST(req) {
     const bySection = new Map();
     results.forEach(r => { const k = String(r.info.section ?? r.section ?? ''); if (!bySection.has(k)) bySection.set(k, []); bySection.get(k).push(r); });
     bySection.forEach(list => list.sort((a, b) => b.total - a.total).forEach((r, i) => { r.section_position = i + 1; }));
+    // Several result blocks on one transcript (Half Yearly / Annual / Aggregated).
+    const groupLabels = computeResultGroups({
+      results, subjects, groups: Array.isArray(cfg.groups) ? cfg.groups : [], scales, gradeFor: _gradeFor, passRule: cfg.pass_rule,
+      pairPapers: cfg.gpa_pair_papers, skipEmpty: cfg.gpa_skip_empty,
+      excludeIds: Array.isArray(cfg.gpa_exclude) ? cfg.gpa_exclude : [], excludeNames: Array.isArray(cfg.gpa_exclude_names) ? cfg.gpa_exclude_names : [],
+    });
     // Attendance over the template's date range: a day with a record = present;
     // working days = days on which anyone in this class was recorded.
     const att = cfg.attendance || {};
@@ -6125,7 +6133,7 @@ async function _POST(req) {
         r.attendance = { present, days: total, absent: Math.max(0, total - present), percent: total ? _r2(present / total * 100) : 0 };
       });
     }
-    return { subjects, sources: resolved.map(r => ({ label: r.label, share: r.share })), results, warnings, scales: scales.map(x => ({ letter_grade: x.letter_grade, min_mark: x.min_mark, max_mark: x.max_mark, gp: x.gp, label: x.label })) };
+    return { subjects, sources: resolved.map(r => ({ label: r.label, share: r.share })), groups: groupLabels, results, warnings, scales: scales.map(x => ({ letter_grade: x.letter_grade, min_mark: x.min_mark, max_mark: x.max_mark, gp: x.gp, label: x.label })) };
   }
 
   if (action === 'prepare_result') {
