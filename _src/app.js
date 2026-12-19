@@ -3801,12 +3801,14 @@ let allStaffCache = [];
           <div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">From (optional)</label><input id="absTf" type="time" value="${_escHtml(cur && cur.cause === cause ? cur.time_from : '')}" class="${inp} mt-1"></div>
           <div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">To (optional)</label><input id="absTt" type="time" value="${_escHtml(cur && cur.cause === cause ? cur.time_to : '')}" class="${inp} mt-1"></div>
         </div>`;
-      modal.innerHTML = `<div class="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-md p-5 md:p-6 space-y-3 max-h-[90vh] overflow-y-auto">
-        <h3 class="text-lg font-black text-slate-800">Why is ${_escHtml(row.shortname)} adjusted?</h3>
+      modal.innerHTML = `<div class="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-md flex flex-col" style="max-height:92vh">
+        <div class="p-5 md:p-6 pb-2 shrink-0"><h3 class="text-lg font-black text-slate-800">Why is ${_escHtml(row.shortname)} adjusted?</h3></div>
+        <div class="px-5 md:px-6 flex-1 overflow-y-auto space-y-3 pb-3" style="min-height:0;-webkit-overflow-scrolling:touch">
         <div class="space-y-1.5">${_ABS_CAUSES.map(([k, l]) => `<button type="button" data-cause="${k}" class="w-full text-left px-3 py-2.5 rounded-xl border text-sm font-black ${cause === k ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-700'}" style="min-height:46px">${l}</button>`).join('')}</div>
         ${cause ? `<p class="text-[11px] font-bold text-slate-400">${_escHtml(_ABS_CAUSES.find(x => x[0] === cause)[2])}</p><div>${detail}</div>` : ''}
         <p id="absMsg" class="text-xs font-bold text-rose-600"></p>
-        <div class="flex flex-wrap justify-end gap-2 pt-1">
+        </div>
+        <div class="flex flex-wrap justify-end gap-2 p-4 md:px-6 border-t border-slate-100 shrink-0 bg-white rounded-b-2xl" style="padding-bottom:max(1rem, env(safe-area-inset-bottom))">
           ${cur ? '<button type="button" id="absRemove" class="mr-auto px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest bg-rose-50 text-rose-600" style="min-height:44px">Remove cause</button>' : ''}
           <button type="button" id="absCancel" class="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest border border-slate-200" style="min-height:44px">Cancel</button>
           <button type="button" id="absSave" class="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest bg-blue-600 text-white" style="min-height:44px">Save</button>
@@ -3865,19 +3867,23 @@ let allStaffCache = [];
     modal.id = 'adjustModal';
     modal.className = 'fixed inset-0 bg-black/40 z-[90] flex items-end md:items-center justify-center md:p-4';
     modal.innerHTML = `
-      <div class="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-md p-5 md:p-6 space-y-3 max-h-[90vh] overflow-y-auto">
-        <h3 class="text-lg font-black text-slate-800">Cover this period</h3>
-        <p class="text-xs text-slate-500 font-bold">${_escHtml(shortname)} &middot; ${_escHtml(periodLabel)} &middot; ${_escHtml(currentValue)}</p>
-        <div id="adjustLesson"></div>
-        <div>
-          <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Cover with (free teachers, lightest first)</label>
-          <p class="text-[10px] text-slate-400 font-semibold mt-0.5">Name (classes in a row, classes that day, adjustments given so far, Library/PS periods). Library and Public Speaking count as free.</p>
-          <div id="adjustSubList" class="mt-2 space-y-1.5"><p class="text-xs text-slate-400 font-bold">Loading options…</p></div>
-          <input type="hidden" id="adjustSubSelect" value="">
+      <div class="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-md flex flex-col" style="max-height:90vh">
+        <div class="p-5 md:p-6 pb-2 shrink-0">
+          <h3 class="text-lg font-black text-slate-800">Cover this period</h3>
+          <p class="text-xs text-slate-500 font-bold mt-1">${_escHtml(shortname)} &middot; ${_escHtml(periodLabel)} &middot; ${_escHtml(currentValue)}</p>
         </div>
-        <div class="flex justify-end gap-2 pt-2">
-          <button onclick="document.getElementById('adjustModal').remove()" class="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest border border-slate-200 hover:bg-slate-50">Cancel</button>
-          <button onclick='_confirmAdjustment(${JSON.stringify(shortname)}, ${JSON.stringify(periodLabel)})' class="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest bg-blue-600 text-white hover:bg-blue-700">Confirm</button>
+        <div class="px-5 md:px-6 flex-1 overflow-y-auto space-y-3" style="min-height:0;-webkit-overflow-scrolling:touch">
+          <div id="adjustLesson"></div>
+          <div>
+            <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Cover with (free teachers, lightest first)</label>
+            <p class="text-[10px] text-slate-400 font-semibold mt-0.5">Name (classes in a row, classes that day, adjustments given so far, Library/PS periods). Library and Public Speaking count as free.</p>
+            <div id="adjustSubList" class="mt-2 space-y-1.5 pb-2"><p class="text-xs text-slate-400 font-bold">Loading options…</p></div>
+            <input type="hidden" id="adjustSubSelect" value="">
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 p-4 md:px-6 border-t border-slate-100 shrink-0 bg-white rounded-b-2xl" style="padding-bottom:max(1rem, env(safe-area-inset-bottom))">
+          <button onclick="document.getElementById('adjustModal').remove()" class="flex-1 md:flex-none px-4 rounded-xl text-xs font-black uppercase tracking-widest border border-slate-200 hover:bg-slate-50" style="min-height:48px">Cancel</button>
+          <button onclick='_confirmAdjustment(${JSON.stringify(shortname)}, ${JSON.stringify(periodLabel)})' class="flex-1 md:flex-none px-4 rounded-xl text-xs font-black uppercase tracking-widest bg-blue-600 text-white hover:bg-blue-700" style="min-height:48px">Confirm</button>
         </div>
       </div>`;
     document.body.appendChild(modal);
@@ -17104,6 +17110,144 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // Exams tab — native port (Phase 3, part 2). Same idiom as Fees.
   // ══════════════════════════════════════════════════════════════════════
 
+  // The Seat Plan panel (rooms, layouts, allocation, print sheets): used by Exams > Seat Plan and by the Exam Committee page.
+  function _exSeatPanelHtml(hidden) {
+    return `
+      <div id="ex-seatplan" style="${hidden ? 'display:none' : ''}">
+        <div class="flex items-baseline gap-3 mb-3 mt-2"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Rooms</h3><span class="text-[11px] font-bold text-slate-400">Shared with Admission's own Rooms tab and Inventory Admin — a room added anywhere shows up everywhere</span></div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 mb-5">
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end mb-3">
+            <div class="md:col-span-4">
+              <label class="text-[9px] uppercase text-slate-400 font-black">Existing Room Picker (with Seat No.)</label>
+              <select id="exSeatRoomExistingPicker" onchange="_exSeatRoomPickExisting(this.value)" class="w-full mt-0.5 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs">
+                <option value="">+ Create New Room…</option>
+              </select>
+            </div>
+            <div class="md:col-span-3">
+              <label class="text-[9px] uppercase text-slate-400 font-black">Room Name</label>
+              <input type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-exseat-room-name" id="exSeatRoomName" list="exSeatRoomNameDatalist" oninput="_exSeatRoomNameInput(this.value)" placeholder="Room name" class="w-full mt-0.5 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs">
+              <datalist id="exSeatRoomNameDatalist"></datalist>
+            </div>
+            <div class="md:col-span-2">
+              <label class="text-[9px] uppercase text-slate-400 font-black">Seat Capacity</label>
+              <input type="number" min="1" id="exSeatRoomCapacity" placeholder="Capacity" class="w-full mt-0.5 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-mono font-black text-xs">
+            </div>
+            <div class="md:col-span-3">
+              <label class="text-[9px] uppercase text-slate-400 font-black">Building</label>
+              <select id="exSeatRoomBuilding" onchange="_exSeatRoomBuildingSelectChange(this)" class="w-full mt-0.5 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs">
+                <option value="">— Auto / None —</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+            <span id="exSeatRoomSmartHint" class="text-[11px] font-bold text-slate-500"></span>
+            <div class="flex items-center gap-2">
+              <button type="button" id="exSeatRoomCancelBtn" onclick="_exSeatRoomCancelEdit()" class="hidden px-3 py-2 border border-slate-200 text-slate-600 rounded-lg font-black text-[10px] uppercase">Cancel</button>
+              <button type="button" id="exSeatRoomSaveBtn" onclick="_exSeatRoomSave()" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-black text-[10px] uppercase">Save Room</button>
+            </div>
+          </div>
+
+          <!-- Always-Visible Selected Seat Count + Bulk Edit / Bulk Layout / Bulk Delete / Bulk Use Bar -->
+          <div id="exSeatRoomsBulkBar" class="mb-3 px-3.5 py-2.5 bg-indigo-50/80 border border-indigo-200 rounded-xl flex items-center justify-between flex-wrap gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span id="exSeatRoomsBulkCount" class="text-xs font-black text-indigo-900">Select rooms below for seat count, bulk edit, bulk layout, or allocation</span>
+              <button type="button" id="exSeatRoomsClearSelBtn" onclick="_exSeatRoomClearSelection()" class="hidden text-[10px] font-black uppercase text-slate-500 hover:text-slate-900 underline">Clear</button>
+            </div>
+            <div id="exSeatRoomsBulkActions" class="hidden flex items-center gap-1.5 flex-wrap">
+              <div class="inline-flex items-center gap-1 bg-white border border-indigo-200 rounded-lg px-2 py-1">
+                <input type="number" min="1" id="exSeatRoomsBulkCapInput" placeholder="Seats" class="w-14 text-center font-mono font-black text-xs outline-none">
+                <button type="button" onclick="_exSeatRoomsBulkSetCap()" class="px-2 py-1 bg-blue-600 text-white rounded-md text-[10px] font-black uppercase hover:bg-black">Bulk Seats</button>
+              </div>
+              <div class="inline-flex items-center gap-1 bg-white border border-indigo-200 rounded-lg px-2 py-1">
+                <select id="exSeatRoomsBulkBldgInput" class="text-[11px] font-bold bg-transparent outline-none max-w-[130px]"></select>
+                <button type="button" onclick="_exSeatRoomsBulkSetBuilding()" class="px-2 py-1 bg-slate-700 text-white rounded-md text-[10px] font-black uppercase hover:bg-black">Bulk Bldg</button>
+              </div>
+              <div class="inline-flex items-center gap-1 bg-white border border-indigo-200 rounded-lg px-2 py-1 flex-wrap">
+                <select id="exSeatRoomsBulkLayoutSrc" class="text-[11px] font-bold bg-transparent outline-none max-w-[165px]"></select>
+                <label class="flex items-center gap-1 text-[10px] font-bold text-slate-600 cursor-pointer"><input type="checkbox" id="exSeatRoomsBulkAutoAdapt" checked class="rounded border-slate-300"> Auto-adapt</label>
+                <button type="button" onclick="_exSeatRoomsBulkApplyLayout()" class="px-2 py-1 bg-indigo-600 text-white rounded-md text-[10px] font-black uppercase hover:bg-black">Bulk Layout</button>
+              </div>
+              <button type="button" onclick="_exSeatRoomsUseForAlloc()" class="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-black uppercase hover:bg-black">⚡ Use for Allocation</button>
+              <button type="button" onclick="_exSeatRoomsBulkDelete()" class="px-2.5 py-1.5 bg-red-600 text-white rounded-lg text-[10px] font-black uppercase hover:bg-red-700">Delete</button>
+            </div>
+          </div>
+
+          <!-- Full Dynamic Room Filters (Building, Floor, Seat Count, Layout + Min/Max + Search) -->
+          <div class="mb-3 p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <div class="flex items-center gap-2 flex-wrap flex-1">
+                <input type="text" id="exSeatRoomsSearch" oninput="_exSeatRenderRoomsTable()" placeholder="Search room / building / floor / seats…" class="flex-1 min-w-[170px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
+                <input type="number" min="1" id="exSeatRoomsMinCap" oninput="_exSeatRenderRoomsTable()" placeholder="Min seats" class="w-24 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono">
+                <input type="number" min="1" id="exSeatRoomsMaxCap" oninput="_exSeatRenderRoomsTable()" placeholder="Max seats" class="w-24 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono">
+                <button type="button" onclick="_exSeatRoomToggleFilterPanel()" id="exSeatRoomFilterToggleBtn" class="px-2.5 py-1.5 bg-white border border-slate-200 hover:bg-slate-800 hover:text-white text-slate-700 rounded-lg text-[10px] font-black uppercase">🔍 Dynamic Filters</button>
+                <button type="button" onclick="_exSeatRoomDynClear()" id="exSeatRoomFilterClearBtn" class="hidden px-2 py-1.5 text-red-600 text-[10px] font-black uppercase hover:underline">Clear</button>
+              </div>
+              <span id="exSeatRoomsFilteredSummary" class="text-[11px] font-black text-slate-600"></span>
+            </div>
+            <div id="exSeatRoomsDynFilterPanel" class="space-y-2 pt-2 border-t border-slate-200"></div>
+          </div>
+
+          <div class="overflow-auto border border-slate-200 rounded-xl" style="max-height:320px">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-slate-50"><tr class="text-[10px] font-black text-slate-500 uppercase"><th class="py-2 px-3 text-center w-9"><input type="checkbox" id="exSeatRoomsSelectAll" onchange="_exSeatRoomToggleSelectAll(this.checked)" class="rounded border-slate-300 cursor-pointer"></th><th class="py-2 px-3">Room</th><th class="py-2 px-3">Building / Floor</th><th class="py-2 px-3">Seat Capacity</th><th class="py-2 px-3">Global Layout</th><th class="py-2 px-3 text-right">Actions</th></tr></thead>
+              <tbody id="exSeatRoomsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="flex items-baseline gap-3 mb-3"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Seat Allocation</h3><span class="text-[11px] font-bold text-slate-400">One exam = one class/section's own roster, resolved live from the student database</span></div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 mb-5">
+          <div class="grid md:grid-cols-2 gap-4 mb-3">
+            <div>
+              <label class="text-[10px] uppercase text-slate-400 font-bold">Exam</label>
+              <select id="exSeatExamSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs mt-1"><option value="">— Pick an exam —</option></select>
+            </div>
+            <div>
+              <label class="text-[10px] uppercase text-slate-400 font-bold">Sort students by</label>
+              <select id="exSeatSortBy" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs mt-1">
+                <option value="roll">Roll</option><option value="student_name">Name</option><option value="section">Section</option>
+              </select>
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="text-[10px] uppercase text-slate-400 font-bold">Group by (optional — keeps each group together across rooms)</label>
+            <select id="exSeatGroupBy" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs mt-1">
+              <option value="">— None —</option><option value="section">Section</option>
+            </select>
+          </div>
+          <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <p class="text-[10px] uppercase text-slate-400 font-bold">Rooms (fill in this order)</p>
+              <span id="exSeatAllocSelectedSeatsBadge" class="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-black">0 rooms · 0 seats selected</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="_exSeatAllocSelectAll(true)" class="px-2 py-1 bg-slate-100 hover:bg-blue-600 hover:text-white rounded text-[10px] font-black uppercase">Select All</button>
+              <button type="button" onclick="_exSeatAllocSelectAll(false)" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded text-[10px] font-black uppercase">Clear</button>
+            </div>
+          </div>
+          <div id="exSeatAllocRoomPicker" class="flex flex-wrap gap-2 mb-3"></div>
+          <div class="flex items-center gap-2">
+            <button onclick="_exSeatRunAllocation()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase">Run Allocation</button>
+            <button onclick="_exSeatClearAllocation()" class="px-4 py-2.5 border border-slate-200 text-slate-600 rounded-xl font-black text-[10px] uppercase">Clear</button>
+          </div>
+          <div id="exSeatAllocResult" class="mt-3 text-xs text-slate-500 font-bold"></div>
+        </div>
+
+        <div class="flex items-baseline gap-3 mb-3"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Printing &amp; Global Room Layouts</h3></div>
+        <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <div class="flex items-center gap-2 flex-wrap">
+            <select id="exSeatPrintRoomSelect" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"><option value="">All rooms</option></select>
+            <button onclick="_exSeatPrintSignatureSheet()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase">Print Signature Sheet</button>
+            <button onclick="_exSeatPrintRoomList()" class="px-4 py-2.5 border border-slate-200 text-slate-600 rounded-xl font-black text-[10px] uppercase">Print Room List</button>
+            <button onclick="_exSeatOpenGlobalLayoutDesigner()" class="px-4 py-2.5 bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-600 hover:text-white rounded-xl font-black text-[10px] uppercase transition-all">🪑 Global Room Layout Designer</button>
+            <button onclick="_exSeatPrintVisualRoomLayout()" class="px-4 py-2.5 bg-emerald-600 text-white rounded-xl font-black text-[10px] uppercase hover:bg-black transition-all">🖨 Print Visual Room Layout</button>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-2">Room layouts (columns, rows, aisles, doors &amp; fixtures) are saved <b>globally</b> — design a room once here or in Admission and reuse it across every regular exam and admission test.</p>
+        </div>
+      </div>
+    `;
+  }
+
   const EXAMS_SUBTABS = [
     { id: 'ex-subjects', label: 'Subject Setup' },
     { id: 'ex-teachers', label: 'Marks Entry Teachers' },
@@ -17409,138 +17553,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         </div>
       </div>
 
-      <div id="ex-seatplan" style="display:none">
-        <div class="flex items-baseline gap-3 mb-3 mt-2"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Rooms</h3><span class="text-[11px] font-bold text-slate-400">Shared with Admission's own Rooms tab and Inventory Admin — a room added anywhere shows up everywhere</span></div>
-        <div class="bg-white rounded-2xl border border-slate-200 p-4 mb-5">
-          <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end mb-3">
-            <div class="md:col-span-4">
-              <label class="text-[9px] uppercase text-slate-400 font-black">Existing Room Picker (with Seat No.)</label>
-              <select id="exSeatRoomExistingPicker" onchange="_exSeatRoomPickExisting(this.value)" class="w-full mt-0.5 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs">
-                <option value="">+ Create New Room…</option>
-              </select>
-            </div>
-            <div class="md:col-span-3">
-              <label class="text-[9px] uppercase text-slate-400 font-black">Room Name</label>
-              <input type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-exseat-room-name" id="exSeatRoomName" list="exSeatRoomNameDatalist" oninput="_exSeatRoomNameInput(this.value)" placeholder="Room name" class="w-full mt-0.5 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs">
-              <datalist id="exSeatRoomNameDatalist"></datalist>
-            </div>
-            <div class="md:col-span-2">
-              <label class="text-[9px] uppercase text-slate-400 font-black">Seat Capacity</label>
-              <input type="number" min="1" id="exSeatRoomCapacity" placeholder="Capacity" class="w-full mt-0.5 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-mono font-black text-xs">
-            </div>
-            <div class="md:col-span-3">
-              <label class="text-[9px] uppercase text-slate-400 font-black">Building</label>
-              <select id="exSeatRoomBuilding" onchange="_exSeatRoomBuildingSelectChange(this)" class="w-full mt-0.5 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs">
-                <option value="">— Auto / None —</option>
-              </select>
-            </div>
-          </div>
-          <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
-            <span id="exSeatRoomSmartHint" class="text-[11px] font-bold text-slate-500"></span>
-            <div class="flex items-center gap-2">
-              <button type="button" id="exSeatRoomCancelBtn" onclick="_exSeatRoomCancelEdit()" class="hidden px-3 py-2 border border-slate-200 text-slate-600 rounded-lg font-black text-[10px] uppercase">Cancel</button>
-              <button type="button" id="exSeatRoomSaveBtn" onclick="_exSeatRoomSave()" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-black text-[10px] uppercase">Save Room</button>
-            </div>
-          </div>
-
-          <!-- Always-Visible Selected Seat Count + Bulk Edit / Bulk Layout / Bulk Delete / Bulk Use Bar -->
-          <div id="exSeatRoomsBulkBar" class="mb-3 px-3.5 py-2.5 bg-indigo-50/80 border border-indigo-200 rounded-xl flex items-center justify-between flex-wrap gap-2">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span id="exSeatRoomsBulkCount" class="text-xs font-black text-indigo-900">Select rooms below for seat count, bulk edit, bulk layout, or allocation</span>
-              <button type="button" id="exSeatRoomsClearSelBtn" onclick="_exSeatRoomClearSelection()" class="hidden text-[10px] font-black uppercase text-slate-500 hover:text-slate-900 underline">Clear</button>
-            </div>
-            <div id="exSeatRoomsBulkActions" class="hidden flex items-center gap-1.5 flex-wrap">
-              <div class="inline-flex items-center gap-1 bg-white border border-indigo-200 rounded-lg px-2 py-1">
-                <input type="number" min="1" id="exSeatRoomsBulkCapInput" placeholder="Seats" class="w-14 text-center font-mono font-black text-xs outline-none">
-                <button type="button" onclick="_exSeatRoomsBulkSetCap()" class="px-2 py-1 bg-blue-600 text-white rounded-md text-[10px] font-black uppercase hover:bg-black">Bulk Seats</button>
-              </div>
-              <div class="inline-flex items-center gap-1 bg-white border border-indigo-200 rounded-lg px-2 py-1">
-                <select id="exSeatRoomsBulkBldgInput" class="text-[11px] font-bold bg-transparent outline-none max-w-[130px]"></select>
-                <button type="button" onclick="_exSeatRoomsBulkSetBuilding()" class="px-2 py-1 bg-slate-700 text-white rounded-md text-[10px] font-black uppercase hover:bg-black">Bulk Bldg</button>
-              </div>
-              <div class="inline-flex items-center gap-1 bg-white border border-indigo-200 rounded-lg px-2 py-1 flex-wrap">
-                <select id="exSeatRoomsBulkLayoutSrc" class="text-[11px] font-bold bg-transparent outline-none max-w-[165px]"></select>
-                <label class="flex items-center gap-1 text-[10px] font-bold text-slate-600 cursor-pointer"><input type="checkbox" id="exSeatRoomsBulkAutoAdapt" checked class="rounded border-slate-300"> Auto-adapt</label>
-                <button type="button" onclick="_exSeatRoomsBulkApplyLayout()" class="px-2 py-1 bg-indigo-600 text-white rounded-md text-[10px] font-black uppercase hover:bg-black">Bulk Layout</button>
-              </div>
-              <button type="button" onclick="_exSeatRoomsUseForAlloc()" class="px-2.5 py-1.5 bg-emerald-600 text-white rounded-lg text-[10px] font-black uppercase hover:bg-black">⚡ Use for Allocation</button>
-              <button type="button" onclick="_exSeatRoomsBulkDelete()" class="px-2.5 py-1.5 bg-red-600 text-white rounded-lg text-[10px] font-black uppercase hover:bg-red-700">Delete</button>
-            </div>
-          </div>
-
-          <!-- Full Dynamic Room Filters (Building, Floor, Seat Count, Layout + Min/Max + Search) -->
-          <div class="mb-3 p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-            <div class="flex items-center justify-between flex-wrap gap-2">
-              <div class="flex items-center gap-2 flex-wrap flex-1">
-                <input type="text" id="exSeatRoomsSearch" oninput="_exSeatRenderRoomsTable()" placeholder="Search room / building / floor / seats…" class="flex-1 min-w-[170px] px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs">
-                <input type="number" min="1" id="exSeatRoomsMinCap" oninput="_exSeatRenderRoomsTable()" placeholder="Min seats" class="w-24 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono">
-                <input type="number" min="1" id="exSeatRoomsMaxCap" oninput="_exSeatRenderRoomsTable()" placeholder="Max seats" class="w-24 px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono">
-                <button type="button" onclick="_exSeatRoomToggleFilterPanel()" id="exSeatRoomFilterToggleBtn" class="px-2.5 py-1.5 bg-white border border-slate-200 hover:bg-slate-800 hover:text-white text-slate-700 rounded-lg text-[10px] font-black uppercase">🔍 Dynamic Filters</button>
-                <button type="button" onclick="_exSeatRoomDynClear()" id="exSeatRoomFilterClearBtn" class="hidden px-2 py-1.5 text-red-600 text-[10px] font-black uppercase hover:underline">Clear</button>
-              </div>
-              <span id="exSeatRoomsFilteredSummary" class="text-[11px] font-black text-slate-600"></span>
-            </div>
-            <div id="exSeatRoomsDynFilterPanel" class="space-y-2 pt-2 border-t border-slate-200"></div>
-          </div>
-
-          <div class="overflow-auto border border-slate-200 rounded-xl" style="max-height:320px">
-            <table class="w-full text-left border-collapse text-xs">
-              <thead class="bg-slate-50"><tr class="text-[10px] font-black text-slate-500 uppercase"><th class="py-2 px-3 text-center w-9"><input type="checkbox" id="exSeatRoomsSelectAll" onchange="_exSeatRoomToggleSelectAll(this.checked)" class="rounded border-slate-300 cursor-pointer"></th><th class="py-2 px-3">Room</th><th class="py-2 px-3">Building / Floor</th><th class="py-2 px-3">Seat Capacity</th><th class="py-2 px-3">Global Layout</th><th class="py-2 px-3 text-right">Actions</th></tr></thead>
-              <tbody id="exSeatRoomsBody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="flex items-baseline gap-3 mb-3"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Seat Allocation</h3><span class="text-[11px] font-bold text-slate-400">One exam = one class/section's own roster, resolved live from the student database</span></div>
-        <div class="bg-white rounded-2xl border border-slate-200 p-4 mb-5">
-          <div class="grid md:grid-cols-2 gap-4 mb-3">
-            <div>
-              <label class="text-[10px] uppercase text-slate-400 font-bold">Exam</label>
-              <select id="exSeatExamSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs mt-1"><option value="">— Pick an exam —</option></select>
-            </div>
-            <div>
-              <label class="text-[10px] uppercase text-slate-400 font-bold">Sort students by</label>
-              <select id="exSeatSortBy" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs mt-1">
-                <option value="roll">Roll</option><option value="student_name">Name</option><option value="section">Section</option>
-              </select>
-            </div>
-          </div>
-          <div class="mb-3">
-            <label class="text-[10px] uppercase text-slate-400 font-bold">Group by (optional — keeps each group together across rooms)</label>
-            <select id="exSeatGroupBy" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs mt-1">
-              <option value="">— None —</option><option value="section">Section</option>
-            </select>
-          </div>
-          <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
-            <div class="flex items-center gap-2 flex-wrap">
-              <p class="text-[10px] uppercase text-slate-400 font-bold">Rooms (fill in this order)</p>
-              <span id="exSeatAllocSelectedSeatsBadge" class="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-black">0 rooms · 0 seats selected</span>
-            </div>
-            <div class="flex items-center gap-1.5">
-              <button type="button" onclick="_exSeatAllocSelectAll(true)" class="px-2 py-1 bg-slate-100 hover:bg-blue-600 hover:text-white rounded text-[10px] font-black uppercase">Select All</button>
-              <button type="button" onclick="_exSeatAllocSelectAll(false)" class="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded text-[10px] font-black uppercase">Clear</button>
-            </div>
-          </div>
-          <div id="exSeatAllocRoomPicker" class="flex flex-wrap gap-2 mb-3"></div>
-          <div class="flex items-center gap-2">
-            <button onclick="_exSeatRunAllocation()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase">Run Allocation</button>
-            <button onclick="_exSeatClearAllocation()" class="px-4 py-2.5 border border-slate-200 text-slate-600 rounded-xl font-black text-[10px] uppercase">Clear</button>
-          </div>
-          <div id="exSeatAllocResult" class="mt-3 text-xs text-slate-500 font-bold"></div>
-        </div>
-
-        <div class="flex items-baseline gap-3 mb-3"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Printing &amp; Global Room Layouts</h3></div>
-        <div class="bg-white rounded-2xl border border-slate-200 p-4">
-          <div class="flex items-center gap-2 flex-wrap">
-            <select id="exSeatPrintRoomSelect" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"><option value="">All rooms</option></select>
-            <button onclick="_exSeatPrintSignatureSheet()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase">Print Signature Sheet</button>
-            <button onclick="_exSeatPrintRoomList()" class="px-4 py-2.5 border border-slate-200 text-slate-600 rounded-xl font-black text-[10px] uppercase">Print Room List</button>
-            <button onclick="_exSeatOpenGlobalLayoutDesigner()" class="px-4 py-2.5 bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-600 hover:text-white rounded-xl font-black text-[10px] uppercase transition-all">🪑 Global Room Layout Designer</button>
-            <button onclick="_exSeatPrintVisualRoomLayout()" class="px-4 py-2.5 bg-emerald-600 text-white rounded-xl font-black text-[10px] uppercase hover:bg-black transition-all">🖨 Print Visual Room Layout</button>
-          </div>
-          <p class="text-[11px] text-slate-400 mt-2">Room layouts (columns, rows, aisles, doors &amp; fixtures) are saved <b>globally</b> — design a room once here or in Admission and reuse it across every regular exam and admission test.</p>
-        </div>
-      </div>
+      ${_exSeatPanelHtml(true)}
 
       <div id="ex-timetable" style="display:none">
         <div id="ttUploadBox" class="bg-white rounded-2xl border border-slate-200 p-4 mb-5 hidden">
@@ -70259,12 +70272,12 @@ ${floorCardHtml}
   }
   function _ecRenderTabs() {
     const host = document.getElementById('ecTabs'); if (!host) return;
-    const tabs = [['upload', 'Upload'], ['current', 'Current routine']].concat(_ecManager ? [['committee', 'Committee']] : []);
+    const tabs = [['upload', 'Exam routine'], ['rooms', 'Rooms & invigilators'], ['seats', 'Seat plan'], ['current', 'Current']].concat(_ecManager ? [['committee', 'Committee']] : []);
     host.innerHTML = tabs.map(([k, l]) => `<button type="button" onclick="_ecShowTab('${k}')" class="px-4 rounded-xl text-xs font-black whitespace-nowrap ${_ecTab === k ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}" style="min-height:44px">${l}</button>`).join('');
   }
   function _ecShowTab(k) { _ecTab = k; _ecRenderTabs(); _ecRender(); }
   function _ecRender() {
-    if (_ecTab === 'current') _ecRenderCurrent(); else if (_ecTab === 'committee') _ecRenderCommittee(); else _ecRenderUpload();
+    if (_ecTab === 'current') _ecRenderCurrent(); else if (_ecTab === 'committee') _ecRenderCommittee(); else if (_ecTab === 'rooms') _ecRenderRooms(); else if (_ecTab === 'seats') _ecRenderSeats(); else _ecRenderUpload();
   }
   function _ecSectionBar() {
     return `<div class="flex gap-1.5 mb-3">${Object.keys(_EC_SECTIONS).map(k => `<button type="button" onclick="_ecSetSection('${k}')" class="flex-1 rounded-xl border text-xs font-black ${_ecSection === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200'}" style="min-height:44px">${_EC_SECTIONS[k]}</button>`).join('')}</div>`;
@@ -70275,12 +70288,8 @@ ${floorCardHtml}
     const body = document.getElementById('ecBody'); if (!body) return;
     body.innerHTML = `${_ecSectionBar()}
       <div class="bg-white border border-slate-100 rounded-2xl p-4 mb-3">
-        <p class="text-sm font-black text-slate-800">One Excel file, three sheets</p>
-        <ol class="text-xs font-bold text-slate-500 mt-2 space-y-1 list-decimal pl-4">
-          <li><span class="text-slate-800">Exam routine</span>: class, date, periods, time, subject, room. Students see it, and their regular classes pause on those days.</li>
-          <li><span class="text-slate-800">Invigilation</span>: date, periods, room, class, teacher shortname. It becomes an extra duty when the day is set up.</li>
-          <li><span class="text-slate-800">Seat plan</span> (optional): class, roll, room, seat. Each student sees their seat.</li>
-        </ol>
+        <p class="text-sm font-black text-slate-800">Exam routine from an Excel file</p>
+        <p class="text-xs font-bold text-slate-500 mt-1">Columns: class, date, periods, time, subject, room. Students see it, and their regular classes pause on those days. Rooms, seats and invigilators are set in the next two tabs.</p>
         <button type="button" onclick="_ecTemplate()" class="mt-3 w-full rounded-xl bg-slate-100 text-slate-700 text-xs font-black" style="min-height:46px">Download the template</button>
       </div>
       <div class="bg-white border border-slate-100 rounded-2xl p-4">
@@ -70295,8 +70304,6 @@ ${floorCardHtml}
       const wb = XLSX.utils.book_new();
       const sheet = (name, headers, rows, w) => { const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]); ws['!cols'] = w.map(x => ({ wch: x })); XLSX.utils.book_append_sheet(wb, ws, name); };
       sheet('Exam routine', ['Class', 'Date', 'Periods', 'Time', 'Subject', 'Room', 'Note'], [['X', '2027-01-10', '1st-3rd', '10:00-12:30', 'Mathematics', '', ''], ['IX', '2027-01-10', '4th-6th', '1:00-3:30', 'English', '', '']], [10, 14, 12, 14, 24, 10, 24]);
-      sheet('Invigilation', ['Date', 'Periods', 'Time', 'Room', 'Class', 'Teacher', 'Note'], [['2027-01-10', '1st-3rd', '10:00-12:30', '12', 'X', 'BSN', '']], [14, 12, 14, 10, 10, 12, 24]);
-      sheet('Seat plan', ['Class', 'Roll', 'Name', 'Room', 'Seat'], [['X', '1', 'Student name', '12', 'A1']], [10, 8, 28, 10, 8]);
       XLSX.writeFile(wb, 'CCPC Exam routine template.xlsx');
     });
   }
@@ -70310,9 +70317,7 @@ ${floorCardHtml}
         try {
           const wb = XLSX.read(e.target.result, { type: 'array' });
           const find = (re, idx) => { const n = wb.SheetNames.find(x => re.test(x)) || wb.SheetNames[idx]; return n ? XLSX.utils.sheet_to_json(wb.Sheets[n], { defval: '' }) : []; };
-          _ecParsed = { papers: find(/routine|paper|exam/i, 0), duties: find(/invig|duty/i, 1), seats: find(/seat/i, 2) };
-          if (wb.SheetNames.length < 2) _ecParsed.duties = [];
-          if (wb.SheetNames.length < 3) _ecParsed.seats = [];
+          _ecParsed = { papers: find(/routine|paper|exam/i, 0) };
         } catch (err) { host.innerHTML = '<p class="text-xs font-bold text-rose-600">This file could not be read. Use the template.</p>'; return; }
         const myId = window.APP_USER && window.APP_USER.user_id;
         host.innerHTML = '<p class="text-xs font-bold text-slate-400">Checking…</p>';
@@ -70327,12 +70332,12 @@ ${floorCardHtml}
     if (!r || r.result !== 'success') { host.innerHTML = `<p class="text-xs font-bold text-rose-600">${_escHtml((r && r.message) || 'Could not check the file.')}</p>`; return; }
     const list = (arr, cls) => arr.length ? `<ul class="mt-2 space-y-1">${arr.map(x => `<li class="text-xs font-bold ${cls}" style="overflow-wrap:anywhere">${_escHtml(x)}</li>`).join('')}</ul>` : '';
     host.innerHTML = `<div class="grid grid-cols-3 gap-2 text-center">
-        ${[['Papers', r.papers], ['Duties', r.duties], ['Seats', r.seats]].map(([l, n]) => `<div class="rounded-xl bg-slate-50 py-2"><p class="text-lg font-black text-slate-800">${n}</p><p class="text-[10px] font-black uppercase tracking-widest text-slate-400">${l}</p></div>`).join('')}
+        ${[['Papers', r.papers], ['Days', (r.dates || []).length], ['Classes', (r.classes || []).length]].map(([l, n]) => `<div class="rounded-xl bg-slate-50 py-2"><p class="text-lg font-black text-slate-800">${n}</p><p class="text-[10px] font-black uppercase tracking-widest text-slate-400">${l}</p></div>`).join('')}
       </div>
       ${r.dates && r.dates.length ? `<p class="text-xs font-bold text-slate-500 mt-2">${_escHtml(r.dates[0])} to ${_escHtml(r.dates[r.dates.length - 1])} · ${r.classes.length} class${r.classes.length === 1 ? '' : 'es'}</p>` : ''}
       ${list(r.errors, 'text-rose-600')}${list(r.warnings, 'text-amber-600')}
       <button type="button" id="ecPublish" ${r.errors.length || !r.papers ? 'disabled' : ''} onclick="_ecPublish()" class="mt-3 w-full rounded-xl text-white text-xs font-black uppercase tracking-widest ${r.errors.length || !r.papers ? 'bg-slate-300' : 'bg-emerald-600'}" style="min-height:50px">Publish and replace the current routine</button>
-      <p class="text-[11px] font-bold text-slate-400 mt-2">Students and the invigilators are told. Days already set up are not changed.</p>`;
+      <p class="text-[11px] font-bold text-slate-400 mt-2">Invigilators already picked for rooms are kept. Days already set up are not changed.</p>`;
   }
   function _ecPublish() {
     if (!_ecParsed) return;
@@ -70340,10 +70345,105 @@ ${floorCardHtml}
     const myId = window.APP_USER && window.APP_USER.user_id;
     google.script.run.withSuccessHandler(r => {
       if (!r || r.result !== 'success') { if (btn) { btn.disabled = false; btn.textContent = 'Publish and replace the current routine'; } showToast((r && r.message) || 'Could not publish', 'error'); return; }
-      showToast(`Published: ${r.papers} papers, ${r.duties} duties, ${r.seats} seats`, 'success');
+      showToast(`Published: ${r.papers} papers`, 'success');
       _ecParsed = null; _ecData = null; _ecShowTab('current');
     }).withFailureHandler(() => { if (btn) { btn.disabled = false; btn.textContent = 'Publish and replace the current routine'; } showToast('Network error', 'error'); })
       .publishExamRoutine(myId, Object.assign({ section: _ecSection, name: (document.getElementById('ecName') || {}).value || '' }, _ecParsed));
+  }
+
+  // ── Seat plan: the same studio as Exams > Seat Plan (rooms, layouts, automatic allocation, print sheets) ──
+  function _ecRenderSeats() {
+    const body = document.getElementById('ecBody'); if (!body) return;
+    body.innerHTML = _exSeatPanelHtml(false);
+    _exSeatLoadTab();
+  }
+
+  // ── Rooms and invigilators: pick the exam day, a room from the shared room list, the periods and the teachers ──
+  let _ecRooms = [], _ecTeachers = [], _ecRoute = null, _ecRm = { date: '', room: '', periods: new Set(), teachers: new Set() };
+  function _ecRenderRooms() {
+    const body = document.getElementById('ecBody'); if (!body) return;
+    body.innerHTML = _ecSectionBar() + '<div id="ecRm"><p class="text-xs font-bold text-slate-400 text-center py-6">Loading…</p></div>';
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    Promise.all([
+      new Promise(res => google.script.run.withSuccessHandler(res).withFailureHandler(() => res(null)).getExamRoutine(myId, { section: _ecSection })),
+      new Promise(res => google.script.run.withSuccessHandler(res).withFailureHandler(() => res(null)).getExamTeacherList(myId, { section: _ecSection })),
+      _adminFetch('listExamRooms', {}).catch(() => null),
+    ]).then(([route, tl, rooms]) => {
+      _ecRoute = route && route.result === 'success' ? route : null;
+      _ecTeachers = (tl && tl.result === 'success' && tl.teachers) || [];
+      _ecRooms = ((rooms && rooms.result === 'success' && rooms.rooms) || []).slice().sort((a, b) => String(a.room_name || '').localeCompare(String(b.room_name || ''), undefined, { numeric: true }));
+      _ecRm = { date: '', room: '', periods: new Set(), teachers: new Set() };
+      _ecPaintRooms();
+    });
+  }
+  function _ecPaintRooms() {
+    const host = document.getElementById('ecRm'); if (!host) return;
+    if (!_ecRoute || !_ecRoute.set) { host.innerHTML = '<p class="text-center text-xs font-bold text-slate-400 py-8">Publish the exam routine of this section first (Exam routine tab).</p>'; return; }
+    const dates = [...new Set(_ecRoute.papers.map(x => String(x.exam_date).slice(0, 10)))].sort();
+    if (!_ecRm.date) _ecRm.date = dates[0] || '';
+    const dayPapers = _ecRoute.papers.filter(x => String(x.exam_date).slice(0, 10) === _ecRm.date);
+    if (!_ecRm.periods.size) { const u = new Set(); dayPapers.forEach(x => (x.periods && x.periods.length ? x.periods : ['1st', '2nd', '3rd', '4th/junior tiffin', '4th/senior tiffin', '5th', '6th', '7th']).forEach(p => u.add(p))); _ecRm.periods = u; }
+    const chip = (on, attrs, txt) => `<button type="button" ${attrs} class="rounded-xl border text-xs font-black px-3 ${on ? 'border-indigo-600 bg-indigo-50 text-indigo-800' : 'border-slate-200 text-slate-700'}" style="min-height:46px">${txt}</button>`;
+    const day = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    const periods = ['1st', '2nd', '3rd', '4th/junior tiffin', '4th/senior tiffin', '5th', '6th', '7th'];
+    const assigned = _ecRoute.duties.filter(x => String(x.exam_date).slice(0, 10) === _ecRm.date);
+    const byRoom = {};
+    assigned.forEach(x => { (byRoom[x.room || '—'] = byRoom[x.room || '—'] || { periods: x.periods, list: [] }).list.push(x.teacher_shortname); });
+    host.innerHTML = `
+      <div class="bg-white border border-slate-100 rounded-2xl p-4 mb-3">
+        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">1. Exam day</p>
+        <div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5">${dates.map(d => chip(d === _ecRm.date, `data-ecd="${d}"`, day(d))).join('')}</div>
+        ${dayPapers.length ? `<p class="text-[11px] font-bold text-slate-500 mt-2" style="overflow-wrap:anywhere">${dayPapers.map(x => _escHtml(x.class_name) + (x.subject ? ' ' + _escHtml(x.subject) : '')).join(' · ')}</p>` : ''}
+        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-4 mb-1.5">2. Room (from the shared room list)</p>
+        <select id="ecRoomSel" class="w-full px-3 rounded-xl border border-slate-200 text-sm font-bold" style="min-height:48px"><option value="">Choose a room…</option>${_ecRooms.map(r => `<option value="${_escHtml(r.room_name)}" ${r.room_name === _ecRm.room ? 'selected' : ''}>${_escHtml(r.room_name)}${r.capacity ? ' (' + r.capacity + ' seats)' : ''}</option>`).join('')}</select>
+        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-4 mb-1.5">3. Periods</p>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">${periods.map(p => chip(_ecRm.periods.has(p), `data-ecp="${_escHtml(p)}"`, _escHtml(p))).join('')}</div>
+        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-4 mb-1.5">4. Invigilators</p>
+        <input id="ecTSearch" placeholder="Search by name or shortname…" class="w-full px-3 rounded-xl border border-slate-200 text-sm mb-2" style="min-height:46px">
+        <div id="ecTList" class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 overflow-y-auto" style="max-height:34vh"></div>
+        <p id="ecRmMsg" class="text-xs font-bold text-rose-600 mt-3"></p>
+        <button type="button" id="ecRmSave" class="mt-2 w-full rounded-xl bg-indigo-600 text-white text-xs font-black uppercase tracking-widest" style="min-height:50px">Save this room</button>
+      </div>
+      <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Rooms set for ${_escHtml(day(_ecRm.date))}</p>
+      <div class="space-y-1.5">${Object.keys(byRoom).length ? Object.entries(byRoom).map(([room, v]) => `<button type="button" data-ecr="${_escHtml(room)}" class="w-full text-left bg-white border border-slate-100 rounded-xl px-3 py-2"><p class="text-xs font-black text-slate-800">Room ${_escHtml(room)}</p><p class="text-[11px] font-bold text-slate-500">${_escHtml((v.periods || []).join(', '))} · ${_escHtml(v.list.join(', '))}</p></button>`).join('') : '<p class="text-xs font-bold text-slate-400">No room has invigilators yet.</p>'}</div>`;
+    const paintTeachers = () => {
+      const q = (document.getElementById('ecTSearch').value || '').toLowerCase();
+      const list = document.getElementById('ecTList');
+      const rows = _ecTeachers.filter(t => !q || t.shortname.toLowerCase().includes(q) || t.name.toLowerCase().includes(q));
+      list.innerHTML = rows.map(t => chip(_ecRm.teachers.has(t.shortname), `data-ect="${_escHtml(t.shortname)}"`, `${_escHtml(t.shortname)}<span class="block text-[9px] font-bold text-slate-400 truncate">${_escHtml(t.name)}</span>`)).join('') || '<p class="text-xs font-bold text-slate-400 col-span-3">No match.</p>';
+    };
+    paintTeachers();
+    document.getElementById('ecTSearch').oninput = paintTeachers;
+    document.getElementById('ecRoomSel').onchange = e => { _ecRm.room = e.target.value; _ecLoadRoomTeachers(); };
+    host.onclick = ev => {
+      const t = ev.target.closest('button'); if (!t) return;
+      if (t.dataset.ecd) { _ecRm.date = t.dataset.ecd; _ecRm.periods = new Set(); _ecRm.room = ''; _ecRm.teachers = new Set(); _ecPaintRooms(); return; }
+      if (t.dataset.ecp) { _ecRm.periods.has(t.dataset.ecp) ? _ecRm.periods.delete(t.dataset.ecp) : _ecRm.periods.add(t.dataset.ecp); _ecPaintRooms(); return; }
+      if (t.dataset.ect) { _ecRm.teachers.has(t.dataset.ect) ? _ecRm.teachers.delete(t.dataset.ect) : _ecRm.teachers.add(t.dataset.ect); t.className = t.className.replace(/border-indigo-600 bg-indigo-50 text-indigo-800|border-slate-200 text-slate-700/, _ecRm.teachers.has(t.dataset.ect) ? 'border-indigo-600 bg-indigo-50 text-indigo-800' : 'border-slate-200 text-slate-700'); return; }
+      if (t.dataset.ecr) { _ecRm.room = t.dataset.ecr; _ecLoadRoomTeachers(); return; }
+      if (t.id === 'ecRmSave') _ecSaveRoom(t);
+    };
+  }
+  // picking a room that already has invigilators loads them, so they can be changed
+  function _ecLoadRoomTeachers() {
+    const rows = (_ecRoute.duties || []).filter(x => String(x.exam_date).slice(0, 10) === _ecRm.date && (x.room || '') === _ecRm.room);
+    _ecRm.teachers = new Set(rows.map(x => x.teacher_shortname));
+    if (rows.length && rows[0].periods && rows[0].periods.length) _ecRm.periods = new Set(rows[0].periods);
+    _ecPaintRooms();
+  }
+  function _ecSaveRoom(btn) {
+    const msg = document.getElementById('ecRmMsg');
+    if (!_ecRm.room) { msg.textContent = 'Choose the room.'; return; }
+    if (!_ecRm.periods.size) { msg.textContent = 'Pick the periods.'; return; }
+    btn.disabled = true; btn.textContent = 'Saving…';
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(r => {
+      if (!r || r.result !== 'success') { btn.disabled = false; btn.textContent = 'Save this room'; msg.textContent = (r && r.message) || 'Could not save.'; return; }
+      showToast(r.saved ? `Saved: ${r.saved} invigilator${r.saved > 1 ? 's' : ''}` : 'Room cleared', 'success');
+      const keepDate = _ecRm.date;
+      google.script.run.withSuccessHandler(rt => { if (rt && rt.result === 'success') _ecRoute = rt; _ecRm = { date: keepDate, room: '', periods: new Set(), teachers: new Set() }; _ecPaintRooms(); }).getExamRoutine(myId, { section: _ecSection });
+    }).withFailureHandler(() => { btn.disabled = false; btn.textContent = 'Save this room'; msg.textContent = 'Network error.'; })
+      .saveRoomInvigilators(myId, { section: _ecSection, date: _ecRm.date, room: _ecRm.room, periods: [..._ecRm.periods], teachers: [..._ecRm.teachers] });
   }
 
   function _ecRenderCurrent() {
@@ -70358,7 +70458,7 @@ ${floorCardHtml}
       const per = a => (a && a.length ? a.join(', ') : 'Whole day');
       host.innerHTML = `<div class="bg-white border border-slate-100 rounded-2xl p-4 mb-3">
           <p class="text-sm font-black text-slate-800">${_escHtml(r.set.name)}</p>
-          <p class="text-[11px] font-bold text-slate-400">${r.papers.length} papers · ${r.duties.length} duties · ${r.seats} seats</p>
+          <p class="text-[11px] font-bold text-slate-400">${r.papers.length} papers · ${r.duties.length} invigilators</p>
           <button type="button" onclick="_ecRemove()" class="mt-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-black px-4" style="min-height:44px">Switch this routine off</button>
         </div>
         <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Exam routine</p>
@@ -70392,7 +70492,7 @@ ${floorCardHtml}
     </div>
     <div class="mt-4 bg-white border border-slate-100 rounded-2xl p-4">
       <p class="text-xs font-black text-slate-800 mb-1">Exam committee members</p>
-      <p class="text-[11px] font-bold text-slate-400 mb-2">They can upload the exam routine, the invigilation roster and the seat plan. Admin, Cord and VP always can.</p>
+      <p class="text-[11px] font-bold text-slate-400 mb-2">They can upload the exam routine, set the seat plan and pick the invigilators of each room. Admin, Cord and VP always can.</p>
       <div id="ecMembers" class="text-[10px] text-slate-400 text-center py-4">Loading…</div>
     </div>`;
     _ecLoadMembers();
