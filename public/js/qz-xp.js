@@ -512,6 +512,40 @@
     });
   }
 
+  // The adjustment policy (Admin): what each cause of an adjustment does to the teacher's own class XP.
+  async function adjustPolicyCard(box) {
+    if (!box) return;
+    let r;
+    try { r = await classXpCall('adjust_policy_get'); } catch (err) { box.innerHTML = ''; return; }
+    if (!box.isConnected) return;
+    const pol = r.policy;
+    const row = c => `<div class="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 border-t border-slate-100">
+        <span class="text-sm font-black text-slate-800" style="flex:1 1 190px">${esc(c.label)}</span>
+        <label class="text-xs font-bold text-slate-600 flex items-center gap-2" style="min-height:44px"><input type="checkbox" data-ap-keep="${c.key}" ${pol.causes[c.key].keep_xp ? 'checked' : ''}> His own classes still count</label>
+        ${c.duty ? `<label class="text-xs font-bold text-slate-600 flex items-center gap-2" style="min-height:44px"><input type="checkbox" data-ap-bonus="${c.key}" ${pol.causes[c.key].bonus ? 'checked' : ''}> Duty bonus</label>` : ''}
+      </div>`;
+    box.innerHTML = `<div class="rounded-3xl border border-slate-200 bg-white p-4 md:p-5">
+      <h3 class="text-sm font-black text-slate-800">Adjustments and duty</h3>
+      <p class="text-xs font-bold text-slate-500 mt-1" style="line-height:1.55">When Cord adjusts a teacher, the cause decides what happens to the teacher's own class XP. The covering teacher always gets the adjusted-class XP. The duty bonus amount is the rule "Bonus for an extra duty" above.</p>
+      <div class="mt-2">${r.causes.map(row).join('')}</div>
+      <div class="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-3">
+        <label class="text-xs font-bold text-slate-600 flex flex-col gap-1">The duty bonus is given
+          <select data-ap-mode class="szs-in" style="min-height:44px"><option value="once" ${pol.duty_bonus_mode === 'once' ? 'selected' : ''}>once for the whole duty</option><option value="period" ${pol.duty_bonus_mode === 'period' ? 'selected' : ''}>for every period of the duty</option></select></label>
+        <label class="text-xs font-bold text-slate-600 flex items-center gap-2" style="min-height:44px"><input type="checkbox" data-ap-exam ${pol.pause_on_exam ? 'checked' : ''}> A class sitting an exam has no regular classes that day (no class XP)</label>
+      </div>
+      <button type="button" data-ap-save class="szs-btn main" style="min-height:44px;margin-top:6px">Save</button>
+      <p class="text-sm font-bold mt-2" role="status" data-ap-msg></p></div>`;
+    const btn = box.querySelector('[data-ap-save]'), msg = box.querySelector('[data-ap-msg]');
+    btn.addEventListener('click', async () => {
+      const policy = { causes: {}, duty_bonus_mode: box.querySelector('[data-ap-mode]').value, pause_on_exam: box.querySelector('[data-ap-exam]').checked };
+      r.causes.forEach(c => { policy.causes[c.key] = { keep_xp: box.querySelector(`[data-ap-keep="${c.key}"]`).checked, bonus: c.duty ? box.querySelector(`[data-ap-bonus="${c.key}"]`).checked : false }; });
+      btn.disabled = true;
+      try { await classXpCall('adjust_policy_set', { policy }); msg.className = 'text-sm font-bold mt-2 text-emerald-600'; msg.textContent = 'Saved. Days that are not counted yet follow this.'; }
+      catch (err) { msg.className = 'text-sm font-bold mt-2 text-rose-600'; msg.textContent = err.message; }
+      btn.disabled = false;
+    });
+  }
+
   function settings(container) {
     let audience = 'teacher';
     let tab = 'points';
@@ -562,8 +596,8 @@
         ${rulesHtml(rules.filter(r => r.audience === audience))}
         <p class="text-sm font-bold ${message && message.good ? 'text-emerald-600' : 'text-rose-600'}" role="status" data-msg>${message ? esc(message.text) : ''}</p>
         <button type="button" data-save class="szs-btn main save">Save changes</button>
-        ${audience === 'teacher' ? '<div data-classxp class="mt-6"></div>' : ''}`;
-      if (audience === 'teacher') classXpCard(root.querySelector('[data-classxp]'));
+        ${audience === 'teacher' ? '<div data-classxp class="mt-6"></div><div data-adjpolicy class="mt-4"></div>' : ''}`;
+      if (audience === 'teacher') { classXpCard(root.querySelector('[data-classxp]')); adjustPolicyCard(root.querySelector('[data-adjpolicy]')); }
     }
 
     // Phone and desktop each have their own inputs: keep both and the data in step.

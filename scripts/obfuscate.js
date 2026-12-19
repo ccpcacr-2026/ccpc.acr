@@ -581,7 +581,7 @@ const RESERVED = [
   // Calendar + Dashboard -- Part 20
   'loadMainDashboard','loadCalendarView','_calShowTab','_calMonthPrev','_calMonthNext',
   '_calOpenDayDetail','_calOpenEventDetail','_calEventDelete','_calEventFormSave',
-  '_calEvtHandleImportFile','_calOpenExport','_calExportFill','_calDoExport','_calEvtConfirmImport','_calSyncGoogleHolidays',
+  '_calEvtHandleImportFile','_calOpenExport','_calMgFilter','_calMgEdit','_calMgSave','_calMgDelete','_calExportFill','_calDoExport','_calEvtConfirmImport','_calSyncGoogleHolidays',
   // ID Card Process (QR-scan a card -> show student -> bind a fresh NFC tag,
   // then reopen the scanner; Manage Access tab adds staff individually or
   // bulk-pulled from existing HR committees)

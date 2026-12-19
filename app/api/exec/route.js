@@ -2499,6 +2499,7 @@ const handlers = {
       event_type: payload.event_type || 'programme', audience, source: 'manual',
       color: payload.color || null, created_by: callerId,
     };
+    if (payload.id) { delete row.source; delete row.created_by; if (!payload.audience) delete row.audience; }   // an edit keeps who made the event and where it came from
     const res = payload.id
       ? await supabaseRequest(`calendar_events?id=eq.${encodeURIComponent(payload.id)}`, 'patch', row)
       : await supabaseRequest('calendar_events', 'post', row);
@@ -2510,6 +2511,23 @@ const handlers = {
     if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin/VP/Cord only.' };
     await supabaseRequest(`calendar_events?id=eq.${encodeURIComponent(id)}`, 'delete');
     return { result: 'success' };
+  },
+
+  // Every saved event of one section (or all), for the Manage tab: see, edit, delete. Admin/VP/Cord only.
+  async listCalendarManage([callerId, { section, from_date, to_date }]) {
+    if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin/VP/Cord only.' };
+    const okDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+    const from = okDate(from_date) ? from_date : '2026-07-01', to = okDate(to_date) ? to_date : '2027-12-31';
+    const rows = await supabaseRequest(`calendar_events?or=(and(event_date.gte.${from},event_date.lte.${to}),and(end_date.gte.${from},event_date.lte.${to}))&order=event_date.asc&select=id,title,description,event_date,end_date,event_type,is_observance,audience,source&limit=2000`);
+    if (rows && rows.error) return { result: 'error', message: rows.details || rows.error };
+    const all = ['school', 'college', 'honours'];
+    const list = (Array.isArray(rows) ? rows : []).map(e => ({
+      id: e.id, title: e.title, description: e.description, date: e.event_date, end_date: e.end_date, type: e.event_type,
+      observance: !!e.is_observance, source: e.source,
+      sections: e.audience && Array.isArray(e.audience.sections) ? e.audience.sections : all,
+      audience_mode: e.audience && e.audience.mode || 'all',
+    })).filter(e => !section || section === 'all' || e.sections.includes(section));
+    return { result: 'success', events: list };
   },
 
   // The saved calendar events of one section (school, college or honours) for a date range, for the Export option.
@@ -6838,7 +6856,7 @@ function _forCaller(fn, result, session) {
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
   feedApi: 0,
-  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, saveCalendarEvent: 0,
+  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,
   markAllNotificationsRead: 0, updateLastActive: 0, getProfileCompletionList: 0, getStudentMessageThreads: 0, getStudentMessageThread: 0,

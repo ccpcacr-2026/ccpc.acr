@@ -246,4 +246,9 @@ insert into teacher_staff.calendar_events(title,description,event_date,event_typ
 insert into teacher_staff.calendar_events(title,description,event_date,event_type,audience,source,created_by,is_observance) values ('Academic Year Ends, Christmas and Winter Vacation Ends','School','2027-12-30','holiday','{"mode": "all", "sections": ["school"]}'::jsonb,'manual','pdf-calendar-2026-27',false);
 update teacher_staff.calendar_events set audience='{"mode":"all","sections":["school"]}'::jsonb where source='google_holiday' and event_date>='2026-07-01' and event_date<'2027-01-01';
 delete from teacher_staff.calendar_events where source='google_holiday' and event_date>='2027-01-01' and event_date<'2028-01-01';
+-- vacations: each "... Vacation Starts" row runs until its matching "... Vacation Ends" day (read by is_working_day)
+update teacher_staff.calendar_events s
+   set end_date = (select min(e.event_date) from teacher_staff.calendar_events e
+                    where e.title ilike '%vacation ends' and e.event_date >= s.event_date and e.audience = s.audience)
+ where s.title ilike '%vacation starts' and s.end_date is null and s.created_by = 'pdf-calendar-2026-27';
 commit;

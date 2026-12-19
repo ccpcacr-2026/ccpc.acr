@@ -68856,7 +68856,16 @@ ${floorCardHtml}
           <input id="calNewEndDate" type="date" placeholder="End date (optional)" class="px-3 py-2 rounded-lg border border-slate-200 text-xs">
         </div>
         <textarea id="calNewDesc" placeholder="Description (optional)" class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs mb-2"></textarea>
+        <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">For</p>
+        <div class="flex flex-wrap gap-3 mb-3">${Object.keys(_CAL_SECTIONS).map(k => `<label class="flex items-center gap-1.5 text-xs font-bold text-slate-600" style="min-height:36px"><input type="checkbox" class="cal-new-sec" value="${k}" checked> ${_CAL_SECTIONS[k].label}</label>`).join('')}</div>
         <button onclick="_calEventFormSave()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black">Save Event</button>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-100 p-4 mb-4">
+        <div class="flex flex-wrap items-end gap-2 mb-3">
+          <p class="text-xs font-black text-slate-800 mr-auto">All events</p>
+          <div class="flex gap-1" id="calMgSecBar">${[['all', 'All'], ...Object.keys(_CAL_SECTIONS).map(k => [k, _CAL_SECTIONS[k].label])].map(([k, l]) => `<button type="button" data-sec="${k}" onclick="_calMgFilter('${k}')" class="px-3 py-1.5 rounded-lg text-[11px] font-black border ${_calMgSection === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200'}">${l}</button>`).join('')}</div>
+        </div>
+        <div id="calMgList"><p class="text-center py-6 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</p></div>
       </div>
       <div class="bg-white rounded-2xl border border-slate-100 p-4 mb-4">
         <p class="text-xs font-black text-slate-800 mb-2">Bulk Import (Excel)</p>
@@ -68871,6 +68880,101 @@ ${floorCardHtml}
         <span id="calSyncStatus" class="ml-2 text-[10px] text-slate-400"></span>
       </div>
     `;
+    _calMgLoad();
+  }
+
+  // ── Manage tab: every saved event of one section, to see, edit and delete ──
+  let _calMgSection = 'all', _calMgRows = [];
+  function _calMgFilter(k) {
+    _calMgSection = k;
+    document.querySelectorAll('#calMgSecBar button').forEach(b => {
+      const on = b.dataset.sec === k;
+      b.className = 'px-3 py-1.5 rounded-lg text-[11px] font-black border ' + (on ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200');
+    });
+    _calMgLoad();
+  }
+  function _calMgLoad() {
+    const host = document.getElementById('calMgList');
+    if (!host) return;
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(res => {
+      const box = document.getElementById('calMgList');
+      if (!box) return;
+      if (!res || res.result !== 'success') { box.innerHTML = `<p class="text-xs font-bold text-rose-600">${_escHtml((res && res.message) || 'Could not load.')}</p>`; return; }
+      _calMgRows = res.events;
+      if (!_calMgRows.length) { box.innerHTML = '<p class="text-center py-6 text-slate-400 text-xs font-black uppercase tracking-widest">No events</p>'; return; }
+      const mon = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+      let last = '', out = '';
+      _calMgRows.forEach(e => {
+        const m = mon(e.date);
+        if (m !== last) { out += `<p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-3 mb-1">${_escHtml(m)}</p>`; last = m; }
+        const t = _calTypeMeta(_calEffectiveType({ type: e.type, is_observance: e.observance }));
+        const secs = e.sections.length === 3 ? 'All' : e.sections.map(x => _CAL_SECTIONS[x].label).join(' · ');
+        out += `<div class="flex items-center gap-2 py-2 border-t border-slate-100">
+          <span class="h-2.5 w-2.5 rounded-full ${t.dot} shrink-0"></span>
+          <div class="flex-1 min-w-0">
+            <p class="text-xs font-black text-slate-800" style="overflow-wrap:anywhere">${_escHtml(e.title)}</p>
+            <p class="text-[10px] text-slate-400 font-bold">${_calFmtDate(e.date)}${e.end_date ? ' – ' + _calFmtDate(e.end_date) : ''} · ${_escHtml(secs)}</p>
+          </div>
+          <button type="button" onclick="_calMgEdit(${e.id})" class="px-3 py-2 rounded-lg text-[11px] font-black bg-slate-100 text-slate-700" style="min-height:40px">Edit</button>
+        </div>`;
+      });
+      box.innerHTML = `<p class="text-[11px] font-bold text-slate-400 mb-1">${_calMgRows.length} events</p>` + out;
+    }).withFailureHandler(() => { const b = document.getElementById('calMgList'); if (b) b.innerHTML = '<p class="text-xs font-bold text-rose-600">Could not load.</p>'; })
+      .listCalendarManage(myId, { section: _calMgSection, from_date: '2026-07-01', to_date: '2027-12-31' });
+  }
+  function _calMgEdit(id) {
+    const e = _calMgRows.find(x => x.id === id);
+    if (!e) return;
+    const inp = 'w-full px-3 py-2 rounded-lg border border-slate-200 text-sm mb-2';
+    const lab = 'block text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1';
+    const forAll = e.audience_mode === 'all';
+    _calShowOverlay(`
+      <p class="text-base font-black text-slate-800 mb-3">Edit event</p>
+      <label class="${lab}">Title</label><input id="calEdTitle" value="${_escHtml(e.title)}" class="${inp}">
+      <div class="grid grid-cols-2 gap-2">
+        <div><label class="${lab}">Date</label><input id="calEdDate" type="date" value="${e.date}" class="${inp}"></div>
+        <div><label class="${lab}">Until (optional)</label><input id="calEdEnd" type="date" value="${e.end_date || ''}" class="${inp}"></div>
+      </div>
+      <label class="${lab}">Type</label>
+      <select id="calEdType" class="${inp}">${['programme', 'holiday', 'exam', 'other'].map(t => `<option value="${t}" ${e.type === t ? 'selected' : ''}>${_calTypeMeta(t).label}</option>`).join('')}</select>
+      <label class="${lab}">Note</label><textarea id="calEdDesc" class="${inp}">${_escHtml(e.description || '')}</textarea>
+      ${forAll ? `<p class="${lab}">For</p><div class="flex flex-wrap gap-3 mb-3">${Object.keys(_CAL_SECTIONS).map(k => `<label class="flex items-center gap-1.5 text-xs font-bold text-slate-600" style="min-height:36px"><input type="checkbox" class="cal-ed-sec" value="${k}" ${e.sections.includes(k) ? 'checked' : ''}> ${_CAL_SECTIONS[k].label}</label>`).join('')}</div>` : '<p class="text-[11px] text-slate-400 mb-3">This event is for a class or group, so its audience stays as it is.</p>'}
+      <div class="flex gap-2">
+        <button onclick="_calMgSave(${e.id})" class="flex-1 px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-black">Save</button>
+        <button onclick="_calMgDelete(${e.id})" class="px-4 py-2.5 rounded-xl bg-rose-50 text-rose-600 text-xs font-black">Delete</button>
+      </div>
+      <p id="calEdMsg" class="text-[11px] font-bold text-rose-600 mt-2"></p>`);
+  }
+  function _calMgSave(id) {
+    const e = _calMgRows.find(x => x.id === id);
+    const msg = document.getElementById('calEdMsg');
+    const title = document.getElementById('calEdTitle').value.trim(), event_date = document.getElementById('calEdDate').value;
+    const end = document.getElementById('calEdEnd').value;
+    if (!title || !event_date) { msg.textContent = 'Title and date are required.'; return; }
+    if (end && end < event_date) { msg.textContent = 'The last day cannot be before the first day.'; return; }
+    const payload = { id, title, event_date, end_date: end || null, event_type: document.getElementById('calEdType').value, description: document.getElementById('calEdDesc').value.trim() || null };
+    if (e.audience_mode === 'all') {
+      const secs = Array.from(document.querySelectorAll('.cal-ed-sec:checked')).map(c => c.value);
+      if (!secs.length) { msg.textContent = 'Tick at least one section.'; return; }
+      payload.audience = secs.length === 3 ? { mode: 'all' } : { mode: 'all', sections: secs };
+    }
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') { msg.textContent = (res && res.message) || 'Could not save.'; return; }
+      document.getElementById('calOverlayWrap')?.remove();
+      showToast('Event saved');
+      _calMgLoad();
+    }).withFailureHandler(() => { msg.textContent = 'Could not save.'; }).saveCalendarEvent(myId, payload);
+  }
+  function _calMgDelete(id) {
+    if (!confirm('Delete this event?')) return;
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(() => {
+      document.getElementById('calOverlayWrap')?.remove();
+      showToast('Event deleted');
+      _calMgLoad();
+    }).withFailureHandler(() => showToast('Failed to delete', 'error')).deleteCalendarEvent(myId, id);
   }
 
   function _calEventFormSave() {
@@ -68882,8 +68986,9 @@ ${floorCardHtml}
       end_date: document.getElementById('calNewEndDate').value || null,
       event_type: document.getElementById('calNewType').value,
       description: document.getElementById('calNewDesc').value.trim() || null,
-      audience: { mode: 'all' },
+      audience: (() => { const s = Array.from(document.querySelectorAll('.cal-new-sec:checked')).map(c => c.value); return s.length && s.length < 3 ? { mode: 'all', sections: s } : { mode: 'all' }; })(),
     };
+    if (!document.querySelectorAll('.cal-new-sec:checked').length) { showToast('Tick at least one section', 'error'); return; }
     const myId = window.APP_USER && window.APP_USER.user_id;
     google.script.run.withSuccessHandler(res => {
       if (!res || res.result !== 'success') { showToast((res && res.message) || 'Failed', 'error'); return; }
