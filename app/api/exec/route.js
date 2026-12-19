@@ -4,6 +4,7 @@ import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailabl
 import { NextResponse } from 'next/server';
 import { rankSubstitutes } from '../../../lib/substitute-rank.mjs';
 import * as _duty from '../../../lib/duty-core.mjs';
+import * as _exam from '../../../lib/exam-core.mjs';
 import * as _distCore from '../../../lib/distribute-core.mjs';
 import { makeApi as _makeDistributeApi } from '../../../lib/distribute-db.mjs';
 import { decide, runGranted, setupGranted } from '../../../lib/setup-access.mjs';
@@ -653,6 +654,26 @@ async function _isIdCardAdmin(callerId) {
 // or more user_ids in a single round trip (used by both the one-at-a-time
 // picker and the bulk "pull from committee" action below) — additive, never
 // downgrades an existing Edit/Delete grant a future screen might add.
+// The Exam Committee: Cord / VP / Admin, or anyone given the 'exam_committee' module by an Admin or Cord (same per-person
+// grant as the ID Card process, kept in system_settings 'user_module_permissions'). Checked fresh on every action.
+async function _isExamCommittee(callerId) {
+  if (!callerId) return false;
+  if (await _isCordVpOrAdmin(callerId)) return true;
+  const rows = await supabaseRequest(`system_settings?key=eq.user_module_permissions&select=value`);
+  const perms = (Array.isArray(rows) && rows[0] && rows[0].value) || {};
+  const grant = perms[callerId] && perms[callerId].exam_committee;
+  return !!(grant && grant.view);
+}
+async function _grantExamCommitteeMany(userIds) {
+  if (!Array.isArray(userIds) || !userIds.length) return;
+  const rows = await supabaseRequest(`system_settings?key=eq.user_module_permissions&select=value`);
+  const perms = (Array.isArray(rows) && rows[0] && rows[0].value) || {};
+  userIds.forEach(uid => {
+    perms[uid] = perms[uid] || {};
+    perms[uid].exam_committee = Object.assign({ view: true, edit: false, delete: false }, perms[uid].exam_committee, { view: true });
+  });
+  return supabaseRequest('system_settings?on_conflict=key', 'post', [{ key: 'user_module_permissions', value: perms }]);
+}
 async function _grantIdCardAccessMany(userIds) {
   if (!Array.isArray(userIds) || !userIds.length) return;
   const rows = await supabaseRequest(`system_settings?key=eq.user_module_permissions&select=value`);
@@ -1296,6 +1317,31 @@ async function _resolveShortnamesForSection(sectionKey, shortnames) {
   return out;
 }
 
+// Checks an exam upload against the real school: teacher shortnames, classes of the routine and working days.
+async function _examCheck(section, parsed) {
+  try {
+    const dir = await handlers.getRoutineDirectory([section]);
+    const known = new Set((Array.isArray(dir) ? dir : []).map(d => String(d.shortname).trim().toLowerCase()));
+    if (known.size) {
+      const bad = [...new Set(parsed.duties.map(d => d.teacher_shortname).filter(n => !known.has(n.toLowerCase())))];
+      if (bad.length) parsed.errors.push(`Unknown teacher${bad.length > 1 ? 's' : ''} in the invigilation sheet: ${bad.slice(0, 10).join(', ')}. Use the shortname of the routine.`);
+    }
+    const slots = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(section)}&select=class_name&limit=5000`);
+    const classes = [...new Set((Array.isArray(slots) ? slots : []).map(x => x.class_name))];
+    if (classes.length) {
+      const bad = [...new Set(parsed.papers.map(x => x.class_name).filter(c => !classes.some(k => _exam.classCovers(c, k))))];
+      if (bad.length) parsed.warnings.push(`No class in the routine matches: ${bad.slice(0, 10).join(', ')}. Students of that class will still see it, but no regular classes are paused.`);
+    }
+    const dates = [...new Set([...parsed.papers.map(x => x.exam_date), ...parsed.duties.map(x => x.exam_date)])].sort();
+    if (dates.length && dates.length <= 120) {
+      const ev = await supabaseRequest(`calendar_events?event_type=eq.holiday&event_date=lte.${dates[dates.length - 1]}&or=(end_date.gte.${dates[0]},end_date.is.null)&event_date=gte.${new Date(new Date(dates[0]).getTime() - 120 * 86400000).toISOString().slice(0, 10)}&select=title,event_date,end_date,event_type,is_observance,audience`);
+      const ov = await supabaseRequest(`working_day_overrides?section=eq.${encodeURIComponent(section)}&select=section,work_date`);
+      const off = dates.map(d => ({ d, r: _duty.dayOffReason(section, d, Array.isArray(ev) ? ev : [], Array.isArray(ov) ? ov : []) })).filter(x => x.r);
+      if (off.length) parsed.warnings.push(`Not working days: ${off.slice(0, 6).map(x => `${x.d} (${x.r})`).join(', ')}.`);
+    }
+  } catch (e) { console.error('exam check failed', e && e.message); }
+}
+
 // Shared by getTodayRoutineBoard/getArchivedAdjustmentDay/getSubstituteOptions/
 // submitClassAdjustment — resolves one day's board (today, when dateStr is
 // null, meaning "the most recently set-up day for this section", or a
@@ -1346,6 +1392,19 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
     const pp = await supabaseRequest(`postponed_periods?section=eq.${encodeURIComponent(sectionKey)}&class_date=eq.${encodeURIComponent(dayRow.adjustment_date)}&select=period_label,class_name`);
     if (Array.isArray(pp)) postponed = pp;
   } catch { /* none */ }
+  // Classes sitting an exam on this date have no regular classes (when the Admin's policy says so).
+  let examPapers = [];
+  try {
+    const pol = await supabaseRequest('system_settings?key=eq.adjust_policy&select=value');
+    if (_duty.normalizePolicy(Array.isArray(pol) && pol[0] ? pol[0].value : null).pause_on_exam) {
+      const sets = await supabaseRequest(`exam_routine_sets?section=eq.${encodeURIComponent(sectionKey)}&active=eq.true&select=id`);
+      if (Array.isArray(sets) && sets.length) {
+        const pp = await supabaseRequest(`exam_routine_papers?set_id=in.(${sets.map(x => x.id).join(',')})&exam_date=eq.${encodeURIComponent(dayRow.adjustment_date)}&select=class_name,periods`);
+        if (Array.isArray(pp)) examPapers = pp;
+      }
+    }
+  } catch { /* no exam pause */ }
+  const isExam = (cls, per) => examPapers.some(x => _exam.classCovers(x.class_name, cls) && (!(x.periods || []).length || x.periods.includes(per)));
   const isPostponed = (cls, per) => postponed.some(x => x.period_label === per && (!x.class_name || x.class_name === cls));
   slots.forEach(slot => {
     const shortnames = slot.teacher_shortnames || [];
@@ -1361,7 +1420,7 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
         else if (oneToOne && _distCore.normKey(mine) !== _distCore.normKey(rotates)) subj = `${mine} (free)`;                // my subject is off today
         else subj = rotates;
       }
-      byTeacher[sn][slot.period_label] = { class: slot.class_name, subject: subj, postponed: isPostponed(slot.class_name, slot.period_label) && !/\(free\)\s*$/i.test(subj) };
+      byTeacher[sn][slot.period_label] = { class: slot.class_name, subject: subj, special: /\(free\)\s*$/i.test(subj) ? '' : (isPostponed(slot.class_name, slot.period_label) ? 'Postponed' : (isExam(slot.class_name, slot.period_label) ? 'Exam' : '')) };
     });
   });
 
@@ -1388,7 +1447,7 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
         gottenCount++;
         return;
       }
-      periods[p] = normal ? (normal.postponed ? 'Postponed' : `${normal.class};${normal.subject}`) : '';
+      periods[p] = normal ? (normal.special ? normal.special : `${normal.class};${normal.subject}`) : '';
     });
     rows.push({ shortname: sn, periods, adjustedCount, gottenCount });
   });
@@ -3487,6 +3546,58 @@ const handlers = {
     return { result: 'success', added: memberIds.size };
   },
 
+  // ── EXAM COMMITTEE: Manage members (Admin/Cord only) ───────────────────────
+  async listExamCommittee([callerId]) {
+    if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin access required.' };
+    const rows = await supabaseRequest(`system_settings?key=eq.user_module_permissions&select=value`);
+    const perms = (Array.isArray(rows) && rows[0] && rows[0].value) || {};
+    const userIds = Object.keys(perms).filter(uid => perms[uid] && perms[uid].exam_committee && perms[uid].exam_committee.view);
+    if (!userIds.length) return { result: 'success', members: [] };
+    const profiles = await supabaseRequest(`users_profile?teacher_id=in.(${userIds.map(encodeURIComponent).join(',')})&select=teacher_id,full_name,designation`);
+    const byId = {};
+    (Array.isArray(profiles) ? profiles : []).forEach(p => { byId[p.teacher_id] = p; });
+    return { result: 'success', members: userIds.map(uid => ({ user_id: uid, full_name: (byId[uid] && byId[uid].full_name) || uid, designation: byId[uid] && byId[uid].designation })) };
+  },
+
+  async addExamCommitteeMember([callerId, payload]) {
+    if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin access required.' };
+    const userId = String((payload || {}).user_id || '').trim();
+    if (!userId) return { result: 'error', message: 'Pick a staff member.' };
+    await _grantExamCommitteeMany([userId]);
+    return { result: 'success' };
+  },
+
+  async removeExamCommitteeMember([callerId, payload]) {
+    if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin access required.' };
+    const userId = String((payload || {}).user_id || '').trim();
+    if (!userId) return { result: 'error', message: 'Missing user id.' };
+    const rows = await supabaseRequest(`system_settings?key=eq.user_module_permissions&select=value`);
+    const perms = (Array.isArray(rows) && rows[0] && rows[0].value) || {};
+    if (perms[userId]) {
+      delete perms[userId].exam_committee;
+      if (!Object.keys(perms[userId]).length) delete perms[userId];
+    }
+    await supabaseRequest('system_settings?on_conflict=key', 'post', [{ key: 'user_module_permissions', value: perms }]);
+    return { result: 'success' };
+  },
+
+  async pullExamCommitteeFromCommittees([callerId, payload]) {
+    if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Admin access required.' };
+    const committeeIds = Array.isArray((payload || {}).committee_ids) ? payload.committee_ids.map(id => parseInt(id, 10)).filter(Boolean) : [];
+    if (!committeeIds.length) return { result: 'error', message: 'Pick at least one committee.' };
+    const rows = await supabaseRequest(`committee_groups?id=in.(${committeeIds.join(',')})&select=members_list`);
+    const memberIds = new Set();
+    (Array.isArray(rows) ? rows : []).forEach(c => (Array.isArray(c.members_list) ? c.members_list : []).forEach(m => { if (m && m.user_id) memberIds.add(m.user_id); }));
+    if (!memberIds.size) return { result: 'error', message: 'Those committees have no members to pull.' };
+    await _grantExamCommitteeMany([...memberIds]);
+    return { result: 'success', added: memberIds.size };
+  },
+
+  // Can the signed-in person open the Exam Committee page (upload the routine and the seat plan)?
+  async getExamAccess([callerId]) {
+    return { result: 'success', committee: await _isExamCommittee(callerId), manager: await _isCordOrAdmin(callerId) };
+  },
+
   // ── DIARY COMMITTEES ───────────────────────────────────────────────────────
   // Deliberately separate from teacher_staff.committee_groups (unrelated
   // HR/evaluation-chat feature) — new, Diary-scoped tables, not reused ones.
@@ -4477,6 +4588,90 @@ const handlers = {
     return { result: 'success' };
   },
 
+  // ── Exam routine (Cord / VP / Admin): one Excel file with the exam routine of the students and the invigilation roster ──
+  async previewExamRoutine([callerId, { section, papers, duties, seats }]) {
+    if (!(await _isExamCommittee(callerId))) return { result: 'error', message: 'Not authorized.' };
+    if (!['school', 'college', 'honours'].includes(section)) return { result: 'error', message: 'Pick a section.' };
+    const parsed = _exam.parseExam(Array.isArray(papers) ? papers.slice(0, 3000) : [], Array.isArray(duties) ? duties.slice(0, 3000) : [], Array.isArray(seats) ? seats.slice(0, 8000) : []);
+    await _examCheck(section, parsed);
+    return { result: 'success', papers: parsed.papers.length, duties: parsed.duties.length, seats: parsed.seats.length, errors: parsed.errors.slice(0, 60), warnings: parsed.warnings.slice(0, 60),
+      dates: [...new Set(parsed.papers.map(x => x.exam_date))].sort(), classes: [...new Set(parsed.papers.map(x => x.class_name))] };
+  },
+
+  // Replaces the section's active exam routine (the old set is kept, switched off) and tells every invigilator.
+  async publishExamRoutine([callerId, { section, name, papers, duties, seats }]) {
+    if (!(await _isExamCommittee(callerId))) return { result: 'error', message: 'Not authorized.' };
+    if (!['school', 'college', 'honours'].includes(section)) return { result: 'error', message: 'Pick a section.' };
+    const parsed = _exam.parseExam(Array.isArray(papers) ? papers.slice(0, 3000) : [], Array.isArray(duties) ? duties.slice(0, 3000) : [], Array.isArray(seats) ? seats.slice(0, 8000) : []);
+    await _examCheck(section, parsed);
+    if (parsed.errors.length) return { result: 'error', message: parsed.errors[0], errors: parsed.errors.slice(0, 60) };
+    if (!parsed.papers.length) return { result: 'error', message: 'The exam routine has no papers.' };
+    const title = String(name || '').trim().slice(0, 80) || `Exam routine ${new Date().toISOString().slice(0, 10)}`;
+    const made = await supabaseRequest('exam_routine_sets', 'POST', { section, name: title, active: false, published_by: callerId });
+    const setId = Array.isArray(made) && made[0] && made[0].id;
+    if (!setId) return { result: 'error', message: (made && (made.details || made.error)) || 'Could not save.' };
+    // students see who invigilates their room: store each invigilator's full name with the duty
+    try {
+      const dir = await handlers.getRoutineDirectory([section]);
+      const full = {};
+      (Array.isArray(dir) ? dir : []).forEach(d => { full[String(d.shortname).trim().toLowerCase()] = d.fullName; });
+      parsed.duties.forEach(d => { d.teacher_name = full[d.teacher_shortname.toLowerCase()] || null; });
+    } catch { /* names stay empty; shortnames are shown instead */ }
+    for (const [table, rows] of [['exam_routine_papers', parsed.papers], ['exam_invigilation', parsed.duties], ['exam_seat_plan', parsed.seats]]) {
+      for (let i = 0; i < rows.length; i += 500) {
+        const res = await supabaseRequest(table, 'POST', rows.slice(i, i + 500).map(r => ({ ...r, set_id: setId })), 20000);
+        if (res && res.error) { await supabaseRequest(`exam_routine_sets?id=eq.${setId}`, 'DELETE'); return { result: 'error', message: res.details || res.error }; }
+      }
+    }
+    await supabaseRequest(`exam_routine_sets?section=eq.${section}&active=eq.true`, 'PATCH', { active: false });
+    await supabaseRequest(`exam_routine_sets?id=eq.${setId}`, 'PATCH', { active: true });
+    try {
+      const names = [...new Set(parsed.duties.map(d => d.teacher_shortname))];
+      const ids = names.length ? await _resolveUserIdsByShortnames(names) : {};
+      const now = new Date().toISOString();
+      const notifs = [];
+      for (const n of names) if (ids[n]) {
+        const mine = parsed.duties.filter(d => d.teacher_shortname === n).sort((a, b) => a.exam_date.localeCompare(b.exam_date));
+        notifs.push({ user_id: ids[n], type: 'exam_duty', title: 'You have exam duties', message: `${mine.length} invigilation ${mine.length > 1 ? 'duties' : 'duty'}, from ${mine[0].exam_date}. See My exam duties on your dashboard.`, data: { set_id: setId }, is_read: false, created_at: now });
+      }
+      if (notifs.length) await supabaseRequest('notifications', 'POST', notifs);
+    } catch (e) { console.error('exam duty notifications failed', e && e.message); }
+    return { result: 'success', set_id: setId, papers: parsed.papers.length, duties: parsed.duties.length, seats: parsed.seats.length, warnings: parsed.warnings };
+  },
+
+  async getExamRoutine([callerId, { section }]) {
+    if (!(await _isExamCommittee(callerId))) return { result: 'error', message: 'Not authorized.' };
+    const sets = await supabaseRequest(`exam_routine_sets?section=eq.${encodeURIComponent(section)}&active=eq.true&select=id,name,published_at&limit=1`);
+    const set = Array.isArray(sets) && sets[0];
+    if (!set) return { result: 'success', set: null, papers: [], duties: [] };
+    const [papers, duties, seatCount] = await Promise.all([
+      supabaseRequest(`exam_routine_papers?set_id=eq.${set.id}&order=exam_date.asc,class_name.asc&limit=3000`),
+      supabaseRequest(`exam_invigilation?set_id=eq.${set.id}&order=exam_date.asc,teacher_shortname.asc&limit=3000`),
+      supabaseRequest(`exam_seat_plan?set_id=eq.${set.id}&select=id&limit=20000`),
+    ]);
+    return { result: 'success', set, papers: Array.isArray(papers) ? papers : [], duties: Array.isArray(duties) ? duties : [], seats: Array.isArray(seatCount) ? seatCount.length : 0 };
+  },
+
+  async removeExamRoutine([callerId, { section }]) {
+    if (!(await _isExamCommittee(callerId))) return { result: 'error', message: 'Not authorized.' };
+    await supabaseRequest(`exam_routine_sets?section=eq.${encodeURIComponent(section)}&active=eq.true`, 'PATCH', { active: false });
+    return { result: 'success' };
+  },
+
+  // The invigilation duties of the signed-in teacher from today on (any staff).
+  async getMyExamDuties([callerId]) {
+    if (!callerId) return { result: 'success', duties: [] };
+    const mine = await supabaseRequest(`routine_slots?teacher_ids=cs.${encodeURIComponent('{' + String(callerId).replace(/[{},"]/g, '') + '}')}&select=teacher_ids,teacher_shortnames&limit=1`);
+    const slot = Array.isArray(mine) && mine[0];
+    const sn = slot ? (slot.teacher_shortnames || [])[(slot.teacher_ids || []).findIndex(x => String(x) === String(callerId))] : '';
+    if (!sn) return { result: 'success', duties: [] };
+    const today = _todayBdIso();
+    const sets = await supabaseRequest('exam_routine_sets?active=eq.true&select=id');
+    if (!Array.isArray(sets) || !sets.length) return { result: 'success', duties: [] };
+    const rows = await supabaseRequest(`exam_invigilation?set_id=in.(${sets.map(x => x.id).join(',')})&teacher_shortname=ilike.${encodeURIComponent(sn)}&exam_date=gte.${today}&order=exam_date.asc&limit=100`);
+    return { result: 'success', duties: (Array.isArray(rows) ? rows : []).map(r => ({ date: String(r.exam_date).slice(0, 10), periods: r.periods || [], time: r.time_text || '', room: r.room || '', class_name: r.class_name || '', note: r.note || '' })) };
+  },
+
   // Why a teacher is being adjusted today: leave (all his classes), early leave (from a period), short leave (chosen periods),
   // or a duty in / outside campus (description + periods + optional time). Saved so it prints on the adjustment list and
   // drives class XP. One cause per teacher per day; saving again changes it.
@@ -4565,7 +4760,26 @@ const handlers = {
     }
     const res = await supabaseRequest('routine_adjustment_days', 'POST', { section: sectionKey, adjustment_date: date, weekday, setup_by: callerId });
     if (res && res.error) return { success: false, message: res.details || res.error };
-    return { success: true, message: 'Day set up.' };
+    // Exam invigilation of the day becomes a duty (in campus) for each invigilator: his clashing classes show up for cover and the duty bonus applies.
+    let examDuties = 0;
+    try {
+      const dayId = Array.isArray(res) && res[0] && res[0].id;
+      const sets = await supabaseRequest(`exam_routine_sets?section=eq.${encodeURIComponent(sectionKey)}&active=eq.true&select=id`);
+      if (dayId && Array.isArray(sets) && sets.length) {
+        const duties = await supabaseRequest(`exam_invigilation?set_id=in.(${sets.map(x => x.id).join(',')})&exam_date=eq.${encodeURIComponent(date)}&select=*`);
+        const by = {};
+        (Array.isArray(duties) ? duties : []).forEach(d => { (by[d.teacher_shortname.toLowerCase()] = by[d.teacher_shortname.toLowerCase()] || { sn: d.teacher_shortname, list: [] }).list.push(d); });
+        const rows = Object.values(by).map(g => {
+          const periods = _duty.PERIODS.filter(p => g.list.some(d => (d.periods || []).includes(p)));
+          const t = (g.list.find(d => d.time_text) || {}).time_text || '';
+          const [tf, tt] = t.split(/\s*[-–]\s*/);
+          const desc = g.list.map(d => `Exam invigilation${d.class_name ? ', ' + d.class_name : ''}${d.room ? ', room ' + d.room : ''}`).join('; ').slice(0, 300);
+          return { day_id: dayId, teacher_shortname: g.sn, cause: 'duty_campus', description: desc, periods, time_from: tf || null, time_to: tt || null, source: 'exam', created_by: callerId };
+        }).filter(r => r.periods.length);
+        if (rows.length) { const ins = await supabaseRequest('routine_absences', 'POST', rows); if (!(ins && ins.error)) examDuties = rows.length; }
+      }
+    } catch (e) { console.error('exam duties for the day failed', e && e.message); }
+    return { success: true, message: examDuties ? `Day set up. ${examDuties} exam duty entr${examDuties > 1 ? 'ies were' : 'y was'} added.` : 'Day set up.' };
   },
 
   // PDF generation (Drive-hosted, via the now-retired Apps Script) is
@@ -7046,7 +7260,7 @@ function _forCaller(fn, result, session) {
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
   feedApi: 0,
-  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
+  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, previewExamRoutine: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,
   markAllNotificationsRead: 0, updateLastActive: 0, getProfileCompletionList: 0, getStudentMessageThreads: 0, getStudentMessageThread: 0,

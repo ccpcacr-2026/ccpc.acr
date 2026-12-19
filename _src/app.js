@@ -704,7 +704,8 @@ let allStaffCache = [];
     omr_results:   () => loadOmrResultsView(),
     db_backup:     () => loadDbBackupView(),
     setup:         () => window.CCPCSetup.route(),
-    id_card_process: () => loadIdCardProcessView()
+    id_card_process: () => loadIdCardProcessView(),
+    exam_committee: () => loadExamCommitteeView()
   };
 
   function _setViewHash(key) {
@@ -68826,7 +68827,25 @@ ${floorCardHtml}
     lucide.createIcons();
   }
 
+  // My invigilation duties (from the Exam Committee's roster), shown above the upcoming events.
+  function _loadMyExamDuties() {
+    const up = document.getElementById('dashUpcoming');
+    if (!up) return;
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(r => {
+      let box = document.getElementById('dashExamDuties');
+      const duties = (r && r.result === 'success' && r.duties) || [];
+      if (!duties.length) { if (box) box.remove(); return; }
+      if (!box) { box = document.createElement('div'); box.id = 'dashExamDuties'; box.className = 'mb-3'; up.parentNode.insertBefore(box, up); }
+      const day = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+      box.innerHTML = `<p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">My exam duties</p><div class="space-y-2">${duties.slice(0, 6).map(d => `<div class="bg-amber-50 border border-amber-200 rounded-2xl p-3">
+        <p class="text-xs font-black text-slate-800">${_escHtml(day(d.date))}${d.room ? ' · Room ' + _escHtml(d.room) : ''}${d.class_name ? ' · ' + _escHtml(d.class_name) : ''}</p>
+        <p class="text-[11px] font-bold text-slate-500">${_escHtml(d.periods.join(', '))}${d.time ? ' · ' + _escHtml(d.time) : ''}</p></div>`).join('')}</div>`;
+    }).withFailureHandler(() => {}).getMyExamDuties(myId);
+  }
+
   function _renderDashboardUpcoming(events) {
+    _loadMyExamDuties();
     const host = document.getElementById('dashUpcoming');
     if (!host) return;
     _calEvents = events || [];
@@ -70220,6 +70239,215 @@ ${floorCardHtml}
     });
   }
 
+  // ── EXAM COMMITTEE: upload the exam routine, the invigilation roster and the seat plan (one Excel file) ──
+  // Open to Cord / VP / Admin and to the people the Admin or Cord adds in the Committee tab. The server checks every action again.
+  let _ecTab = 'upload', _ecSection = 'school', _ecData = null, _ecManager = false, _ecAddUserId = '', _ecMembers = [];
+  const _EC_SECTIONS = { school: 'School', college: 'College', honours: 'Honours' };
+
+  function loadExamCommitteeView() {
+    _setViewHash('exam_committee');
+    setActiveNavLink('nav-exam-committee');
+    setContentHeader('Exam Committee', 'clipboard-list');
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    _ecTab = 'upload'; _ecData = null;
+    container.innerHTML = `<div class="pt-4 max-w-3xl mx-auto pb-10"><div id="ecTabs" class="flex gap-2 mb-4 overflow-x-auto"></div><div id="ecBody"></div></div>`;
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(r => { _ecManager = !!(r && r.manager); _ecRenderTabs(); _ecRender(); })
+      .withFailureHandler(() => { _ecRenderTabs(); _ecRender(); }).getExamAccess(myId);
+    _ecRenderTabs(); _ecRender();
+  }
+  function _ecRenderTabs() {
+    const host = document.getElementById('ecTabs'); if (!host) return;
+    const tabs = [['upload', 'Upload'], ['current', 'Current routine']].concat(_ecManager ? [['committee', 'Committee']] : []);
+    host.innerHTML = tabs.map(([k, l]) => `<button type="button" onclick="_ecShowTab('${k}')" class="px-4 rounded-xl text-xs font-black whitespace-nowrap ${_ecTab === k ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}" style="min-height:44px">${l}</button>`).join('');
+  }
+  function _ecShowTab(k) { _ecTab = k; _ecRenderTabs(); _ecRender(); }
+  function _ecRender() {
+    if (_ecTab === 'current') _ecRenderCurrent(); else if (_ecTab === 'committee') _ecRenderCommittee(); else _ecRenderUpload();
+  }
+  function _ecSectionBar() {
+    return `<div class="flex gap-1.5 mb-3">${Object.keys(_EC_SECTIONS).map(k => `<button type="button" onclick="_ecSetSection('${k}')" class="flex-1 rounded-xl border text-xs font-black ${_ecSection === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200'}" style="min-height:44px">${_EC_SECTIONS[k]}</button>`).join('')}</div>`;
+  }
+  function _ecSetSection(k) { _ecSection = k; _ecData = null; _ecRender(); }
+
+  function _ecRenderUpload() {
+    const body = document.getElementById('ecBody'); if (!body) return;
+    body.innerHTML = `${_ecSectionBar()}
+      <div class="bg-white border border-slate-100 rounded-2xl p-4 mb-3">
+        <p class="text-sm font-black text-slate-800">One Excel file, three sheets</p>
+        <ol class="text-xs font-bold text-slate-500 mt-2 space-y-1 list-decimal pl-4">
+          <li><span class="text-slate-800">Exam routine</span>: class, date, periods, time, subject, room. Students see it, and their regular classes pause on those days.</li>
+          <li><span class="text-slate-800">Invigilation</span>: date, periods, room, class, teacher shortname. It becomes an extra duty when the day is set up.</li>
+          <li><span class="text-slate-800">Seat plan</span> (optional): class, roll, room, seat. Each student sees their seat.</li>
+        </ol>
+        <button type="button" onclick="_ecTemplate()" class="mt-3 w-full rounded-xl bg-slate-100 text-slate-700 text-xs font-black" style="min-height:46px">Download the template</button>
+      </div>
+      <div class="bg-white border border-slate-100 rounded-2xl p-4">
+        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Name of this exam (optional)</label>
+        <input id="ecName" class="w-full mt-1 mb-3 px-3 rounded-xl border border-slate-200 text-sm" style="min-height:46px" placeholder="For example: Half yearly exam 2026">
+        <input type="file" id="ecFile" accept=".xlsx,.xls" onchange="_ecReadFile(event)" class="block w-full text-xs">
+        <div id="ecPreview" class="mt-3"></div>
+      </div>`;
+  }
+  function _ecTemplate() {
+    ensureXLSX().then(() => {
+      const wb = XLSX.utils.book_new();
+      const sheet = (name, headers, rows, w) => { const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]); ws['!cols'] = w.map(x => ({ wch: x })); XLSX.utils.book_append_sheet(wb, ws, name); };
+      sheet('Exam routine', ['Class', 'Date', 'Periods', 'Time', 'Subject', 'Room', 'Note'], [['X', '2027-01-10', '1st-3rd', '10:00-12:30', 'Mathematics', '', ''], ['IX', '2027-01-10', '4th-6th', '1:00-3:30', 'English', '', '']], [10, 14, 12, 14, 24, 10, 24]);
+      sheet('Invigilation', ['Date', 'Periods', 'Time', 'Room', 'Class', 'Teacher', 'Note'], [['2027-01-10', '1st-3rd', '10:00-12:30', '12', 'X', 'BSN', '']], [14, 12, 14, 10, 10, 12, 24]);
+      sheet('Seat plan', ['Class', 'Roll', 'Name', 'Room', 'Seat'], [['X', '1', 'Student name', '12', 'A1']], [10, 8, 28, 10, 8]);
+      XLSX.writeFile(wb, 'CCPC Exam routine template.xlsx');
+    });
+  }
+  let _ecParsed = null;
+  function _ecReadFile(evt) {
+    const file = evt.target.files[0]; if (!file) return;
+    const host = document.getElementById('ecPreview'); host.innerHTML = '<p class="text-xs font-bold text-slate-400">Reading the file…</p>';
+    ensureXLSX().then(() => {
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const wb = XLSX.read(e.target.result, { type: 'array' });
+          const find = (re, idx) => { const n = wb.SheetNames.find(x => re.test(x)) || wb.SheetNames[idx]; return n ? XLSX.utils.sheet_to_json(wb.Sheets[n], { defval: '' }) : []; };
+          _ecParsed = { papers: find(/routine|paper|exam/i, 0), duties: find(/invig|duty/i, 1), seats: find(/seat/i, 2) };
+          if (wb.SheetNames.length < 2) _ecParsed.duties = [];
+          if (wb.SheetNames.length < 3) _ecParsed.seats = [];
+        } catch (err) { host.innerHTML = '<p class="text-xs font-bold text-rose-600">This file could not be read. Use the template.</p>'; return; }
+        const myId = window.APP_USER && window.APP_USER.user_id;
+        host.innerHTML = '<p class="text-xs font-bold text-slate-400">Checking…</p>';
+        google.script.run.withSuccessHandler(r => _ecShowPreview(r)).withFailureHandler(() => { host.innerHTML = '<p class="text-xs font-bold text-rose-600">Could not check the file.</p>'; })
+          .previewExamRoutine(myId, Object.assign({ section: _ecSection }, _ecParsed));
+      };
+      reader.readAsArrayBuffer(file);
+    });
+  }
+  function _ecShowPreview(r) {
+    const host = document.getElementById('ecPreview'); if (!host) return;
+    if (!r || r.result !== 'success') { host.innerHTML = `<p class="text-xs font-bold text-rose-600">${_escHtml((r && r.message) || 'Could not check the file.')}</p>`; return; }
+    const list = (arr, cls) => arr.length ? `<ul class="mt-2 space-y-1">${arr.map(x => `<li class="text-xs font-bold ${cls}" style="overflow-wrap:anywhere">${_escHtml(x)}</li>`).join('')}</ul>` : '';
+    host.innerHTML = `<div class="grid grid-cols-3 gap-2 text-center">
+        ${[['Papers', r.papers], ['Duties', r.duties], ['Seats', r.seats]].map(([l, n]) => `<div class="rounded-xl bg-slate-50 py-2"><p class="text-lg font-black text-slate-800">${n}</p><p class="text-[10px] font-black uppercase tracking-widest text-slate-400">${l}</p></div>`).join('')}
+      </div>
+      ${r.dates && r.dates.length ? `<p class="text-xs font-bold text-slate-500 mt-2">${_escHtml(r.dates[0])} to ${_escHtml(r.dates[r.dates.length - 1])} · ${r.classes.length} class${r.classes.length === 1 ? '' : 'es'}</p>` : ''}
+      ${list(r.errors, 'text-rose-600')}${list(r.warnings, 'text-amber-600')}
+      <button type="button" id="ecPublish" ${r.errors.length || !r.papers ? 'disabled' : ''} onclick="_ecPublish()" class="mt-3 w-full rounded-xl text-white text-xs font-black uppercase tracking-widest ${r.errors.length || !r.papers ? 'bg-slate-300' : 'bg-emerald-600'}" style="min-height:50px">Publish and replace the current routine</button>
+      <p class="text-[11px] font-bold text-slate-400 mt-2">Students and the invigilators are told. Days already set up are not changed.</p>`;
+  }
+  function _ecPublish() {
+    if (!_ecParsed) return;
+    const btn = document.getElementById('ecPublish'); if (btn) { btn.disabled = true; btn.textContent = 'Publishing…'; }
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(r => {
+      if (!r || r.result !== 'success') { if (btn) { btn.disabled = false; btn.textContent = 'Publish and replace the current routine'; } showToast((r && r.message) || 'Could not publish', 'error'); return; }
+      showToast(`Published: ${r.papers} papers, ${r.duties} duties, ${r.seats} seats`, 'success');
+      _ecParsed = null; _ecData = null; _ecShowTab('current');
+    }).withFailureHandler(() => { if (btn) { btn.disabled = false; btn.textContent = 'Publish and replace the current routine'; } showToast('Network error', 'error'); })
+      .publishExamRoutine(myId, Object.assign({ section: _ecSection, name: (document.getElementById('ecName') || {}).value || '' }, _ecParsed));
+  }
+
+  function _ecRenderCurrent() {
+    const body = document.getElementById('ecBody'); if (!body) return;
+    body.innerHTML = _ecSectionBar() + '<div id="ecCur"><p class="text-xs font-bold text-slate-400 text-center py-6">Loading…</p></div>';
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(r => {
+      const host = document.getElementById('ecCur'); if (!host) return;
+      if (!r || r.result !== 'success') { host.innerHTML = '<p class="text-xs font-bold text-rose-600">Could not load.</p>'; return; }
+      if (!r.set) { host.innerHTML = '<p class="text-center text-xs font-bold text-slate-400 py-8">No exam routine published for this section.</p>'; return; }
+      const day = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+      const per = a => (a && a.length ? a.join(', ') : 'Whole day');
+      host.innerHTML = `<div class="bg-white border border-slate-100 rounded-2xl p-4 mb-3">
+          <p class="text-sm font-black text-slate-800">${_escHtml(r.set.name)}</p>
+          <p class="text-[11px] font-bold text-slate-400">${r.papers.length} papers · ${r.duties.length} duties · ${r.seats} seats</p>
+          <button type="button" onclick="_ecRemove()" class="mt-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-black px-4" style="min-height:44px">Switch this routine off</button>
+        </div>
+        <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Exam routine</p>
+        <div class="space-y-1.5 mb-4">${r.papers.map(x => `<div class="bg-white border border-slate-100 rounded-xl px-3 py-2"><p class="text-xs font-black text-slate-800">${_escHtml(x.class_name)} · ${_escHtml(x.subject || '')}</p><p class="text-[11px] font-bold text-slate-500">${_escHtml(day(x.exam_date))} · ${_escHtml(per(x.periods))}${x.time_text ? ' · ' + _escHtml(x.time_text) : ''}${x.room ? ' · Room ' + _escHtml(x.room) : ''}</p></div>`).join('')}</div>
+        ${r.duties.length ? `<p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Invigilation</p><div class="space-y-1.5">${r.duties.map(x => `<div class="bg-white border border-slate-100 rounded-xl px-3 py-2"><p class="text-xs font-black text-slate-800">${_escHtml(x.teacher_shortname)}${x.class_name ? ' · ' + _escHtml(x.class_name) : ''}${x.room ? ' · Room ' + _escHtml(x.room) : ''}</p><p class="text-[11px] font-bold text-slate-500">${_escHtml(day(x.exam_date))} · ${_escHtml(per(x.periods))}${x.time_text ? ' · ' + _escHtml(x.time_text) : ''}</p></div>`).join('')}</div>` : ''}`;
+    }).withFailureHandler(() => { const h = document.getElementById('ecCur'); if (h) h.innerHTML = '<p class="text-xs font-bold text-rose-600">Could not load.</p>'; }).getExamRoutine(myId, { section: _ecSection });
+  }
+  function _ecRemove() {
+    showConfirm('Switch off this exam routine? Students stop seeing it and classes are no longer paused.', () => {
+      const myId = window.APP_USER && window.APP_USER.user_id;
+      google.script.run.withSuccessHandler(() => { showToast('Switched off', 'success'); _ecRenderCurrent(); }).removeExamRoutine(myId, { section: _ecSection });
+    });
+  }
+
+  function _ecRenderCommittee() {
+    const body = document.getElementById('ecBody'); if (!body) return;
+    body.innerHTML = `<div class="grid md:grid-cols-2 gap-4">
+      <div class="bg-white border border-slate-100 rounded-2xl p-4">
+        <p class="text-xs font-black text-slate-800 mb-2">Add a person</p>
+        <div class="relative">
+          <input id="ecStaffSearch" placeholder="Search staff…" oninput="_ecStaffSearchInput()" class="w-full px-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold" style="min-height:46px">
+          <div id="ecStaffDropdown" class="hidden absolute z-10 left-0 right-0 bg-white border border-slate-200 rounded-xl mt-1 max-h-56 overflow-y-auto shadow-lg"></div>
+        </div>
+        <button onclick="_ecAddMember()" class="mt-3 w-full rounded-xl text-[10px] font-black uppercase tracking-widest bg-blue-600 text-white" style="min-height:46px">Add</button>
+      </div>
+      <div class="bg-white border border-slate-100 rounded-2xl p-4">
+        <p class="text-xs font-black text-slate-800 mb-2">Add from an existing committee</p>
+        <div id="ecCommitteeList" class="max-h-56 overflow-y-auto border border-slate-100 rounded-xl p-2 space-y-1 text-[10px] text-slate-400 text-center py-4">Loading…</div>
+        <button onclick="_ecPullCommittees()" class="mt-3 w-full rounded-xl text-[10px] font-black uppercase tracking-widest bg-indigo-600 text-white" style="min-height:46px">Add selected</button>
+      </div>
+    </div>
+    <div class="mt-4 bg-white border border-slate-100 rounded-2xl p-4">
+      <p class="text-xs font-black text-slate-800 mb-1">Exam committee members</p>
+      <p class="text-[11px] font-bold text-slate-400 mb-2">They can upload the exam routine, the invigilation roster and the seat plan. Admin, Cord and VP always can.</p>
+      <div id="ecMembers" class="text-[10px] text-slate-400 text-center py-4">Loading…</div>
+    </div>`;
+    _ecLoadMembers();
+    google.script.run.withSuccessHandler(rows => {
+      const list = Array.isArray(rows) ? rows : [], host = document.getElementById('ecCommitteeList'); if (!host) return;
+      if (!list.length) { host.innerHTML = '<p class="py-2">No committees found.</p>'; return; }
+      host.classList.remove('text-center', 'py-4');
+      host.innerHTML = list.map(c => `<label class="flex items-center gap-2 px-2 rounded-lg hover:bg-slate-50 cursor-pointer" style="min-height:44px"><input type="checkbox" class="ecCommitteeChk" value="${c.id}"><span class="text-xs font-bold text-slate-700">${_escHtml(c.committee_name || ('Committee #' + c.id))}${c.sub_committee ? ' · ' + _escHtml(c.sub_committee) : ''}</span></label>`).join('');
+    }).withFailureHandler(() => {}).getUserCommittees();
+  }
+  function _ecStaffSearchInput() {
+    _ensureStaffCache(() => {
+      const input = document.getElementById('ecStaffSearch'), dd = document.getElementById('ecStaffDropdown'); if (!input || !dd) return;
+      dd.innerHTML = _userComboHtml(input.value.trim().toLowerCase(), null);
+      dd.classList.remove('hidden');
+      dd.querySelectorAll('[data-uid]').forEach(el => { el.onclick = () => { _ecAddUserId = el.dataset.uid; input.value = staffLabel(_ecAddUserId); dd.classList.add('hidden'); }; });
+    });
+  }
+  function _ecAddMember() {
+    if (!_ecAddUserId) { showToast('Pick a staff member first', 'error'); return; }
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(r => {
+      if (!r || r.result !== 'success') { showToast((r && r.message) || 'Failed', 'error'); return; }
+      showToast('Added to the exam committee', 'success'); _ecAddUserId = ''; const i = document.getElementById('ecStaffSearch'); if (i) i.value = ''; _ecLoadMembers();
+    }).withFailureHandler(() => showToast('Network error', 'error')).addExamCommitteeMember(myId, { user_id: _ecAddUserId });
+  }
+  function _ecPullCommittees() {
+    const ids = Array.from(document.querySelectorAll('.ecCommitteeChk:checked')).map(el => el.value);
+    if (!ids.length) { showToast('Pick at least one committee', 'error'); return; }
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(r => {
+      if (!r || r.result !== 'success') { showToast((r && r.message) || 'Failed', 'error'); return; }
+      showToast(`Added ${r.added} member(s)`, 'success'); _ecLoadMembers();
+    }).withFailureHandler(() => showToast('Network error', 'error')).pullExamCommitteeFromCommittees(myId, { committee_ids: ids });
+  }
+  function _ecLoadMembers() {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(r => {
+      _ecMembers = (r && r.result === 'success' && r.members) || [];
+      const host = document.getElementById('ecMembers'); if (!host) return;
+      if (!_ecMembers.length) { host.innerHTML = '<p class="py-2">No one added yet.</p>'; return; }
+      host.classList.remove('text-center', 'py-4');
+      host.innerHTML = _ecMembers.map(a => `<div class="flex items-center justify-between gap-2 py-2 border-b border-slate-50 last:border-0"><div class="min-w-0"><p class="text-xs font-black text-slate-800">${_escHtml(a.full_name)}</p><p class="text-[10px] text-slate-400">${_escHtml(a.designation || a.user_id)}</p></div><button onclick="_ecRemoveMember('${_escHtml(a.user_id)}')" class="rounded-lg text-[10px] font-black uppercase tracking-widest bg-red-50 text-red-600 px-3" style="min-height:44px">Remove</button></div>`).join('');
+    }).withFailureHandler(() => {}).listExamCommittee(myId);
+  }
+  function _ecRemoveMember(userId) {
+    showConfirm("Remove this person from the exam committee?", () => {
+      const myId = window.APP_USER && window.APP_USER.user_id;
+      google.script.run.withSuccessHandler(r => {
+        if (!r || r.result !== 'success') { showToast((r && r.message) || 'Failed', 'error'); return; }
+        showToast('Removed', 'success'); _ecLoadMembers();
+      }).withFailureHandler(() => showToast('Network error', 'error')).removeExamCommitteeMember(myId, { user_id: userId });
+    });
+  }
+
   // ── PERMISSION CONTROL PANEL (Admin only) ────────────────────────────────────
   // 'Student Portal Admin' / 'Canteen Admin' / 'Inventory Admin' are add-on
   // roles: each grants delegated control of one separate app/module (the
@@ -70298,6 +70526,7 @@ ${floorCardHtml}
     { key: 'clubs',            label: 'Clubs',              navId: 'nav-clubs' },
     { key: 'calendar',         label: 'Calendar',           navId: 'nav-calendar' },
     { key: 'id_card_process',  label: 'ID Card Process',    navId: 'nav-id-card-process' },
+    { key: 'exam_committee',   label: 'Exam Committee',     navId: 'nav-exam-committee' },
     { key: 'db_backup',        label: 'DB Backups',         navId: 'nav-db-backup' },
   ];
 
@@ -70380,6 +70609,8 @@ ${floorCardHtml}
     // (Admin/Cord only), same per-person mechanism Admission's Committee tab
     // already uses to unlock its own sidebar link.
     id_card_process: [],
+    // Cord and VP see it by default; anyone else needs a person-by-person grant from this page's Committee tab (Admin/Cord).
+    exam_committee: ['Cord', 'VP'],
     // Admin-only -- triggers/reschedules/deletes/restores real production
     // database backups. Deliberately NOT in ALL_ROLES like most of the
     // nav-visibility-only modules above; the server route re-checks the
