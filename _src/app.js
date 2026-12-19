@@ -69107,7 +69107,7 @@ ${floorCardHtml}
         const bars = runs.slice(0, 2).map(e => {
           const st = e.date === iso, en = e.end_date === iso, label = st || dow === 0 || d === 1;
           const g = CAL_TILE[_calEffectiveType(e)] || CAL_TILE.other;
-          return `<div class="cal-bar" title="${_escHtml(e.title)}" style="background:linear-gradient(90deg,${g});margin-left:${st ? 0 : -8}px;margin-right:${en ? 0 : -8}px;border-radius:${st ? 99 : 0}px ${en ? 99 : 0}px ${en ? 99 : 0}px ${st ? 99 : 0}px">${label ? _escHtml(e.title) : '&nbsp;'}</div>`;
+          return `<div class="cal-bar" title="${_escHtml(e.title)}" style="background:linear-gradient(90deg,${g});margin-left:${st || dow === 0 ? 0 : -8}px;margin-right:${en || dow === 6 ? 0 : -8}px;border-radius:${st || dow === 0 ? 99 : 0}px ${en || dow === 6 ? 99 : 0}px ${en || dow === 6 ? 99 : 0}px ${st || dow === 0 ? 99 : 0}px">${label ? _escHtml(e.title) : '&nbsp;'}</div>`;
         }).join('');
         const chips = singles.slice(0, 2).map(e => { const ty = _calEffectiveType(e), c = CAL_CHIP[ty] || CAL_CHIP.other; return `<div class="cal-chip" title="${_escHtml(e.title)}" style="background:${c[0]};color:${c[1]};border-left-color:${c[1]}">${_escHtml(e.title)}</div>`; }).join('');
         const more = singles.length > 2 ? `<div class="cal-more">+${singles.length - 2} more</div>` : '';
