@@ -2884,7 +2884,7 @@ let allStaffCache = [];
     { key: 'honours', label: 'Honours' },
   ];
 
-  // The sections this person may run (the Admin gives a Cord / VP their sections in Routine settings). null = not loaded yet / all.
+  // The sections this person may run (their 'School Cord' / 'College Cord' / 'Honours Cord' roles in Users & Access; none = all). null = not loaded yet / all.
   let _routineScope = null;
   function _isRoutineCoordinator() {
     const byRole = (window.USER_ROLES || [window.ACTIVE_ROLE]).some(r => ['Cord', 'VP', 'Admin'].includes(r));
@@ -4923,17 +4923,6 @@ let allStaffCache = [];
           <div id="routineSettingsBody" class="grid gap-4 mt-4" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));">
             <p class="text-center text-slate-400 text-xs font-black uppercase tracking-widest py-8" style="grid-column:1/-1;">Loading…</p>
           </div>
-          ${window.ACTIVE_ROLE === 'Admin' ? `
-          <div class="mt-6 pt-5 border-t border-slate-200">
-            <div class="flex items-center justify-between flex-wrap gap-3 mb-1">
-              <div>
-                <p class="font-black text-slate-800 text-sm">Section coordinators</p>
-                <p class="text-[11px] text-slate-500 font-semibold mt-1">Tick who runs the adjustment board, causes, postponed periods and the routine import of each section. A Cord or VP who is not ticked anywhere can still run every section.</p>
-              </div>
-              <button id="routineCoordSaveBtn" onclick="saveRoutineCoordCard()" class="px-5 py-2.5 bg-blue-600 text-white text-[10px] font-black rounded-xl hover:bg-black transition-all uppercase tracking-widest">Save coordinators</button>
-            </div>
-            <div id="routineCoordBody" class="grid gap-4 mt-4" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr));"><p class="text-slate-400 text-xs font-bold">Loading…</p></div>
-          </div>` : ''}
         </div>`;
   }
 
@@ -4959,33 +4948,7 @@ let allStaffCache = [];
     { key: 'archiveSheetUrl', label: 'Archive Adjustment Address', hint: 'Full Google Sheets link (or bare ID + gid) for the tab holding past days\' adjustment boards, stacked one after another.' },
   ];
 
-  function _loadRoutineCoordCard() {
-    const host = document.getElementById('routineCoordBody'); if (!host) return;
-    google.script.run.withSuccessHandler(r => {
-      if (!r || r.error) { host.innerHTML = `<p class="text-xs font-bold text-red-500">${_escHtml((r && r.error) || 'Could not load')}</p>`; return; }
-      if (!r.people.length) { host.innerHTML = '<p class="text-xs font-bold text-slate-500">No one has the Cord or VP role yet.</p>'; return; }
-      host.innerHTML = ROUTINE_SETTINGS_SECTIONS.map(sec => `
-        <div class="rounded-2xl border border-slate-200 p-3">
-          <p class="text-xs font-black text-slate-700 uppercase tracking-widest mb-2">${sec.label}</p>
-          ${r.people.map(p => `<label class="flex items-center gap-2 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer">
-            <input type="checkbox" data-rc-sec="${sec.key}" data-rc-id="${_escHtml(p.id)}" ${((r.settings || {})[sec.key] || []).map(String).includes(p.id) ? 'checked' : ''} class="h-4 w-4">
-            ${_escHtml(p.name)}${p.shortname ? ` (${_escHtml(p.shortname)})` : ''} <span class="text-[10px] text-slate-400 font-black">${p.role}</span></label>`).join('')}
-        </div>`).join('');
-    }).withFailureHandler(() => { host.innerHTML = '<p class="text-xs font-bold text-red-500">Network error</p>'; }).getRoutineCoordinators(window.APP_USER && window.APP_USER.user_id);
-  }
-  function saveRoutineCoordCard() {
-    const settings = {};
-    ROUTINE_SETTINGS_SECTIONS.forEach(sec => { settings[sec.key] = []; });
-    document.querySelectorAll('#routineCoordBody input[data-rc-sec]:checked').forEach(i => settings[i.dataset.rcSec].push(i.dataset.rcId));
-    const btn = document.getElementById('routineCoordSaveBtn'); if (btn) btn.disabled = true;
-    google.script.run.withSuccessHandler(r => {
-      if (btn) btn.disabled = false;
-      showToast(r && r.success ? 'Section coordinators saved' : ((r && r.message) || 'Could not save'), r && r.success ? 'success' : 'error');
-    }).withFailureHandler(() => { if (btn) btn.disabled = false; showToast('Network error', 'error'); }).saveRoutineCoordinators(window.APP_USER && window.APP_USER.user_id, settings);
-  }
-
   function loadRoutineSettingsPanel() {
-    _loadRoutineCoordCard();
     google.script.run.withSuccessHandler(function (settings) {
       _routineSettingsConfig = (settings && settings.routine_section_config) || {};
       renderRoutineSettingsPanel();
@@ -71147,9 +71110,9 @@ ${floorCardHtml}
   // purpose is granting access elsewhere. 'Admission Admin' USED to be in that
   // same bucket (ccpc-admission was a separate app/login) but is now a real
   // native module here too — see loadAdmissionAdminView() below.
-  const ALL_ROLES = ['Teacher','Staff','HR','Principal','VP','Admin','Cord','Admission Admin','Student Portal Admin','Canteen Admin','Inventory Admin','Accounts Admin','Class Teacher','Registration Admin','Study Zone Admin'];
+  const ALL_ROLES = ['Teacher','Staff','HR','Principal','VP','Admin','Cord','Admission Admin','Student Portal Admin','Canteen Admin','Inventory Admin','Accounts Admin','Class Teacher','Registration Admin','Study Zone Admin','School Cord','College Cord','Honours Cord'];
   // Two-letter chips would collide with Admin ('AD') / each other — explicit abbreviations
-  const ROLE_ABBR = { 'Admission Admin':'AA', 'Student Portal Admin':'SP', 'Canteen Admin':'CA', 'Inventory Admin':'IA', 'Accounts Admin':'AC', 'Registration Admin':'RA', 'Study Zone Admin':'SZ' };
+  const ROLE_ABBR = { 'Admission Admin':'AA', 'Student Portal Admin':'SP', 'Canteen Admin':'CA', 'Inventory Admin':'IA', 'Accounts Admin':'AC', 'Registration Admin':'RA', 'Study Zone Admin':'SZ', 'School Cord':'SC', 'College Cord':'CC', 'Honours Cord':'HC' };
   function roleAbbr(r){ return ROLE_ABBR[r] || r.slice(0,2).toUpperCase(); }
 
   // ── SUPER ADMIN (single hardcoded account, not a role) ───────────────────────
@@ -71439,7 +71402,7 @@ ${floorCardHtml}
     }
     const roleStyle = {
       Teacher:'#4f46e5', Staff:'#64748b', HR:'#9333ea',
-      Principal:'#2563eb', VP:'#0891b2', Admin:'#e11d48', 'Admission Admin':'#0d9488', 'Student Portal Admin':'#7c3aed', 'Canteen Admin':'#ea580c', 'Inventory Admin':'#0284c7', 'Study Zone Admin':'#db2777', 'Accounts Admin':'#65a30d'
+      Principal:'#2563eb', VP:'#0891b2', Admin:'#e11d48', 'Admission Admin':'#0d9488', 'Student Portal Admin':'#7c3aed', 'Canteen Admin':'#ea580c', 'Inventory Admin':'#0284c7', 'Study Zone Admin':'#db2777', 'Accounts Admin':'#65a30d', 'School Cord':'#0369a1', 'College Cord':'#6d28d9', 'Honours Cord':'#b45309'
     };
     tbody.innerHTML = users.map(u => {
       const current = (u.role || '').split(',').map(r => r.trim()).filter(Boolean);
@@ -71451,7 +71414,7 @@ ${floorCardHtml}
           <label class="inline-flex items-center justify-center cursor-pointer">
             <input type="checkbox" value="${r}" ${isChecked ? 'checked' : ''}
               class="perm-cb-${u.user_id} hidden"
-              onchange="markPermRowDirty('${u.user_id}'); togglePermChip(this, '${color}')">
+              onchange="_cordRoleSync(this); markPermRowDirty('${u.user_id}'); togglePermChip(this, '${color}')">
             <span class="w-7 h-7 rounded-lg border-2 flex items-center justify-center transition-all text-[9px] font-black select-none"
               style="${isChecked ? `background:${color};border-color:${color};color:#fff;` : 'background:#f8fafc;border-color:#e2e8f0;color:#94a3b8;'}">
               ${roleAbbr(r)}
@@ -71474,6 +71437,14 @@ ${floorCardHtml}
       </tr>`;
     }).join('');
     lucide.createIcons();
+  }
+
+  // 'School Cord' / 'College Cord' / 'Honours Cord' narrow the Cord role to one section, so ticking one also ticks Cord.
+  function _cordRoleSync(cb) {
+    if (!cb.checked || !/^(School|College|Honours) Cord$/.test(cb.value)) return;
+    const root = cb.closest('tr') || cb.closest('#staffFormOverlay');
+    const cord = root && [...root.querySelectorAll('input[type=checkbox]')].find(x => x.value === 'Cord');
+    if (cord && !cord.checked) { cord.checked = true; togglePermChip(cord, '#64748b'); }
   }
 
   function togglePermChip(cb, color) {
@@ -71847,7 +71818,7 @@ ${floorCardHtml}
               // UI convenience only — see SUPER_ADMIN_IDS / _isSuperAdmin.
               const locked = r === 'Admission Admin' && !_isSuperAdmin();
               const title = locked ? ' title="Only the super admin account can grant this role"' : '';
-              return `<label class="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-600 ${locked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}"${title}><input type="checkbox" class="sf-role-cb" value="${r}" ${roles.includes(r) ? 'checked' : ''} ${locked ? 'disabled' : ''}>${r}</label>`;
+              return `<label class="flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-600 ${locked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}"${title}><input type="checkbox" class="sf-role-cb" value="${r}" onchange="_cordRoleSync(this)" ${roles.includes(r) ? 'checked' : ''} ${locked ? 'disabled' : ''}>${r}</label>`;
             }).join('')}</div>
           </div>
           <div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 block">Full Name</label><input type="text" id="sfFullName" value="${staff?.full_name || ''}" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm"></div>

@@ -632,21 +632,18 @@ async function _isCordVpOrAdmin(callerId) {
 
 // ── Section coordinators ────────────────────────────────────────────────────
 // A Cord / VP may run the routine (adjustment board, causes, postponed periods, set-up of a day, routine import) of the
-// sections the Admin gave them in system_settings 'routine_coordinators' = {school:[userId], college:[userId], honours:[userId]}.
-// A Cord / VP who is in none of the lists keeps every section (as before); the Admin always has every section.
+// sections named by their roles in Users & Access: 'School Cord', 'College Cord', 'Honours Cord' (given on top of Cord).
+// A Cord / VP who has none of those roles keeps every section (as before); the Admin always has every section.
 const _SECTION_DENIED = 'You are not a coordinator of this section.';
+const ROUTINE_CORD_ROLES = { school: 'School Cord', college: 'College Cord', honours: 'Honours Cord' };
 async function _routineScope(callerId) {
   if (!callerId) return { ok: false };
-  const [users, st] = await Promise.all([
-    supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(callerId)}&select=role`),
-    supabaseRequest('system_settings?key=eq.routine_coordinators&select=value'),
-  ]);
+  const users = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(callerId)}&select=role`);
   const roles = String((Array.isArray(users) && users[0] && users[0].role) || '').split(',').map(r => r.trim());
   if (roles.includes('Admin')) return { ok: true, all: true, admin: true, cord: true };
   const cord = roles.includes('Cord');
-  if (!cord && !roles.includes('VP')) return { ok: false };
-  const cfg = (Array.isArray(st) && st[0] && st[0].value) || {};
-  const mine = ROUTINE_SECTIONS.filter(k => Array.isArray(cfg[k]) && cfg[k].map(String).includes(String(callerId)));
+  const mine = ROUTINE_SECTIONS.filter(k => roles.includes(ROUTINE_CORD_ROLES[k]));
+  if (!cord && !roles.includes('VP') && !mine.length) return { ok: false };
   return mine.length ? { ok: true, all: false, sections: new Set(mine), cord } : { ok: true, all: true, cord };
 }
 // opts.cordOnly: the routine import / export, which a VP never had.
@@ -4485,34 +4482,6 @@ const handlers = {
     const visible = (sc.ok && sc.all) || (!teaching.length && !mine.length) ? ROUTINE_SECTIONS.slice() : ROUTINE_SECTIONS.filter(k => teaching.includes(k) || mine.includes(k));
     return { all: !!(sc.ok && sc.all), sections: mine, teaching, visible };
   },
-  // Admin: the Cord / VP people and the sections each one coordinates.
-  async getRoutineCoordinators([callerId]) {
-    const sc = await _routineScope(callerId);
-    if (!sc.admin) return { error: 'Only the Admin can set the section coordinators.' };
-    const [users, profs, st] = await Promise.all([
-      supabaseRequest('app_users?select=user_id,role'),
-      supabaseRequest('users_profile?select=teacher_id,full_name,shortname'),
-      supabaseRequest('system_settings?key=eq.routine_coordinators&select=value'),
-    ]);
-    const nameOf = {}; (Array.isArray(profs) ? profs : []).forEach(p => { nameOf[String(p.teacher_id)] = p; });
-    const people = (Array.isArray(users) ? users : [])
-      .map(u => ({ id: String(u.user_id), roles: String(u.role || '').split(',').map(r => r.trim()) }))
-      .filter(u => u.roles.includes('Cord') || u.roles.includes('VP'))
-      .map(u => ({ id: u.id, name: (nameOf[u.id] && nameOf[u.id].full_name) || u.id, shortname: (nameOf[u.id] && nameOf[u.id].shortname) || '', role: u.roles.includes('Cord') ? 'Cord' : 'VP' }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    return { people, settings: (Array.isArray(st) && st[0] && st[0].value) || {} };
-  },
-  async saveRoutineCoordinators([callerId, settings]) {
-    const sc = await _routineScope(callerId);
-    if (!sc.admin) return { success: false, message: 'Only the Admin can set the section coordinators.' };
-    const cur = await handlers.getRoutineCoordinators([callerId]);
-    const allowed = new Set((cur.people || []).map(p => p.id));
-    const clean = {};
-    ROUTINE_SECTIONS.forEach(k => { clean[k] = [...new Set(((settings || {})[k] || []).map(String).filter(id => allowed.has(id)))]; });
-    const res = await supabaseRequest('system_settings?on_conflict=key', 'post', [{ key: 'routine_coordinators', value: clean }]);
-    if (res && res.error) return { success: false, message: res.details || res.error };
-    return { success: true, settings: clean };
-  },
 
   async exportRoutineRows([userId, sectionKey]) {
     if (!(await _isCordOrAdmin(userId))) return { error: 'Only an Admin/Cord can export a routine.' };
@@ -7475,7 +7444,7 @@ const CALLER_ARG = {
   deleteAssignmentRule: 0, suggestHandlersForCase: 0, getIncomingCommitteeCases: 0, triageCase: 0, referCase: 0, closeCase: 0,
   getCaseReferralTrail: 0, getCaseDetail: 0, getMyCommitteeCases: 0, addDiaryEntryReply: 0, getDiaryEntryReplies: 0, sendDirectMessage: 0,
   getConversation: 0, getMyDmInbox: 0, markDmRead: 0, countUnreadDms: 0, getMessagingOverview: 0, deleteDirectMessage: 1, publishRoutineImport: 0,
-  exportRoutineRows: 0, getMyRoutineSections: 0, getRoutineCoordinators: 0, saveRoutineCoordinators: 0, submitClassAdjustment: 1, runDailyRoutineSetup: 1, getMyTabDataAccess: 0, getTabDataForUser: 0, getMyClassAssignments: 0,
+  exportRoutineRows: 0, getMyRoutineSections: 0, submitClassAdjustment: 1, runDailyRoutineSetup: 1, getMyTabDataAccess: 0, getTabDataForUser: 0, getMyClassAssignments: 0,
   getMyClassRoster: 0, listClubs: 0, saveClubBranch: 0, deleteClubBranch: 0, setClubSelfAssignLock: 0, createClub: 0, updateClub: 0, deleteClub: 0,
   assignClubTeacher: 0, removeClubTeacher: 0, getMyClubTeacherClubs: 0, listAllClubsBasic: 0, listClubNotices: 0, postClubNotice: 0,
   deleteClubNotice: 0, getClubRoster: 0, assignStudentToClub: 0, removeStudentFromClub: 0, getMyClassTodayAttendance: 0,
