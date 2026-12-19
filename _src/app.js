@@ -69044,7 +69044,39 @@ ${floorCardHtml}
     _calRenderMonthTab();
   }
 
+  function _calInjectCss() {
+    if (document.getElementById('calCss')) return;
+    const s = document.createElement('style'); s.id = 'calCss';
+    s.textContent = `.cal-card{background:#fff;border-radius:22px;padding:18px 16px 14px;box-shadow:0 1px 2px rgba(15,23,42,.05),0 10px 30px rgba(15,23,42,.07);border:1px solid #eef0f6}
+.cal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.cal-nav{width:36px;height:36px;border-radius:99px;border:1px solid #e5e7f0;background:#fff;display:flex;align-items:center;justify-content:center;color:#475569;cursor:pointer;transition:background .15s}
+.cal-nav:hover{background:#eef2ff;color:#4338ca}
+.cal-title{font-size:20px;font-weight:900;letter-spacing:-.01em;color:#0f172a;line-height:1.1;text-align:center}
+.cal-sub{font-size:11px;font-weight:700;color:#94a3b8;margin-top:3px;text-align:center}
+.cal-sub b{color:#4f46e5;font-weight:800}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.cal-dow{text-align:center;font-size:10px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#94a3b8;padding:2px 0 6px}
+.cal-dow.we{color:#fb7185}
+.cal-cell{position:relative;min-height:56px;border-radius:12px;padding:5px 4px 4px;border:1px solid #eef0f6;background:#fff;transition:box-shadow .15s,transform .15s}
+.cal-cell.we{background:#f8f9fc}
+.cal-cell.off{background:#fff1f3;border-color:#ffe1e6}
+.cal-cell.empty{border:0;background:transparent}
+.cal-cell.today{background:#eef2ff;border:2px solid #6366f1;padding:4px 3px 3px}
+.cal-cell.has{cursor:pointer}.cal-cell.has:hover{box-shadow:0 6px 16px rgba(79,70,229,.15);transform:translateY(-1px)}
+.cal-n{font-size:12px;font-weight:800;color:#334155;line-height:1;padding:1px 2px}
+.cal-cell.we .cal-n{color:#94a3b8}.cal-cell.off .cal-n{color:#be123c}
+.cal-n i{font-style:normal;display:inline-flex;width:22px;height:22px;margin:-3px 0 0 -2px;align-items:center;justify-content:center;border-radius:99px;background:#4f46e5;color:#fff;font-size:11px}
+.cal-bar{height:17px;line-height:17px;font-size:9px;font-weight:800;padding:0 6px;margin-top:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#fff}
+.cal-chip{display:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;font-weight:800;padding:2px 5px;border-radius:6px;margin-top:3px;border-left:3px solid}
+.cal-more{display:none;font-size:9px;font-weight:900;color:#94a3b8;margin-top:2px;padding-left:2px}
+.cal-dots{display:flex;flex-wrap:wrap;gap:3px;margin-top:5px;padding-left:2px}.cal-dots span{width:6px;height:6px;border-radius:99px}
+.cal-legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:14px;padding-top:12px;border-top:1px solid #f1f3f9;font-size:10px;font-weight:700;color:#64748b}
+.cal-legend span{display:inline-flex;align-items:center;gap:5px}.cal-legend i{width:9px;height:9px;border-radius:99px;display:inline-block}
+@media (min-width:700px){.cal-cell{min-height:92px}.cal-chip{display:block}.cal-more{display:block}.cal-dots{display:none}.cal-card{padding:22px 22px 16px}.cal-title{font-size:24px}}`;
+    document.head.appendChild(s);
+  }
   function _calRenderMonthTab() {
+    _calInjectCss();
     const y = _calMonthCursor.getFullYear(), m = _calMonthCursor.getMonth();
     const first = new Date(y, m, 1), last = new Date(y, m + 1, 0);
     const pad = n => String(n).padStart(2, '0');
@@ -69062,7 +69094,7 @@ ${floorCardHtml}
       const startDow = first.getDay(); // 0=Sun
       const daysInMonth = last.getDate();
       const cells = [];
-      for (let i = 0; i < startDow; i++) cells.push('<div></div>');
+      for (let i = 0; i < startDow; i++) cells.push('<div class="cal-cell empty"></div>');
       for (let d = 1; d <= daysInMonth; d++) {
         const iso = `${y}-${pad(m + 1)}-${pad(d)}`;
         const runs = running.filter(e => e.date <= iso && e.end_date >= iso);
@@ -69075,34 +69107,30 @@ ${floorCardHtml}
         const bars = runs.slice(0, 2).map(e => {
           const st = e.date === iso, en = e.end_date === iso, label = st || dow === 0 || d === 1;
           const g = CAL_TILE[_calEffectiveType(e)] || CAL_TILE.other;
-          return `<div class="text-white font-black overflow-hidden whitespace-nowrap" title="${_escHtml(e.title)}" style="height:13px;line-height:13px;font-size:8px;margin:2px ${en ? 0 : -5}px 0 ${st ? 0 : -5}px;padding:0 3px;background:linear-gradient(90deg,${g});border-radius:${st ? 5 : 0}px ${en ? 5 : 0}px ${en ? 5 : 0}px ${st ? 5 : 0}px">${label ? _escHtml(e.title) : '&nbsp;'}</div>`;
+          return `<div class="cal-bar" title="${_escHtml(e.title)}" style="background:linear-gradient(90deg,${g});margin-left:${st ? 0 : -8}px;margin-right:${en ? 0 : -8}px;border-radius:${st ? 99 : 0}px ${en ? 99 : 0}px ${en ? 99 : 0}px ${st ? 99 : 0}px">${label ? _escHtml(e.title) : '&nbsp;'}</div>`;
         }).join('');
-        const chips = singles.slice(0, 2).map(e => { const c = CAL_CHIP[_calEffectiveType(e)] || CAL_CHIP.other; return `<div class="hidden md:block truncate" title="${_escHtml(e.title)}" style="background:${c[0]};color:${c[1]};font-size:9px;font-weight:800;padding:1px 4px;border-radius:5px;margin-top:2px">${_escHtml(e.title)}</div>`; }).join('');
-        const more = singles.length > 2 ? `<div class="hidden md:block" style="font-size:9px;font-weight:900;color:#94a3b8;margin-top:1px">+${singles.length - 2} more</div>` : '';
-        const dots = `<div class="flex flex-wrap gap-0.5 mt-1 md:hidden">${singles.slice(0, 4).map(e => `<span class="h-1.5 w-1.5 rounded-full ${_calTypeMeta(_calEffectiveType(e)).dot}"></span>`).join('')}</div>`;
-        const bg = isToday ? 'background:#eef2ff;border:1px solid #818cf8;box-shadow:0 0 0 2px #c7d2fe' : off ? 'background:#fef2f2;border:1px solid #fecaca' : weekend ? 'background:#f8fafc;border:1px solid #f1f5f9' : 'background:#fff;border:1px solid #f1f5f9';
-        cells.push(`<div class="h-16 md:h-24 rounded-xl p-1 overflow-hidden ${dayEvents.length ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}" style="${bg}" ${dayEvents.length ? `onclick="_calOpenDayDetail('${iso}')"` : ''}>
-          <p class="text-[10px] font-black ${isToday ? '' : weekend ? 'text-slate-400' : 'text-slate-600'}">${isToday ? `<span style="display:inline-flex;width:18px;height:18px;align-items:center;justify-content:center;border-radius:99px;background:#4f46e5;color:#fff">${d}</span>` : d}</p>
-          ${bars}${chips}${more}${dots}
+        const chips = singles.slice(0, 2).map(e => { const ty = _calEffectiveType(e), c = CAL_CHIP[ty] || CAL_CHIP.other; return `<div class="cal-chip" title="${_escHtml(e.title)}" style="background:${c[0]};color:${c[1]};border-left-color:${c[1]}">${_escHtml(e.title)}</div>`; }).join('');
+        const more = singles.length > 2 ? `<div class="cal-more">+${singles.length - 2} more</div>` : '';
+        const dots = `<div class="cal-dots">${singles.slice(0, 4).map(e => `<span class="${_calTypeMeta(_calEffectiveType(e)).dot}"></span>`).join('')}</div>`;
+        cells.push(`<div class="cal-cell${weekend ? ' we' : ''}${off ? ' off' : ''}${isToday ? ' today' : ''}${dayEvents.length ? ' has' : ''}" ${dayEvents.length ? `onclick="_calOpenDayDetail('${iso}')"` : ''}>
+          <div class="cal-n">${isToday ? `<i>${d}</i>` : d}</div>${bars}${chips}${more}${dots}
         </div>`);
       }
-      const todayEvents = events.filter(e => e.date <= today && (e.end_date || e.date) >= today && e.type === 'holiday' && !e.is_observance);
-      const legend = [['Holiday', '#ef4444'], ['Observance', '#a855f7'], ['Programme', '#6366f1'], ['Exam', '#f59e0b']].map(([t, c]) => `<span class="inline-flex items-center gap-1"><span style="width:8px;height:8px;border-radius:99px;background:${c}"></span>${t}</span>`).join('');
-      host.innerHTML = `
-        <div class="flex items-center justify-between mb-3 gap-2">
-          <button onclick="_calMonthPrev()" class="p-2 rounded-xl bg-white border border-slate-200 shadow-sm"><i data-lucide="chevron-left" class="h-4 w-4"></i></button>
-          <div class="text-center">
-            <p class="text-base font-black text-slate-800">${first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</p>
-            ${(y !== new Date().getFullYear() || m !== new Date().getMonth()) ? `<button onclick="_calMonthToday()" class="text-[10px] font-black uppercase tracking-widest text-indigo-600">Back to today</button>` : `<p class="text-[10px] font-bold text-slate-400">${todayEvents.length ? _escHtml(todayEvents[0].title) + ' · holiday today' : 'Today is a regular day'}</p>`}
-          </div>
-          <button onclick="_calMonthNext()" class="p-2 rounded-xl bg-white border border-slate-200 shadow-sm"><i data-lucide="chevron-right" class="h-4 w-4"></i></button>
+      const nowEv = events.filter(e => e.date <= today && (e.end_date || e.date) >= today && e.type === 'holiday' && !e.is_observance);
+      const isThisMonth = y === new Date().getFullYear() && m === new Date().getMonth();
+      const sub = !isThisMonth ? `<button onclick="_calMonthToday()" style="font-size:11px;font-weight:900;color:#4f46e5">← Back to today</button>`
+        : nowEv.length ? `<b>${_escHtml(nowEv[0].title)}</b> · ${_escHtml(_calWhen(nowEv[0], today).text)}` : 'Today is a regular working day';
+      const legend = [['Holiday', '#ef4444'], ['Observance', '#a855f7'], ['Programme', '#6366f1'], ['Exam', '#f59e0b']].map(([t, c]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
+      host.innerHTML = `<div class="cal-card">
+        <div class="cal-head">
+          <button class="cal-nav" onclick="_calMonthPrev()" aria-label="Previous month"><i data-lucide="chevron-left" class="h-4 w-4"></i></button>
+          <div><p class="cal-title">${first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}</p><p class="cal-sub">${sub}</p></div>
+          <button class="cal-nav" onclick="_calMonthNext()" aria-label="Next month"><i data-lucide="chevron-right" class="h-4 w-4"></i></button>
         </div>
-        <div class="grid grid-cols-7 gap-1 mb-1">
-          ${['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d, i) => `<p class="text-center text-[9px] font-black uppercase" style="color:${i >= 5 ? '#f87171' : '#94a3b8'}">${d}</p>`).join('')}
-        </div>
-        <div class="grid grid-cols-7 gap-1">${cells.join('')}</div>
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 text-[10px] font-bold text-slate-500">${legend}<span class="inline-flex items-center gap-1"><span style="width:10px;height:10px;border-radius:3px;background:#f8fafc;border:1px solid #cbd5e1"></span>Fri / Sat</span></div>
-      `;
+        <div class="cal-grid" style="margin-bottom:2px">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => `<div class="cal-dow${i >= 5 ? ' we' : ''}">${d}</div>`).join('')}</div>
+        <div class="cal-grid">${cells.join('')}</div>
+        <div class="cal-legend">${legend}<span><i style="background:#e2e8f0;border:1px solid #cbd5e1"></i>Fri / Sat weekend</span><span><i style="background:#fecdd3"></i>Day off</span></div>
+      </div>`;
       lucide.createIcons();
     });
   }
