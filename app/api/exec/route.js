@@ -4362,8 +4362,10 @@ const handlers = {
     if (!target) return { periods: PERIOD_LABELS, days: {} };
     const resolved = await _resolveShortnamesForSection(sectionKey, [target]);
     const teacherId = resolved[target];
-    if (!teacherId) return { periods: PERIOD_LABELS, days: {} }; // not an error -- just nothing published/matched for them yet
-    const rows = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&teacher_ids=cs.{${encodeURIComponent(teacherId)}}&select=*`);
+    // A teacher the routine could not link to an account yet (many college teachers) is still found by the shortname in the cell.
+    const safeSn = target.replace(/[(),{}"]/g, '');
+    const cond = (teacherId ? `teacher_ids.cs.{${encodeURIComponent(teacherId)}},` : '') + `teacher_shortnames.cs.{${encodeURIComponent(safeSn)}}`;
+    const rows = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&or=(${cond})&select=*`);
     const days = {};
     (Array.isArray(rows) ? rows : []).forEach(r => {
       const dayName = WEEKDAYS[r.day_of_week];
@@ -4373,9 +4375,10 @@ const handlers = {
       // (same count of '/' parts in teacher_shortnames and subject) picks
       // their own slice; otherwise the whole subject text is shared as-is
       // (same rule the Routine Printer's Personal Routine print already uses).
-      const idx = (r.teacher_ids || []).indexOf(teacherId);
+      let idx = (r.teacher_shortnames || []).findIndex(s => String(s).trim().toLowerCase() === target.toLowerCase());
+      if (idx < 0) idx = (r.teacher_ids || []).indexOf(teacherId);
       const subjParts = String(r.subject || '').split('/').map(s => s.trim());
-      const oneToOne = subjParts.length === (r.teacher_ids || []).length;
+      const oneToOne = subjParts.length === (r.teacher_shortnames || r.teacher_ids || []).length;
       const subj = (oneToOne && idx >= 0) ? subjParts[idx] : (r.subject || '');
       const cell = r.class_name + (subj ? ' — ' + subj : '');
       // two classes at the same time (sections taught together): both are shown
