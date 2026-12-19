@@ -12,6 +12,4 @@ create index if not exists exam_seat_plan_set_idx on teacher_staff.exam_seat_pla
 alter table teacher_staff.exam_seat_plan enable row level security;
 revoke all on teacher_staff.exam_seat_plan from public, anon, authenticated;
 grant select, insert, update, delete on teacher_staff.exam_seat_plan to service_role;
--- the invigilator's full name, so students can see who is in their exam room
-alter table teacher_staff.exam_invigilation add column if not exists teacher_name text;
 notify pgrst, 'reload schema';

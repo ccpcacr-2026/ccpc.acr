@@ -4610,13 +4610,6 @@ const handlers = {
     const made = await supabaseRequest('exam_routine_sets', 'POST', { section, name: title, active: false, published_by: callerId });
     const setId = Array.isArray(made) && made[0] && made[0].id;
     if (!setId) return { result: 'error', message: (made && (made.details || made.error)) || 'Could not save.' };
-    // students see who invigilates their room: store each invigilator's full name with the duty
-    try {
-      const dir = await handlers.getRoutineDirectory([section]);
-      const full = {};
-      (Array.isArray(dir) ? dir : []).forEach(d => { full[String(d.shortname).trim().toLowerCase()] = d.fullName; });
-      parsed.duties.forEach(d => { d.teacher_name = full[d.teacher_shortname.toLowerCase()] || null; });
-    } catch { /* names stay empty; shortnames are shown instead */ }
     for (const [table, rows] of [['exam_routine_papers', parsed.papers], ['exam_invigilation', parsed.duties], ['exam_seat_plan', parsed.seats]]) {
       for (let i = 0; i < rows.length; i += 500) {
         const res = await supabaseRequest(table, 'POST', rows.slice(i, i + 500).map(r => ({ ...r, set_id: setId })), 20000);
