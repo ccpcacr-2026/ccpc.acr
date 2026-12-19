@@ -2979,6 +2979,8 @@ let allStaffCache = [];
     google.script.run.withSuccessHandler(function (r) {
       _routineScope = r && Array.isArray(r.sections) ? r : null;
       _routineSeason = r && r.season || null;
+      // Open on the section you teach in, not on a section remembered from an earlier visit (unless you picked one this session).
+      if (!_routineSectionChosen && r && Array.isArray(r.teaching) && r.teaching.length && !r.teaching.includes(_routineSection)) _routineSection = r.teaching[0];
       const vis = _routineVisibleSections();
       if (vis.length && !vis.some(x => x.key === _routineSection)) _routineSection = vis[0].key;
       _routineProceed();
@@ -2989,8 +2991,10 @@ let allStaffCache = [];
   // the directory/weekly-routine/today's-board fetches below is scoped to
   // whichever section is currently selected, so nothing carried over from
   // the old section (shortname match, selected teacher, etc.) is safe to keep.
+  let _routineSectionChosen = false;
   function _setRoutineSection(sectionKey) {
     if (_routineSection === sectionKey) return;
+    _routineSectionChosen = true;
     _routineSection = sectionKey;
     try { localStorage.setItem('ccpc_routine_section', sectionKey); } catch (e) {}
     loadRoutineView();
@@ -3000,7 +3004,7 @@ let allStaffCache = [];
     const container = document.getElementById('view-container');
     if (!container) return;
     const isCoord = _isRoutineCoordinator();
-    const options = _routineDirectory.slice()
+    const options = (_routineShortname ? '' : '<option value="" disabled selected>Pick a teacher…</option>') + _routineDirectory.slice()
       .sort((a, b) => a.fullName.localeCompare(b.fullName))
       .map(d => `<option value="${d.shortname}" ${d.shortname === _routineShortname ? 'selected' : ''}>${d.fullName} (${d.shortname})</option>`)
       .join('');
