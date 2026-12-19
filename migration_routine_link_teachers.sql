@@ -1,0 +1,5 @@
+-- 2026-12-19: link routine shortnames to accounts.
+-- 1) school/college/honours: every empty teacher_id whose shortname is the unique profile shortname of one person (614 entries).
+-- 2) owner-confirmed college/honours links: HB=22009126 Hamida Begum, MDA=22015139 Md Didarul Alam, MR=22021162 Md. Riyad,
+--    MTI=22011128 Md Tohidul Islam, TA=22025175 Tareq Aziz, DAM=22001113 Md Didarul Alam Mojumder, YC=21996105 Meah Md Yousuf Chowdhury.
+-- (applied directly as postgres; same array-rebuild update per shortname)
