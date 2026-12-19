@@ -68773,6 +68773,8 @@ ${floorCardHtml}
 
   // ── Smart calendar: merged events, date tiles, relative timing ──
   const CAL_TILE = { holiday: '#ef4444,#f43f5e', observance: '#a855f7,#ec4899', programme: '#6366f1,#3b82f6', exam: '#f59e0b,#f97316', homework: '#0ea5e9,#06b6d4', announcement: '#10b981,#14b8a6', birthday: '#ec4899,#f43f5e', other: '#64748b,#94a3b8' };
+  // soft palette: [tile from, tile to, text, accent]
+  const CAL_SOFT = { holiday: ['#ffe4e6', '#fecdd3', '#be123c', '#fb7185'], observance: ['#f3e8ff', '#e9d5ff', '#7e22ce', '#c084fc'], programme: ['#e0e7ff', '#c7d2fe', '#4338ca', '#818cf8'], exam: ['#fef3c7', '#fde68a', '#b45309', '#fbbf24'], homework: ['#e0f2fe', '#bae6fd', '#0369a1', '#38bdf8'], announcement: ['#d1fae5', '#a7f3d0', '#047857', '#34d399'], birthday: ['#fce7f3', '#fbcfe8', '#be185d', '#f472b6'], other: ['#f1f5f9', '#e2e8f0', '#475569', '#94a3b8'] };
   const CAL_CHIP = { holiday: ['#fee2e2', '#b91c1c'], observance: ['#f3e8ff', '#7e22ce'], programme: ['#e0e7ff', '#4338ca'], exam: ['#fef3c7', '#b45309'], homework: ['#e0f2fe', '#0369a1'], announcement: ['#d1fae5', '#047857'], birthday: ['#fce7f3', '#be185d'], other: ['#f1f5f9', '#475569'] };
   const CAL_SEC = { school: ['School', '#e0f2fe', '#0369a1'], college: ['College', '#ede9fe', '#6d28d9'], honours: ['Honours', '#fef3c7', '#b45309'] };
   function _calToday() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -68826,7 +68828,7 @@ ${floorCardHtml}
     return { text: n === -1 ? 'Yesterday' : `${-n} days ago`, kind: 'past' };
   }
   function _calCardHtml(e, today) {
-    const type = _calEffectiveType(e), m = _calTypeMeta(type), g = CAL_TILE[type] || CAL_TILE.other;
+    const type = _calEffectiveType(e), m = _calTypeMeta(type), sf = CAL_SOFT[type] || CAL_SOFT.other;
     const d = new Date(e.date + 'T00:00:00'), range = e.end_date && e.end_date > e.date, w = _calWhen(e, today);
     const en = range ? new Date(e.end_date + 'T00:00:00') : null;
     const mon = x => x.toLocaleDateString('en-GB', { month: 'short' }).toUpperCase();
@@ -68835,7 +68837,7 @@ ${floorCardHtml}
       ? `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} → ${en.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} · ${_calDiff(e.date, e.end_date) + 1} days`
       : d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     return `<div class="flex items-stretch gap-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-2.5 cursor-pointer hover:shadow-md transition-shadow" onclick="_calOpenEventDetail('${e.id}')" style="${w.kind === 'past' ? 'opacity:.6' : ''}">
-      <div class="shrink-0 rounded-xl text-white text-center flex flex-col justify-center" style="width:58px;padding:6px 2px;background:linear-gradient(135deg,${g})">
+      <div class="shrink-0 rounded-xl text-center flex flex-col justify-center" style="width:58px;padding:6px 2px;color:${sf[2]};background:linear-gradient(135deg,${sf[0]},${sf[1]})">
         <span style="font-size:9px;font-weight:900;letter-spacing:.14em;opacity:.9">${mon(d)}</span>
         <span style="font-size:22px;font-weight:900;line-height:1;margin:2px 0">${d.getDate()}</span>
         <span style="font-size:9px;font-weight:800;opacity:.92">${range ? '→ ' + en.getDate() + ' ' + mon(en) : d.toLocaleDateString('en-GB', { weekday: 'short' })}</span>
@@ -68849,7 +68851,7 @@ ${floorCardHtml}
           <span style="${when};font-size:9px;font-weight:900;letter-spacing:.04em;padding:2px 7px;border-radius:99px">${w.text}</span>
           ${_calAudienceHtml(e)}
         </div>
-        ${w.pct ? `<div style="height:4px;border-radius:4px;background:#e2e8f0;margin-top:7px;overflow:hidden"><div style="height:100%;width:${w.pct}%;background:linear-gradient(90deg,${g})"></div></div>` : ''}
+        ${w.pct ? `<div style="height:4px;border-radius:4px;background:#f1f5f9;margin-top:7px;overflow:hidden"><div style="height:100%;width:${w.pct}%;background:linear-gradient(90deg,${sf[1]},${sf[3]})"></div></div>` : ''}
       </div>
     </div>`;
   }
@@ -69058,15 +69060,15 @@ ${floorCardHtml}
 .cal-dow{text-align:center;font-size:10px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#94a3b8;padding:2px 0 6px}
 .cal-dow.we{color:#fb7185}
 .cal-cell{position:relative;min-height:56px;border-radius:12px;padding:5px 4px 4px;border:1px solid #eef0f6;background:#fff;transition:box-shadow .15s,transform .15s}
-.cal-cell.we{background:#f8f9fc}
-.cal-cell.off{background:#fff1f3;border-color:#ffe1e6}
+.cal-cell.we{background:#fafbfd}
+.cal-cell.off{background:#fff7f8;border-color:#ffeaee}
 .cal-cell.empty{border:0;background:transparent}
-.cal-cell.today{background:#eef2ff;border:2px solid #6366f1;padding:4px 3px 3px}
+.cal-cell.today{background:#f5f7ff;border:2px solid #a5b4fc;padding:4px 3px 3px}
 .cal-cell.has{cursor:pointer}.cal-cell.has:hover{box-shadow:0 6px 16px rgba(79,70,229,.15);transform:translateY(-1px)}
 .cal-n{font-size:12px;font-weight:800;color:#334155;line-height:1;padding:1px 2px}
-.cal-cell.we .cal-n{color:#94a3b8}.cal-cell.off .cal-n{color:#be123c}
-.cal-n i{font-style:normal;display:inline-flex;width:22px;height:22px;margin:-3px 0 0 -2px;align-items:center;justify-content:center;border-radius:99px;background:#4f46e5;color:#fff;font-size:11px}
-.cal-bar{height:17px;line-height:17px;font-size:9px;font-weight:800;padding:0 6px;margin-top:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#fff}
+.cal-cell.we .cal-n{color:#94a3b8}.cal-cell.off .cal-n{color:#e11d48}
+.cal-n i{font-style:normal;display:inline-flex;width:22px;height:22px;margin:-3px 0 0 -2px;align-items:center;justify-content:center;border-radius:99px;background:#818cf8;color:#fff;font-size:11px}
+.cal-bar{height:17px;line-height:17px;font-size:9px;font-weight:800;padding:0 6px;margin-top:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .cal-chip{display:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;font-weight:800;padding:2px 5px;border-radius:6px;margin-top:3px;border-left:3px solid}
 .cal-more{display:none;font-size:9px;font-weight:900;color:#94a3b8;margin-top:2px;padding-left:2px}
 .cal-dots{display:flex;flex-wrap:wrap;gap:3px;margin-top:5px;padding-left:2px}.cal-dots span{width:6px;height:6px;border-radius:99px}
@@ -69106,10 +69108,10 @@ ${floorCardHtml}
         const off = dayEvents.some(e => e.type === 'holiday' && !e.is_observance);
         const bars = runs.slice(0, 2).map(e => {
           const st = e.date === iso, en = e.end_date === iso, label = st || dow === 0 || d === 1;
-          const g = CAL_TILE[_calEffectiveType(e)] || CAL_TILE.other;
-          return `<div class="cal-bar" title="${_escHtml(e.title)}" style="background:linear-gradient(90deg,${g});margin-left:${st || dow === 0 ? 0 : -8}px;margin-right:${en || dow === 6 ? 0 : -8}px;border-radius:${st || dow === 0 ? 99 : 0}px ${en || dow === 6 ? 99 : 0}px ${en || dow === 6 ? 99 : 0}px ${st || dow === 0 ? 99 : 0}px">${label ? _escHtml(e.title) : '&nbsp;'}</div>`;
+          const sf = CAL_SOFT[_calEffectiveType(e)] || CAL_SOFT.other;
+          return `<div class="cal-bar" title="${_escHtml(e.title)}" style="background:${sf[1]};color:${sf[2]};margin-left:${st || dow === 0 ? 0 : -8}px;margin-right:${en || dow === 6 ? 0 : -8}px;border-radius:${st || dow === 0 ? 99 : 0}px ${en || dow === 6 ? 99 : 0}px ${en || dow === 6 ? 99 : 0}px ${st || dow === 0 ? 99 : 0}px">${label ? _escHtml(e.title) : '&nbsp;'}</div>`;
         }).join('');
-        const chips = singles.slice(0, 2).map(e => { const ty = _calEffectiveType(e), c = CAL_CHIP[ty] || CAL_CHIP.other; return `<div class="cal-chip" title="${_escHtml(e.title)}" style="background:${c[0]};color:${c[1]};border-left-color:${c[1]}">${_escHtml(e.title)}</div>`; }).join('');
+        const chips = singles.slice(0, 2).map(e => { const ty = _calEffectiveType(e), c = CAL_CHIP[ty] || CAL_CHIP.other; return `<div class="cal-chip" title="${_escHtml(e.title)}" style="background:${c[0]};color:${c[1]};border-left-color:${(CAL_SOFT[ty] || CAL_SOFT.other)[3]}">${_escHtml(e.title)}</div>`; }).join('');
         const more = singles.length > 2 ? `<div class="cal-more">+${singles.length - 2} more</div>` : '';
         const dots = `<div class="cal-dots">${singles.slice(0, 4).map(e => `<span class="${_calTypeMeta(_calEffectiveType(e)).dot}"></span>`).join('')}</div>`;
         cells.push(`<div class="cal-cell${weekend ? ' we' : ''}${off ? ' off' : ''}${isToday ? ' today' : ''}${dayEvents.length ? ' has' : ''}" ${dayEvents.length ? `onclick="_calOpenDayDetail('${iso}')"` : ''}>
