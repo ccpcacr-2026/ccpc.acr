@@ -68770,6 +68770,90 @@ ${floorCardHtml}
   function _calEffectiveType(e) { return (e.type === 'holiday' && e.is_observance) ? 'observance' : e.type; }
   function _calFmtDate(iso) { const d = new Date(iso + 'T00:00:00'); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); }
 
+
+  // ── Smart calendar: merged events, date tiles, relative timing ──
+  const CAL_TILE = { holiday: '#ef4444,#f43f5e', observance: '#a855f7,#ec4899', programme: '#6366f1,#3b82f6', exam: '#f59e0b,#f97316', homework: '#0ea5e9,#06b6d4', announcement: '#10b981,#14b8a6', birthday: '#ec4899,#f43f5e', other: '#64748b,#94a3b8' };
+  const CAL_CHIP = { holiday: ['#fee2e2', '#b91c1c'], observance: ['#f3e8ff', '#7e22ce'], programme: ['#e0e7ff', '#4338ca'], exam: ['#fef3c7', '#b45309'], homework: ['#e0f2fe', '#0369a1'], announcement: ['#d1fae5', '#047857'], birthday: ['#fce7f3', '#be185d'], other: ['#f1f5f9', '#475569'] };
+  const CAL_SEC = { school: ['School', '#e0f2fe', '#0369a1'], college: ['College', '#ede9fe', '#6d28d9'], honours: ['Honours', '#fef3c7', '#b45309'] };
+  function _calToday() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function _calDiff(a, b) { return Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000); }
+  function _calSecKey(e) { return e.sections && e.sections.length ? e.sections.slice().sort().join(',') : ''; }
+  function _calAudienceOnly(d) { return /^\s*(School|College|Honours)(\s*·\s*(School|College|Honours))*\s*$/.test(d || ''); }
+  // "X Starts" + "X Ends" become one event with a date range, and the same event kept for several sections shows once.
+  function _calSmart(events) {
+    const list = (events || []).map(e => Object.assign({}, e));
+    const base = t => String(t || '').replace(/\s+(starts?|begins?|ends?)$/i, '').trim();
+    const isStart = t => /\s+(starts?|begins?)$/i.test(t || ''), isEnd = t => /\s+ends?$/i.test(t || '');
+    const gone = new Set();
+    list.forEach(s => {
+      if (!isStart(s.title) || gone.has(s)) return;
+      const b = base(s.title).toLowerCase();
+      const en = list.find(x => x !== s && !gone.has(x) && isEnd(x.title) && base(x.title).toLowerCase() === b && x.date >= s.date && _calSecKey(x) === _calSecKey(s));
+      if (en) { gone.add(en); s.end_date = (s.end_date && s.end_date > en.date) ? s.end_date : en.date; s.title = base(s.title); }
+      else if (s.end_date && s.end_date > s.date) s.title = base(s.title);
+    });
+    const byKey = new Map(), out = [];
+    list.filter(x => !gone.has(x)).forEach(e => {
+      const k = String(e.title || '').trim().toLowerCase() + '|' + e.date + '|' + (e.end_date || '') + '|' + e.type;
+      const f = byKey.get(k);
+      if (!f) { byKey.set(k, e); out.push(e); return; }
+      if (!f.sections || !e.sections) f.sections = null; else f.sections = [...new Set(f.sections.concat(e.sections))];
+      if ((!f.description || _calAudienceOnly(f.description)) && e.description && !_calAudienceOnly(e.description)) f.description = e.description;
+    });
+    out.forEach(e => { if (_calAudienceOnly(e.description)) e.description = ''; });
+    return out.sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : String(x.title).localeCompare(String(y.title)));
+  }
+  function _calAudienceHtml(e) {
+    const chip = (t, bg, fg) => `<span style="background:${bg};color:${fg};font-size:9px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:99px">${t}</span>`;
+    if (!(e.source === 'manual' || e.source === 'google_holiday')) return '';
+    const s = (e.sections || []).filter(k => CAL_SEC[k]);
+    if (!s.length || s.length >= 3) return chip('Everyone', '#f1f5f9', '#475569');
+    return ['school', 'college', 'honours'].filter(k => s.includes(k)).map(k => chip(CAL_SEC[k][0], CAL_SEC[k][1], CAL_SEC[k][2])).join(' ');
+  }
+  // When it happens, in words: "Today", "In 3 days", "Day 4 of 14 · 10 days left".
+  function _calWhen(e, today) {
+    const range = e.end_date && e.end_date > e.date, end = range ? e.end_date : e.date;
+    if (range) {
+      const len = _calDiff(e.date, end) + 1;
+      if (today >= e.date && today <= end) { const day = _calDiff(e.date, today) + 1, left = _calDiff(today, end); return { text: `Day ${day} of ${len} · ${left ? left + (left === 1 ? ' day left' : ' days left') : 'last day'}`, kind: 'now', pct: Math.round(day / len * 100) }; }
+      if (today < e.date) { const n = _calDiff(today, e.date); return { text: n === 1 ? 'Starts tomorrow' : `Starts in ${n} days`, kind: n <= 3 ? 'soon' : 'later' }; }
+      return { text: 'Ended', kind: 'past' };
+    }
+    const n = _calDiff(today, e.date);
+    if (n === 0) return { text: 'Today', kind: 'now' };
+    if (n === 1) return { text: 'Tomorrow', kind: 'soon' };
+    if (n > 1) return { text: `In ${n} days`, kind: n <= 3 ? 'soon' : 'later' };
+    return { text: n === -1 ? 'Yesterday' : `${-n} days ago`, kind: 'past' };
+  }
+  function _calCardHtml(e, today) {
+    const type = _calEffectiveType(e), m = _calTypeMeta(type), g = CAL_TILE[type] || CAL_TILE.other;
+    const d = new Date(e.date + 'T00:00:00'), range = e.end_date && e.end_date > e.date, w = _calWhen(e, today);
+    const en = range ? new Date(e.end_date + 'T00:00:00') : null;
+    const mon = x => x.toLocaleDateString('en-GB', { month: 'short' }).toUpperCase();
+    const when = { now: 'background:#dcfce7;color:#15803d', soon: 'background:#fef3c7;color:#b45309', later: 'background:#f1f5f9;color:#64748b', past: 'background:#f1f5f9;color:#94a3b8' }[w.kind];
+    const dateText = range
+      ? `${d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} → ${en.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} · ${_calDiff(e.date, e.end_date) + 1} days`
+      : d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return `<div class="flex items-stretch gap-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-2.5 cursor-pointer hover:shadow-md transition-shadow" onclick="_calOpenEventDetail('${e.id}')" style="${w.kind === 'past' ? 'opacity:.6' : ''}">
+      <div class="shrink-0 rounded-xl text-white text-center flex flex-col justify-center" style="width:58px;padding:6px 2px;background:linear-gradient(135deg,${g})">
+        <span style="font-size:9px;font-weight:900;letter-spacing:.14em;opacity:.9">${mon(d)}</span>
+        <span style="font-size:22px;font-weight:900;line-height:1;margin:2px 0">${d.getDate()}</span>
+        <span style="font-size:9px;font-weight:800;opacity:.92">${range ? '→ ' + en.getDate() + ' ' + mon(en) : d.toLocaleDateString('en-GB', { weekday: 'short' })}</span>
+      </div>
+      <div class="flex-1 min-w-0 py-0.5">
+        <p class="text-[13px] font-black text-slate-800 leading-snug">${_escHtml(e.title)}</p>
+        <p class="text-[10px] text-slate-400 font-bold mt-0.5">${dateText}</p>
+        ${e.description ? `<p class="text-[11px] text-slate-500 mt-1 leading-snug" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${_escHtml(e.description)}</p>` : ''}
+        <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
+          <span class="${m.color}" style="font-size:9px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:99px">${m.label}</span>
+          <span style="${when};font-size:9px;font-weight:900;letter-spacing:.04em;padding:2px 7px;border-radius:99px">${w.text}</span>
+          ${_calAudienceHtml(e)}
+        </div>
+        ${w.pct ? `<div style="height:4px;border-radius:4px;background:#e2e8f0;margin-top:7px;overflow:hidden"><div style="height:100%;width:${w.pct}%;background:linear-gradient(90deg,${g})"></div></div>` : ''}
+      </div>
+    </div>`;
+  }
+
   let _calEvents = [];
   let _calViewTab = 'month'; // 'month' | 'list' | 'manage'
   let _calMonthCursor = new Date(); // first-of-month anchor for the Month view
@@ -68791,7 +68875,7 @@ ${floorCardHtml}
     return Promise.all([p1, p2]).then(([r1, r2]) => {
       const a = (r1 && r1.result === 'success' && r1.events) || [];
       const b = (r2 && r2.result === 'success' && r2.events) || [];
-      return [...a, ...b].sort((x, y) => x.date < y.date ? -1 : x.date > y.date ? 1 : 0);
+      return _calSmart([...a, ...b]);
     });
   }
 
@@ -68843,7 +68927,7 @@ ${floorCardHtml}
     if (!host) return;
     const todayIso = new Date().toISOString().slice(0, 10);
     const dateFmt = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-    const todays = (events || []).filter(e => e.type === 'holiday' && e.date === todayIso);
+    const todays = (events || []).filter(e => e.type === 'holiday' && e.date <= todayIso && (e.end_date || e.date) >= todayIso);
     const hasHoliday = todays.some(e => !e.is_observance);
     const hasObservance = todays.some(e => e.is_observance);
     // A short, contained gradient band for just this one card — NOT a
@@ -68861,7 +68945,7 @@ ${floorCardHtml}
            <i data-lucide="sparkles" class="h-3 w-3"></i>${_escHtml(e.title)} — Observed Today
          </span>`
       : `<span class="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-white bg-white/20 px-2.5 py-1 rounded-full">
-           <i data-lucide="party-popper" class="h-3 w-3"></i>${_escHtml(e.title)} — National Holiday
+           <i data-lucide="party-popper" class="h-3 w-3"></i>${_escHtml(e.title)} — ${e.end_date && e.end_date > e.date ? 'Holiday until ' + _calFmtDate(e.end_date) : 'National Holiday'}
          </span>`
     ).join('');
     host.innerHTML = `
@@ -68921,17 +69005,7 @@ ${floorCardHtml}
     host.innerHTML = `
       <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-2">Upcoming (next 14 days)</p>
       <div class="space-y-2">
-        ${events.slice(0, 8).map(e => {
-          const m = _calTypeMeta(_calEffectiveType(e));
-          return `<div class="flex items-center gap-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-3 cursor-pointer hover:shadow-md" onclick="_calOpenEventDetail('${e.id}')">
-            <span class="h-2.5 w-2.5 rounded-full ${m.dot} shrink-0"></span>
-            <div class="flex-1 min-w-0">
-              <p class="text-xs font-black text-slate-800 truncate">${_escHtml(e.title)}</p>
-              <p class="text-[10px] text-slate-400 font-bold">${_calFmtDate(e.date)}${e.end_date && e.end_date > e.date ? ' – ' + _calFmtDate(e.end_date) : ''}${e.description ? ' · ' + _escHtml(e.description) : ''}</p>
-            </div>
-            <span class="text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-full ${m.color}">${m.label}</span>
-          </div>`;
-        }).join('')}
+        ${events.slice(0, 8).map(e => _calCardHtml(e, _calToday())).join('')}
       </div>
       ${events.length > 8 ? `<button onclick="loadCalendarView()" class="mt-3 w-full text-center text-[10px] font-black uppercase tracking-widest text-indigo-600 py-2">See all on Calendar →</button>` : ''}
     `;
@@ -68973,11 +69047,13 @@ ${floorCardHtml}
   function _calRenderMonthTab() {
     const y = _calMonthCursor.getFullYear(), m = _calMonthCursor.getMonth();
     const first = new Date(y, m, 1), last = new Date(y, m + 1, 0);
-    const from = first.toISOString().slice(0, 10), to = last.toISOString().slice(0, 10);
+    const pad = n => String(n).padStart(2, '0');
+    const from = `${y}-${pad(m + 1)}-01`, to = `${y}-${pad(m + 1)}-${pad(last.getDate())}`;
     _calFetchEvents(from, to).then(events => {
       _calEvents = events;
       const host = document.getElementById('calBody');
       if (!host) return;
+      const today = _calToday();
       const byDay = {};
       const spans = e => !!(e.end_date && e.end_date > e.date);
       // an event with an end date runs on every day from its start to its end, also from an earlier month
@@ -68988,37 +69064,49 @@ ${floorCardHtml}
       const cells = [];
       for (let i = 0; i < startDow; i++) cells.push('<div></div>');
       for (let d = 1; d <= daysInMonth; d++) {
-        const iso = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        const iso = `${y}-${pad(m + 1)}-${pad(d)}`;
         const runs = running.filter(e => e.date <= iso && e.end_date >= iso);
-        const dayEvents = (byDay[iso] || []).concat(runs);
+        const singles = byDay[iso] || [];
+        const dayEvents = singles.concat(runs);
         const dow = (startDow + d - 1) % 7;
-        const isToday = iso === new Date().toISOString().slice(0, 10);
+        const weekend = dow >= 5; // Friday and Saturday
+        const isToday = iso === today;
+        const off = dayEvents.some(e => e.type === 'holiday' && !e.is_observance);
         const bars = runs.slice(0, 2).map(e => {
           const st = e.date === iso, en = e.end_date === iso, label = st || dow === 0 || d === 1;
-          return `<div class="${_calTypeMeta(_calEffectiveType(e)).dot} text-white font-black overflow-hidden whitespace-nowrap" title="${_escHtml(e.title)}" style="height:12px;line-height:12px;font-size:8px;margin:2px ${en ? 0 : -5}px 0 ${st ? 0 : -5}px;padding:0 2px;border-radius:${st ? 4 : 0}px ${en ? 4 : 0}px ${en ? 4 : 0}px ${st ? 4 : 0}px">${label ? _escHtml(e.title) : '&nbsp;'}</div>`;
+          const g = CAL_TILE[_calEffectiveType(e)] || CAL_TILE.other;
+          return `<div class="text-white font-black overflow-hidden whitespace-nowrap" title="${_escHtml(e.title)}" style="height:13px;line-height:13px;font-size:8px;margin:2px ${en ? 0 : -5}px 0 ${st ? 0 : -5}px;padding:0 3px;background:linear-gradient(90deg,${g});border-radius:${st ? 5 : 0}px ${en ? 5 : 0}px ${en ? 5 : 0}px ${st ? 5 : 0}px">${label ? _escHtml(e.title) : '&nbsp;'}</div>`;
         }).join('');
-        cells.push(`<div class="h-16 md:h-20 border border-slate-100 rounded-lg p-1 ${isToday ? 'bg-indigo-50 border-indigo-300' : 'bg-white'} ${dayEvents.length ? 'cursor-pointer' : ''}" ${dayEvents.length ? `onclick="_calOpenDayDetail('${iso}')"` : ''}>
-          <p class="text-[10px] font-black ${isToday ? 'text-indigo-600' : 'text-slate-500'}">${d}</p>
-          ${bars}
-          <div class="flex flex-wrap gap-0.5 mt-1">
-            ${(byDay[iso] || []).slice(0, 4).map(e => `<span class="h-1.5 w-1.5 rounded-full ${_calTypeMeta(_calEffectiveType(e)).dot}"></span>`).join('')}
-          </div>
+        const chips = singles.slice(0, 2).map(e => { const c = CAL_CHIP[_calEffectiveType(e)] || CAL_CHIP.other; return `<div class="hidden md:block truncate" title="${_escHtml(e.title)}" style="background:${c[0]};color:${c[1]};font-size:9px;font-weight:800;padding:1px 4px;border-radius:5px;margin-top:2px">${_escHtml(e.title)}</div>`; }).join('');
+        const more = singles.length > 2 ? `<div class="hidden md:block" style="font-size:9px;font-weight:900;color:#94a3b8;margin-top:1px">+${singles.length - 2} more</div>` : '';
+        const dots = `<div class="flex flex-wrap gap-0.5 mt-1 md:hidden">${singles.slice(0, 4).map(e => `<span class="h-1.5 w-1.5 rounded-full ${_calTypeMeta(_calEffectiveType(e)).dot}"></span>`).join('')}</div>`;
+        const bg = isToday ? 'background:#eef2ff;border:1px solid #818cf8;box-shadow:0 0 0 2px #c7d2fe' : off ? 'background:#fef2f2;border:1px solid #fecaca' : weekend ? 'background:#f8fafc;border:1px solid #f1f5f9' : 'background:#fff;border:1px solid #f1f5f9';
+        cells.push(`<div class="h-16 md:h-24 rounded-xl p-1 overflow-hidden ${dayEvents.length ? 'cursor-pointer hover:shadow-md transition-shadow' : ''}" style="${bg}" ${dayEvents.length ? `onclick="_calOpenDayDetail('${iso}')"` : ''}>
+          <p class="text-[10px] font-black ${isToday ? '' : weekend ? 'text-slate-400' : 'text-slate-600'}">${isToday ? `<span style="display:inline-flex;width:18px;height:18px;align-items:center;justify-content:center;border-radius:99px;background:#4f46e5;color:#fff">${d}</span>` : d}</p>
+          ${bars}${chips}${more}${dots}
         </div>`);
       }
+      const todayEvents = events.filter(e => e.date <= today && (e.end_date || e.date) >= today && e.type === 'holiday' && !e.is_observance);
+      const legend = [['Holiday', '#ef4444'], ['Observance', '#a855f7'], ['Programme', '#6366f1'], ['Exam', '#f59e0b']].map(([t, c]) => `<span class="inline-flex items-center gap-1"><span style="width:8px;height:8px;border-radius:99px;background:${c}"></span>${t}</span>`).join('');
       host.innerHTML = `
-        <div class="flex items-center justify-between mb-3">
-          <button onclick="_calMonthPrev()" class="p-2 rounded-lg bg-white border border-slate-200"><i data-lucide="chevron-left" class="h-4 w-4"></i></button>
-          <p class="text-sm font-black text-slate-800">${first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</p>
-          <button onclick="_calMonthNext()" class="p-2 rounded-lg bg-white border border-slate-200"><i data-lucide="chevron-right" class="h-4 w-4"></i></button>
+        <div class="flex items-center justify-between mb-3 gap-2">
+          <button onclick="_calMonthPrev()" class="p-2 rounded-xl bg-white border border-slate-200 shadow-sm"><i data-lucide="chevron-left" class="h-4 w-4"></i></button>
+          <div class="text-center">
+            <p class="text-base font-black text-slate-800">${first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</p>
+            ${(y !== new Date().getFullYear() || m !== new Date().getMonth()) ? `<button onclick="_calMonthToday()" class="text-[10px] font-black uppercase tracking-widest text-indigo-600">Back to today</button>` : `<p class="text-[10px] font-bold text-slate-400">${todayEvents.length ? _escHtml(todayEvents[0].title) + ' · holiday today' : 'Today is a regular day'}</p>`}
+          </div>
+          <button onclick="_calMonthNext()" class="p-2 rounded-xl bg-white border border-slate-200 shadow-sm"><i data-lucide="chevron-right" class="h-4 w-4"></i></button>
         </div>
         <div class="grid grid-cols-7 gap-1 mb-1">
-          ${['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => `<p class="text-center text-[9px] font-black text-slate-400 uppercase">${d}</p>`).join('')}
+          ${['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d, i) => `<p class="text-center text-[9px] font-black uppercase" style="color:${i >= 5 ? '#f87171' : '#94a3b8'}">${d}</p>`).join('')}
         </div>
         <div class="grid grid-cols-7 gap-1">${cells.join('')}</div>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 text-[10px] font-bold text-slate-500">${legend}<span class="inline-flex items-center gap-1"><span style="width:10px;height:10px;border-radius:3px;background:#f8fafc;border:1px solid #cbd5e1"></span>Fri / Sat</span></div>
       `;
       lucide.createIcons();
     });
   }
+  function _calMonthToday() { _calMonthCursor = new Date(); _calRenderMonthTab(); }
 
   function _calMonthPrev() { _calMonthCursor = new Date(_calMonthCursor.getFullYear(), _calMonthCursor.getMonth() - 1, 1); _calRenderMonthTab(); }
   function _calMonthNext() { _calMonthCursor = new Date(_calMonthCursor.getFullYear(), _calMonthCursor.getMonth() + 1, 1); _calRenderMonthTab(); }
@@ -69026,13 +69114,9 @@ ${floorCardHtml}
   function _calOpenDayDetail(iso) {
     const dayEvents = _calEvents.filter(e => e.date <= iso && (e.end_date || e.date) >= iso);
     if (dayEvents.length === 1) { _calOpenEventDetail(dayEvents[0].id); return; }
-    _calShowOverlay(`<p class="text-sm font-black text-slate-800 mb-3">${_calFmtDate(iso)}</p>
-      <div class="space-y-2">
-        ${dayEvents.map(e => { const m = _calTypeMeta(_calEffectiveType(e)); return `<div class="flex items-center gap-2 cursor-pointer" onclick="_calOpenEventDetail('${e.id}')">
-          <span class="h-2 w-2 rounded-full ${m.dot}"></span>
-          <p class="text-xs font-bold text-slate-700">${_escHtml(e.title)}</p>
-        </div>`; }).join('')}
-      </div>`);
+    const wd = new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    _calShowOverlay(`<p class="text-sm font-black text-slate-800 mb-3">${wd}</p>
+      <div class="space-y-2" style="max-height:60vh;overflow:auto">${dayEvents.map(e => _calCardHtml(e, _calToday())).join('')}</div>`);
   }
 
   function _calOpenEventDetail(id) {
@@ -69043,7 +69127,8 @@ ${floorCardHtml}
     _calShowOverlay(`
       <span class="inline-block text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-full ${m.color} mb-2">${m.label}</span>
       <p class="text-base font-black text-slate-800 mb-1">${_escHtml(e.title)}</p>
-      <p class="text-xs text-slate-400 font-bold mb-3">${_calFmtDate(e.date)}${e.end_date ? ' – ' + _calFmtDate(e.end_date) : ''}</p>
+      <p class="text-xs text-slate-500 font-bold mb-1">${new Date(e.date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}${e.end_date && e.end_date > e.date ? ' → ' + new Date(e.end_date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + ' · ' + (_calDiff(e.date, e.end_date) + 1) + ' days' : ''}</p>
+      <div class="flex flex-wrap items-center gap-1.5 mb-3"><span class="text-[10px] font-black text-indigo-600">${_calWhen(e, _calToday()).text}</span>${_calAudienceHtml(e)}</div>
       ${e.description ? `<p class="text-xs text-slate-600 mb-3">${_escHtml(e.description)}</p>` : ''}
       <div id="calEventAbout"></div>
       ${isAdmin && e.source === 'manual' ? `<button onclick="_calEventDelete(${e.ref})" class="text-[10px] font-black uppercase tracking-widest text-red-600">Delete Event</button>` : ''}
@@ -69171,24 +69256,24 @@ ${floorCardHtml}
   }
 
   function _calRenderListTab() {
-    const today = new Date().toISOString().slice(0, 10);
-    const to = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+    const today = _calToday();
+    const to = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
     _calFetchEvents(today, to).then(events => {
       _calEvents = events;
       const host = document.getElementById('calBody');
       if (!host) return;
       if (!events.length) { host.innerHTML = `<div class="text-center py-12 text-slate-400 text-xs font-black uppercase tracking-widest">No upcoming events</div>`; return; }
-      host.innerHTML = `<div class="space-y-2">
-        ${events.map(e => { const m = _calTypeMeta(_calEffectiveType(e)); return `<div class="flex items-center gap-3 bg-white rounded-2xl border border-slate-100 shadow-sm p-3 cursor-pointer hover:shadow-md" onclick="_calOpenEventDetail('${e.id}')">
-          <span class="h-2.5 w-2.5 rounded-full ${m.dot} shrink-0"></span>
-          <div class="flex-1 min-w-0">
-            <p class="text-xs font-black text-slate-800 truncate">${_escHtml(e.title)}</p>
-            <p class="text-[10px] text-slate-400 font-bold">${_calFmtDate(e.date)}${e.end_date && e.end_date > e.date ? ' – ' + _calFmtDate(e.end_date) : ''}${e.description ? ' · ' + _escHtml(e.description) : ''}</p>
-          </div>
-          ${e.end_date && e.date <= today && e.end_date >= today ? '<span class="text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-full bg-emerald-100 text-emerald-700">Running now</span>' : ''}
-          <span class="text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-full ${m.color}">${m.label}</span>
-        </div>`; }).join('')}
-      </div>`;
+      const now = events.filter(e => e.end_date && e.end_date > e.date && e.date <= today && e.end_date >= today);
+      const rest = events.filter(e => !now.includes(e));
+      const groups = []; let key = '';
+      rest.forEach(e => {
+        const k = e.date.slice(0, 7);
+        if (k !== key) { key = k; groups.push({ label: new Date(e.date + 'T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }), items: [] }); }
+        groups[groups.length - 1].items.push(e);
+      });
+      const head = (t, c) => `<p class="text-[10px] font-black uppercase tracking-widest mt-4 mb-2 px-1" style="color:${c || '#94a3b8'}">${t}</p>`;
+      host.innerHTML = (now.length ? head('Happening now', '#15803d') + `<div class="space-y-2">${now.map(e => _calCardHtml(e, today)).join('')}</div>` : '')
+        + groups.map(g => head(g.label) + `<div class="space-y-2">${g.items.map(e => _calCardHtml(e, today)).join('')}</div>`).join('');
     });
   }
 

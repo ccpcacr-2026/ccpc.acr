@@ -2571,6 +2571,7 @@ const handlers = {
     (Array.isArray(manual) ? manual : []).forEach(e => events.push({
       id: `manual:${e.id}`, title: e.title, description: e.description, date: e.event_date, end_date: e.end_date,
       type: e.event_type, source: 'manual', color: e.color, ref: e.id, is_observance: !!e.is_observance,
+      sections: e.audience && Array.isArray(e.audience.sections) ? e.audience.sections : null,
     }));
     (Array.isArray(homework) ? homework : []).forEach(e => events.push({
       id: `homework:${e.id}`, title: e.subject || 'Homework', description: e.message, date: e.due_date, end_date: null,
