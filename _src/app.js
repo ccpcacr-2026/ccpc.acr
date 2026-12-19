@@ -17166,7 +17166,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _exSeatPanelHtml(hidden) {
     return `
       <div id="ex-seatplan" style="${hidden ? 'display:none' : ''}">
-        <div class="flex items-baseline gap-3 mb-3 mt-2"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Rooms</h3><span class="text-[11px] font-bold text-slate-400">Shared with Admission's own Rooms tab and Inventory Admin — a room added anywhere shows up everywhere</span></div>
+        <div id="exSeatSubBar" class="flex gap-2 mb-4 mt-2 overflow-x-auto pb-1" style="-webkit-overflow-scrolling:touch">
+          ${EX_SEAT_SUBTABS.map((s, i) => `<button type="button" id="exspTab-${s.id}" onclick="_exSeatSubTab('${s.id}')" class="${_exSeatSubBtnCls(i === 0)}">${s.label}</button>`).join('')}
+        </div>
+        <div id="exsp-rooms">
+        <div class="flex items-baseline gap-3 mb-3"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Rooms</h3><span class="text-[11px] font-bold text-slate-400">Shared with Admission's own Rooms tab and Inventory Admin — a room added anywhere shows up everywhere</span></div>
         <div class="bg-white rounded-2xl border border-slate-200 p-4 mb-5">
           <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end mb-3">
             <div class="md:col-span-4">
@@ -17247,6 +17251,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </div>
         </div>
 
+        </div>
+
+        <div id="exsp-alloc" style="display:none">
         <div class="flex items-baseline gap-3 mb-3"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Seat Allocation</h3><span class="text-[11px] font-bold text-slate-400">One exam = one class/section's own roster, resolved live from the student database</span></div>
         <div class="bg-white rounded-2xl border border-slate-200 p-4 mb-5">
           <div class="grid md:grid-cols-2 gap-4 mb-3">
@@ -17285,10 +17292,22 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <div id="exSeatAllocResult" class="mt-3 text-xs text-slate-500 font-bold"></div>
         </div>
 
-        <div class="flex items-baseline gap-3 mb-3"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Printing &amp; Global Room Layouts</h3></div>
+        </div>
+
+        <div id="exsp-layout" style="display:none">
+        <div class="flex items-baseline gap-3 mb-3"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Room Layout &amp; Printing</h3></div>
         <div class="bg-white rounded-2xl border border-slate-200 p-4">
+          <div class="grid md:grid-cols-2 gap-3 mb-3">
+            <div>
+              <label class="text-[10px] uppercase text-slate-400 font-bold">Exam (for the printed sheets)</label>
+              <select id="exSeatExamSelect2" onchange="_exSeatSyncExam(this.value)" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs mt-1"><option value="">— Pick an exam —</option></select>
+            </div>
+            <div>
+              <label class="text-[10px] uppercase text-slate-400 font-bold">Room</label>
+              <select id="exSeatPrintRoomSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs mt-1"><option value="">All rooms</option></select>
+            </div>
+          </div>
           <div class="flex items-center gap-2 flex-wrap">
-            <select id="exSeatPrintRoomSelect" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"><option value="">All rooms</option></select>
             <button onclick="_exSeatPrintSignatureSheet()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase">Print Signature Sheet</button>
             <button onclick="_exSeatPrintRoomList()" class="px-4 py-2.5 border border-slate-200 text-slate-600 rounded-xl font-black text-[10px] uppercase">Print Room List</button>
             <button onclick="_exSeatOpenGlobalLayoutDesigner()" class="px-4 py-2.5 bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-600 hover:text-white rounded-xl font-black text-[10px] uppercase transition-all">🪑 Global Room Layout Designer</button>
@@ -17296,8 +17315,93 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </div>
           <p class="text-[11px] text-slate-400 mt-2">Room layouts (columns, rows, aisles, doors &amp; fixtures) are saved <b>globally</b> — design a room once here or in Admission and reuse it across every regular exam and admission test.</p>
         </div>
+        </div>
+
+        <div id="exsp-exam" style="display:none">
+          <div class="flex items-baseline gap-3 mb-3"><h3 class="text-sm font-black text-slate-800 uppercase tracking-widest">Exam Creation</h3><span class="text-[11px] font-bold text-slate-400">A term + classes + exam pattern. The same exams as Term / Exam Setup</span></div>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4">
+              <p class="font-black text-slate-800 text-xs mb-3">New Exam</p>
+              <div class="flex flex-col gap-2">
+                <select id="exspTerm" class="exsp-term-select px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"><option value="">Select term…</option></select>
+                <input type="text" autocomplete="off" spellcheck="false" name="ccpc-exsp-name" id="exspName" placeholder="Exam name (e.g. Class Test 1, Half Yearly)" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs">
+                <div class="border border-slate-200 rounded-lg p-2">
+                  <div class="flex items-center justify-between mb-1.5">
+                    <span class="text-[10px] font-black text-slate-500 uppercase">Classes</span>
+                    <span class="flex gap-3 text-[10px] font-black uppercase">
+                      <button type="button" class="text-blue-600" onclick="document.querySelectorAll('.exsp-class-cb').forEach(c => { c.checked = true; })">All</button>
+                      <button type="button" class="text-slate-400" onclick="document.querySelectorAll('.exsp-class-cb').forEach(c => { c.checked = false; })">None</button>
+                    </span>
+                  </div>
+                  <div id="exspClassChecks" class="grid grid-cols-2 gap-1 overflow-y-auto" style="max-height:200px"><span class="text-xs text-slate-400 italic">Loading…</span></div>
+                </div>
+                <select id="exspPattern" class="exam-pattern-template-select px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs"><option value="">Select exam pattern…</option></select>
+                <button type="button" onclick="_exSpCreateExam()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Create Exam</button>
+              </div>
+            </div>
+            <div>
+              <p class="font-black text-slate-800 text-xs mb-2">Exams</p>
+              <div id="exspExamList" class="flex flex-col gap-2"></div>
+            </div>
+          </div>
+        </div>
       </div>
     `;
+  }
+
+  const EX_SEAT_SUBTABS = [
+    { id: 'rooms', label: 'Rooms' },
+    { id: 'alloc', label: 'Seat Allocation' },
+    { id: 'layout', label: 'Room Layout' },
+    { id: 'exam', label: 'Exam Creation' },
+  ];
+  function _exSeatSubBtnCls(active) {
+    return 'shrink-0 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest whitespace-nowrap transition-all ' + (active ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-white text-slate-400 border border-slate-200 hover:bg-slate-50');
+  }
+  function _exSeatSubTab(id) {
+    EX_SEAT_SUBTABS.forEach((s, i) => {
+      const pane = document.getElementById('exsp-' + s.id); if (pane) pane.style.display = s.id === id ? '' : 'none';
+      const btn = document.getElementById('exspTab-' + s.id); if (btn) btn.className = _exSeatSubBtnCls(s.id === id);
+    });
+    if (id === 'exam') _exSpRenderExams();
+  }
+  // The two exam pickers (Seat Allocation and Room Layout) stay on the same exam.
+  function _exSeatSyncExam(v) {
+    ['exSeatExamSelect', 'exSeatExamSelect2'].forEach(i => { const el = document.getElementById(i); if (el && el.value !== v) el.value = v; });
+  }
+  function _exSpCreateExam() {
+    const term_id = document.getElementById('exspTerm').value;
+    const exam_pattern_id = document.getElementById('exspPattern').value;
+    const pattern_ids = [...document.querySelectorAll('.exsp-class-cb:checked')].map(c => Number(c.value));
+    if (!term_id) { showToast('Pick a term', 'error'); return; }
+    if (!pattern_ids.length) { showToast('Tick at least one class', 'error'); return; }
+    _adminFetch('save_exams_bulk', { term_id, name: document.getElementById('exspName').value.trim(), exam_pattern_id: exam_pattern_id || null, pattern_ids }).then(res => {
+      if (res && res.result === 'success') {
+        showToast(`Exam created for ${res.created} class(es)${res.skipped ? ` — ${res.skipped} already had an exam with this name in this term` : ''}`);
+        document.querySelectorAll('.exsp-class-cb').forEach(c => { c.checked = false; });
+        loadExamSetupList();
+      } else showToast((res && res.message) || 'Failed', 'error');
+    });
+  }
+  function _exSpUseExam(id) {
+    _exSeatSyncExam(String(id));
+    _exSeatSubTab('alloc');
+  }
+  function _exSpRenderExams() {
+    const host = document.getElementById('exspExamList'); if (!host) return;
+    const groups = new Map();
+    _examList.filter(e => !e.is_archived).forEach(e => {
+      const k = `${e.term_id}|${e.name || ''}|${e.exam_pattern_id || ''}`;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(e);
+    });
+    host.innerHTML = [...groups.values()].map(list => {
+      const e0 = list[0];
+      return `<div class="border rounded-xl border-slate-200 bg-white">
+        <div class="px-3 py-2 bg-slate-50 rounded-t-xl border-b border-slate-100"><span class="font-black text-slate-800 text-xs">${_escHtml(e0.name || e0.exam_terms?.name || '')}</span> <span class="text-slate-400 text-[11px] font-bold ml-1">${_escHtml(e0.exam_terms?.name || '')} · ${_escHtml(e0.exam_patterns?.name || 'No exam pattern')}</span></div>
+        <div class="flex flex-wrap gap-1.5 p-2">${list.map(e => `<button type="button" onclick="_exSpUseExam(${e.id})" title="Plan seats for this class" class="px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-600 hover:text-white text-[11px] font-black">${_escHtml(_examClassLabel(e.pattern_id, e.class_patterns?.name))} →</button>`).join('')}</div>
+      </div>`;
+    }).join('') || '<span class="text-xs text-slate-400 font-bold italic">No exams yet.</span>';
   }
 
   const EXAMS_SUBTABS = [
@@ -17824,6 +17928,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     loadExamSetupList();
     _exSeatPopulateExamSelect();
     _exSeatLoadRooms();
+    if (!_exTerms.length) loadExamTerms(); else _exSpFillTerms();
+    if (!_classPatterns.length) _loadClassPatternsList(); else _populateClassPatternSelects();
+  }
+  function _exSpFillTerms() {
+    document.querySelectorAll('.exsp-term-select').forEach(el => { const cur = el.value; el.innerHTML = '<option value="">Select term…</option>' + _exTerms.filter(t => !t.is_archived).map(t => `<option value="${t.id}">${t.name} (${t.academic_year})</option>`).join(''); if (cur) el.value = cur; });
   }
   async function _exSeatLoadRooms() {
     try {
@@ -17917,6 +18026,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       `<option value="${e.id}">${_escHtml(e.exam_terms?.name || '')} · ${_escHtml(e.name || e.exam_patterns?.name || '')} · ${_escHtml(e.class_patterns?.name || _examClassLabel(e.pattern_id))}</option>`
     ).join('');
     sel.value = cur;
+    const s2 = document.getElementById('exSeatExamSelect2');
+    if (s2) { s2.innerHTML = sel.innerHTML; s2.value = cur; }
   }
   let _exSeatRoomSelectedIds = new Set();
   let _exSeatRoomFilteredIds = [];
@@ -18459,6 +18570,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         </div>`).join('') || '<span class="text-xs text-slate-400 font-bold italic">No terms yet.</span>';
       const opts = '<option value="">Select term…</option>' + _exTerms.filter(t => !t.is_archived).map(t => `<option value="${t.id}">${t.name} (${t.academic_year})</option>`).join('');
       const el = document.getElementById('exsTermSelect'); if (el) { const cur = el.value; el.innerHTML = opts; if (cur) el.value = cur; }
+      _exSpFillTerms();
     });
   }
   function saveExamTerm() {
@@ -18493,6 +18605,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       const ticked = new Set([...box.querySelectorAll('.exs-class-cb:checked')].map(c => c.value));
       box.innerHTML = _classPatterns.filter(p => !p.orphan || p.in_exam).map(p => `<label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer px-1 py-0.5 rounded hover:bg-slate-50">
         <input type="checkbox" class="exs-class-cb h-3.5 w-3.5 accent-blue-600" value="${p.id}" ${ticked.has(String(p.id)) ? 'checked' : ''}>${_escHtml(p.name)}</label>`).join('')
+        || '<span class="text-xs text-slate-400 italic">No classes yet.</span>';
+    }
+    const box2 = document.getElementById('exspClassChecks');
+    if (box2) {
+      const ticked2 = new Set([...box2.querySelectorAll('.exsp-class-cb:checked')].map(c => c.value));
+      box2.innerHTML = _classPatterns.filter(p => !p.orphan || p.in_exam).map(p => `<label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer px-1 py-0.5 rounded hover:bg-slate-50">
+        <input type="checkbox" class="exsp-class-cb h-3.5 w-3.5 accent-blue-600" value="${p.id}" ${ticked2.has(String(p.id)) ? 'checked' : ''}>${_escHtml(p.name)}</label>`).join('')
         || '<span class="text-xs text-slate-400 italic">No classes yet.</span>';
     }
   }
@@ -19917,6 +20036,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       }
       const opts = '<option value="">Select exam…</option>' + _examList.filter(e => !e.is_archived).map(e => `<option value="${e.id}">${_escHtml(e.exam_terms?.name || '')}${e.name ? ' · ' + _escHtml(e.name) : ''} · ${_escHtml(_examClassLabel(e.pattern_id, e.class_patterns?.name))}${e.is_locked ? ' 🔒' : ''}</option>`).join('');
       document.querySelectorAll('.exam-select').forEach(el => { const cur = el.value; el.innerHTML = opts; if (cur) el.value = cur; });
+      _exSeatPopulateExamSelect();
+      _exSpRenderExams();
     });
   }
   // Exam groups start collapsed; which ones are open is remembered per browser.
