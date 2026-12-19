@@ -2915,8 +2915,18 @@ let allStaffCache = [];
   function _periodTimeText(section, label, dateStr) {
     if (section && section !== 'school') return COLLEGE_PERIOD_TIMES[label] || '';
     const t = PERIOD_TIMES[label]; if (!t) return '';
+    // Set by the Cord / VP / Admin on the Routine page; until then winter = November to February.
     const m = Number(String(dateStr || new Date().toISOString()).slice(5, 7));
-    return (m >= 11 || m <= 2) ? t[1] : t[0];
+    const winter = _routineSeason ? _routineSeason === 'winter' : (m >= 11 || m <= 2);
+    return winter ? t[1] : t[0];
+  }
+  let _routineSeason = null;
+  function _setRoutineSeason(s) {
+    google.script.run.withSuccessHandler(r => {
+      if (!r || !r.success) { showToast((r && r.message) || 'Could not save', 'error'); return; }
+      _routineSeason = r.season; showToast(r.season === 'winter' ? 'School times: winter' : 'School times: summer', 'success');
+      if (typeof _drawRoutineShell === 'function') _drawRoutineShell();
+    }).withFailureHandler(() => showToast('Network error', 'error')).setRoutineSeason(window.APP_USER && window.APP_USER.user_id, s);
   }
   const PERIOD_COLORS = ['#8fb3b0', '#c2b280', '#4fb8b8', '#c7c7c7', '#5ec8f2', '#9ccc65', '#3d9999', '#a0a050'];
   const DAY_ORDER = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -2968,6 +2978,7 @@ let allStaffCache = [];
     // adjustment board for the sections they coordinate.
     google.script.run.withSuccessHandler(function (r) {
       _routineScope = r && Array.isArray(r.sections) ? r : null;
+      _routineSeason = r && r.season || null;
       const vis = _routineVisibleSections();
       if (vis.length && !vis.some(x => x.key === _routineSection)) _routineSection = vis[0].key;
       _routineProceed();
@@ -3009,6 +3020,7 @@ let allStaffCache = [];
         ${_routineVisibleSections().length > 1 ? `<div class="flex gap-2">
           ${_routineVisibleSections().map(s => `<button onclick="_setRoutineSection('${s.key}')" class="flex-1 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${_routineSection === s.key ? 'bg-slate-800 text-white shadow' : 'bg-white border border-slate-200 text-slate-500 hover:bg-slate-50'}">${s.label}</button>`).join('')}
         </div>` : `<div class="text-[11px] font-black text-slate-400 uppercase tracking-widest">${_escHtml((_routineVisibleSections()[0] || {}).label || '')} routine</div>`}
+        ${_routineSection === 'school' && isCoord ? (() => { const w = _routineSeason ? _routineSeason === 'winter' : (new Date().getMonth() >= 10 || new Date().getMonth() <= 1); const b = on => `class="flex-1 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-widest ${on ? 'bg-amber-500 text-white shadow' : 'bg-white border border-slate-200 text-slate-500'}"`; return `<div class="flex items-center gap-2"><span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">School period times</span><div class="flex gap-1" style="min-width:200px"><button onclick="_setRoutineSeason('summer')" ${b(!w)}>Summer</button><button onclick="_setRoutineSeason('winter')" ${b(w)}>Winter</button></div></div>`; })() : ''}
 
         ${isCoord ? `
         <div class="flex gap-2">

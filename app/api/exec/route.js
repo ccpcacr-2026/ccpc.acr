@@ -4480,7 +4480,17 @@ const handlers = {
       teaching = ROUTINE_SECTIONS.filter(k => (Array.isArray(rows) ? rows : []).some(r => r.section === k));
     }
     const visible = (sc.ok && sc.all) || (!teaching.length && !mine.length) ? ROUTINE_SECTIONS.slice() : ROUTINE_SECTIONS.filter(k => teaching.includes(k) || mine.includes(k));
-    return { all: !!(sc.ok && sc.all), sections: mine, teaching, visible };
+    const sea = await supabaseRequest('system_settings?key=eq.routine_season&select=value');
+    const season = (Array.isArray(sea) && sea[0] && sea[0].value && sea[0].value.school) || null;
+    return { all: !!(sc.ok && sc.all), sections: mine, teaching, visible, season: season === 'summer' || season === 'winter' ? season : null };
+  },
+  // School period times follow a summer or a winter timetable; the Cord / VP / Admin of the school picks which one.
+  async setRoutineSeason([callerId, season]) {
+    if (!(await _canRunSection(callerId, 'school'))) return { success: false, message: _SECTION_DENIED };
+    if (season !== 'summer' && season !== 'winter') return { success: false, message: 'Pick summer or winter.' };
+    const res = await supabaseRequest('system_settings?on_conflict=key', 'post', [{ key: 'routine_season', value: { school: season } }]);
+    if (res && res.error) return { success: false, message: res.details || res.error };
+    return { success: true, season };
   },
 
   async exportRoutineRows([userId, sectionKey]) {
@@ -7444,7 +7454,7 @@ const CALLER_ARG = {
   deleteAssignmentRule: 0, suggestHandlersForCase: 0, getIncomingCommitteeCases: 0, triageCase: 0, referCase: 0, closeCase: 0,
   getCaseReferralTrail: 0, getCaseDetail: 0, getMyCommitteeCases: 0, addDiaryEntryReply: 0, getDiaryEntryReplies: 0, sendDirectMessage: 0,
   getConversation: 0, getMyDmInbox: 0, markDmRead: 0, countUnreadDms: 0, getMessagingOverview: 0, deleteDirectMessage: 1, publishRoutineImport: 0,
-  exportRoutineRows: 0, getMyRoutineSections: 0, submitClassAdjustment: 1, runDailyRoutineSetup: 1, getMyTabDataAccess: 0, getTabDataForUser: 0, getMyClassAssignments: 0,
+  exportRoutineRows: 0, getMyRoutineSections: 0, setRoutineSeason: 0, submitClassAdjustment: 1, runDailyRoutineSetup: 1, getMyTabDataAccess: 0, getTabDataForUser: 0, getMyClassAssignments: 0,
   getMyClassRoster: 0, listClubs: 0, saveClubBranch: 0, deleteClubBranch: 0, setClubSelfAssignLock: 0, createClub: 0, updateClub: 0, deleteClub: 0,
   assignClubTeacher: 0, removeClubTeacher: 0, getMyClubTeacherClubs: 0, listAllClubsBasic: 0, listClubNotices: 0, postClubNotice: 0,
   deleteClubNotice: 0, getClubRoster: 0, assignStudentToClub: 0, removeStudentFromClub: 0, getMyClassTodayAttendance: 0,
