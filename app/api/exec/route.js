@@ -1340,6 +1340,13 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
     if (Array.isArray(set) && set[0] && set[0].value && Array.isArray(set[0].value.pairs)) rot = _distCore.makeRotation(set[0].value);
   } catch { /* the built-in pairs apply */ }
   const byTeacher = {};
+  // Periods Cord has postponed for this section and date: the class is not held (nobody earns class XP for it).
+  let postponed = [];
+  try {
+    const pp = await supabaseRequest(`postponed_periods?section=eq.${encodeURIComponent(sectionKey)}&class_date=eq.${encodeURIComponent(dayRow.adjustment_date)}&select=period_label,class_name`);
+    if (Array.isArray(pp)) postponed = pp;
+  } catch { /* none */ }
+  const isPostponed = (cls, per) => postponed.some(x => x.period_label === per && (!x.class_name || x.class_name === cls));
   slots.forEach(slot => {
     const shortnames = slot.teacher_shortnames || [];
     const subjParts = String(slot.subject || '').split('/').map(s => s.trim());
@@ -1354,7 +1361,7 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
         else if (oneToOne && _distCore.normKey(mine) !== _distCore.normKey(rotates)) subj = `${mine} (free)`;                // my subject is off today
         else subj = rotates;
       }
-      byTeacher[sn][slot.period_label] = { class: slot.class_name, subject: subj };
+      byTeacher[sn][slot.period_label] = { class: slot.class_name, subject: subj, postponed: isPostponed(slot.class_name, slot.period_label) && !/\(free\)\s*$/i.test(subj) };
     });
   });
 
@@ -1381,7 +1388,7 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
         gottenCount++;
         return;
       }
-      periods[p] = normal ? `${normal.class};${normal.subject}` : '';
+      periods[p] = normal ? (normal.postponed ? 'Postponed' : `${normal.class};${normal.subject}`) : '';
     });
     rows.push({ shortname: sn, periods, adjustedCount, gottenCount });
   });
@@ -1416,7 +1423,7 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
 
   return {
     dateLabel: dayRow.adjustment_date, isoDate: dayRow.adjustment_date, weekday: dayRow.weekday,
-    periods: PERIOD_LABELS, rows, adjustments: adjustmentsList, absences,
+    periods: PERIOD_LABELS, rows, adjustments: adjustmentsList, absences, postponed,
   };
 }
 
@@ -4373,6 +4380,103 @@ const handlers = {
     return { success: true, message: 'Adjustment saved.', oldValue: current };
   },
 
+  // The days of a range with their working-day status for one section (weekly holiday, calendar holiday or vacation, make-up day),
+  // the classes of the section's routine and the periods — for the Setup New Day box and the Postpone dialog.
+  async getWorkingDays([callerId, { section, from_date, to_date }]) {
+    if (!(await _isCordVpOrAdmin(callerId))) return { result: 'error', message: 'Not authorized.' };
+    const ok = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+    if (!['school', 'college', 'honours'].includes(section) || !ok(from_date) || !ok(to_date) || to_date < from_date) return { result: 'error', message: 'Bad request.' };
+    const span = (new Date(to_date) - new Date(from_date)) / 86400000;
+    if (span > 62) return { result: 'error', message: 'At most 62 days at a time.' };
+    const [events, overrides, slots] = await Promise.all([
+      supabaseRequest(`calendar_events?event_type=eq.holiday&or=(and(event_date.gte.${from_date},event_date.lte.${to_date}),and(end_date.gte.${from_date},event_date.lte.${to_date}))&select=title,event_date,end_date,event_type,is_observance,audience`),
+      supabaseRequest(`working_day_overrides?section=eq.${section}&work_date=gte.${from_date}&work_date=lte.${to_date}&select=section,work_date,follow_dow`),
+      supabaseRequest(`routine_slots?section=eq.${section}&select=class_name&limit=5000`),
+    ]);
+    const ev = Array.isArray(events) ? events : [], ov = Array.isArray(overrides) ? overrides : [];
+    const days = [];
+    for (let i = 0; i <= span; i++) {
+      const d = new Date(new Date(from_date + 'T00:00:00Z').getTime() + i * 86400000).toISOString().slice(0, 10);
+      const o = ov.find(x => String(x.work_date).slice(0, 10) === d);
+      days.push({ date: d, weekday: WEEKDAYS[new Date(d + 'T00:00:00Z').getUTCDay()], off: _duty.dayOffReason(section, d, ev, ov), makeup: !!o, follow_dow: o ? o.follow_dow : null });
+    }
+    const classes = [...new Set((Array.isArray(slots) ? slots : []).map(x => x.class_name))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    return { result: 'success', days, classes, periods: PERIOD_LABELS };
+  },
+
+  // Cord / VP / Admin: the selected periods of the selected working days are not held. Nobody earns class XP for them, an
+  // adjustment already made for them is removed, and the lesson planned for each goes on to the next class (lesson plan "hold").
+  async savePostponement([callerId, p]) {
+    if (!(await _isCordVpOrAdmin(callerId))) return { result: 'error', message: 'Not authorized.' };
+    const { section } = p || {};
+    if (!['school', 'college', 'honours'].includes(section)) return { result: 'error', message: 'Pick a section.' };
+    const today = new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10);
+    const dates = [...new Set((Array.isArray(p.dates) ? p.dates : []).map(String))].filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+    const periods = (Array.isArray(p.periods) ? p.periods : []).filter(x => PERIOD_LABELS.includes(x));
+    const classes = (Array.isArray(p.class_names) ? p.class_names : []).map(x => String(x).trim()).filter(Boolean).slice(0, 80);
+    if (!dates.length) return { result: 'error', message: 'Pick at least one day.' };
+    if (!periods.length) return { result: 'error', message: 'Pick at least one period.' };
+    if (dates.length > 31) return { result: 'error', message: 'At most 31 days at once.' };
+    if (dates.some(d => d < today)) return { result: 'error', message: 'Only today and later days can be postponed.' };
+    const reason = String(p.reason || '').trim().slice(0, 200) || null;
+    const wd = await handlers.getWorkingDays([callerId, { section, from_date: dates[0], to_date: dates[dates.length - 1] }]);
+    if (wd.result !== 'success') return wd;
+    const off = dates.filter(d => { const x = wd.days.find(y => y.date === d); return !x || x.off; });
+    if (off.length) return { result: 'error', message: `${off.join(', ')} ${off.length > 1 ? 'are' : 'is'} not a working day.` };
+    const existing = await supabaseRequest(`postponed_periods?section=eq.${section}&class_date=in.(${dates.join(',')})&select=class_date,period_label,class_name`);
+    const have = new Set((Array.isArray(existing) ? existing : []).map(x => `${String(x.class_date).slice(0, 10)}|${x.period_label}|${x.class_name || ''}`));
+    const rows = [];
+    for (const d of dates) for (const per of periods) for (const c of (classes.length ? classes : [null])) {
+      if (!have.has(`${d}|${per}|${c || ''}`)) rows.push({ section, class_date: d, period_label: per, class_name: c, reason, created_by: callerId });
+    }
+    if (rows.length) {
+      const res = await supabaseRequest('postponed_periods', 'POST', rows);
+      if (res && res.error) return { result: 'error', message: res.details || res.error };
+    }
+    // adjustments already made for those periods are not needed any more
+    let removed = 0;
+    const dayRows = await supabaseRequest(`routine_adjustment_days?section=eq.${section}&adjustment_date=in.(${dates.join(',')})&select=id`);
+    for (const dr of (Array.isArray(dayRows) ? dayRows : [])) {
+      const adj = await supabaseRequest(`routine_adjustments?day_id=eq.${dr.id}&period_label=in.(${periods.map(x => encodeURIComponent('"' + x + '"')).join(',')})&select=id,original_class_name`);
+      const ids = (Array.isArray(adj) ? adj : []).filter(a => !classes.length || classes.includes(String(a.original_class_name).trim())).map(a => a.id);
+      if (ids.length) { await supabaseRequest(`routine_adjustments?id=in.(${ids.join(',')})`, 'DELETE'); removed += ids.length; }
+    }
+    // the planned lesson of each postponed class moves on to the next class
+    let held = 0;
+    try {
+      const api = _makeDistributeApi(), who = { id: String(callerId), roles: ['Admin'], isAdmin: true, has: () => true };
+      for (const d of dates) for (const per of periods) {
+        const items = await supabaseRequest(`lesson_schedule_items?class_date=eq.${d}&period_label=eq.${encodeURIComponent(per)}&kind=eq.lesson&select=schedule_id,track_id,schedule:lesson_schedules(class_name)`);
+        const seen = new Set();
+        for (const it of (Array.isArray(items) ? items : [])) {
+          const cls = it.schedule && it.schedule.class_name;
+          if (classes.length && !classes.includes(cls)) continue;
+          const key = `${it.schedule_id}|${it.track_id}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          try { await api.run('hold', { schedule_id: it.schedule_id, track_id: it.track_id, date: d, period: per }, who); held++; } catch (e) { console.error('postpone hold failed', e && e.message); }
+        }
+      }
+    } catch (e) { console.error('postpone lesson hold failed', e && e.message); }
+    return { result: 'success', added: rows.length, removed_adjustments: removed, lessons_moved: held };
+  },
+
+  async listPostponements([callerId, { section, from_date }]) {
+    if (!(await _isCordVpOrAdmin(callerId))) return { result: 'error', message: 'Not authorized.' };
+    if (!['school', 'college', 'honours'].includes(section)) return { result: 'error', message: 'Pick a section.' };
+    const from = /^\d{4}-\d{2}-\d{2}$/.test(String(from_date || '')) ? from_date : new Date().toISOString().slice(0, 10);
+    const rows = await supabaseRequest(`postponed_periods?section=eq.${section}&class_date=gte.${from}&order=class_date.asc,period_label.asc&limit=1000`);
+    return { result: 'success', rows: (Array.isArray(rows) ? rows : []).map(r => ({ id: r.id, date: String(r.class_date).slice(0, 10), period: r.period_label, class_name: r.class_name, reason: r.reason })) };
+  },
+
+  async removePostponement([callerId, ids]) {
+    if (!(await _isCordVpOrAdmin(callerId))) return { result: 'error', message: 'Not authorized.' };
+    const list = (Array.isArray(ids) ? ids : [ids]).map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 500);
+    if (!list.length) return { result: 'error', message: 'Nothing to remove.' };
+    await supabaseRequest(`postponed_periods?id=in.(${list.join(',')})`, 'DELETE');
+    return { result: 'success' };
+  },
+
   // Why a teacher is being adjusted today: leave (all his classes), early leave (from a period), short leave (chosen periods),
   // or a duty in / outside campus (description + periods + optional time). Saved so it prints on the adjustment list and
   // drives class XP. One cause per teacher per day; saving again changes it.
@@ -4435,14 +4539,30 @@ const handlers = {
   // case — kept success/message-only for the existing client contract).
   // Idempotent: re-running it for an already-set-up date is a no-op that
   // still reports success, never wiping that day's existing adjustments.
-  async runDailyRoutineSetup([sectionKey, callerId, dateStr]) {
+  async runDailyRoutineSetup([sectionKey, callerId, dateStr, makeupDow]) {
     if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
     const date = dateStr || new Date().toISOString().slice(0, 10);
     const d = new Date(date + 'T00:00:00');
     if (isNaN(d)) return { success: false, message: 'Invalid date.' };
-    const weekday = WEEKDAYS[d.getDay()];
+    let weekday = WEEKDAYS[d.getDay()];
     const existing = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&adjustment_date=eq.${encodeURIComponent(date)}&select=id`);
     if (Array.isArray(existing) && existing.length) return { success: true, message: 'Already set up for this date.' };
+    // Only a working day can be set up: not a weekly holiday, a calendar holiday or a vacation of this section.
+    // Admin / Cord can run an off day as a make-up day that follows another weekday's routine (makeupDow 0 = Sunday ... 4 = Thursday).
+    if (['school', 'college', 'honours'].includes(sectionKey)) {
+      const wd = await handlers.getWorkingDays([callerId, { section: sectionKey, from_date: date, to_date: date }]);
+      const day = wd && wd.days && wd.days[0];
+      if (day && day.makeup && day.follow_dow != null) weekday = WEEKDAYS[day.follow_dow];
+      else if (day && day.off) {
+        if (makeupDow === undefined || makeupDow === null || makeupDow === '') return { success: false, offDay: true, message: `${date} is not a working day (${day.off}).` };
+        if (!(await _isCordOrAdmin(callerId))) return { success: false, message: 'Only Admin or Cord can run an off day as a make-up day.' };
+        const dow = Number(makeupDow);
+        if (!Number.isInteger(dow) || dow < 0 || dow > 4) return { success: false, message: 'Pick the weekday whose routine to follow (Sunday to Thursday).' };
+        const ov = await supabaseRequest('working_day_overrides?on_conflict=section,work_date', 'POST', { section: sectionKey, work_date: date, follow_dow: dow, note: `Make-up day (${day.off})`, created_by: callerId });
+        if (ov && ov.error) return { success: false, message: ov.details || ov.error };
+        weekday = WEEKDAYS[dow];
+      }
+    }
     const res = await supabaseRequest('routine_adjustment_days', 'POST', { section: sectionKey, adjustment_date: date, weekday, setup_by: callerId });
     if (res && res.error) return { success: false, message: res.details || res.error };
     return { success: true, message: 'Day set up.' };
@@ -6926,7 +7046,7 @@ function _forCaller(fn, result, session) {
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
   feedApi: 0,
-  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, saveCalendarEvent: 0,
+  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,
   markAllNotificationsRead: 0, updateLastActive: 0, getProfileCompletionList: 0, getStudentMessageThreads: 0, getStudentMessageThread: 0,

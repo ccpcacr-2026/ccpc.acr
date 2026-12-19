@@ -42,3 +42,9 @@ test('the absent teacher is never offered, and neither is someone already away t
   assert.ok(!r.some(x => x.shortname === 'CD'));
   assert.ok(!rankSubstitutes({ rows, period: '3rd' }).some(x => x.shortname === 'IJ'));
 });
+
+test('a teacher whose class is postponed is free to cover another class', () => {
+  const rows = [{ shortname: 'AAA', periods: { '2nd': 'Postponed' } }, { shortname: 'BBB', periods: { '2nd': 'VI-A;Math' } }];
+  const out = rankSubstitutes({ rows, period: '2nd', absent: 'ZZZ' });
+  assert.deepEqual(out.map(o => o.shortname), ['AAA']);
+});

@@ -3047,8 +3047,9 @@ let allStaffCache = [];
               <button onclick="_printAdjustmentsList()" title="Print" class="p-2.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"><i data-lucide="printer" class="h-3.5 w-3.5"></i></button>
             </div>
           </div>
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <button onclick="_openDailySetupPrompt()" class="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2 py-2.5 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wide hover:bg-emerald-700"><i data-lucide="calendar" class="h-3.5 w-3.5 shrink-0"></i><span class="truncate">Setup New Day</span></button>
+            <button onclick="_openPostponeDialog()" class="flex-1 min-w-[9rem] flex items-center justify-center gap-1.5 px-2 py-2.5 bg-rose-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wide hover:bg-rose-700" style="min-height:44px"><i data-lucide="calendar-x" class="h-3.5 w-3.5 shrink-0"></i><span class="truncate">Postpone classes</span></button>
             <button onclick="_toggleAdjustmentsList()" class="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2 py-2.5 bg-amber-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wide hover:bg-amber-600"><i data-lucide="clipboard-list" class="h-3.5 w-3.5 shrink-0"></i><span class="truncate">Today's Adj.</span></button>
           </div>
 
@@ -3848,6 +3849,7 @@ let allStaffCache = [];
   }
 
   function _openAdjustModal(shortname, periodLabel, currentValue) {
+    if (currentValue === 'Postponed') { showToast('This class is postponed, so nothing needs cover.', 'info'); return; }
     if (currentValue && !currentValue.includes(';')) {
       showToast(shortname + ' is already covered by ' + currentValue, 'error');
       return;
@@ -3951,25 +3953,153 @@ let allStaffCache = [];
     }).submitClassAdjustment(_routineSection, myId, shortname, periodLabel, sub);
   }
 
+  const _WD_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
+  const _isoPlus = (n, from) => new Date((from ? new Date(from + 'T00:00:00Z').getTime() : Date.now() + 6 * 3600e3) + n * 86400000).toISOString().slice(0, 10);
+  function _wdCall(from, to, cb) {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(r => cb(r && r.result === 'success' ? r : null)).withFailureHandler(() => cb(null)).getWorkingDays(myId, { section: _routineSection, from_date: from, to_date: to });
+  }
   function _openDailySetupPrompt() {
     const existing = document.getElementById('dailySetupModal');
     if (existing) existing.remove();
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = _isoPlus(0);
+    const canMakeup = (window.USER_ROLES || [window.USER_ROLE] || []).some(r => ['Admin', 'Cord'].includes(r));
     const modal = document.createElement('div');
     modal.id = 'dailySetupModal';
-    modal.className = 'fixed inset-0 bg-black/40 z-[90] flex items-center justify-center p-4';
+    modal.className = 'fixed inset-0 bg-black/40 z-[90] flex items-end md:items-center justify-center md:p-4';
     modal.innerHTML = `
-      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-6 space-y-4">
+      <div class="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-sm p-5 md:p-6 space-y-3 max-h-[92vh] overflow-y-auto">
         <h3 class="text-lg font-black text-slate-800">Setup New Day</h3>
-        <p class="text-xs text-slate-500 font-bold">Seed the schedule from the master routine for the picked date. This replaces today's working copy.</p>
-        <input type="date" id="dailySetupDateInput" value="${todayIso}"
-          class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-center focus:ring-2 focus:ring-blue-600 outline-none">
+        <p class="text-xs text-slate-500 font-bold">Pick the day. Only working days can be set up: the calendar's holidays and vacations and the weekly holiday are skipped.</p>
+        <input type="date" id="dailySetupDateInput" value="${todayIso}" onchange="_dailySetupCheck()"
+          class="w-full px-4 bg-slate-50 border border-slate-200 rounded-xl text-base font-bold text-center focus:ring-2 focus:ring-blue-600 outline-none" style="min-height:48px">
+        <div class="flex gap-2">
+          <button type="button" onclick="_dailySetupPick(0)" class="flex-1 rounded-xl border border-slate-200 text-xs font-black text-slate-700" style="min-height:44px">Today</button>
+          <button type="button" onclick="_dailySetupPick(1)" class="flex-1 rounded-xl border border-slate-200 text-xs font-black text-slate-700" style="min-height:44px">Next working day</button>
+        </div>
+        <div id="dailySetupStatus" class="rounded-xl bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-500">Checking the calendar…</div>
+        <div id="dailySetupMakeup" class="hidden">
+          ${canMakeup ? `<label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Run it as a make-up day that follows the routine of</label>
+          <select id="dailySetupFollow" class="w-full mt-1 px-3 rounded-xl border border-slate-200 text-sm font-bold" style="min-height:46px">${_WD_NAMES.map((n, i) => `<option value="${i}">${n}</option>`).join('')}</select>` : '<p class="text-xs font-bold text-slate-500">Only Admin or Cord can run an off day as a make-up day.</p>'}
+        </div>
         <div class="flex justify-end gap-2 pt-2">
-          <button onclick="document.getElementById('dailySetupModal').remove()" class="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest border border-slate-200 hover:bg-slate-50">Cancel</button>
-          <button id="dailySetupConfirmBtn" onclick="_confirmDailySetup()" class="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest bg-emerald-600 text-white hover:bg-emerald-700">Confirm</button>
+          <button onclick="document.getElementById('dailySetupModal').remove()" class="px-4 rounded-xl text-xs font-black uppercase tracking-widest border border-slate-200 hover:bg-slate-50" style="min-height:46px">Cancel</button>
+          <button id="dailySetupConfirmBtn" onclick="_confirmDailySetup()" class="px-4 rounded-xl text-xs font-black uppercase tracking-widest bg-emerald-600 text-white hover:bg-emerald-700" style="min-height:46px">Confirm</button>
         </div>
       </div>`;
     document.body.appendChild(modal);
+    window._dailyOff = null;
+    _dailySetupCheck();
+  }
+  function _dailySetupPick(next) {
+    const input = document.getElementById('dailySetupDateInput');
+    if (!input) return;
+    if (!next) { input.value = _isoPlus(0); _dailySetupCheck(); return; }
+    const from = _isoPlus(0);
+    _wdCall(_isoPlus(1), _isoPlus(21), r => {
+      const d = r && r.days.find(x => !x.off);
+      if (d) { input.value = d.date; _dailySetupCheck(); } else showToast('No working day found in the next three weeks', 'error');
+    });
+  }
+  function _dailySetupCheck() {
+    const input = document.getElementById('dailySetupDateInput'), st = document.getElementById('dailySetupStatus'), mk = document.getElementById('dailySetupMakeup'), btn = document.getElementById('dailySetupConfirmBtn');
+    if (!input || !st) return;
+    const date = input.value;
+    if (!date) { st.textContent = 'Pick a date.'; return; }
+    st.className = 'rounded-xl bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-500'; st.textContent = 'Checking the calendar…';
+    _wdCall(date, date, r => {
+      if (!document.getElementById('dailySetupStatus') || input.value !== date) return;
+      const d = r && r.days[0];
+      if (!d) { st.textContent = 'Could not check the calendar. You can still try.'; window._dailyOff = false; mk.classList.add('hidden'); if (btn) btn.textContent = 'Confirm'; return; }
+      window._dailyOff = !!d.off && !d.makeup;
+      if (d.off && !d.makeup) {
+        st.className = 'rounded-xl bg-rose-50 px-3 py-2.5 text-xs font-black text-rose-700';
+        st.textContent = `${d.weekday} ${date}: not a working day (${d.off}).`;
+        mk.classList.remove('hidden');
+        if (btn) btn.textContent = 'Run as make-up day';
+      } else {
+        st.className = 'rounded-xl bg-emerald-50 px-3 py-2.5 text-xs font-black text-emerald-700';
+        st.textContent = d.makeup ? `${d.weekday} ${date}: make-up day (follows ${_WD_NAMES[d.follow_dow] || 'another day'}'s routine).` : `${d.weekday} ${date}: working day.`;
+        mk.classList.add('hidden');
+        if (btn) btn.textContent = 'Confirm';
+      }
+    });
+  }
+
+  // ── Postpone classes: chosen periods of chosen working days are not held (no class XP, lessons move on) ──
+  function _openPostponeDialog() {
+    const existing = document.getElementById('postponeModal'); if (existing) existing.remove();
+    const modal = document.createElement('div');
+    modal.id = 'postponeModal';
+    modal.className = 'fixed inset-0 bg-black/40 z-[90] flex items-end md:items-center justify-center md:p-4';
+    modal.innerHTML = `<div class="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-lg p-5 md:p-6 space-y-4 max-h-[92vh] overflow-y-auto"><div class="flex items-center"><h3 class="text-lg font-black text-slate-800 flex-1">Postpone classes</h3><button type="button" id="ppClose" class="rounded-xl bg-slate-100 text-slate-600 font-black" style="min-width:44px;min-height:44px">✕</button></div><p class="text-xs font-bold text-slate-400">Loading the calendar…</p></div>`;
+    document.body.appendChild(modal);
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    _wdCall(_isoPlus(0), _isoPlus(34), r => {
+      if (!document.getElementById('postponeModal')) return;
+      if (!r) { modal.querySelector('p').textContent = 'Could not load the calendar.'; modal.querySelector('#ppClose').onclick = () => modal.remove(); return; }
+      const sel = { dates: new Set(), periods: new Set(), classes: new Set() };
+      let allClasses = true, upcoming = [];
+      const chip = (on, off, attrs, txt, sub) => `<button type="button" ${attrs} ${off ? 'disabled' : ''} class="rounded-xl border text-xs font-black text-left px-3 py-2 ${off ? 'border-slate-100 bg-slate-50 text-slate-300' : on ? 'border-rose-600 bg-rose-50 text-rose-800' : 'border-slate-200 text-slate-700'}" style="min-height:48px">${txt}${sub ? `<span class="block text-[9px] font-bold ${off ? 'text-slate-300' : 'text-slate-400'}" style="overflow-wrap:anywhere">${sub}</span>` : ''}</button>`;
+      const dayChip = d => chip(sel.dates.has(d.date), !!d.off, `data-d="${d.date}"`, `${d.weekday.slice(0, 3)} ${new Date(d.date + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`, d.off ? _escHtml(d.off) : '');
+      function paint() {
+        const dayHtml = r.days.map(dayChip).join('');
+        const perHtml = r.periods.map(p => chip(sel.periods.has(p), false, `data-p="${_escHtml(p)}"`, _escHtml(p))).join('');
+        const clsHtml = r.classes.map(c => chip(sel.classes.has(c), false, `data-c="${_escHtml(c)}"`, _escHtml(c))).join('');
+        const keep = modal.querySelector('#ppReason') ? modal.querySelector('#ppReason').value : '';
+        modal.innerHTML = `<div class="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-lg p-5 md:p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+          <div class="flex items-center"><h3 class="text-lg font-black text-slate-800 flex-1">Postpone classes</h3><button type="button" id="ppClose" class="rounded-xl bg-slate-100 text-slate-600 font-black" style="min-width:44px;min-height:44px">✕</button></div>
+          <p class="text-xs font-bold text-slate-500">Nobody earns class XP for these classes, and each planned lesson moves on to the next class.</p>
+          <div><p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">1. Days (working days only)</p><div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5">${dayHtml}</div></div>
+          <div><p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">2. Periods</p><div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">${perHtml}</div></div>
+          <div><p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">3. Classes</p>
+            <div class="flex gap-1.5 mb-1.5"><button type="button" data-all="1" class="flex-1 rounded-xl border text-xs font-black ${allClasses ? 'border-rose-600 bg-rose-50 text-rose-800' : 'border-slate-200 text-slate-700'}" style="min-height:44px">All classes</button><button type="button" data-all="0" class="flex-1 rounded-xl border text-xs font-black ${allClasses ? 'border-slate-200 text-slate-700' : 'border-rose-600 bg-rose-50 text-rose-800'}" style="min-height:44px">Only some classes</button></div>
+            ${allClasses ? '' : `<div class="grid grid-cols-3 sm:grid-cols-4 gap-1.5 overflow-y-auto" style="max-height:36vh">${clsHtml}</div>`}</div>
+          <div><p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">4. Reason (optional)</p><input id="ppReason" value="${_escHtml(keep)}" class="w-full px-3 rounded-xl border border-slate-200 text-sm" style="min-height:46px" placeholder="For example: Sports day"></div>
+          <p id="ppMsg" class="text-xs font-bold text-rose-600"></p>
+          <button type="button" id="ppSave" class="w-full rounded-xl bg-rose-600 text-white text-xs font-black uppercase tracking-widest" style="min-height:50px">Postpone</button>
+          <div><p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Already postponed</p><div id="ppList" class="space-y-1.5"><p class="text-xs font-bold text-slate-400">Loading…</p></div></div>
+        </div>`;
+        loadList();
+      }
+      function loadList() {
+        google.script.run.withSuccessHandler(res => {
+          const box = document.getElementById('ppList'); if (!box) return;
+          upcoming = res && res.result === 'success' ? res.rows : [];
+          if (!upcoming.length) { box.innerHTML = '<p class="text-xs font-bold text-slate-400">Nothing postponed.</p>'; return; }
+          // one line per day and class group: "Sun 20 Dec · 2nd, 3rd · All classes"
+          const groups = {};
+          upcoming.forEach(x => { const k = x.date + '|' + (x.class_name || ''); (groups[k] = groups[k] || { date: x.date, cls: x.class_name, periods: [], ids: [], reason: x.reason }).periods.push(x.period); groups[k].ids.push(x.id); });
+          box.innerHTML = Object.values(groups).map(g => `<div class="flex items-center gap-2 rounded-xl border border-slate-100 px-3 py-2"><div class="flex-1 min-w-0"><p class="text-xs font-black text-slate-800">${new Date(g.date + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })} · ${_escHtml(g.periods.join(', '))}</p><p class="text-[10px] font-bold text-slate-400" style="overflow-wrap:anywhere">${g.cls ? _escHtml(g.cls) : 'All classes'}${g.reason ? ' · ' + _escHtml(g.reason) : ''}</p></div><button type="button" data-rm="${g.ids.join(',')}" class="rounded-lg bg-slate-100 text-[11px] font-black text-slate-700 px-3" style="min-height:44px">Remove</button></div>`).join('');
+        }).withFailureHandler(() => {}).listPostponements(myId, { section: _routineSection, from_date: _isoPlus(0) });
+      }
+      modal.addEventListener('click', ev => {
+        const t = ev.target.closest('button'); if (!t) { if (ev.target === modal) modal.remove(); return; }
+        if (t.id === 'ppClose') { modal.remove(); return; }
+        if (t.dataset.d) { sel.dates.has(t.dataset.d) ? sel.dates.delete(t.dataset.d) : sel.dates.add(t.dataset.d); paint(); return; }
+        if (t.dataset.p) { sel.periods.has(t.dataset.p) ? sel.periods.delete(t.dataset.p) : sel.periods.add(t.dataset.p); paint(); return; }
+        if (t.dataset.c) { sel.classes.has(t.dataset.c) ? sel.classes.delete(t.dataset.c) : sel.classes.add(t.dataset.c); paint(); return; }
+        if (t.dataset.all) { allClasses = t.dataset.all === '1'; paint(); return; }
+        if (t.dataset.rm) {
+          google.script.run.withSuccessHandler(() => { showToast('Removed. The lessons that moved stay where they are.', 'success'); _loadRoutineBoard(true); loadList(); }).removePostponement(myId, t.dataset.rm.split(',').map(Number));
+          return;
+        }
+        if (t.id === 'ppSave') {
+          const msg = document.getElementById('ppMsg');
+          if (!sel.dates.size) { msg.textContent = 'Pick at least one day.'; return; }
+          if (!sel.periods.size) { msg.textContent = 'Pick at least one period.'; return; }
+          if (!allClasses && !sel.classes.size) { msg.textContent = 'Pick at least one class, or choose All classes.'; return; }
+          t.disabled = true; t.textContent = 'Saving…';
+          google.script.run.withSuccessHandler(res => {
+            if (!res || res.result !== 'success') { t.disabled = false; t.textContent = 'Postpone'; msg.textContent = (res && res.message) || 'Could not save.'; return; }
+            showToast(`Postponed. ${res.removed_adjustments ? res.removed_adjustments + ' adjustment(s) removed. ' : ''}${res.lessons_moved ? res.lessons_moved + ' lesson(s) moved on.' : ''}`, 'success');
+            sel.dates.clear(); sel.periods.clear(); sel.classes.clear(); paint(); _loadRoutineBoard(true);
+          }).withFailureHandler(() => { t.disabled = false; t.textContent = 'Postpone'; msg.textContent = 'Could not save.'; })
+            .savePostponement(myId, { section: _routineSection, dates: [...sel.dates], periods: [...sel.periods], class_names: allClasses ? [] : [...sel.classes], reason: document.getElementById('ppReason').value });
+        }
+      });
+      paint();
+    });
   }
 
   // Unlike a single adjustment, this reseeds the whole day from the master
@@ -3997,6 +4127,7 @@ let allStaffCache = [];
         _pollDailySetupCompletion(dateStr, 0);
         return;
       }
+      if (res && res.offDay) { if (btn) { btn.disabled = false; btn.classList.remove('opacity-60'); btn.textContent = 'Confirm'; } showToast(res.message, 'error'); _dailySetupCheck(); return; }
       const m = document.getElementById('dailySetupModal');
       if (m) m.remove();
       if (res && res.success) { showToast('Daily setup complete', 'success'); _loadRoutineBoard(false, true); }
@@ -4008,7 +4139,7 @@ let allStaffCache = [];
       // instead of assuming the worst.
       showToast('Connection lost — still checking whether setup completed…', 'info');
       _pollDailySetupCompletion(dateStr, 0);
-    }).runDailyRoutineSetup(_routineSection, myId, dateStr);
+    }).runDailyRoutineSetup(_routineSection, myId, dateStr, window._dailyOff ? (document.getElementById('dailySetupFollow') || {}).value : undefined);
   }
 
   const DAILY_SETUP_POLL_INTERVAL_MS = 8000;
