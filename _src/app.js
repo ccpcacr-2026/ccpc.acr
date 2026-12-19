@@ -3623,7 +3623,8 @@ let allStaffCache = [];
     // actually changed since the last render — a poll tick that returns
     // identical data shouldn't touch the DOM (avoids flicker / losing scroll
     // position on every 5s refresh).
-    const contentKey = row.shortname + '|' + row.adjustedCount + '|' + row.gottenCount + '|' + entries.map(p => p + '=' + row.periods[p]).join(',');
+    const abs = (board.absences || []).filter(a => a.shortname.toLowerCase() === row.shortname.toLowerCase());
+    const contentKey = row.shortname + '|' + row.adjustedCount + '|' + row.gottenCount + '|' + entries.map(p => p + '=' + row.periods[p]).join(',') + '|' + abs.map(a => a.id + a.cause + a.periods.join('.') + a.description + a.time_from + a.time_to).join(',');
     if (el.dataset.contentKey === contentKey) return;
     el.dataset.contentKey = contentKey;
 
@@ -3632,20 +3633,22 @@ let allStaffCache = [];
         <p class="font-black text-orange-600 text-center text-lg">${row.shortname}</p>
         <p class="text-center text-xs font-bold text-orange-500 mt-1">Total Adjusted Class: ${row.adjustedCount} &middot; Total Adjustment Gotten: ${row.gottenCount}</p>
       </div>
+      ${_absBarHtml(board, row, abs)}
       <div class="space-y-1.5">
         ${entries.map(p => {
           const color = PERIOD_COLORS[board.periods.indexOf(p) % PERIOD_COLORS.length];
           const times = PERIOD_TIMES[p];
           const val = row.periods[p];
           const isAdjusted = !val.includes(';');
+          const inAbs = abs.length ? abs.some(a => a.periods.includes(p)) : true;
           return `
-            <div class="flex text-xs cursor-pointer" style="gap:2px"
+            <div class="flex text-xs cursor-pointer" style="gap:2px${inAbs ? '' : ';opacity:.45'}"
               onclick='_openAdjustModal(${JSON.stringify(row.shortname)}, ${JSON.stringify(p)}, ${JSON.stringify(val)})'>
               <div class="w-[42%] shrink-0 flex flex-col" style="gap:2px">
                 <div class="px-3 py-2 font-black italic text-slate-900 rounded-t-lg" style="background:${color}">${p}</div>
                 ${times ? `<div class="px-3 py-1.5 font-bold text-slate-800 rounded-b-lg" style="background:${color};opacity:0.8">Sum: ${times[0]}<br>Win: ${times[1]}</div>` : ''}
               </div>
-              <div class="flex-1 flex flex-col items-center justify-center px-3 text-center font-black italic text-slate-900 rounded-lg ${isAdjusted ? 'ring-2 ring-amber-400' : ''}" style="background:${color}">${_escHtml(val)}${(() => { const l = (board.adjustments || []).find(x => x.shortname === row.shortname && x.period === p); return l && l.lesson ? `<span class="not-italic font-bold text-[10px] text-slate-700 mt-0.5">${l.lesson.taught ? '✓ ' : ''}${_escHtml(l.lesson.topic || '')}</span>` : ''; })()}</div>
+              <div class="flex-1 flex flex-col items-center justify-center px-3 text-center font-black italic text-slate-900 rounded-lg ${isAdjusted ? 'ring-2 ring-amber-400' : ''}" style="background:${color}">${_escHtml(val)}${abs.length && inAbs && !isAdjusted ? '<span class="not-italic text-[10px] font-black text-rose-700 mt-0.5">Needs cover</span>' : ''}${(() => { const l = (board.adjustments || []).find(x => x.shortname === row.shortname && x.period === p); return l && l.lesson ? `<span class="not-italic font-bold text-[10px] text-slate-700 mt-0.5">${l.lesson.taught ? '✓ ' : ''}${_escHtml(l.lesson.topic || '')}</span>` : ''; })()}</div>
             </div>`;
         }).join('')}
       </div>`;
@@ -3675,7 +3678,7 @@ let allStaffCache = [];
               <div class="grid grid-cols-[1.5rem_2.5rem_1fr_2.5rem] gap-2 text-xs items-center">
                 <span class="text-slate-500">${i + 1}.</span>
                 <span class="font-black">${_escHtml(a.shortname)}</span>
-                <span class="text-slate-600">${_escHtml(a.period)} &middot; ${_escHtml(a.originalClass)}</span>
+                <span class="text-slate-600">${_escHtml(a.period)} &middot; ${_escHtml(a.originalClass)}${a.cause ? ` <span class="text-slate-400">(${_escHtml(_absLabel(a.cause))})</span>` : ''}</span>
                 <span class="font-black text-right">${_escHtml(a.coveredBy)}</span>
               </div>
               ${a.lesson ? `<div class="pl-10 pt-1 flex flex-wrap items-center gap-2 text-[11px]">
@@ -3734,11 +3737,125 @@ let allStaffCache = [];
     }).getAdjustmentPdfHistory(_routineSection);
   }
 
+  // ── Cause of an adjustment: leave, early leave, short leave, duty in campus, duty outside campus ──
+  const _ABS_CAUSES = [
+    ['leave', 'Leave', 'All his classes today need cover. No class XP.'],
+    ['early_leave', 'Early leave', 'He leaves from a period. The classes after it need cover. No class XP for them.'],
+    ['short_leave', 'Short leave', 'Tick the periods he is away. Those need cover. No class XP for them.'],
+    ['duty_campus', 'Other duty in campus', 'Describe the duty and pick the periods. His classes still count and he gets the duty bonus.'],
+    ['duty_outside', 'Other duty outside campus', 'Describe the duty and pick the periods. His classes still count and he gets the duty bonus.'],
+  ];
+  const _absLabel = c => (_ABS_CAUSES.find(x => x[0] === c) || [c, c])[1];
+  const _absTimeText = a => (a.time_from || a.time_to) ? `${a.time_from || ''}–${a.time_to || ''}` : '';
+  // the periods where he has (or had, before a cover was set) a class of his own today
+  function _absOwnPeriods(board, row) {
+    const me = row.shortname.toLowerCase();
+    return board.periods.filter(p => {
+      if ((board.adjustments || []).some(a => String(a.coveredBy).toLowerCase() === me && a.period === p)) return false;   // a class he covers for someone else
+      return String(row.periods[p] || '').includes(';') || (board.adjustments || []).some(a => a.shortname.toLowerCase() === me && a.period === p);
+    });
+  }
+  function _absBarHtml(board, row, abs) {
+    if (!abs.length) return `<button type="button" onclick='_openAbsenceDialog(${JSON.stringify(row.shortname)})' class="w-full mb-3 px-4 py-3 rounded-xl border-2 border-dashed border-orange-300 bg-white text-orange-700 text-xs font-black uppercase tracking-widest" style="min-height:46px">Set the cause (leave, early leave, short leave, duty)</button>`;
+    return abs.map(a => `<div class="mb-3 rounded-xl border border-orange-200 bg-white p-3">
+      <div class="flex items-start gap-2">
+        <div class="flex-1 min-w-0">
+          <p class="text-xs font-black text-slate-800">${_escHtml(_absLabel(a.cause))}</p>
+          <p class="text-[11px] font-bold text-slate-500" style="overflow-wrap:anywhere">${_escHtml(a.periods.join(', '))}${_absTimeText(a) ? ' · ' + _escHtml(_absTimeText(a)) : ''}${a.description ? ' · ' + _escHtml(a.description) : ''}</p>
+        </div>
+        <button type="button" onclick='_openAbsenceDialog(${JSON.stringify(row.shortname)})' class="px-3 rounded-lg bg-slate-100 text-[11px] font-black text-slate-700" style="min-height:40px">Change</button>
+      </div></div>`).join('');
+  }
+  function _openAbsenceDialog(shortname, then) {
+    const board = _routineBoardCache;
+    if (!board || board.error) { showToast('No adjustment board loaded yet', 'error'); return; }
+    const row = board.rows.find(r => r.shortname.toLowerCase() === String(shortname).toLowerCase());
+    if (!row) { showToast('Could not find ' + shortname, 'error'); return; }
+    const own = _absOwnPeriods(board, row);
+    const cur = (board.absences || []).find(a => a.shortname.toLowerCase() === row.shortname.toLowerCase());
+    window._absThen = then || null;
+    let cause = cur ? cur.cause : '';
+    const cellOf = p => { const adj = (board.adjustments || []).find(a => a.shortname.toLowerCase() === row.shortname.toLowerCase() && a.period === p); return adj ? adj.originalClass : String(row.periods[p] || ''); };
+    const existing = document.getElementById('absenceModal'); if (existing) existing.remove();
+    const modal = document.createElement('div');
+    modal.id = 'absenceModal';
+    modal.className = 'fixed inset-0 bg-black/40 z-[95] flex items-end md:items-center justify-center md:p-4';
+    document.body.appendChild(modal);
+    const inp = 'w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm';
+    const tick = (p, on, cls) => `<label class="flex items-center gap-2 px-3 rounded-xl border border-slate-200 text-xs font-bold text-slate-700" style="min-height:44px"><input type="checkbox" class="${cls}" value="${_escHtml(p)}" ${on ? 'checked' : ''}> <span class="font-black">${_escHtml(p)}</span> <span class="text-slate-500 truncate">${_escHtml(cellOf(p).split(';')[0])}</span></label>`;
+    function paint() {
+      const isDuty = cause === 'duty_campus' || cause === 'duty_outside';
+      const picked = new Set(cur && cur.cause === cause ? cur.periods : []);
+      let detail = '';
+      if (cause === 'leave') detail = `<p class="text-xs font-bold text-slate-600">${own.length ? own.map(_escHtml).join(', ') : 'No classes today'}</p>`;
+      else if (cause === 'early_leave') detail = `<label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">He leaves from</label><select id="absFrom" class="${inp} mt-1">${own.map(p => `<option value="${_escHtml(p)}" ${cur && cur.cause === cause && cur.periods[0] === p ? 'selected' : ''}>${_escHtml(p)} · ${_escHtml(cellOf(p).split(';')[0])}</option>`).join('')}</select>`;
+      else if (cause === 'short_leave') detail = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${own.map(p => tick(p, picked.has(p), 'abs-per')).join('')}</div>`;
+      else if (isDuty) detail = `
+        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">What is the duty? (required)</label>
+        <textarea id="absDesc" rows="2" class="${inp} mt-1" placeholder="For example: Invigilation, Class X, Room 12">${_escHtml(cur && cur.cause === cause ? cur.description : '')}</textarea>
+        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-3 mb-1">Periods of the duty</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${board.periods.map(p => tick(p, picked.has(p), 'abs-per')).join('')}</div>
+        <div class="grid grid-cols-2 gap-2 mt-3">
+          <div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">From (optional)</label><input id="absTf" type="time" value="${_escHtml(cur && cur.cause === cause ? cur.time_from : '')}" class="${inp} mt-1"></div>
+          <div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">To (optional)</label><input id="absTt" type="time" value="${_escHtml(cur && cur.cause === cause ? cur.time_to : '')}" class="${inp} mt-1"></div>
+        </div>`;
+      modal.innerHTML = `<div class="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-md p-5 md:p-6 space-y-3 max-h-[90vh] overflow-y-auto">
+        <h3 class="text-lg font-black text-slate-800">Why is ${_escHtml(row.shortname)} adjusted?</h3>
+        <div class="space-y-1.5">${_ABS_CAUSES.map(([k, l]) => `<button type="button" data-cause="${k}" class="w-full text-left px-3 py-2.5 rounded-xl border text-sm font-black ${cause === k ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-700'}" style="min-height:46px">${l}</button>`).join('')}</div>
+        ${cause ? `<p class="text-[11px] font-bold text-slate-400">${_escHtml(_ABS_CAUSES.find(x => x[0] === cause)[2])}</p><div>${detail}</div>` : ''}
+        <p id="absMsg" class="text-xs font-bold text-rose-600"></p>
+        <div class="flex flex-wrap justify-end gap-2 pt-1">
+          ${cur ? '<button type="button" id="absRemove" class="mr-auto px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest bg-rose-50 text-rose-600" style="min-height:44px">Remove cause</button>' : ''}
+          <button type="button" id="absCancel" class="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest border border-slate-200" style="min-height:44px">Cancel</button>
+          <button type="button" id="absSave" class="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest bg-blue-600 text-white" style="min-height:44px">Save</button>
+        </div></div>`;
+    }
+    paint();
+    const done = ok => { modal.remove(); if (ok && window._absThen) { const f = window._absThen; window._absThen = null; setTimeout(f, 50); } };
+    modal.addEventListener('click', ev => {
+      const c = ev.target.closest('[data-cause]');
+      if (c) { cause = c.dataset.cause; paint(); return; }
+      if (ev.target.id === 'absCancel') { window._absThen = null; modal.remove(); return; }
+      const myId = window.APP_USER && window.APP_USER.user_id;
+      const msg = document.getElementById('absMsg');
+      if (ev.target.id === 'absRemove') {
+        if (!confirm('Remove this cause? Covers already given for it are removed too.')) return;
+        google.script.run.withSuccessHandler(r => {
+          if (!r || !r.success) { msg.textContent = (r && r.message) || 'Could not remove.'; return; }
+          modal.remove(); showToast('Cause removed', 'success'); _loadRoutineBoard(true);
+        }).withFailureHandler(() => { msg.textContent = 'Could not remove.'; }).removeAbsence(myId, cur.id);
+        return;
+      }
+      if (ev.target.id === 'absSave') {
+        if (!cause) { msg.textContent = 'Pick a cause.'; return; }
+        const payload = { section: _routineSection, shortname: row.shortname, cause, periods: Array.from(modal.querySelectorAll('.abs-per:checked')).map(x => x.value) };
+        if (cause === 'early_leave') payload.from_period = (document.getElementById('absFrom') || {}).value;
+        if (cause === 'duty_campus' || cause === 'duty_outside') {
+          payload.description = (document.getElementById('absDesc') || {}).value || '';
+          payload.time_from = (document.getElementById('absTf') || {}).value || '';
+          payload.time_to = (document.getElementById('absTt') || {}).value || '';
+        }
+        ev.target.disabled = true;
+        google.script.run.withSuccessHandler(r => {
+          if (!r || !r.success) { ev.target.disabled = false; msg.textContent = (r && r.message) || 'Could not save.'; return; }
+          showToast('Cause saved', 'success');
+          // refresh the board, then carry on with the period the user was covering
+          google.script.run.withSuccessHandler(b => { if (b && !b.error) { _routineBoardCache = b; _renderTeacherPicker(b); } done(true); })
+            .withFailureHandler(() => done(true)).getTodayRoutineBoard(_routineSection);
+        }).withFailureHandler(() => { ev.target.disabled = false; msg.textContent = 'Could not save.'; }).saveAbsence(myId, payload);
+      }
+    });
+  }
+
   function _openAdjustModal(shortname, periodLabel, currentValue) {
     if (currentValue && !currentValue.includes(';')) {
       showToast(shortname + ' is already covered by ' + currentValue, 'error');
       return;
     }
+    // Every adjustment has a cause. With none set yet, ask for it first, then come back to this period.
+    const absList = ((_routineBoardCache && _routineBoardCache.absences) || []).filter(a => a.shortname.toLowerCase() === String(shortname).toLowerCase());
+    if (!absList.length) { _openAbsenceDialog(shortname, () => _openAdjustModal(shortname, periodLabel, currentValue)); return; }
+    if (!absList.some(a => a.periods.includes(periodLabel))) { showToast(periodLabel + ' is not part of the cause. Change the cause to include it.', 'error'); return; }
     const existing = document.getElementById('adjustModal');
     if (existing) existing.remove();
     const modal = document.createElement('div');
@@ -3932,20 +4049,33 @@ let allStaffCache = [];
     const board = _routineBoardCache;
     if (!board || board.error) { showToast("No adjustment board loaded yet", 'error'); return; }
     const adj = board.adjustments || [];
+    const duties = (board.absences || []).filter(a => a.cause === 'duty_campus' || a.cause === 'duty_outside');
     const html = `
       <div style="text-align:center;font-weight:900;font-size:14pt;margin-bottom:4pt;">${_escHtml(MPO_INSTITUTION_NAME)}</div>
       <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;">Adjustment Date: ${_escHtml(_formatRoutineDate(board.isoDate) || board.dateLabel || '')} (${_escHtml(board.weekday || '')})</div>
       <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;margin-bottom:10pt;">Total Adjustments: ${adj.length}</div>
       <table style="width:100%;border-collapse:collapse;font-size:10pt;">
-        <thead><tr><th style="border:1px solid #000;padding:3px 6px;">#</th><th style="border:1px solid #000;padding:3px 6px;">Teacher</th><th style="border:1px solid #000;padding:3px 6px;">Period &amp; Class</th><th style="border:1px solid #000;padding:3px 6px;">Covered By</th></tr></thead>
+        <thead><tr><th style="border:1px solid #000;padding:3px 6px;">#</th><th style="border:1px solid #000;padding:3px 6px;">Teacher</th><th style="border:1px solid #000;padding:3px 6px;">Period &amp; Class</th><th style="border:1px solid #000;padding:3px 6px;">Cause</th><th style="border:1px solid #000;padding:3px 6px;">Covered By</th></tr></thead>
         <tbody>${adj.length ? adj.map((a, i) => `
           <tr>
             <td style="border:1px solid #000;padding:3px 6px;text-align:center;">${i + 1}</td>
             <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:900;">${_escHtml(a.shortname)}</td>
             <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(a.period)} &middot; ${_escHtml(a.originalClass)}</td>
+            <td style="border:1px solid #000;padding:3px 6px;">${a.cause ? _escHtml(_absLabel(a.cause)) : ''}</td>
             <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:900;">${_escHtml(a.coveredBy)}</td>
-          </tr>`).join('') : '<tr><td colspan="4" style="border:1px solid #000;padding:8px;text-align:center;color:#888;">No adjustments today</td></tr>'}</tbody>
-      </table>`;
+          </tr>`).join('') : '<tr><td colspan="5" style="border:1px solid #000;padding:8px;text-align:center;color:#888;">No adjustments today</td></tr>'}</tbody>
+      </table>
+      ${duties.length ? `<div style="font-weight:900;font-size:11pt;margin:14pt 0 4pt;">Extra duty</div>
+      <table style="width:100%;border-collapse:collapse;font-size:10pt;">
+        <thead><tr><th style="border:1px solid #000;padding:3px 6px;">#</th><th style="border:1px solid #000;padding:3px 6px;">Teacher</th><th style="border:1px solid #000;padding:3px 6px;">Duty</th><th style="border:1px solid #000;padding:3px 6px;">Where</th><th style="border:1px solid #000;padding:3px 6px;">Periods / time</th><th style="border:1px solid #000;padding:3px 6px;">Classes covered by</th></tr></thead>
+        <tbody>${duties.map((d, i) => `<tr>
+          <td style="border:1px solid #000;padding:3px 6px;text-align:center;">${i + 1}</td>
+          <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:900;">${_escHtml(d.shortname)}</td>
+          <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(d.description)}</td>
+          <td style="border:1px solid #000;padding:3px 6px;">${d.cause === 'duty_outside' ? 'Outside campus' : 'In campus'}</td>
+          <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(d.periods.join(', '))}${_absTimeText(d) ? ' &middot; ' + _escHtml(_absTimeText(d)) : ''}</td>
+          <td style="border:1px solid #000;padding:3px 6px;">${adj.filter(a => a.absenceId === d.id).map(a => _escHtml(a.period) + ': ' + _escHtml(a.coveredBy)).join('<br>') || '—'}</td>
+        </tr>`).join('')}</tbody></table>` : ''}`;
     _gfOpenPrintWindow('Adjustment Notice', html, 'table{border-collapse:collapse;} td,th{border:1px solid #000;}');
   }
 
@@ -68582,7 +68712,7 @@ ${floorCardHtml}
             <span class="h-2.5 w-2.5 rounded-full ${m.dot} shrink-0"></span>
             <div class="flex-1 min-w-0">
               <p class="text-xs font-black text-slate-800 truncate">${_escHtml(e.title)}</p>
-              <p class="text-[10px] text-slate-400 font-bold">${_calFmtDate(e.date)}${e.description ? ' · ' + _escHtml(e.description) : ''}</p>
+              <p class="text-[10px] text-slate-400 font-bold">${_calFmtDate(e.date)}${e.end_date && e.end_date > e.date ? ' – ' + _calFmtDate(e.end_date) : ''}${e.description ? ' · ' + _escHtml(e.description) : ''}</p>
             </div>
             <span class="text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-full ${m.color}">${m.label}</span>
           </div>`;
@@ -68634,19 +68764,29 @@ ${floorCardHtml}
       const host = document.getElementById('calBody');
       if (!host) return;
       const byDay = {};
-      events.forEach(e => { (byDay[e.date] = byDay[e.date] || []).push(e); });
+      const spans = e => !!(e.end_date && e.end_date > e.date);
+      // an event with an end date runs on every day from its start to its end, also from an earlier month
+      events.forEach(e => { if (!spans(e)) (byDay[e.date] = byDay[e.date] || []).push(e); });
+      const running = events.filter(spans);
       const startDow = first.getDay(); // 0=Sun
       const daysInMonth = last.getDate();
       const cells = [];
       for (let i = 0; i < startDow; i++) cells.push('<div></div>');
       for (let d = 1; d <= daysInMonth; d++) {
         const iso = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-        const dayEvents = byDay[iso] || [];
+        const runs = running.filter(e => e.date <= iso && e.end_date >= iso);
+        const dayEvents = (byDay[iso] || []).concat(runs);
+        const dow = (startDow + d - 1) % 7;
         const isToday = iso === new Date().toISOString().slice(0, 10);
+        const bars = runs.slice(0, 2).map(e => {
+          const st = e.date === iso, en = e.end_date === iso, label = st || dow === 0 || d === 1;
+          return `<div class="${_calTypeMeta(_calEffectiveType(e)).dot} text-white font-black overflow-hidden whitespace-nowrap" title="${_escHtml(e.title)}" style="height:12px;line-height:12px;font-size:8px;margin:2px ${en ? 0 : -5}px 0 ${st ? 0 : -5}px;padding:0 2px;border-radius:${st ? 4 : 0}px ${en ? 4 : 0}px ${en ? 4 : 0}px ${st ? 4 : 0}px">${label ? _escHtml(e.title) : '&nbsp;'}</div>`;
+        }).join('');
         cells.push(`<div class="h-16 md:h-20 border border-slate-100 rounded-lg p-1 ${isToday ? 'bg-indigo-50 border-indigo-300' : 'bg-white'} ${dayEvents.length ? 'cursor-pointer' : ''}" ${dayEvents.length ? `onclick="_calOpenDayDetail('${iso}')"` : ''}>
           <p class="text-[10px] font-black ${isToday ? 'text-indigo-600' : 'text-slate-500'}">${d}</p>
+          ${bars}
           <div class="flex flex-wrap gap-0.5 mt-1">
-            ${dayEvents.slice(0, 4).map(e => `<span class="h-1.5 w-1.5 rounded-full ${_calTypeMeta(_calEffectiveType(e)).dot}"></span>`).join('')}
+            ${(byDay[iso] || []).slice(0, 4).map(e => `<span class="h-1.5 w-1.5 rounded-full ${_calTypeMeta(_calEffectiveType(e)).dot}"></span>`).join('')}
           </div>
         </div>`);
       }
@@ -68669,7 +68809,7 @@ ${floorCardHtml}
   function _calMonthNext() { _calMonthCursor = new Date(_calMonthCursor.getFullYear(), _calMonthCursor.getMonth() + 1, 1); _calRenderMonthTab(); }
 
   function _calOpenDayDetail(iso) {
-    const dayEvents = _calEvents.filter(e => e.date === iso);
+    const dayEvents = _calEvents.filter(e => e.date <= iso && (e.end_date || e.date) >= iso);
     if (dayEvents.length === 1) { _calOpenEventDetail(dayEvents[0].id); return; }
     _calShowOverlay(`<p class="text-sm font-black text-slate-800 mb-3">${_calFmtDate(iso)}</p>
       <div class="space-y-2">
@@ -68828,8 +68968,9 @@ ${floorCardHtml}
           <span class="h-2.5 w-2.5 rounded-full ${m.dot} shrink-0"></span>
           <div class="flex-1 min-w-0">
             <p class="text-xs font-black text-slate-800 truncate">${_escHtml(e.title)}</p>
-            <p class="text-[10px] text-slate-400 font-bold">${_calFmtDate(e.date)}${e.description ? ' · ' + _escHtml(e.description) : ''}</p>
+            <p class="text-[10px] text-slate-400 font-bold">${_calFmtDate(e.date)}${e.end_date && e.end_date > e.date ? ' – ' + _calFmtDate(e.end_date) : ''}${e.description ? ' · ' + _escHtml(e.description) : ''}</p>
           </div>
+          ${e.end_date && e.date <= today && e.end_date >= today ? '<span class="text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-full bg-emerald-100 text-emerald-700">Running now</span>' : ''}
           <span class="text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded-full ${m.color}">${m.label}</span>
         </div>`; }).join('')}
       </div>`;

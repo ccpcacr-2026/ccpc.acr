@@ -90,8 +90,12 @@ create table if not exists teacher_staff.exam_invigilation (
 );
 create index if not exists exam_invigilation_date_idx on teacher_staff.exam_invigilation (exam_date);
 
-alter table teacher_staff.routine_absences, teacher_staff.postponed_periods, teacher_staff.working_day_overrides,
-            teacher_staff.exam_routine_sets, teacher_staff.exam_routine_papers, teacher_staff.exam_invigilation enable row level security;
+alter table teacher_staff.routine_absences enable row level security;
+alter table teacher_staff.postponed_periods enable row level security;
+alter table teacher_staff.working_day_overrides enable row level security;
+alter table teacher_staff.exam_routine_sets enable row level security;
+alter table teacher_staff.exam_routine_papers enable row level security;
+alter table teacher_staff.exam_invigilation enable row level security;
 revoke all on teacher_staff.routine_absences, teacher_staff.postponed_periods, teacher_staff.working_day_overrides,
               teacher_staff.exam_routine_sets, teacher_staff.exam_routine_papers, teacher_staff.exam_invigilation from public, anon, authenticated;
 grant select, insert, update, delete on teacher_staff.routine_absences, teacher_staff.postponed_periods, teacher_staff.working_day_overrides,
