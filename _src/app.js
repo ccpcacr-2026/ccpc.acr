@@ -2939,6 +2939,11 @@ let allStaffCache = [];
   const DAY_ORDER = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
 
+  // "20 Dec, 2026" — the short form shown on the date button of My Routine.
+  function _shortRoutineDate(isoDate) {
+    const d = new Date(String(isoDate) + 'T00:00:00');
+    return isNaN(d) ? '' : `${d.getDate()} ${MONTH_NAMES[d.getMonth()].slice(0, 3)}, ${d.getFullYear()}`;
+  }
   // "10 July, 2026" — day-of-month with no leading zero, full month name.
   function _formatRoutineDate(isoDate) {
     if (!isoDate) return '';
@@ -3065,11 +3070,15 @@ let allStaffCache = [];
                 <button id="routineViewAdjustment" onclick="_setRoutineViewMode(true)" class="flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all">Adjust</button>
               </div>
             </div>
-            <div class="flex items-center gap-1.5">
-              <input type="date" id="routineDateInput" value="${todayIso}" onchange="this.dataset.userPicked='1'; _loadMyRoutinePeriods()"
-                class="flex-1 min-w-0 px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-center focus:ring-2 focus:ring-blue-600 outline-none">
-              <button onclick="_openWeeklyRoutineModal()" title="Full Week" class="shrink-0 p-2 border border-slate-200 rounded-xl text-slate-500 hover:bg-slate-50"><i data-lucide="calendar-range" class="h-3.5 w-3.5"></i></button>
-              <button onclick="_openArchiveModal()" title="Past Adjustments" class="shrink-0 p-2 border border-slate-200 rounded-xl text-slate-500 hover:bg-slate-50"><i data-lucide="history" class="h-3.5 w-3.5"></i></button>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="relative flex-1 min-w-[9.5rem] flex items-center justify-center gap-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-black text-slate-800 cursor-pointer hover:bg-slate-100 focus-within:ring-2 focus-within:ring-blue-600" style="min-height:44px" title="Pick a date">
+                <i data-lucide="calendar" class="h-4 w-4 text-slate-500 shrink-0"></i>
+                <span id="routineDateText">${_shortRoutineDate(todayIso)}</span>
+                <input type="date" id="routineDateInput" value="${todayIso}" aria-label="Routine date" onclick="try{this.showPicker()}catch(e){}" onchange="this.dataset.userPicked='1'; _loadMyRoutinePeriods()"
+                  style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer">
+              </label>
+              <button onclick="_openWeeklyRoutineModal()" title="Full week routine" class="shrink-0 flex items-center justify-center gap-1.5 px-3.5 border border-slate-200 rounded-xl text-xs font-black text-slate-700 bg-white hover:bg-slate-50" style="min-height:44px"><i data-lucide="calendar-range" class="h-4 w-4 text-slate-500"></i>Full week</button>
+              <button onclick="_openArchiveModal()" title="Past adjustments" class="shrink-0 flex items-center justify-center gap-1.5 px-3.5 border border-slate-200 rounded-xl text-xs font-black text-slate-700 bg-white hover:bg-slate-50" style="min-height:44px"><i data-lucide="history" class="h-4 w-4 text-slate-500"></i>History</button>
             </div>
           </div>
 
@@ -3341,6 +3350,8 @@ let allStaffCache = [];
     const dateObj = new Date(dateStr + 'T00:00:00');
     const weekday = DAY_ORDER[dateObj.getDay()];
     if (dayLabelEl) dayLabelEl.textContent = weekday + ', ' + _formatRoutineDate(dateStr);
+    const dateTextEl = document.getElementById('routineDateText');
+    if (dateTextEl) dateTextEl.textContent = _shortRoutineDate(dateStr);
 
     // Keep the block's height while it reloads, otherwise the page gets shorter for a moment and the browser
     // scrolls it back up after every cover that is given.
