@@ -3339,6 +3339,9 @@ let allStaffCache = [];
     const weekday = DAY_ORDER[dateObj.getDay()];
     if (dayLabelEl) dayLabelEl.textContent = weekday + ', ' + _formatRoutineDate(dateStr);
 
+    // Keep the block's height while it reloads, otherwise the page gets shorter for a moment and the browser
+    // scrolls it back up after every cover that is given.
+    if (el.offsetHeight > 120) { el.style.minHeight = el.offsetHeight + 'px'; setTimeout(() => { el.style.minHeight = ''; }, 6000); }
     el.innerHTML = '<div class="text-center py-8 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div>';
 
     google.script.run.withSuccessHandler(function (weekRes) {
@@ -3816,6 +3819,14 @@ let allStaffCache = [];
         <button type="button" onclick='_openAbsenceDialog(${JSON.stringify(row.shortname)})' class="px-3 rounded-lg bg-slate-100 text-[11px] font-black text-slate-700" style="min-height:40px">Change</button>
       </div></div>`).join('');
   }
+  // A dialog that is rebuilt after every tap must not jump back to the top: remember how far each scrolling part
+  // was scrolled, rebuild, then put it back.
+  function _keepScrollRepaint(modal, rebuild) {
+    const sc = () => [...modal.querySelectorAll('.overflow-y-auto')];
+    const tops = sc().map(e => e.scrollTop);
+    rebuild();
+    sc().forEach((e, i) => { if (tops[i]) e.scrollTop = tops[i]; });
+  }
   function _openAbsenceDialog(shortname, then) {
     const board = _routineBoardCache;
     if (!board || board.error) { showToast('No adjustment board loaded yet', 'error'); return; }
@@ -3866,7 +3877,7 @@ let allStaffCache = [];
     const done = ok => { modal.remove(); if (ok && window._absThen) { const f = window._absThen; window._absThen = null; setTimeout(f, 50); } };
     modal.addEventListener('click', ev => {
       const c = ev.target.closest('[data-cause]');
-      if (c) { cause = c.dataset.cause; paint(); return; }
+      if (c) { cause = c.dataset.cause; _keepScrollRepaint(modal, paint); return; }
       if (ev.target.id === 'absCancel') { window._absThen = null; modal.remove(); return; }
       const myId = window.APP_USER && window.APP_USER.user_id;
       const msg = document.getElementById('absMsg');
@@ -4131,10 +4142,10 @@ let allStaffCache = [];
       modal.addEventListener('click', ev => {
         const t = ev.target.closest('button'); if (!t) { if (ev.target === modal) modal.remove(); return; }
         if (t.id === 'ppClose') { modal.remove(); return; }
-        if (t.dataset.d) { sel.dates.has(t.dataset.d) ? sel.dates.delete(t.dataset.d) : sel.dates.add(t.dataset.d); paint(); return; }
-        if (t.dataset.p) { sel.periods.has(t.dataset.p) ? sel.periods.delete(t.dataset.p) : sel.periods.add(t.dataset.p); paint(); return; }
-        if (t.dataset.c) { sel.classes.has(t.dataset.c) ? sel.classes.delete(t.dataset.c) : sel.classes.add(t.dataset.c); paint(); return; }
-        if (t.dataset.all) { allClasses = t.dataset.all === '1'; paint(); return; }
+        if (t.dataset.d) { sel.dates.has(t.dataset.d) ? sel.dates.delete(t.dataset.d) : sel.dates.add(t.dataset.d); _keepScrollRepaint(modal, paint); return; }
+        if (t.dataset.p) { sel.periods.has(t.dataset.p) ? sel.periods.delete(t.dataset.p) : sel.periods.add(t.dataset.p); _keepScrollRepaint(modal, paint); return; }
+        if (t.dataset.c) { sel.classes.has(t.dataset.c) ? sel.classes.delete(t.dataset.c) : sel.classes.add(t.dataset.c); _keepScrollRepaint(modal, paint); return; }
+        if (t.dataset.all) { allClasses = t.dataset.all === '1'; _keepScrollRepaint(modal, paint); return; }
         if (t.dataset.rm) {
           google.script.run.withSuccessHandler(() => { showToast('Removed. The lessons that moved stay where they are.', 'success'); _loadRoutineBoard(true); loadList(); }).removePostponement(myId, t.dataset.rm.split(',').map(Number));
           return;
@@ -4148,7 +4159,7 @@ let allStaffCache = [];
           google.script.run.withSuccessHandler(res => {
             if (!res || res.result !== 'success') { t.disabled = false; t.textContent = 'Postpone'; msg.textContent = (res && res.message) || 'Could not save.'; return; }
             showToast(`Postponed. ${res.removed_adjustments ? res.removed_adjustments + ' adjustment(s) removed. ' : ''}${res.lessons_moved ? res.lessons_moved + ' lesson(s) moved on.' : ''}`, 'success');
-            sel.dates.clear(); sel.periods.clear(); sel.classes.clear(); paint(); _loadRoutineBoard(true);
+            sel.dates.clear(); sel.periods.clear(); sel.classes.clear(); _keepScrollRepaint(modal, paint); _loadRoutineBoard(true);
           }).withFailureHandler(() => { t.disabled = false; t.textContent = 'Postpone'; msg.textContent = 'Could not save.'; })
             .savePostponement(myId, { section: _routineSection, dates: [...sel.dates], periods: [...sel.periods], class_names: allClasses ? [] : [...sel.classes], reason: document.getElementById('ppReason').value });
         }
@@ -10101,14 +10112,21 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!document.getElementById('qrFabMediaStyle')) {
       const style = document.createElement('style');
       style.id = 'qrFabMediaStyle';
-      style.textContent = '@media (min-width:768px){#qrFabBtn,#qrFabMenu{display:none !important;}}';
+      style.textContent = '@media (min-width:768px){#qrFabBtn,#qrFabMenu{display:none !important;}}' +
+        '#qrFabBtn{transition:transform .2s,opacity .2s}' +
+        'body.qr-typing #qrFabBtn{opacity:0 !important;pointer-events:none !important}' +
+        '#qrFabBtn.fab-peek{opacity:.55 !important;transform:translateX(var(--peek,58%)) !important}';
       document.head.appendChild(style);
     }
-    const saved = parseFloat(localStorage.getItem('ccpc_qr_fab_y') || '');
+    // Position: free drag in both directions, remembered (older builds saved only the height).
+    let savedPos = null;
+    try { savedPos = JSON.parse(localStorage.getItem('ccpc_qr_fab_pos') || 'null'); } catch (_) { /* ignore */ }
+    const saved = savedPos && isFinite(savedPos.y) ? savedPos.y : parseFloat(localStorage.getItem('ccpc_qr_fab_y') || '');
+    const savedRight = savedPos && isFinite(savedPos.r) ? savedPos.r : 16;
     const btn = document.createElement('button');
     btn.id = 'qrFabBtn';
     btn.title = 'Scan QR';
-    btn.style.cssText = `position:fixed;right:16px;top:${isNaN(saved) ? window.innerHeight * 0.6 : saved}px;z-index:1100;width:52px;height:52px;border-radius:9999px;background:linear-gradient(135deg,#4f46e5,#7c3aed);box-shadow:0 8px 20px rgba(79,70,229,0.4);border:none;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:none;`;
+    btn.style.cssText = `position:fixed;right:${savedRight}px;top:${isNaN(saved) ? window.innerHeight * 0.6 : saved}px;z-index:1100;width:52px;height:52px;border-radius:9999px;background:linear-gradient(135deg,#4f46e5,#7c3aed);box-shadow:0 8px 20px rgba(79,70,229,0.4);border:none;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:none;`;
     btn.innerHTML = '<i data-lucide="qr-code" class="h-6 w-6"></i>';
     document.body.appendChild(btn);
     const menu = document.createElement('div');
@@ -10120,30 +10138,57 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     // Drag with a tap-vs-drag threshold, same idiom the shell's own
     // edge-docked button already uses — position persisted so it comes
     // back where the user left it.
-    let dragging = false, startY = 0, startTop = 0, moved = false;
+    let dragging = false, startX = 0, startY = 0, startTop = 0, startRight = 16, moved = false, wasPeek = false, idleT = null;
+    const phone = () => window.matchMedia('(max-width:767px)').matches;
+    const fitBtn = () => {
+      const w = btn.offsetWidth || 52, h = btn.offsetHeight || 52;
+      const r = Math.max(4, Math.min(window.innerWidth - w - 4, parseFloat(btn.style.right) || 16));
+      const t = Math.max(8, Math.min(window.innerHeight - h - 8, parseFloat(btn.style.top) || 0));
+      btn.style.right = r + 'px'; btn.style.top = t + 'px';
+    };
+    fitBtn(); window.addEventListener('resize', fitBtn);
+    // Slides half off the screen edge when idle (first tap brings it back, the next tap opens it) and hides while
+    // a text box is being typed in, so it never covers buttons the person needs.
+    const arm = () => {
+      clearTimeout(idleT); btn.classList.remove('fab-peek');
+      idleT = setTimeout(() => {
+        if (!phone() || dragging || _qrFabOpen) return arm();
+        btn.style.setProperty('--peek', (btn.getBoundingClientRect().left + 26 < window.innerWidth / 2 ? -58 : 58) + '%');
+        btn.classList.add('fab-peek');
+      }, 4500);
+    };
+    const TXT = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]):not([type=range]),textarea,select,[contenteditable=true]';
+    const isField = el => !!(el && el.matches && el.matches(TXT));
+    document.addEventListener('focusin', e => { if (isField(e.target) && phone()) document.body.classList.add('qr-typing'); });
+    document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('qr-typing'); }, 150));
     const onDown = e => {
-      dragging = true; moved = false;
-      startY = (e.touches ? e.touches[0].clientY : e.clientY);
+      dragging = true; moved = false; wasPeek = btn.classList.contains('fab-peek'); arm();
+      const pt = e.touches ? e.touches[0] : e;
+      startX = pt.clientX; startY = pt.clientY;
       startTop = btn.getBoundingClientRect().top;
+      startRight = parseFloat(btn.style.right) || 16;
       e.preventDefault();
     };
     const onMove = e => {
       if (!dragging) return;
-      const y = (e.touches ? e.touches[0].clientY : e.clientY);
-      if (Math.abs(y - startY) > 6) moved = true;
-      let top = startTop + (y - startY);
-      top = Math.max(8, Math.min(window.innerHeight - 60, top));
-      btn.style.top = top + 'px';
+      const pt = e.touches ? e.touches[0] : e;
+      if (Math.abs(pt.clientY - startY) > 6 || Math.abs(pt.clientX - startX) > 6) moved = true;
+      if (!moved) return;
+      btn.style.top = (startTop + (pt.clientY - startY)) + 'px';
+      btn.style.right = (startRight - (pt.clientX - startX)) + 'px';
+      fitBtn();
       if (_qrFabOpen) _qrFabPositionMenu();
     };
     const onUp = () => {
       if (!dragging) return;
       dragging = false;
-      if (moved) { localStorage.setItem('ccpc_qr_fab_y', parseFloat(btn.style.top)); }
-      else _qrFabToggle();
+      if (moved) { try { localStorage.setItem('ccpc_qr_fab_pos', JSON.stringify({ y: parseFloat(btn.style.top), r: parseFloat(btn.style.right) })); } catch (_) { /* ignore */ } }
+      else if (!wasPeek) _qrFabToggle();
+      arm();
     };
     btn.addEventListener('mousedown', onDown); window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', onUp);
     btn.addEventListener('touchstart', onDown, { passive: false }); window.addEventListener('touchmove', onMove, { passive: true }); window.addEventListener('touchend', onUp);
+    arm();
   }
 
   function _qrFabToggle() {
