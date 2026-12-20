@@ -674,6 +674,7 @@ let allStaffCache = [];
     lesson_plan:   () => loadLessonPlanView(),
     syllabus:      () => loadSyllabusView(),
     distribution:  () => loadDistributionView(),
+    marks_entry:   () => loadMarksEntryView(),
     question_bank: () => loadQuestionBankView(),
     quizzes:       () => loadQuizzesView(),
     challenges:    () => loadChallengesView(),
@@ -20192,6 +20193,39 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         else showToast((res2 && res2.message) || 'Failed', 'error');
       });
     });
+  }
+
+  // ── Marks Entry page (sidebar) — public/js/marks-entry.js holds the sheet; this is the bridge it is given ──
+  function _marksEntryLoadScript() {
+    if (window.CCPC_MARKS) return Promise.resolve();
+    const appScript = document.querySelector('script[src^="/app.js"]');
+    const version = (appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now();
+    return new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = '/js/marks-entry.js?v=' + version;
+      sc.onload = resolve;
+      sc.onerror = () => { sc.remove(); reject(new Error('Could not load the marks sheet. Check your connection and try again.')); };
+      document.head.appendChild(sc);
+    });
+  }
+  function loadMarksEntryView() {
+    if (!_hasModuleAccess('marks_entry')) { showToast('Not available in current role', 'error'); return; }
+    _setViewHash('marks_entry');
+    setActiveNavLink('nav-marks-entry');
+    setContentHeader('Marks Entry', 'pencil-line');
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    container.innerHTML = '<div id="marksEntryHost"><p class="text-sm text-slate-400 p-6">Loading…</p></div>';
+    _marksEntryLoadScript().then(() => window.CCPC_MARKS.open(document.getElementById('marksEntryHost'), {
+      api: (action, payload) => _adminFetch(action, payload || {}),
+      toast: (text, type) => showToast(text, type === 'error' ? 'error' : 'success'),
+      avatar: (name, photo, size) => _avatar(name, photo, size),
+      userId: window.APP_USER && window.APP_USER.user_id,
+    })).catch(e => {
+      const host = document.getElementById('marksEntryHost');
+      if (host) host.innerHTML = `<p class="p-6 text-sm font-bold text-red-600">${_escHtml(e.message || 'Could not open Marks Entry.')}</p>`;
+    });
+    if (window.lucide) lucide.createIcons();
   }
 
   // ── Marks Entry — component-scoped, restricted to open sheets ──────────
@@ -71443,6 +71477,7 @@ ${floorCardHtml}
     { key: 'lesson_plan',      label: 'My Lesson Plan',     navId: 'nav-lesson-plan' },
     { key: 'syllabus',         label: 'Syllabus',           navId: 'nav-syllabus' },
     { key: 'distribution',     label: 'Lesson Distribution', navId: 'nav-distribution' },
+    { key: 'marks_entry',      label: 'Marks Entry',        navId: 'nav-marks-entry' },
     { key: 'question_bank',    label: 'Question Bank',      navId: 'nav-question-bank' },
     { key: 'quizzes',          label: 'Quizzes',            navId: 'nav-quizzes' },
     { key: 'challenges',       label: 'Challenges',         navId: 'nav-challenges' },
@@ -71512,6 +71547,8 @@ ${floorCardHtml}
     lesson_plan:   ['Teacher'],
     syllabus:      ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     distribution:  ['Teacher','Class Teacher','VP','Cord','Principal'],
+    // Every check that matters (own subject / own class / Admin) is made per sheet on the server.
+    marks_entry:   ['Teacher','Class Teacher','VP','Cord','Principal','Student Portal Admin'],
     question_bank: ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     quizzes:       ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     challenges:    ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],

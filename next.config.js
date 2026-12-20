@@ -26,6 +26,10 @@ const nextConfig = {
         headers: [{ key: 'Cache-Control', value: 'no-store' }],
       },
       {
+        source: '/js/marks-entry.js',
+        headers: [{ key: 'Cache-Control', value: 'no-store' }],
+      },
+      {
         source: '/admission-print-templates.js',
         headers: [{ key: 'Cache-Control', value: 'no-store' }],
       },

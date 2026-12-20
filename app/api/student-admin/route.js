@@ -777,7 +777,9 @@ const SUPER_ADMIN_ONLY_ACTIONS = new Set(['set_gp_credentials', 'test_gp_connect
 // Bus GPS positions/registry are useful to every teacher/staff account, not
 // just admins — open to anyone with a recognized staff account (any role),
 // distinct from both the tab-visibility matrix and the plain Admin gate.
-const STAFF_OPEN_ACTIONS = new Set(['get_tracking_config', 'get_bus_data', 'get_my_review_tabs', 'get_group_form_roster_for_rule', 'request_team_changes', 'set_team_review_status', 'admin_update_team_data', 'get_house_colors', 'admin_add_member_direct', 'admin_force_accept_invite', 'admin_cancel_invite', 'admin_remove_member', 'get_team_edit_history']);
+// The Marks Entry sidebar page: every check (Admin / subject teacher / class
+// teacher) is made per sheet inside the handlers (_marksWho).
+const STAFF_OPEN_ACTIONS = new Set(['get_my_marks_sheets', 'get_marks_sheet', 'save_marks_sheet', 'get_marks_entry_settings', 'save_marks_entry_settings', 'get_tracking_config', 'get_bus_data', 'get_my_review_tabs', 'get_group_form_roster_for_rule', 'request_team_changes', 'set_team_review_status', 'admin_update_team_data', 'get_house_colors', 'admin_add_member_direct', 'admin_force_accept_invite', 'admin_cancel_invite', 'admin_remove_member', 'get_team_edit_history']);
 
 // ── Per-tab module access (admin console nav pills) ──────────────────────
 // Which roles can use each tab is admin-configurable (see
@@ -5861,6 +5863,245 @@ async function _POST(req) {
     }));
     const errors = results.filter(r => r?.error);
     return NextResponse.json({ result: errors.length ? 'partial' : 'success' });
+  }
+
+  // ── Marks Entry page (sidebar) — one sheet per subject + section, every
+  // open part a column. Open to any staff account; what a person can see and
+  // write is decided here, per sheet: Admin sees and writes everything; a
+  // subject teacher (Marks Entry Teachers) their own subjects; a class
+  // teacher the whole class when the admin switched that on in the page's
+  // settings. Replaces nothing yet: the older per-part actions stay.
+  const MARKS_THEMES = ['classic', 'contrast', 'paper', 'mint', 'night', 'large', 'cvd', 'custom'];
+  async function _marksSettings() {
+    const rows = await sbTeacher('system_settings?key=eq.marks_entry_settings&select=value');
+    const v = (!rows?.error && Array.isArray(rows) && rows[0] && rows[0].value) || {};
+    return {
+      class_teacher_enter: v.class_teacher_enter === true,
+      theme: MARKS_THEMES.includes(v.theme) ? v.theme : 'classic',
+      custom: v.custom && typeof v.custom === 'object' ? v.custom : null,
+    };
+  }
+  // Who the signed-in user is for marks entry, and which sheets they own.
+  async function _marksWho() {
+    const norm = v => String(v || '').trim().toLowerCase();
+    const roles = await _getUserRoles(user_id);
+    const full = _isSuperAdmin(user_id) || roles.includes('Admin') || roles.includes('Student Portal Admin');
+    let tab = full;
+    if (!tab) {
+      const [matrix, grants] = await Promise.all([_getAdminTabVisibility(), _getAdminTabUserGrants()]);
+      tab = _isTabAllowed('exams', roles, matrix, user_id, grants);
+    }
+    const [mineRows, ctRows, settings] = await Promise.all([
+      sbExam(`subject_teachers?teacher_id=eq.${encodeURIComponent(user_id)}&select=pattern_id,subject_id`),
+      sb(`class_teacher_assignments?user_id=eq.${encodeURIComponent(user_id)}&select=class,section`),
+      _marksSettings(),
+    ]);
+    const mine = Array.isArray(mineRows) ? mineRows : [];
+    const ct = settings.class_teacher_enter && Array.isArray(ctRows) ? ctRows : [];
+    const allowed = new Map();
+    mine.forEach(m => { const k = String(m.pattern_id); if (!allowed.has(k)) allowed.set(k, new Set()); allowed.get(k).add(String(m.subject_id)); });
+    const filtered = mine.length > 0 || ct.length > 0;
+    return {
+      full, tab, settings, roles,
+      sees: full || (tab && !filtered) || filtered,
+      owns(patternId, subjectId, cls, section) {
+        if (full || (tab && !filtered)) return true;
+        const subs = allowed.get(String(patternId));
+        if (subs && subs.has(String(subjectId))) return true;
+        return ct.some(c => norm(c.class) === norm(cls) && norm(c.section) === norm(section));
+      },
+      ownsPattern(patternId, className) {
+        if (full || (tab && !filtered)) return true;
+        if (allowed.has(String(patternId))) return true;
+        if (!ct.length) return false;
+        return !className || ct.some(c => norm(c.class) === norm(className));
+      },
+    };
+  }
+  async function _marksPartsFor(examRow, subjectId) {
+    const active = new Set((examRow.exam_patterns?.active_component_type_ids || []).map(String));
+    const comps = await _componentsForSubject(examRow.pattern_id, subjectId);
+    return comps.filter(c => !active.size || active.has(String(c.component_type_id))).map(c => ({
+      id: c.component_type_id, name: c.exam_component_types?.name || '',
+      full: Number(c.full_marks) || 0, pass: Math.round(_passMarksRaw(c) * 100) / 100,
+      open: _partIsOpen(examRow, c.component_type_id),
+    }));
+  }
+  async function _marksSheetRoster(examRow, cls, section) {
+    let roster = await sb(`students_data?class=eq.${encodeURIComponent(cls)}${section ? `&section=eq.${encodeURIComponent(section)}` : ''}&select=student_id,student_name,roll,photo&order=roll.asc`);
+    if (roster?.error) return roster;
+    _sortByRollInPlace(roster);
+    const examClass = await _patternById(examRow.pattern_id);
+    if (examClass && examClass.class_name) {
+      const own = await _rosterForClass(examClass, section, await _examYear(examRow));
+      const ids = new Set(own.map(r => r.student_id));
+      roster = roster.filter(r => ids.has(r.student_id));
+    }
+    return roster;
+  }
+  if (action === 'get_marks_entry_settings') {
+    return NextResponse.json({ result: 'success', settings: await _marksSettings() });
+  }
+  if (action === 'save_marks_entry_settings') {
+    const who = await _marksWho();
+    if (!who.full) return NextResponse.json({ result: 'error', message: 'Only an Admin can change these.' }, { status: 403 });
+    const cur = await _marksSettings();
+    const hex = v => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).toLowerCase() : null);
+    const next = { ...cur };
+    if (payload.class_teacher_enter !== undefined) next.class_teacher_enter = payload.class_teacher_enter === true;
+    if (payload.theme !== undefined) next.theme = MARKS_THEMES.includes(payload.theme) ? payload.theme : 'classic';
+    if (payload.custom && typeof payload.custom === 'object') {
+      const c = {};
+      ['head', 'stripe', 'input', 'focus', 'text'].forEach(k => { const h = hex(payload.custom[k]); if (h) c[k] = h; });
+      next.custom = c;
+    }
+    const existing = await sbTeacher('system_settings?key=eq.marks_entry_settings&select=key');
+    const r = (Array.isArray(existing) && existing.length)
+      ? await sbTeacher('system_settings?key=eq.marks_entry_settings', 'PATCH', { value: next })
+      : await sbTeacher('system_settings', 'POST', [{ key: 'marks_entry_settings', value: next }]);
+    if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
+    return NextResponse.json({ result: 'success', settings: next });
+  }
+  // The to-do list: every exam this person can fill in, a subject per row
+  // group, each with its parts and a count of marks already in per section.
+  if (action === 'get_my_marks_sheets') {
+    const who = await _marksWho();
+    const base = { is_admin: who.full, settings: who.settings };
+    if (!who.sees) return NextResponse.json({ result: 'success', ...base, exams: [] });
+    const [exams, patterns] = await Promise.all([
+      sbExam('exams?is_archived=eq.false&select=*,exam_patterns(active_component_type_ids),exam_terms(name,academic_year)&order=id.desc'),
+      _patterns(),
+    ]);
+    if (!Array.isArray(exams)) return NextResponse.json({ result: 'error', message: exams?.error || 'Could not read exams.' });
+    const patList = Array.isArray(patterns) ? patterns : [];
+    const wanted = exams.filter(e => {
+      const p = patList.find(x => String(x.id) === String(e.pattern_id));
+      return who.ownsPattern(e.pattern_id, p && p.class_name);
+    });
+    if (!wanted.length) return NextResponse.json({ result: 'success', ...base, exams: [] });
+    const marksRows = await sbExamAllRows(`exam_marks?exam_id=in.(${wanted.map(e => e.id).join(',')})&select=exam_id,subject_id,component_type_id,student_id,marks_obtained`);
+    const marksByExam = new Map();
+    (Array.isArray(marksRows) ? marksRows : []).forEach(m => {
+      if (m.marks_obtained === null || m.marks_obtained === undefined) return;
+      const k = String(m.exam_id);
+      if (!marksByExam.has(k)) marksByExam.set(k, []);
+      marksByExam.get(k).push(m);
+    });
+    const out = [];
+    for (const examRow of wanted) {
+      const [subjects, students] = await Promise.all([
+        _subjectsForPattern(examRow.pattern_id),
+        _studentsForPattern(examRow.pattern_id, await _examYear(examRow)),
+      ]);
+      if (!students.length) continue;
+      const sections = [...new Map(students.map(s => [`${s.class}||${s.section}`, { class: s.class, section: s.section }])).values()]
+        .sort((a, b) => String(a.section).localeCompare(String(b.section), undefined, { numeric: true }));
+      const sectionOf = new Map(students.map(s => [s.student_id, `${s.class}||${s.section}`]));
+      const totals = new Map();
+      students.forEach(s => { const k = sectionOf.get(s.student_id); totals.set(k, (totals.get(k) || 0) + 1); });
+      const done = new Map();
+      (marksByExam.get(String(examRow.id)) || []).forEach(m => {
+        const sec = sectionOf.get(m.student_id);
+        if (!sec) return;
+        const k = `${m.subject_id}||${m.component_type_id}||${sec}`;
+        done.set(k, (done.get(k) || 0) + 1);
+      });
+      const subjectCards = [];
+      for (const sub of subjects) {
+        const parts = (await _marksPartsFor(examRow, sub.id)).filter(p => p.open);
+        if (!parts.length) continue;
+        const secs = sections.filter(sec => who.owns(examRow.pattern_id, sub.id, sec.class, sec.section)).map(sec => {
+          const k = `${sec.class}||${sec.section}`;
+          const entered = {};
+          parts.forEach(p => { entered[p.id] = done.get(`${sub.id}||${p.id}||${k}`) || 0; });
+          return { class: sec.class, section: sec.section, total: totals.get(k) || 0, entered };
+        });
+        if (!secs.length) continue;
+        subjectCards.push({ subject_id: sub.id, name: sub.name, parts, sections: secs });
+      }
+      if (!subjectCards.length) continue;
+      const cls = patList.find(p => String(p.id) === String(examRow.pattern_id));
+      out.push({
+        exam_id: examRow.id, locked: !!examRow.is_locked,
+        exam_name: examRow.name || examRow.exam_terms?.name || 'Exam',
+        term: examRow.exam_terms?.name || '', year: examRow.exam_terms?.academic_year || '',
+        class_label: (cls && (cls.display_name || cls.name)) || '',
+        subjects: subjectCards,
+      });
+    }
+    out.sort((a, b) => String(a.class_label).localeCompare(String(b.class_label), undefined, { numeric: true }) || String(a.exam_name).localeCompare(String(b.exam_name)));
+    return NextResponse.json({ result: 'success', ...base, exams: out });
+  }
+  // One sheet: the roster with every part's marks, and the rules to check against.
+  if (action === 'get_marks_sheet') {
+    const { exam_id, subject_id, class: cls, section } = payload;
+    if (!exam_id || !subject_id || !cls) return NextResponse.json({ result: 'error', message: 'exam_id, subject_id and class required.' });
+    const examRow = (await sbExam(`exams?id=eq.${encodeURIComponent(exam_id)}&select=*,exam_patterns(active_component_type_ids),exam_terms(name,academic_year)`))?.[0];
+    if (!examRow) return NextResponse.json({ result: 'error', message: 'Exam not found.' });
+    const who = await _marksWho();
+    if (!who.owns(examRow.pattern_id, subject_id, cls, section)) return NextResponse.json({ result: 'error', message: 'This sheet is not assigned to you.' });
+    const [parts, roster, marksRows, subjRow, pat] = await Promise.all([
+      _marksPartsFor(examRow, subject_id),
+      _marksSheetRoster(examRow, cls, section),
+      sbExamAllRows(`exam_marks?exam_id=eq.${encodeURIComponent(exam_id)}&subject_id=eq.${encodeURIComponent(subject_id)}&select=student_id,component_type_id,marks_obtained`),
+      sbExam(`subjects?id=eq.${encodeURIComponent(subject_id)}&select=name`),
+      _patternById(examRow.pattern_id),
+    ]);
+    if (roster?.error) return NextResponse.json({ result: 'error', message: roster.error });
+    const byStudent = new Map();
+    (Array.isArray(marksRows) ? marksRows : []).forEach(m => {
+      if (!byStudent.has(m.student_id)) byStudent.set(m.student_id, {});
+      byStudent.get(m.student_id)[m.component_type_id] = m.marks_obtained;
+    });
+    return NextResponse.json({
+      result: 'success',
+      sheet: {
+        exam_id: examRow.id, subject_id, class: cls, section,
+        exam_name: examRow.name || examRow.exam_terms?.name || 'Exam', term: examRow.exam_terms?.name || '',
+        class_label: (pat && (pat.display_name || pat.name)) || cls,
+        subject_name: (Array.isArray(subjRow) && subjRow[0] && subjRow[0].name) || '',
+        locked: !!examRow.is_locked, parts,
+        roster: roster.map(s => ({ student_id: s.student_id, roll: s.roll, student_name: s.student_name, photo: s.photo || '', marks: byStudent.get(s.student_id) || {} })),
+      },
+    });
+  }
+  // Writes the changed cells of one sheet. Every cell is checked on its own, so
+  // one wrong mark never blocks the rest; the refused ones come back with a reason.
+  if (action === 'save_marks_sheet') {
+    const { exam_id, subject_id, class: cls, section, entries } = payload;
+    if (!exam_id || !subject_id || !cls || !Array.isArray(entries)) return NextResponse.json({ result: 'error', message: 'exam_id, subject_id, class and entries required.' });
+    const examRow = (await sbExam(`exams?id=eq.${encodeURIComponent(exam_id)}&select=*,exam_patterns(active_component_type_ids)`))?.[0];
+    if (!examRow) return NextResponse.json({ result: 'error', message: 'Exam not found.' });
+    if (examRow.is_locked) return NextResponse.json({ result: 'error', message: 'This exam is locked.' });
+    const who = await _marksWho();
+    if (!who.owns(examRow.pattern_id, subject_id, cls, section)) return NextResponse.json({ result: 'error', message: 'This sheet is not assigned to you.' }, { status: 403 });
+    const [parts, roster] = await Promise.all([_marksPartsFor(examRow, subject_id), _marksSheetRoster(examRow, cls, section)]);
+    if (roster?.error) return NextResponse.json({ result: 'error', message: roster.error });
+    const partById = new Map(parts.map(p => [String(p.id), p]));
+    const ids = new Set(roster.map(r => String(r.student_id)));
+    const rows = [], refused = [];
+    for (const e of entries) {
+      const part = partById.get(String(e.component_type_id));
+      const why = reason => refused.push({ student_id: e.student_id, component_type_id: e.component_type_id, reason });
+      if (!part) { why('Not a part of this subject'); continue; }
+      if (!part.open) { why('This part is closed'); continue; }
+      if (!ids.has(String(e.student_id))) { why('Student is not in this section'); continue; }
+      const raw = e.marks === undefined || e.marks === null ? '' : String(e.marks).trim();
+      let val = null;
+      if (raw !== '') {
+        val = Number(raw);
+        if (!isFinite(val)) { why('Not a number'); continue; }
+        if (val < 0) { why('Below 0'); continue; }
+        if (val > part.full) { why(`More than ${part.full}`); continue; }
+        val = Math.round(val * 100) / 100;
+      }
+      rows.push({ exam_id, subject_id, component_type_id: e.component_type_id, student_id: e.student_id, marks_obtained: val, updated_by: user_id });
+    }
+    if (rows.length) {
+      const r = await sbExam('exam_marks?on_conflict=exam_id,subject_id,component_type_id,student_id', 'POST', rows, { Prefer: 'resolution=merge-duplicates,return=minimal' });
+      if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
+    }
+    return NextResponse.json({ result: 'success', saved: rows.length, refused });
   }
 
   // ── Marks Entry — component-scoped, atomic upsert, trigger-maintained
