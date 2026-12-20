@@ -4735,6 +4735,61 @@ const handlers = {
     return { result: 'success', days, classes, periods: PERIOD_LABELS };
   },
 
+  // How many classes of each class + subject of one teacher's routine fall in a date range, following the calendar:
+  // weekly holidays, calendar holidays and vacations (for this section), make-up days (which follow another weekday's routine),
+  // postponed periods and periods paused for an exam are not counted. Returns what was held and what was lost, and why.
+  async countClassesInRange([callerId, p]) {
+    const { section, shortname, from_date, to_date } = p || {};
+    const ok = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+    if (!['school', 'college', 'honours'].includes(section) || !String(shortname || '').trim() || !ok(from_date) || !ok(to_date) || to_date < from_date) return { result: 'error', message: 'Pick a teacher and a valid date range.' };
+    const span = Math.round((Date.parse(to_date + 'T00:00:00Z') - Date.parse(from_date + 'T00:00:00Z')) / 86400000);
+    if (span > 400) return { result: 'error', message: 'At most 13 months at a time.' };
+    const wk = await handlers.getWeeklyRoutine([section, String(shortname).trim()]);
+    if (!wk || !wk.days) return { result: 'error', message: 'Could not read the routine.' };
+    const q = encodeURIComponent;
+    const [events, overrides, postponed, pol] = await Promise.all([
+      supabaseRequest(`calendar_events?event_type=eq.holiday&or=(and(event_date.gte.${from_date},event_date.lte.${to_date}),and(end_date.gte.${from_date},event_date.lte.${to_date}))&select=title,event_date,end_date,event_type,is_observance,audience&limit=2000`),
+      supabaseRequest(`working_day_overrides?section=eq.${section}&work_date=gte.${from_date}&work_date=lte.${to_date}&select=section,work_date,follow_dow`),
+      supabaseRequest(`postponed_periods?section=eq.${section}&class_date=gte.${from_date}&class_date=lte.${to_date}&select=class_date,period_label,class_name&limit=5000`).catch(() => []),
+      supabaseRequest('system_settings?key=eq.adjust_policy&select=value').catch(() => []),
+    ]);
+    let papers = [];
+    try {
+      if (_duty.normalizePolicy(Array.isArray(pol) && pol[0] ? pol[0].value : null).pause_on_exam) {
+        const sets = await supabaseRequest(`exam_routine_sets?section=eq.${q(section)}&active=eq.true&select=id`);
+        if (Array.isArray(sets) && sets.length) {
+          const pp = await supabaseRequest(`exam_routine_papers?set_id=in.(${sets.map(x => x.id).join(',')})&exam_date=gte.${from_date}&exam_date=lte.${to_date}&select=class_name,periods,exam_date&limit=5000`);
+          if (Array.isArray(pp)) papers = pp;
+        }
+      }
+    } catch { /* no exam pause */ }
+    const ev = Array.isArray(events) ? events : [], ov = Array.isArray(overrides) ? overrides : [];
+    const post = Array.isArray(postponed) ? postponed : [];
+    const parse = cell => String(cell || '').split(' + ').map(s => s.trim()).filter(Boolean).map(s => { const i = s.indexOf(' — '); return i < 0 ? null : { cls: s.slice(0, i).trim(), subj: s.slice(i + 3).trim() }; }).filter(Boolean);
+    const rows = {}, lostDays = [];
+    const row = (cls, subj) => rows[cls + '|' + subj] || (rows[cls + '|' + subj] = { cls, subj, held: 0, holiday: 0, postponed: 0, exam: 0, dates: [] });
+    for (let i = 0; i <= span; i++) {
+      const d = new Date(Date.parse(from_date + 'T00:00:00Z') + i * 86400000).toISOString().slice(0, 10);
+      const natural = new Date(d + 'T00:00:00Z').getUTCDay();
+      const o = ov.find(x => String(x.work_date).slice(0, 10) === d);
+      const off = _duty.dayOffReason(section, d, ev, ov);
+      const dayCells = wk.days[WEEKDAYS[o && o.follow_dow != null ? o.follow_dow : natural]] || {};
+      const lostHere = [];
+      for (const per of PERIOD_LABELS) {
+        for (const c of parse(dayCells[per])) {
+          const r = row(c.cls, c.subj);
+          if (off) { r.holiday++; lostHere.push(c.cls + '|' + c.subj); continue; }
+          if (post.some(x => String(x.class_date).slice(0, 10) === d && x.period_label === per && (!x.class_name || String(x.class_name).trim() === c.cls))) { r.postponed++; continue; }
+          if (papers.some(x => String(x.exam_date).slice(0, 10) === d && _exam.classCovers(x.class_name, c.cls) && (!(x.periods || []).length || x.periods.includes(per)))) { r.exam++; continue; }
+          r.held++; r.dates.push(d);
+        }
+      }
+      if (off && lostHere.length) lostDays.push({ date: d, reason: off, items: lostHere });
+    }
+    const list = Object.values(rows).sort((a, b) => a.cls.localeCompare(b.cls, undefined, { numeric: true }) || a.subj.localeCompare(b.subj));
+    return { result: 'success', rows: list, lost_days: lostDays, from_date, to_date };
+  },
+
   // Cord / VP / Admin: the selected periods of the selected working days are not held. Nobody earns class XP for them, an
   // adjustment already made for them is removed, and the lesson planned for each goes on to the next class (lesson plan "hold").
   async savePostponement([callerId, p]) {
@@ -7530,7 +7585,7 @@ function _forCaller(fn, result, session) {
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
   feedApi: 0,
-  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
+  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, countClassesInRange: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,
   markAllNotificationsRead: 0, updateLastActive: 0, getProfileCompletionList: 0, getStudentMessageThreads: 0, getStudentMessageThread: 0,

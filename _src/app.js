@@ -3486,6 +3486,76 @@ let allStaffCache = [];
     if (!d.list.length) return '';
     return `<div class="wk-ch">Periods a week, by class and subject</div><table class="wk-ct"><thead><tr><th>Class</th><th>Subject</th><th>Periods</th></tr></thead><tbody>${d.list.map(x => { const pal = _wkPal(x.subj); return `<tr><td style="background:#f1f5f9">${_escHtml(x.cls)}</td><td style="background:${pal[0]};color:${pal[1]}">${_escHtml(x.subj)}</td><td class="n">${x.n}</td></tr>`; }).join('')}</tbody><tfoot><tr><td colspan="2">Total periods a week</td><td class="n" style="background:#0f766e;color:#fff">${d.total}</td></tr></tfoot></table>`;
   }
+  // ── Count the classes of a subject (or all) between two dates, following the calendar ──
+  let _wkCountRes = null;
+  const _WK_COUNT_CSS = '.wk-pan{border:1.5px solid #cbd5e1;border-radius:14px;padding:12px;background:#f8fafc}'
+    + '.wk-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}.wk-form label{display:flex;flex-direction:column;gap:3px;font-size:10px;font-weight:900;color:#475569;text-transform:uppercase;letter-spacing:.04em;flex:1 1 130px;min-width:0}'
+    + '.wk-form select,.wk-form input{border:1.5px solid #cbd5e1;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;color:#0f172a;background:#fff;min-height:42px;width:100%}'
+    + '.wk-btn{border:0;border-radius:10px;padding:0 16px;min-height:42px;font-weight:900;font-size:13px;background:#0f766e;color:#fff}.wk-btn.alt{background:#fff;color:#334155;border:1.5px solid #cbd5e1}'
+    + '.wk-qk{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.wk-qk button{border:1.5px solid #cbd5e1;border-radius:999px;background:#fff;padding:5px 12px;font-size:11px;font-weight:800;color:#334155}'
+    + '.wk-nt{display:inline-block;min-width:34px;text-align:center;border-radius:8px;padding:3px 6px;font-weight:900;font-size:12px}'
+    + '.wk-lost{font-size:11.5px;color:#475569;margin-top:8px;line-height:1.55}.wk-lost b{color:#0f172a}'
+    + '.wk-mc{border-radius:12px;padding:8px 10px;margin:4px 0}.wk-mc .t{font-weight:900;font-size:13px}.wk-mc .s{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:11px;font-weight:800}';
+  function _wkCountPanelHtml(d) {
+    const subs = [...new Set(d.list.map(x => x.subj))].sort((a, b) => a.localeCompare(b));
+    const now = _isoPlus(0), y = Number(now.slice(0, 4)), m = Number(now.slice(5, 7));
+    const first = `${y}-${String(m).padStart(2, '0')}-01`, last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    return `<div class="wk-ch">Count classes in a period</div>
+      <div class="wk-pan">
+        <div class="wk-form">
+          <label>Subject<select id="wkCSubj"><option value="">All subjects</option>${subs.map(s => `<option value="${_escHtml(s)}">${_escHtml(s)}</option>`).join('')}</select></label>
+          <label>From<input type="date" id="wkCFrom" value="${first}"></label>
+          <label>To<input type="date" id="wkCTo" value="${last}"></label>
+          <button type="button" class="wk-btn" onclick="_wkCountRun()">Count</button>
+        </div>
+        <div class="wk-qk"><button type="button" onclick="_wkCountPreset('month')">This month</button><button type="button" onclick="_wkCountPreset('last')">Last month</button><button type="button" onclick="_wkCountPreset('next')">Next month</button><button type="button" onclick="_wkCountPreset('year')">This year</button></div>
+        <div id="wkCountOut" style="margin-top:12px"></div>
+      </div>`;
+  }
+  function _wkCountPreset(kind) {
+    const now = _isoPlus(0); let y = Number(now.slice(0, 4)), m = Number(now.slice(5, 7)) - 1;
+    if (kind === 'last') { m -= 1; } else if (kind === 'next') { m += 1; }
+    const a = kind === 'year' ? new Date(Date.UTC(y, 0, 1)) : new Date(Date.UTC(y, m, 1));
+    const b = kind === 'year' ? new Date(Date.UTC(y, 11, 31)) : new Date(Date.UTC(y, m + 1, 0));
+    const f = document.getElementById('wkCFrom'), t = document.getElementById('wkCTo');
+    if (f && t) { f.value = a.toISOString().slice(0, 10); t.value = b.toISOString().slice(0, 10); _wkCountRun(); }
+  }
+  function _wkCountRows(res, subj) {
+    const rows = (res.rows || []).filter(r => !subj || r.subj === subj);
+    const lost = (res.lost_days || []).map(x => ({ date: x.date, reason: x.reason, n: x.items.filter(k => !subj || k.slice(k.indexOf('|') + 1) === subj).length })).filter(x => x.n);
+    const sum = k => rows.reduce((s, r) => s + r[k], 0);
+    return { rows, lost, held: sum('held'), holiday: sum('holiday'), postponed: sum('postponed'), exam: sum('exam') };
+  }
+  function _wkCountResultHtml(res, subj, forPrint) {
+    const v = _wkCountRows(res, subj);
+    if (!v.rows.length) return '<div style="font-size:12px;font-weight:700;color:#64748b">No classes of this subject in the routine.</div>';
+    const num = (n, bg, fg) => n ? `<span class="wk-nt" style="background:${bg};color:${fg}">${n}</span>` : '<span style="color:#cbd5e1;font-weight:800">–</span>';
+    const table = `<table class="wk-ct" style="max-width:640px"><thead><tr><th>Class</th><th>Subject</th><th style="text-align:center">Held</th><th style="text-align:center">Holiday</th><th style="text-align:center">Postponed</th><th style="text-align:center">Exam</th></tr></thead><tbody>${v.rows.map(r => { const pal = _wkPal(r.subj); return `<tr><td style="background:#f1f5f9">${_escHtml(r.cls)}</td><td style="background:${pal[0]};color:${pal[1]}">${_escHtml(r.subj)}</td><td class="n">${r.held}</td><td style="text-align:center;background:#f8fafc">${num(r.holiday, '#fee2e2', '#991b1b')}</td><td style="text-align:center;background:#f8fafc">${num(r.postponed, '#ffedd5', '#9a3412')}</td><td style="text-align:center;background:#f8fafc">${num(r.exam, '#ede9fe', '#5b21b6')}</td></tr>`; }).join('')}</tbody><tfoot><tr><td colspan="2">Total</td><td class="n" style="background:#0f766e;color:#fff">${v.held}</td><td class="n" style="background:#0f766e;color:#fff">${v.holiday}</td><td class="n" style="background:#0f766e;color:#fff">${v.postponed}</td><td class="n" style="background:#0f766e;color:#fff">${v.exam}</td></tr></tfoot></table>`;
+    const cards = v.rows.map(r => { const pal = _wkPal(r.subj); return `<div class="wk-mc" style="background:${pal[0]};color:${pal[1]}"><div class="t">${_escHtml(r.cls)} · ${_escHtml(r.subj)}</div><div class="s"><span style="background:#0f766e;color:#fff;border-radius:8px;padding:2px 8px">Held ${r.held}</span>${r.holiday ? `<span style="background:#fee2e2;color:#991b1b;border-radius:8px;padding:2px 8px">Holiday ${r.holiday}</span>` : ''}${r.postponed ? `<span style="background:#ffedd5;color:#9a3412;border-radius:8px;padding:2px 8px">Postponed ${r.postponed}</span>` : ''}${r.exam ? `<span style="background:#ede9fe;color:#5b21b6;border-radius:8px;padding:2px 8px">Exam ${r.exam}</span>` : ''}</div></div>`; }).join('')
+      + `<div class="wk-mc" style="background:#0f766e;color:#fff"><div class="t">Total held: ${v.held}</div><div class="s" style="color:#d1fae5">Holiday ${v.holiday} · Postponed ${v.postponed} · Exam ${v.exam}</div></div>`;
+    const lost = v.lost.length ? `<div class="wk-lost"><b>Days with no class (calendar):</b> ${v.lost.map(x => `${_escHtml(_shortRoutineDate(x.date))} ${_escHtml(x.reason)} (${x.n})`).join(' · ')}</div>` : '';
+    return forPrint ? table + lost : `<div class="wk-desk">${table}</div><div class="wk-mob">${cards}</div>${lost}<div style="margin-top:10px"><button type="button" class="wk-btn alt" onclick="_wkCountPrint()">Print this count</button></div>`;
+  }
+  function _wkCountRun() {
+    const out = document.getElementById('wkCountOut'); if (!out) return;
+    const subj = document.getElementById('wkCSubj').value, from = document.getElementById('wkCFrom').value, to = document.getElementById('wkCTo').value;
+    if (!from || !to || to < from) { out.innerHTML = '<div style="color:#b91c1c;font-size:12px;font-weight:800">Pick a start date and an end date that is the same or later.</div>'; return; }
+    out.innerHTML = '<div style="color:#64748b;font-size:12px;font-weight:800">Counting…</div>';
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(r => {
+      const o = document.getElementById('wkCountOut'); if (!o) return;
+      if (!r || r.result !== 'success') { o.innerHTML = `<div style="color:#b91c1c;font-size:12px;font-weight:800">${_escHtml((r && r.message) || 'Could not count.')}</div>`; return; }
+      _wkCountRes = { res: r, subj };
+      o.innerHTML = _wkCountResultHtml(r, subj, false);
+    }).withFailureHandler(() => { const o = document.getElementById('wkCountOut'); if (o) o.innerHTML = '<div style="color:#b91c1c;font-size:12px;font-weight:800">Network error.</div>'; })
+      .countClassesInRange(myId, { section: _routineSection, shortname: _routineShortname, from_date: from, to_date: to });
+  }
+  function _wkCountPrint() {
+    const c = _wkCountRes; if (!c) return;
+    const secLabel = ((ROUTINE_SECTIONS.find(x => x.key === _routineSection) || {}).label) || '';
+    const html = `${_gfPrintLetterheadHtml()}<div style="text-align:center;font-weight:900;font-size:13pt;margin:4pt 0 0">Class Count — ${_escHtml(_routineShortname)}</div><div style="text-align:center;font-size:10pt;font-weight:700;color:#334155">${_escHtml(secLabel)} section · ${_escHtml(c.subj || 'All subjects')}</div><div style="text-align:center;font-size:10pt;color:#475569;margin-bottom:10pt">${_escHtml(_shortRoutineDate(c.res.from_date))} to ${_escHtml(_shortRoutineDate(c.res.to_date))}, according to the calendar</div>${_wkCountResultHtml(c.res, c.subj, true)}`;
+    _gfOpenPrintWindow('Class Count — ' + _routineShortname, html, '@page{size:A4 portrait;margin:12mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}' + _WK_BASE_CSS + _WK_COUNT_CSS);
+  }
   function _printWeeklyRoutine() {
     const d = _wkLast; if (!d) { showToast('Open the weekly routine first', 'error'); return; }
     const secLabel = ((ROUTINE_SECTIONS.find(x => x.key === _routineSection) || {}).label) || '';
@@ -3498,7 +3568,7 @@ let allStaffCache = [];
     if (!_routineShortname) { showToast('Pick a teacher first', 'error'); return; }
     const existing = document.getElementById('weeklyRoutineModal');
     if (existing) existing.remove();
-    if (!document.getElementById('wkStyle')) { const st = document.createElement('style'); st.id = 'wkStyle'; st.textContent = _WK_BASE_CSS + _WK_SCREEN_CSS; document.head.appendChild(st); }
+    if (!document.getElementById('wkStyle')) { const st = document.createElement('style'); st.id = 'wkStyle'; st.textContent = _WK_BASE_CSS + _WK_SCREEN_CSS + _WK_COUNT_CSS; document.head.appendChild(st); }
     _wkLast = null;
     const modal = document.createElement('div');
     modal.id = 'weeklyRoutineModal';
@@ -3529,6 +3599,7 @@ let allStaffCache = [];
         <div class="wk-desk overflow-x-auto">${_wkDeskHtml(d, true)}</div>
         <div class="wk-mob">${_wkMobHtml(d)}</div>
         ${_wkCountHtml(d)}
+        ${_wkCountPanelHtml(d)}
         <div id="weeklyPartners" class="mt-5 text-xs leading-relaxed text-slate-700"></div>
         <p class="mt-2 text-[11px] font-semibold text-slate-400">Tap a class to choose a section and plan its lessons.</p>`;
       _loadWeeklyPartners(el);
