@@ -250,9 +250,10 @@
   function termOptions() {
     const y = A.wiz.year;
     const has = re => A.info.terms.some(t => re.test(String(t.name).toLowerCase()) && String(t.academic_year) === String(y));
-    const opts = A.info.terms.map(t => `<option value="${t.id}">${esc(t.name)}</option>`);
-    if (!has(/half/)) opts.push(`<option value="new:Half Yearly">New — Half Yearly Exam ${esc(y)}</option>`);
-    if (!has(/annual/)) opts.push(`<option value="new:Annual">New — Annual Exam ${esc(y)}</option>`);
+    const sel = v => (String(v) === String(A.wiz.term) ? ' selected' : '');
+    const opts = A.info.terms.map(t => `<option value="${t.id}"${sel(t.id)}>${esc(t.name)}</option>`);
+    if (!has(/half/)) opts.push(`<option value="new:Half Yearly"${sel('new:Half Yearly')}>New — Half Yearly Exam ${esc(y)}</option>`);
+    if (!has(/annual/)) opts.push(`<option value="new:Annual"${sel('new:Annual')}>New — Annual Exam ${esc(y)}</option>`);
     return opts.join('');
   }
   function renderWizard() {

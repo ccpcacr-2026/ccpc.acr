@@ -6083,7 +6083,7 @@ async function _POST(req) {
     const out = [];
     for (const g of groups.values()) {
       const active = new Set((g.exams[0].exam_patterns?.active_component_type_ids || []).map(String));
-      const noStudents = [], weightBad = [], noMarksSetup = [], noTeacher = [];
+      const noStudents = [], weightBad = [], totalOff = [], noMarksSetup = [], noTeacher = [];
       let entered = 0;
       for (const e of g.exams) {
         const info = perPattern.get(String(e.pattern_id)); const label = classLabel(e.pattern_id);
@@ -6094,9 +6094,12 @@ async function _POST(req) {
           const used = all.filter(c => !active.size || active.has(String(c.component_type_id)));
           if (!used.length) { noMarksSetup.push(`${label} · ${sub.name}`); return; }
           if (used.some(c => !(Number(c.full_marks) > 0))) { weightBad.push(`${label} · ${sub.name} (a part has no full marks)`); return; }
-          if (used.length === all.length) {
-            const sum = Math.round(all.reduce((n, c) => n + (Number(c.weight_percent) || 0), 0) * 100) / 100;
-            if (Math.abs(sum - 100) > 0.01) weightBad.push(`${label} · ${sub.name} adds to ${sum}%`);
+          // Each part counts full marks × weight%, so a subject's parts should add up to a
+          // round 100 when an exam marks several parts together (a single part, such as a
+          // class test out of 20, is its own thing).
+          if (used.length > 1) {
+            const total = Math.round(used.reduce((n, c) => n + (Number(c.full_marks) || 0) * (Number(c.weight_percent) || 0) / 100, 0) * 100) / 100;
+            if (Math.abs(total - 100) > 0.01) totalOff.push(`${label} · ${sub.name} counts out of ${total}`);
           }
           if (!hasTeacher.has(`${e.pattern_id}|${sub.id}`)) noTeacher.push(`${label} · ${sub.name}`);
         });
@@ -6106,10 +6109,11 @@ async function _POST(req) {
       const checks = [];
       checks.push(noStudents.length
         ? { id: 'students', level: 'fail', text: `${noStudents.length} class${noStudents.length === 1 ? ' has' : 'es have'} no students: ${cap(noStudents)}.`, fix: 'classes' }
-        : { id: 'students', level: 'ok', text: `All ${g.exams.length} classes have students.` });
+        : { id: 'students', level: 'ok', text: g.exams.length === 1 ? 'The class has students.' : `All ${g.exams.length} classes have students.` });
       checks.push(weightBad.length
         ? { id: 'marks', level: 'fail', text: `Marks setup needs fixing — ${cap(weightBad)}.`, fix: 'subjects' }
-        : { id: 'marks', level: 'ok', text: 'Full marks and weights are set for every subject.' });
+        : { id: 'marks', level: 'ok', text: 'Full marks are set for every subject.' });
+      if (totalOff.length) checks.push({ id: 'total', level: 'warn', text: `${totalOff.length} subject${totalOff.length === 1 ? ' does' : 's do'} not add up to 100 when the parts are counted with their weights (${cap(totalOff, 4)}). Check the weights, or drop a part you do not want counted.`, fix: 'subjects' });
       if (noMarksSetup.length) checks.push({ id: 'noparts', level: 'warn', text: `${noMarksSetup.length} subject${noMarksSetup.length === 1 ? ' has' : 's have'} none of the ticked parts, so nothing is marked for ${noMarksSetup.length === 1 ? 'it' : 'them'}: ${cap(noMarksSetup, 4)}.`, fix: 'subjects' });
       checks.push(noTeacher.length
         ? { id: 'teachers', level: 'warn', text: `${noTeacher.length} subject${noTeacher.length === 1 ? ' has' : 's have'} no teacher to enter marks: ${cap(noTeacher, 5)}. Only the exam admin can fill ${noTeacher.length === 1 ? 'it' : 'them'}.`, fix: 'teachers' }
