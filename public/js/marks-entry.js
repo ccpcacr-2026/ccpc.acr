@@ -92,7 +92,7 @@
 .mk-state{font-size:12px;font-weight:800;color:var(--mk-muted)}
 .mk-state.bad{color:var(--mk-bad-t)}.mk-state.ok{color:var(--mk-ok-t)}
 .mk-tw{overflow:auto;border:1px solid var(--mk-bd);border-radius:14px;max-height:calc(100vh - 290px);background:var(--mk-row)}
-.mk-t{border-collapse:separate;border-spacing:0;width:100%}
+.mk-t{border-collapse:separate;border-spacing:0;width:100%;min-width:520px}
 .mk-t th{position:sticky;top:0;z-index:2;background:var(--mk-head);color:var(--mk-head-t);text-align:center;padding:9px 10px;font-size:12px;font-weight:900;white-space:nowrap}
 .mk-t th small{display:block;font-size:10px;font-weight:700;opacity:.8}
 .mk-t th.l,.mk-t td.l{text-align:left}
@@ -100,6 +100,9 @@
 .mk-t tr:nth-child(even) td{background:var(--mk-stripe)}
 .mk-t tr:nth-child(odd) td{background:var(--mk-row)}
 .mk-t .nm{display:flex;align-items:center;gap:8px;text-align:left;min-width:170px}
+.mk-t td.l,.mk-t th.l{width:99%}
+.mk-t th:not(.l),.mk-t td:not(.l){width:1%;white-space:nowrap}
+.mk-t td:not(.l){padding-left:22px;padding-right:22px}
 .mk-t .rl{width:52px;font-weight:900;color:var(--mk-muted)}
 .mk-in{width:84px;border:2px solid var(--mk-bd);background:var(--mk-in);color:var(--mk-in-t);border-radius:10px;padding:5px 8px;text-align:center;font:inherit;font-weight:900;height:calc(var(--mk-rh) - 8px)}
 .mk-in:focus{outline:none;border-color:var(--mk-focus);box-shadow:0 0 0 3px color-mix(in srgb,var(--mk-focus) 30%,transparent)}
@@ -203,7 +206,7 @@
   // ── open ──────────────────────────────────────────────────────────────
   async function open(host, bridge) {
     injectCss();
-    S = { host, B: bridge, data: null, sheet: null, edits: new Map(), refused: new Map(), filter: '', examChip: '', saving: false, timer: null, mPart: 0, mIdx: 0, mList: false, mode: '' };
+    S = { host, B: bridge, data: null, sheet: null, edits: new Map(), refused: new Map(), filter: '', examChip: '', classChip: null, saving: false, timer: null, mPart: 0, mIdx: 0, mList: false, mode: '' };
     host.innerHTML = '<div class="mk-root"><p class="mk-empty">Loading your marks sheets…</p></div>';
     applyLook();
     bindOnce(host);
@@ -229,14 +232,32 @@
     sub.parts.forEach(p => { got += sec.entered[p.id] || 0; want += sec.total; });
     return { got, want, pct: want ? Math.round(got * 100 / want) : 0, done: want > 0 && got >= want };
   }
+  // The sheets the filters on the home page leave showing.
+  function homeRows() {
+    const q = S.filter.trim().toLowerCase(), out = [];
+    S.data.exams.forEach(ex => {
+      if (S.examChip && ex.exam_name + '|' + ex.term !== S.examChip) return;
+      if (S.classChip && ex.class_label !== S.classChip) return;
+      ex.subjects.forEach(sub => sub.sections.forEach(sec => {
+        const hay = `${ex.class_label} ${ex.exam_name} ${sub.name} ${sec.class} ${sec.section}`.toLowerCase();
+        if (q && !hay.includes(q)) return;
+        out.push({ ex, sub, sec, st: rowStats(sub, sec) });
+      }));
+    });
+    return out;
+  }
   function renderHome() {
     S.mode = 'home';
     const d = S.data;
     const q = S.filter.trim().toLowerCase();
+    const classes = [...new Set(d.exams.map(ex => ex.class_label))];
+    const total = d.exams.reduce((n, ex) => n + ex.subjects.reduce((m, sub) => m + sub.sections.length, 0), 0);
+    // a school-wide list is long: start on the first class instead of showing a thousand cards
+    if (S.classChip === undefined || S.classChip === null) S.classChip = total > 60 && classes.length > 1 ? classes[0] : '';
     let sheets = 0, done = 0, mid = 0;
     d.exams.forEach(ex => ex.subjects.forEach(sub => sub.sections.forEach(sec => { sheets++; const st = rowStats(sub, sec); if (st.done) done++; else if (st.got) mid++; })));
     const chips = d.exams.length > 1 ? [...new Map(d.exams.map(ex => [String(ex.exam_name + '|' + ex.term), ex.exam_name])).entries()] : [];
-    const blocks = d.exams.filter(ex => !S.examChip || ex.exam_name + '|' + ex.term === S.examChip).map(ex => {
+    const blocks = d.exams.filter(ex => (!S.examChip || ex.exam_name + '|' + ex.term === S.examChip) && (!S.classChip || ex.class_label === S.classChip)).map(ex => {
       const rows = [];
       ex.subjects.forEach(sub => sub.sections.forEach(sec => {
         const hay = `${ex.class_label} ${ex.exam_name} ${sub.name} ${sec.class} ${sec.section}`.toLowerCase();
@@ -261,6 +282,7 @@
         <button class="mk-btn" data-a="upload" title="Upload a filled Excel or CSV file">⬆ Upload</button>
         <button class="mk-btn" data-a="look">🎨 Look</button></div>
       ${chips.length ? `<div class="mk-chips"><button class="mk-chip ${S.examChip ? '' : 'on'}" data-a="chip" data-v="">All exams</button>${chips.map(([k, n]) => `<button class="mk-chip ${S.examChip === k ? 'on' : ''}" data-a="chip" data-v="${esc(k)}">${esc(n)}</button>`).join('')}</div>` : ''}
+      ${classes.length > 1 ? `<div class="mk-chips"><button class="mk-chip ${S.classChip ? '' : 'on'}" data-a="cchip" data-v="">All classes</button>${classes.map(c => `<button class="mk-chip ${S.classChip === c ? 'on' : ''}" data-a="cchip" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
       ${sheets ? `<div class="mk-sum"><span class="mk-pill ok">${done} done</span><span class="mk-pill mid">${mid} in progress</span><span class="mk-pill">${sheets - done - mid} not started</span></div>` : ''}
       ${blocks || `<p class="mk-empty">${sheets ? 'Nothing matches that search.' : hint}</p>`}
     </div>`;
@@ -328,7 +350,7 @@
   function updateState() {
     const d = dirtyCount(), bad = invalidCount();
     if (S.saving) return setState('Saving…');
-    if (bad) return setState(`${bad} mark${bad === 1 ? '' : 's'} need fixing before they can be saved`, 'bad');
+    if (bad) return setState(`${bad} mark${bad === 1 ? ' needs' : 's need'} fixing before ${bad === 1 ? 'it' : 'they'} can be saved`, 'bad');
     if (d) return setState(`${d} change${d === 1 ? '' : 's'} not saved yet`);
     setState(S.savedAt ? 'All saved ' + S.savedAt : 'Nothing changed yet', S.savedAt ? 'ok' : '');
   }
@@ -613,6 +635,7 @@
       const a = b.dataset.a;
       if (a === 'open') return openSheet({ exam_id: b.dataset.ex, subject_id: b.dataset.sub, class: b.dataset.cls, section: b.dataset.sec });
       if (a === 'chip') { S.examChip = b.dataset.v; return renderHome(); }
+      if (a === 'cchip') { S.classChip = b.dataset.v; return renderHome(); }
       if (a === 'look') return openLook();
       if (a === 'reload') return loadHome();
       if (a === 'back') { if (S.sheet && (dirtyCount() || S.saving)) { const ok = await save(true); if (!ok && invalidCount()) { S.B.toast('Some marks are still red — fix them, or they stay saved on this device.', 'error'); } } if (S.timer) { clearTimeout(S.timer); S.timer = null; } return loadHome(); }
@@ -752,8 +775,8 @@
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
   async function downloadAllXlsx() {
-    const jobs = [];
-    S.data.exams.forEach(ex => ex.subjects.forEach(sub => sub.sections.forEach(sec => { if (!ex.locked) jobs.push({ exam_id: ex.exam_id, subject_id: sub.subject_id, class: sec.class, section: sec.section }); })));
+    const jobs = homeRows().filter(r => !r.ex.locked).map(r => ({ exam_id: r.ex.exam_id, subject_id: r.sub.subject_id, class: r.sec.class, section: r.sec.section }));
+    if (jobs.length > 80) return S.B.toast(`That is ${jobs.length} sheets. Pick a class (or search) first, so the file stays small.`, 'error');
     if (!jobs.length) return S.B.toast('Nothing to download.', 'error');
     S.B.toast(`Preparing ${jobs.length} sheet${jobs.length === 1 ? '' : 's'}…`, 'success');
     try {
@@ -885,5 +908,5 @@
     });
   }
 
-  window.CCPC_MARKS = { open };
+  window.CCPC_MARKS = { open, upload: handleUpload, _test: { buildWorksheet, compareRows, checkVal, ascii } };
 })();
