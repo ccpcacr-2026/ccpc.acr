@@ -73549,9 +73549,43 @@ ${floorCardHtml}
     el.id = 'commEditModal';
     el.style.cssText = 'display:none;position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.45);backdrop-filter:blur(4px);';
     el.onclick = e => { if (e.target === el) closeCommitteeEdit(); };
+    // Clear, high-contrast look for this popup: visible field borders, readable labels, a dropdown that stands out,
+    // and on a phone a full-width sheet with Save always in reach.
+    if (!document.getElementById('commEditStyle')) {
+      const st = document.createElement('style'); st.id = 'commEditStyle';
+      st.textContent = `
+      #commEditModal{background:rgba(15,23,42,.62) !important;backdrop-filter:none !important}
+      #commEditModal .ce-box{border:1px solid #cbd5e1}
+      #commEditModal .ce-head{padding:1.1rem 1.5rem !important;border-bottom:1px solid #e2e8f0;position:sticky;top:0;background:#fff;z-index:5;border-radius:1.5rem 1.5rem 0 0}
+      #commEditModal .ce-head p:first-child{font-size:18px !important}
+      #commEditModal .ce-head p+p{font-size:12px !important;color:#475569 !important;letter-spacing:.02em !important;text-transform:none !important}
+      #commEditModal label{font-size:12px !important;font-weight:800 !important;color:#334155 !important;letter-spacing:.03em !important;margin-bottom:.4rem !important}
+      #commEditModal input[type=text],#commEditModal input[type=search],#commEditModal input[type=date],#commEditModal textarea{background:#fff !important;border:1.5px solid #94a3b8 !important;border-radius:12px !important;font-size:15px !important;font-weight:600 !important;color:#0f172a !important;padding:.7rem .85rem !important;min-height:46px}
+      #commEditModal input:focus,#commEditModal textarea:focus{border-color:#2563eb !important;box-shadow:0 0 0 3px rgba(37,99,235,.2) !important}
+      #commEditModal input::placeholder,#commEditModal textarea::placeholder{color:#64748b;font-weight:500}
+      #commEditModal #editChairmanDrop,#commEditModal #editMemberDrop{border:1.5px solid #64748b !important;box-shadow:0 18px 40px rgba(15,23,42,.35) !important;border-radius:12px !important;z-index:80 !important;background:#fff}
+      #commEditModal #editChairmanDrop [data-uid],#commEditModal #editMemberDrop [data-uid]{padding:.6rem .9rem !important;border-bottom:1px solid #e2e8f0 !important}
+      #commEditModal #editChairmanDrop [data-uid]:hover,#commEditModal #editMemberDrop [data-uid]:hover{background:#dbeafe !important}
+      #commEditModal [data-uid] p:first-child{font-size:14px !important}
+      #commEditModal [data-uid] p+p{font-size:12px !important;color:#475569 !important}
+      #commEditModal #commEditMembers{background:#f1f5f9 !important;border:1.5px dashed #94a3b8;min-height:52px !important}
+      #commEditModal #commEditMembers [data-mid]{font-size:13px !important;background:#fff !important;border:1.5px solid #2563eb;color:#1e3a8a !important;padding:.35rem .5rem .35rem .8rem !important;font-weight:800 !important}
+      #commEditModal #commEditMembers [data-remove]{width:26px;height:26px;border-radius:50%;background:#fee2e2;color:#b91c1c;font-size:16px;display:inline-flex;align-items:center;justify-content:center}
+      #commEditModal #commEditMembers p{font-size:13px !important;color:#475569 !important;font-style:normal !important}
+      #commEditModal .ce-foot{position:sticky;bottom:0;background:#fff;margin:0 -1.5rem -1.5rem !important;padding:.9rem 1.5rem !important;border-top:1px solid #e2e8f0;border-radius:0 0 1.5rem 1.5rem}
+      #commEditModal .ce-foot button{min-height:46px;font-size:12px !important}
+      #commEditModal .ce-foot button:first-child{border:1.5px solid #94a3b8 !important;color:#334155 !important}
+      @media(max-width:640px){
+        #commEditModal .ce-box{top:auto !important;bottom:0 !important;left:0 !important;transform:none !important;width:100% !important;max-height:94vh !important;border-radius:1.25rem 1.25rem 0 0 !important}
+        #commEditModal .ce-head{border-radius:1.25rem 1.25rem 0 0}
+        #commEditModal .ce-foot{border-radius:0;padding-bottom:max(.9rem,env(safe-area-inset-bottom)) !important}
+        #commEditModal .ce-foot button{flex:1}
+      }`;
+      document.head.appendChild(st);
+    }
     el.innerHTML = `
-      <div style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(640px,95vw);max-height:90vh;overflow-y:auto;background:#fff;border-radius:1.5rem;box-shadow:0 24px 64px rgba(0,0,0,.2);">
-        <div style="padding:1.5rem 1.5rem 0;" class="flex items-center justify-between">
+      <div class="ce-box" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:min(640px,95vw);max-height:90vh;overflow-y:auto;background:#fff;border-radius:1.5rem;box-shadow:0 24px 64px rgba(0,0,0,.2);">
+        <div style="padding:1.5rem 1.5rem 0;" class="ce-head flex items-center justify-between">
           <div>
             <p class="text-base font-black text-slate-800">Edit Committee</p>
             <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">Update name, chairman or membership</p>
@@ -73603,7 +73637,7 @@ ${floorCardHtml}
               <textarea id="commEditDescription" rows="2" placeholder="Brief description…" class="w-full px-4 py-3 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-600 outline-none font-bold text-sm resize-none"></textarea>
             </div>
           </div>
-          <div class="flex justify-end gap-3 pt-2">
+          <div class="ce-foot flex justify-end gap-3 pt-2">
             <button onclick="closeCommitteeEdit()" class="px-6 py-2.5 border border-slate-200 text-slate-500 font-black text-[10px] uppercase tracking-widest rounded-2xl hover:bg-slate-50 transition-all">Cancel</button>
             <button onclick="saveCommitteeEdit()" class="px-8 py-2.5 bg-blue-600 text-white font-black text-[10px] uppercase tracking-widest rounded-2xl shadow-lg shadow-blue-500/20 hover:bg-black transition-all">Save Changes</button>
           </div>
@@ -73758,7 +73792,7 @@ ${floorCardHtml}
   function _renderEditMembers() {
     const div = document.getElementById('commEditMembers');
     if (!div) return;
-    if (!_editMemberIds.length) { div.innerHTML = `<p class="text-slate-400 text-[10px] font-bold italic self-center">No additional members</p>`; return; }
+    if (!_editMemberIds.length) { div.innerHTML = `<p class="text-slate-500 text-[11px] font-bold italic self-center">No additional members</p>`; return; }
     div.innerHTML = _editMemberIds.map(id => {
       return `<span class="flex items-center gap-1.5 px-3 py-1.5 bg-blue-100 text-blue-700 rounded-full text-[10px] font-black" data-mid="${id}">
         ${_escHtml(_committeeMemberLabel(id))}
