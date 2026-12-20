@@ -2899,6 +2899,12 @@ let allStaffCache = [];
   }
 
   let _routineMode = 'self';
+  // The signed-in person's own routine shortname (lower case). Asked from the server by account id, because the
+  // profile sent at sign-in exists only for Teacher / Staff logins; the profile is the fallback.
+  function _routineMyShortname() {
+    const p = window.APP_USER && window.APP_USER.profile, s = window._myProfileStable;
+    return String((_routineScope && _routineScope.my_shortname) || (p && p.shortname) || (s && s.shortname) || '').trim().toLowerCase();
+  }
 
   const PERIOD_TIMES = {
     '1st': ['7:45-8:30', '8:15-9:00'],
@@ -2958,9 +2964,8 @@ let allStaffCache = [];
         // is the compact canonical identifier both systems are meant to agree
         // on, so it's the far more reliable key. No "Logged in info"
         // full-name cross-reference involved here at all anymore.
-        const myProfile = window.APP_USER && window.APP_USER.profile;
-        const myShortname = (myProfile && myProfile.shortname) ? String(myProfile.shortname).trim().toLowerCase() : '';
-        const match = _routineDirectory.find(d => String(d.shortname).trim().toLowerCase() === myShortname);
+        const myShortname = _routineMyShortname();
+        const match = myShortname ? _routineDirectory.find(d => String(d.shortname).trim().toLowerCase() === myShortname) : null;
         // No silent fallback to _routineDirectory[0] here anymore — that used
         // to show a DIFFERENT teacher's schedule under "Self" with zero
         // indication anything was wrong, whenever this account's shortname
@@ -3009,9 +3014,8 @@ let allStaffCache = [];
       .sort((a, b) => a.fullName.localeCompare(b.fullName))
       .map(d => `<option value="${d.shortname}" ${d.shortname === _routineShortname ? 'selected' : ''}>${d.fullName} (${d.shortname})</option>`)
       .join('');
-    const myProfile = window.APP_USER && window.APP_USER.profile;
-    const myShortname = (myProfile && myProfile.shortname) ? String(myProfile.shortname).trim().toLowerCase() : '';
-    const myEntry = _routineDirectory.find(d => String(d.shortname).trim().toLowerCase() === myShortname);
+    const myShortname = _routineMyShortname();
+    const myEntry = myShortname ? _routineDirectory.find(d => String(d.shortname).trim().toLowerCase() === myShortname) : null;
     const todayIso = new Date().toISOString().slice(0, 10);
 
     _routineTopTab = 'my';
@@ -3159,9 +3163,8 @@ let allStaffCache = [];
     if (picker) picker.classList.toggle('hidden', mode !== 'other');
     _updateRoutineModeButtons();
     if (mode === 'self') {
-      const myProfile = window.APP_USER && window.APP_USER.profile;
-      const myShortname = (myProfile && myProfile.shortname) ? String(myProfile.shortname).trim().toLowerCase() : '';
-      const match = _routineDirectory.find(d => String(d.shortname).trim().toLowerCase() === myShortname);
+      const myShortname = _routineMyShortname();
+      const match = myShortname ? _routineDirectory.find(d => String(d.shortname).trim().toLowerCase() === myShortname) : null;
       if (match) _routineShortname = match.shortname;
     } else {
       const sel = document.getElementById('routineShortnameSelect');
@@ -3294,7 +3297,7 @@ let allStaffCache = [];
     if (!v.cls) return;
     const dateEl = document.getElementById('routineDateInput'), date = dateEl ? dateEl.value : '';
     const l = _rtLesson(v.cls, p, v.subj), subjPart = (l && l.subject_part) || v.subj.split('/')[0].trim();
-    const mine = _routineMode === 'self' || (window.APP_USER && window.APP_USER.profile && String(window.APP_USER.profile.shortname || '').toLowerCase() === String(_routineShortname || '').toLowerCase());
+    const mine = _routineMode === 'self' || (!!_routineMyShortname() && _routineMyShortname() === String(_routineShortname || '').toLowerCase());
     const first = l && (l.lessons || [])[0];
     const btn = (id, title, sub, cls) => `<button type="button" class="rt-b ${cls || ''}" data-a="${id}"><span style="flex:1">${title}${sub ? `<small>${sub}</small>` : ''}</span></button>`;
     const planned = l && l.schedule_id && ['planned', 'added', 'held', 'reserve'].includes(l.state);

@@ -4475,10 +4475,11 @@ const handlers = {
   async getMyRoutineSections([callerId]) {
     const sc = await _routineScope(callerId);
     const mine = sc.ok ? (sc.all ? ROUTINE_SECTIONS.slice() : ROUTINE_SECTIONS.filter(k => sc.sections.has(k))) : [];
-    let teaching = [];
+    let teaching = [], mySn = '';
     if (callerId) {
       const prof = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(callerId)}&select=shortname`);
       const sn = String((Array.isArray(prof) && prof[0] && prof[0].shortname) || '').trim().replace(/[(),{}"]/g, '');
+      mySn = sn;
       const cond = `teacher_ids.cs.{${encodeURIComponent(callerId)}}` + (sn ? `,teacher_shortnames.cs.{${encodeURIComponent(sn)}}` : '');
       const rows = await supabaseRequest(`routine_slots?or=(${cond})&select=section&limit=2000`);
       teaching = ROUTINE_SECTIONS.filter(k => (Array.isArray(rows) ? rows : []).some(r => r.section === k));
@@ -4486,7 +4487,9 @@ const handlers = {
     const visible = (sc.ok && sc.all) || (!teaching.length && !mine.length) ? ROUTINE_SECTIONS.slice() : ROUTINE_SECTIONS.filter(k => teaching.includes(k) || mine.includes(k));
     const sea = await supabaseRequest('system_settings?key=eq.routine_season&select=value');
     const season = (Array.isArray(sea) && sea[0] && sea[0].value && sea[0].value.school) || null;
-    return { all: !!(sc.ok && sc.all), sections: mine, teaching, visible, season: season === 'summer' || season === 'winter' ? season : null };
+    // my_shortname comes from the server by account id: the profile sent at sign-in exists only for Teacher / Staff
+    // logins, so a Cord, VP or Admin account (for example MA) would otherwise never find its own routine.
+    return { all: !!(sc.ok && sc.all), sections: mine, teaching, visible, season: season === 'summer' || season === 'winter' ? season : null, my_shortname: mySn };
   },
   // School period times follow a summer or a winter timetable; the Cord / VP / Admin of the school picks which one.
   async setRoutineSeason([callerId, season]) {
