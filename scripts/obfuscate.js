@@ -173,7 +173,7 @@ const RESERVED = [
   'archiveCommittee','unarchiveCommittee','toggleArchivedView',
   // routine / class adjustment ("Cut & Toss")
   'loadRoutineView','_onRoutineShortnameChange','_openAdjustModal',
-  '_confirmAdjustment','_openDailySetupPrompt','_generateAdjustmentPdf','_printAdjustmentsList',
+  '_confirmAdjustment','_openDailySetupPrompt','_generateAdjustmentPdf','_printAdjustmentsList','_adjPrintClose','_adjPrintGo',
   '_rbOpenRoutinePrintTool','_rbParseCsvClick','_rbPrintClassRoutines','_rbPrintPersonalRoutines','_rbPublishClick',
   '_rbCsvFileChange','_rbPullCsvClick','_rbDownloadCsv',
   '_setRoutineMode','_selectAdjustTeacher','_toggleAdjustmentsList','_loadMyRoutinePeriods',

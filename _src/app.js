@@ -4300,7 +4300,51 @@ let allStaffCache = [];
   // Script backend) with a direct client-side print — same visual the
   // on-screen "Today's Adj." list already renders (_renderAdjustmentsList),
   // reused here rather than building a second HTML template for the same data.
+  // Print opens a small box first: the list can carry one more column showing whether the covering teacher has opened his notice.
   function _printAdjustmentsList() {
+    const board = _routineBoardCache;
+    if (!board || board.error) { showToast("No adjustment board loaded yet", 'error'); return; }
+    const old = document.getElementById('adjPrintModal'); if (old) old.remove();
+    let on = false; try { on = localStorage.getItem('adj_print_seen') === '1'; } catch (e) {}
+    const m = document.createElement('div');
+    m.id = 'adjPrintModal';
+    m.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+    m.innerHTML = `<div style="background:#fff;border-radius:18px;max-width:380px;width:100%;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.3);">
+      <div style="font-weight:900;font-size:16px;color:#0f172a;">Print adjustment list</div>
+      <div style="font-size:12px;color:#64748b;margin-top:2px;">${_escHtml(board.isoDate || '')} &middot; ${(board.adjustments || []).length} adjustment(s)</div>
+      <label style="display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding:12px;border:1.5px solid #cbd5e1;border-radius:12px;cursor:pointer;">
+        <input type="checkbox" id="adjPrintSeen" ${on ? 'checked' : ''} style="width:20px;height:20px;margin-top:1px;flex-shrink:0;accent-color:#0f766e;">
+        <span><span style="display:block;font-weight:800;font-size:13px;color:#0f172a;">Add a &ldquo;Seen&rdquo; column</span>
+        <span style="display:block;font-size:11.5px;color:#475569;margin-top:2px;">Shows for each adjustment whether the covering teacher has opened his notice in the app: Seen, Not seen, or No notice (no app account).</span></span>
+      </label>
+      <div style="display:flex;gap:8px;margin-top:16px;">
+        <button onclick="_adjPrintClose()" style="flex:1;padding:12px;border:1.5px solid #cbd5e1;border-radius:12px;font-weight:800;font-size:13px;background:#fff;color:#334155;">Cancel</button>
+        <button id="adjPrintGo" onclick="_adjPrintGo()" style="flex:1;padding:12px;border:0;border-radius:12px;font-weight:800;font-size:13px;background:#0f766e;color:#fff;">Print</button>
+      </div></div>`;
+    m.addEventListener('click', e => { if (e.target === m) m.remove(); });
+    document.body.appendChild(m);
+  }
+  function _adjPrintClose() { const m = document.getElementById('adjPrintModal'); if (m) m.remove(); }
+  function _adjPrintGo() {
+    const box = document.getElementById('adjPrintSeen');
+    const withSeen = !!(box && box.checked);
+    try { localStorage.setItem('adj_print_seen', withSeen ? '1' : '0'); } catch (e) {}
+    if (!withSeen) { _adjPrintClose(); _doPrintAdjustments(false, {}); return; }
+    const btn = document.getElementById('adjPrintGo'); if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    const board = _routineBoardCache;
+    google.script.run.withSuccessHandler(r => {
+      _adjPrintClose();
+      if (!r || r.result !== 'success') { showToast((r && r.message) || 'Could not check who has seen the adjustments', 'error'); return; }
+      _doPrintAdjustments(true, r.seen || {});
+    }).withFailureHandler(() => { _adjPrintClose(); showToast('Could not check who has seen the adjustments', 'error'); }).getAdjustmentSeen(myId, _routineSection, board.isoDate);
+  }
+
+  function _doPrintAdjustments(withSeen, seen) {
+    const seenCell = a => {
+      const s = (seen || {})[`${a.shortname}|${a.period}`];
+      return s === 'seen' ? '<span style="font-weight:900;color:#047857;">Seen</span>' : s === 'unseen' ? '<span style="font-weight:900;color:#b91c1c;">Not seen</span>' : '<span style="color:#64748b;">No notice</span>';
+    };
     const board = _routineBoardCache;
     if (!board || board.error) { showToast("No adjustment board loaded yet", 'error'); return; }
     const adj = board.adjustments || [];
@@ -4312,15 +4356,15 @@ let allStaffCache = [];
       <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;">Adjustment Date: ${_escHtml(_formatRoutineDate(board.isoDate) || board.dateLabel || '')} (${_escHtml(board.weekday || '')})</div>
       <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;margin-bottom:10pt;">Total Adjustments: ${adj.length}</div>
       <table style="width:100%;border-collapse:collapse;font-size:10pt;">
-        <thead><tr><th style="border:1px solid #000;padding:3px 6px;">#</th><th style="border:1px solid #000;padding:3px 6px;">Teacher</th><th style="border:1px solid #000;padding:3px 6px;">Period &amp; Class</th><th style="border:1px solid #000;padding:3px 6px;">Cause</th><th style="border:1px solid #000;padding:3px 6px;">Covered By</th></tr></thead>
+        <thead><tr><th style="border:1px solid #000;padding:3px 6px;">#</th><th style="border:1px solid #000;padding:3px 6px;">Teacher</th><th style="border:1px solid #000;padding:3px 6px;">Period &amp; Class</th><th style="border:1px solid #000;padding:3px 6px;">Cause</th><th style="border:1px solid #000;padding:3px 6px;">Covered By</th>${withSeen ? '<th style="border:1px solid #000;padding:3px 6px;">Seen by cover teacher</th>' : ''}</tr></thead>
         <tbody>${adj.length ? adj.map((a, i) => `
           <tr>
             <td style="border:1px solid #000;padding:3px 6px;text-align:center;">${i + 1}</td>
             <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:900;">${_escHtml(a.shortname)}</td>
             <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(a.period)} &middot; ${_escHtml(a.originalClass)}</td>
             <td style="border:1px solid #000;padding:3px 6px;">${a.cause ? _escHtml(_absLabel(a.cause)) : ''}</td>
-            <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:900;">${_escHtml(a.coveredBy)}</td>
-          </tr>`).join('') : '<tr><td colspan="5" style="border:1px solid #000;padding:8px;text-align:center;color:#888;">No adjustments today</td></tr>'}</tbody>
+            <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:900;">${_escHtml(a.coveredBy)}</td>${withSeen ? `<td style="border:1px solid #000;padding:3px 6px;text-align:center;">${seenCell(a)}</td>` : ''}
+          </tr>`).join('') : `<tr><td colspan="${withSeen ? 6 : 5}" style="border:1px solid #000;padding:8px;text-align:center;color:#888;">No adjustments today</td></tr>`}</tbody>
       </table>
       ${duties.length ? `<div style="font-weight:900;font-size:11pt;margin:14pt 0 4pt;">Extra duty</div>
       <table style="width:100%;border-collapse:collapse;font-size:10pt;">

@@ -1352,7 +1352,7 @@ async function _routineTeachersFast(sectionKey) {
   const out = [];
   Object.values(seen).forEach(e => {
     const p = (e.id && byId[e.id]) || byShort[e.shortname.toUpperCase()] || null;
-    if (!p && sectionKey === 'school') return;   // a vacant post, not a person
+    // vacant posts (NT-1 ... NT-8) stay in the list: the owner wants them shown and usable
     out.push({ shortname: e.shortname, fullName: (p && p.full_name) || e.shortname, designation: (p && p.designation) || '' });
   });
   _teachCache[sectionKey] = { t: Date.now(), v: out };
@@ -1579,7 +1579,7 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
 
 // Best-effort — an adjustment having gone through is the important part, so a
 // notification lookup/insert failure is logged and swallowed, never thrown.
-async function _notifyAdjustment({ originalShortname, substituteShortname, periodLabel, oldValue, cause }) {
+async function _notifyAdjustment({ originalShortname, substituteShortname, periodLabel, oldValue, cause, adjDate }) {
   const why = cause && _duty.CAUSES[cause] ? ` (${_duty.CAUSES[cause].label.toLowerCase()})` : '';
   try {
     const ids = await _resolveUserIdsByShortnames([originalShortname, substituteShortname]);
@@ -1591,7 +1591,7 @@ async function _notifyAdjustment({ originalShortname, substituteShortname, perio
         type: 'class_adjusted',
         title: 'Your class was covered',
         message: `Your ${periodLabel} class (${oldValue || 'scheduled class'}) is being covered by ${substituteShortname} today${why}.`,
-        data: { period: periodLabel, coveredBy: substituteShortname, originalClass: oldValue || '' },
+        data: { period: periodLabel, coveredBy: substituteShortname, originalClass: oldValue || '', adj_date: adjDate || null },
         is_read: false,
         created_at: now,
       });
@@ -1602,7 +1602,7 @@ async function _notifyAdjustment({ originalShortname, substituteShortname, perio
         type: 'class_adjusted',
         title: 'You have a new adjustment',
         message: `You're covering ${originalShortname}'s ${periodLabel} class (${oldValue || 'scheduled class'}) today${why}.`,
-        data: { period: periodLabel, covering: originalShortname, originalClass: oldValue || '' },
+        data: { period: periodLabel, covering: originalShortname, substitute: substituteShortname, originalClass: oldValue || '', adj_date: adjDate || null },
         is_read: false,
         created_at: now,
       });
@@ -4597,6 +4597,37 @@ const handlers = {
     return (Array.isArray(rows) ? rows : []).map(r => ({ date: r.adjustment_date, dateLabel: r.adjustment_date, weekday: r.weekday }));
   },
 
+  // For the printed adjustment list: has each covering teacher opened the "You have a new adjustment" notice?
+  // Returns { "<absent shortname>|<period>": "seen" | "unseen" | "none" } ("none" = no notice was sent, e.g. a post with no person).
+  async getAdjustmentSeen([callerId, sectionKey, isoDate]) {
+    if (!(await _canRunSection(callerId, sectionKey))) return { result: 'error', message: _SECTION_DENIED };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate || ''))) return { result: 'error', message: 'Bad date.' };
+    const board = await _buildRoutineBoard(sectionKey, isoDate);
+    if (board.error) return { result: 'error', message: board.error };
+    const adjs = board.adjustments || [];
+    if (!adjs.length) return { result: 'success', seen: {} };
+    const from = new Date(Date.parse(isoDate + 'T00:00:00Z') - 10 * 86400000).toISOString();
+    const to = new Date(Date.parse(isoDate + 'T00:00:00Z') + 2 * 86400000).toISOString();
+    const notes = await supabaseRequest(`notifications?type=eq.class_adjusted&created_at=gte.${from}&created_at=lte.${to}&select=user_id,is_read,data,created_at&order=created_at.desc&limit=3000`);
+    const list = (Array.isArray(notes) ? notes : []).filter(n => n.data && n.data.covering);   // the covering teacher's notice, not the absent teacher's
+    const low = v => String(v || '').trim().toLowerCase();
+    const out = {}, loose = [];
+    adjs.forEach(a => {
+      const key = `${a.shortname}|${a.period}`;
+      const hit = list.find(n => n.data.adj_date === isoDate && low(n.data.covering) === low(a.shortname) && n.data.period === a.period && (!n.data.substitute || low(n.data.substitute) === low(a.coveredBy)));
+      if (hit) out[key] = hit.is_read ? 'seen' : 'unseen'; else loose.push(a);
+    });
+    if (loose.length) {   // notices sent before the date was stored: match by the person and the period
+      const ids = await _resolveUserIdsByShortnames([...new Set(loose.map(a => a.coveredBy))]).catch(() => ({}));
+      loose.forEach(a => {
+        const uid = ids[a.coveredBy];
+        const hit = uid && list.find(n => !n.data.adj_date && n.user_id === uid && low(n.data.covering) === low(a.shortname) && n.data.period === a.period && String(n.created_at).slice(0, 10) <= isoDate);
+        out[`${a.shortname}|${a.period}`] = hit ? (hit.is_read ? 'seen' : 'unseen') : 'none';
+      });
+    }
+    return { result: 'success', seen: out };
+  },
+
   // Free-teacher candidates for a given period = every shortname in this
   // section's directory that has no class (and isn't already covering
   // someone else's) at that exact period in today's board.
@@ -4676,7 +4707,7 @@ const handlers = {
       substitute_teacher_shortname: sto, created_by: callerId, ...(abs ? { absence_id: abs.id } : {}),
     });
     if (res && res.error) return { success: false, message: res.details || res.error };
-    await _notifyAdjustment({ originalShortname: row.shortname, substituteShortname: sto, periodLabel, oldValue: current, cause: abs && abs.cause });
+    await _notifyAdjustment({ originalShortname: row.shortname, substituteShortname: sto, periodLabel, oldValue: current, cause: abs && abs.cause, adjDate: board.isoDate });
     return { success: true, message: 'Adjustment saved.', oldValue: current };
   },
 
@@ -7499,7 +7530,7 @@ function _forCaller(fn, result, session) {
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
   feedApi: 0,
-  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
+  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,
   markAllNotificationsRead: 0, updateLastActive: 0, getProfileCompletionList: 0, getStudentMessageThreads: 0, getStudentMessageThread: 0,
