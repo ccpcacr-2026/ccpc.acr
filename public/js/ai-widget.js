@@ -81,6 +81,12 @@
     #aiw-win{right:0;left:0;top:0;bottom:0;width:100%;max-width:none;height:100dvh;border-radius:0;border:0}
     #aiw-btn{bottom:.9rem;right:.9rem}
     #aiw-in{font-size:16px}
+  }
+  @media (max-width:600px){
+    #aiw-btn{width:46px;height:46px;touch-action:none;transition:transform .2s,opacity .2s}
+    #aiw-btn svg{width:22px;height:22px}
+    body.fab-typing #aiw-btn{opacity:0 !important;pointer-events:none !important}
+    #aiw-btn.fab-peek{opacity:.55 !important;transform:translateX(var(--peek,58%)) !important}
   }`;
 
   const ICON = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/></svg>';
@@ -297,6 +303,67 @@
   }
   const close = () => { win.classList.remove('open'); win.style.height = win.style.top = win.style.bottom = ''; };
 
+
+  // Phone only: the round chat button can be dragged out of the way (the spot is remembered), slides half off the
+  // screen edge when idle (first tap brings it back, the next tap opens the chat) and hides while a text box is
+  // being typed in, so it never covers buttons the person needs.
+  function fabMove(btn, key) {
+    const mq = window.matchMedia('(max-width:600px)');
+    let idle = null, st = null, quiet = 0;
+    const place = (r, b) => { btn.style.right = r + 'px'; btn.style.bottom = b + 'px'; };
+    const fit = () => {
+      if (!mq.matches) return;
+      const r = parseFloat(btn.style.right), b = parseFloat(btn.style.bottom); if (isNaN(r) || isNaN(b)) return;
+      const w = btn.offsetWidth || 46, h = btn.offsetHeight || 46;
+      place(Math.min(Math.max(4, r), innerWidth - w - 4), Math.min(Math.max(4, b), innerHeight - h - 4));
+    };
+    try { const p = JSON.parse(localStorage.getItem(key) || 'null'); if (p && mq.matches && isFinite(p.r) && isFinite(p.b)) place(p.r, p.b); } catch (_) { /* ignore */ }
+    fit(); window.addEventListener('resize', fit);
+    const chatOpen = () => !!document.querySelector('#gy-win.open,#aiw-win.open');
+    const arm = () => {
+      clearTimeout(idle); btn.classList.remove('fab-peek');
+      if (!mq.matches) return;
+      idle = setTimeout(() => {
+        if (chatOpen() || btn.classList.contains('pulse') || st) return arm();
+        btn.style.setProperty('--peek', (btn.getBoundingClientRect().left + 23 < innerWidth / 2 ? -58 : 58) + '%');
+        btn.classList.add('fab-peek');
+      }, 4500);
+    };
+    btn.addEventListener('pointerdown', e => {
+      btn._wasPeek = btn.classList.contains('fab-peek'); arm();
+      if (!mq.matches) return;
+      const cs = getComputedStyle(btn);
+      st = { x: e.clientX, y: e.clientY, r: parseFloat(cs.right) || 16, b: parseFloat(cs.bottom) || 16, moved: false, id: e.pointerId };
+    });
+    btn.addEventListener('pointermove', e => {
+      if (!st || e.pointerId !== st.id) return;
+      const dx = e.clientX - st.x, dy = e.clientY - st.y;
+      if (!st.moved && Math.abs(dx) + Math.abs(dy) < 10) return;
+      if (!st.moved) { st.moved = true; try { btn.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ } }
+      place(st.r - dx, st.b - dy); fit();
+    });
+    const end = () => {
+      if (st && st.moved) {
+        quiet = Date.now() + 400;
+        try { localStorage.setItem(key, JSON.stringify({ r: parseFloat(btn.style.right), b: parseFloat(btn.style.bottom) })); } catch (_) { /* ignore */ }
+      }
+      st = null; arm();
+    };
+    btn.addEventListener('pointerup', end); btn.addEventListener('pointercancel', end);
+    btn.addEventListener('click', e => {
+      if (Date.now() < quiet) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+      if (btn._wasPeek) { btn._wasPeek = false; e.stopImmediatePropagation(); e.preventDefault(); }
+    }, true);
+    if (!window._fabTyping) {
+      window._fabTyping = 1;
+      const TXT = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]):not([type=range]),textarea,select,[contenteditable=true]';
+      const isField = el => !!(el && el.matches && el.matches(TXT) && !el.closest('#gy-win,#aiw-win,#gy-intro'));
+      document.addEventListener('focusin', e => { if (isField(e.target) && mq.matches) document.body.classList.add('fab-typing'); });
+      document.addEventListener('focusout', () => setTimeout(() => { if (!isField(document.activeElement)) document.body.classList.remove('fab-typing'); }, 150));
+    }
+    arm();
+  }
+
   function build() {
     const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
     btn = document.createElement('button'); btn.id = 'aiw-btn'; btn.title = 'AI assistant'; btn.setAttribute('aria-label', 'Open AI assistant');
@@ -317,6 +384,7 @@
         </div></div>`;
     document.body.appendChild(btn); document.body.appendChild(win); document.body.classList.add('aiw-on');
     body = win.querySelector('#aiw-body'); input = win.querySelector('#aiw-in');
+    fabMove(btn, 'aiw-fab-pos');
     btn.onclick = () => (win.classList.contains('open') ? close() : open());
     win.querySelector('#aiw-x').onclick = close;
     win.querySelector('#aiw-new').onclick = () => { if (mode === 'help') return window.GYANY.clear(); startAfter = jobs.reduce((m, j) => Math.max(m, j.id), startAfter); jobs = []; render(); };   // fresh chat; past requests stay on the server
