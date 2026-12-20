@@ -3427,22 +3427,92 @@ let allStaffCache = [];
     }).getWeeklyRoutine(_routineSection, _routineShortname);
   }
 
-  // Full Sun-Sat grid straight from the master "Classes" sheet — the planned
-  // routine, with no "Selected"-sheet adjustments layered in.
+  // Full week of one teacher: days down the side, periods across the top, each subject in its own colour,
+  // and a count of periods a week for every class + subject at the bottom. Can be printed.
+  let _wkLast = null;
+  const _WK_PAL = [['#dbeafe', '#1e3a8a'], ['#dcfce7', '#14532d'], ['#fef3c7', '#78350f'], ['#fce7f3', '#831843'], ['#ede9fe', '#4c1d95'], ['#ffedd5', '#7c2d12'], ['#cffafe', '#164e63'], ['#fee2e2', '#7f1d1d'], ['#e0e7ff', '#312e81'], ['#ecfccb', '#365314'], ['#fae8ff', '#701a75'], ['#ccfbf1', '#134e4a']];
+  // The same subject always gets the same colour.
+  function _wkPal(subj) {
+    const s = String(subj || '').split('/')[0].toLowerCase().replace(/[^a-z0-9ঀ-৿]+/g, '');
+    let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return _WK_PAL[h % _WK_PAL.length];
+  }
+  const _WK_BASE_CSS = '.wk-c{display:block;width:100%;text-align:center;border-radius:10px;padding:6px 8px;margin:2px 0;border:0;font:inherit;line-height:1.2}'
+    + '.wk-c b{display:block;font-size:12px;font-weight:900}.wk-c small{display:block;font-size:10px;font-weight:700;margin-top:1px;opacity:.85}'
+    + '.wk-free{display:block;text-align:center;color:#cbd5e1;font-weight:800;padding:8px 0}'
+    + '.wk-t{width:100%;border-collapse:separate;border-spacing:3px}.wk-t th{background:#0f766e;color:#fff;border-radius:8px;padding:6px 4px;font-size:11px;font-weight:900}'
+    + '.wk-t th small{display:block;font-weight:600;font-size:9px;opacity:.9}.wk-t th.wk-day{background:#334155;text-align:left;padding:6px 10px;white-space:nowrap}'
+    + '.wk-t td{vertical-align:middle;min-width:92px;background:#f8fafc;border-radius:10px;padding:2px}'
+    + '.wk-ch{font-weight:900;font-size:13px;color:#0f172a;margin:16px 0 6px}.wk-ct{border-collapse:separate;border-spacing:3px;width:100%;max-width:520px}'
+    + '.wk-ct th{background:#334155;color:#fff;border-radius:8px;padding:5px 8px;font-size:11px;text-align:left}.wk-ct td{border-radius:8px;padding:5px 8px;font-size:12px;font-weight:800}'
+    + '.wk-ct td.n{text-align:center;font-size:13px;font-weight:900;background:#f1f5f9;color:#0f172a;width:70px}.wk-ct tfoot td{background:#0f766e;color:#fff;font-weight:900}';
+  const _WK_SCREEN_CSS = '.wk-mob{display:none}.wk-card{border:1px solid #e2e8f0;border-radius:14px;padding:8px;margin-bottom:8px;background:#fff}'
+    + '.wk-dh{background:#334155;color:#fff;border-radius:8px;padding:5px 10px;font-weight:900;font-size:12px;margin-bottom:4px}'
+    + '.wk-row{display:flex;gap:8px;align-items:center}.wk-p{flex:0 0 64px;text-align:center;font-weight:900;font-size:12px;color:#0f766e}.wk-p small{display:block;font-size:9px;color:#64748b;font-weight:700}.wk-v{flex:1;min-width:0}'
+    + '@media(max-width:640px){.wk-desk{display:none}.wk-mob{display:block}}';
+  function _wkCell(v, clickable) {
+    const parts = String(v || '').split(' + ').map(s => s.trim()).filter(Boolean);
+    if (!parts.length) return '<span class="wk-free">—</span>';
+    return parts.map(s => {
+      const q = _rtParse(s);
+      if (!q.cls) return `<div class="wk-c" style="background:#f1f5f9;color:#475569">${_escHtml(s)}</div>`;
+      const pal = _wkPal(q.subj), inner = `<b>${_escHtml(q.cls)}</b><small>${_escHtml(q.subj)}</small>`;
+      return clickable
+        ? `<button type="button" class="wk-c" data-wk-subj="${_escHtml(q.cls)}|${_escHtml(q.subj)}" style="background:${pal[0]};color:${pal[1]}">${inner}</button>`
+        : `<div class="wk-c" style="background:${pal[0]};color:${pal[1]}">${inner}</div>`;
+    }).join('');
+  }
+  function _wkPrepare(weekRes) {
+    const days = DAY_ORDER.filter(d => weekRes.days[d]);
+    const periods = (weekRes.periods || []).filter(p => days.some(d => weekRes.days[d][p]));
+    const counts = {};
+    days.forEach(d => periods.forEach(p => String(weekRes.days[d][p] || '').split(' + ').map(s => s.trim()).filter(Boolean).forEach(s => {
+      const q = _rtParse(s); const key = q.cls ? q.cls + '|' + q.subj : '|' + s;
+      counts[key] = (counts[key] || 0) + 1;
+    })));
+    const rank = c => { const i = RB_GRADE_LADDER.indexOf(String(c).split('-')[0]); return i < 0 ? 99 : i; };
+    const list = Object.entries(counts).map(([k, n]) => { const i = k.indexOf('|'); return { cls: k.slice(0, i), subj: k.slice(i + 1), n }; })
+      .sort((a, b) => rank(a.cls) - rank(b.cls) || a.cls.localeCompare(b.cls, undefined, { numeric: true }) || a.subj.localeCompare(b.subj));
+    return { weekRes, days, periods, list, total: list.reduce((s, x) => s + x.n, 0) };
+  }
+  function _wkDeskHtml(d, clickable) {
+    const tm = p => { const t = _periodTimeText(_routineSection, p); return t ? `<small>${_escHtml(t)}</small>` : ''; };
+    return `<table class="wk-t"><thead><tr><th class="wk-day">Day</th>${d.periods.map(p => `<th>${_escHtml(p)}${tm(p)}</th>`).join('')}</tr></thead><tbody>${d.days.map(day => `<tr><th class="wk-day">${day}</th>${d.periods.map(p => `<td>${_wkCell(d.weekRes.days[day][p], clickable)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  }
+  function _wkMobHtml(d) {
+    return d.days.map(day => `<div class="wk-card"><div class="wk-dh">${day}</div>${d.periods.filter(p => d.weekRes.days[day][p]).map(p => { const t = _periodTimeText(_routineSection, p); return `<div class="wk-row"><div class="wk-p">${_escHtml(p)}${t ? `<small>${_escHtml(t)}</small>` : ''}</div><div class="wk-v">${_wkCell(d.weekRes.days[day][p], true)}</div></div>`; }).join('')}</div>`).join('');
+  }
+  function _wkCountHtml(d) {
+    if (!d.list.length) return '';
+    return `<div class="wk-ch">Periods a week, by class and subject</div><table class="wk-ct"><thead><tr><th>Class</th><th>Subject</th><th>Periods</th></tr></thead><tbody>${d.list.map(x => { const pal = _wkPal(x.subj); return `<tr><td style="background:#f1f5f9">${_escHtml(x.cls)}</td><td style="background:${pal[0]};color:${pal[1]}">${_escHtml(x.subj)}</td><td class="n">${x.n}</td></tr>`; }).join('')}</tbody><tfoot><tr><td colspan="2">Total periods a week</td><td class="n" style="background:#0f766e;color:#fff">${d.total}</td></tr></tfoot></table>`;
+  }
+  function _printWeeklyRoutine() {
+    const d = _wkLast; if (!d) { showToast('Open the weekly routine first', 'error'); return; }
+    const secLabel = ((ROUTINE_SECTIONS.find(x => x.key === _routineSection) || {}).label) || '';
+    const me = (_routineDirectory || []).find(x => String(x.shortname).trim().toLowerCase() === String(_routineShortname).trim().toLowerCase());
+    const who = _escHtml(_routineShortname) + (me && me.fullName && me.fullName !== _routineShortname ? ' — ' + _escHtml(me.fullName) : '');
+    const html = `${_gfPrintLetterheadHtml()}<div style="text-align:center;font-weight:900;font-size:13pt;margin:4pt 0 0">Weekly Routine</div><div style="text-align:center;font-weight:800;font-size:11pt;">${who}</div><div style="text-align:center;font-size:9pt;color:#475569;margin-bottom:8pt">${_escHtml(secLabel)} section</div>${_wkDeskHtml(d, false)}${_wkCountHtml(d)}`;
+    _gfOpenPrintWindow('Weekly Routine — ' + _routineShortname, html, '@page{size:A4 landscape;margin:10mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}' + _WK_BASE_CSS + '.wk-c{padding:4px 6px}.wk-t td{min-width:0}');
+  }
   function _openWeeklyRoutineModal() {
     if (!_routineShortname) { showToast('Pick a teacher first', 'error'); return; }
     const existing = document.getElementById('weeklyRoutineModal');
     if (existing) existing.remove();
+    if (!document.getElementById('wkStyle')) { const st = document.createElement('style'); st.id = 'wkStyle'; st.textContent = _WK_BASE_CSS + _WK_SCREEN_CSS; document.head.appendChild(st); }
+    _wkLast = null;
     const modal = document.createElement('div');
     modal.id = 'weeklyRoutineModal';
-    modal.className = 'fixed inset-0 bg-black/40 z-[90] flex items-center justify-center p-4';
+    modal.className = 'fixed inset-0 bg-black/40 z-[90] flex items-center justify-center p-3 sm:p-4';
     modal.innerHTML = `
-      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto p-6 space-y-4">
-        <div class="flex items-center justify-between">
-          <h3 class="text-lg font-black text-slate-800">Weekly Routine — ${_routineShortname}</h3>
-          <button onclick="document.getElementById('weeklyRoutineModal').remove()" class="p-2 hover:bg-slate-100 rounded-xl"><i data-lucide="x" class="h-4 w-4"></i></button>
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-lg font-black text-slate-800 min-w-0 truncate">Weekly Routine — ${_escHtml(_routineShortname)}</h3>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="_printWeeklyRoutine()" class="flex items-center gap-1.5 px-3 border border-slate-200 rounded-xl text-xs font-black text-slate-700 bg-white hover:bg-slate-50" style="min-height:40px"><i data-lucide="printer" class="h-4 w-4 text-slate-500"></i>Print</button>
+            <button onclick="document.getElementById('weeklyRoutineModal').remove()" class="p-2 hover:bg-slate-100 rounded-xl"><i data-lucide="x" class="h-4 w-4"></i></button>
+          </div>
         </div>
-        <div id="weeklyRoutineBody" class="overflow-x-auto">
+        <div id="weeklyRoutineBody">
           <div class="text-center py-8 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div>
         </div>
       </div>`;
@@ -3452,24 +3522,15 @@ let allStaffCache = [];
       const el = document.getElementById('weeklyRoutineBody');
       if (!el) return;
       if (!weekRes || weekRes.error || !weekRes.periods) { el.innerHTML = `<div class="text-red-400 text-xs font-bold text-center py-6">${(weekRes && weekRes.error) || 'Could not load routine.'}</div>`; return; }
-      const days = DAY_ORDER.filter(d => weekRes.days[d]);
-      if (!days.length) { el.innerHTML = '<div class="text-slate-400 text-xs font-bold text-center py-6">No routine found for this teacher.</div>'; return; }
+      const d = _wkPrepare(weekRes);
+      if (!d.days.length) { el.innerHTML = '<div class="text-slate-400 text-xs font-bold text-center py-6">No routine found for this teacher.</div>'; return; }
+      _wkLast = d;
       el.innerHTML = `
-        <table class="w-full text-xs border-collapse">
-          <thead><tr class="bg-slate-50">
-            <th class="px-3 py-2 text-left font-black text-slate-500 whitespace-nowrap">Period</th>
-            ${days.map(d => `<th class="px-3 py-2 text-center font-black text-slate-500 whitespace-nowrap">${d.slice(0, 3)}</th>`).join('')}
-          </tr></thead>
-          <tbody>
-            ${weekRes.periods.map(p => `
-              <tr class="border-t border-slate-100">
-                <td class="px-3 py-2 font-black text-slate-700 whitespace-nowrap">${p}${_periodTimeText(_routineSection, p) ? `<div class="text-[10px] font-bold text-slate-400">${_periodTimeText(_routineSection, p)}</div>` : ''}</td>
-                ${days.map(d => { const v = (weekRes.days[d] && weekRes.days[d][p]) || ''; const q = _rtParse(v); return `<td class="px-3 py-2 text-center font-bold text-slate-600">${q.cls ? `<button type="button" data-wk-subj="${_escHtml(q.cls)}|${_escHtml(q.subj)}" class="font-bold text-slate-600 underline decoration-dotted underline-offset-2" style="min-height:32px">${_escHtml(v)}</button>` : '—'}</td>`; }).join('')}
-              </tr>`).join('')}
-          </tbody>
-        </table>
+        <div class="wk-desk overflow-x-auto">${_wkDeskHtml(d, true)}</div>
+        <div class="wk-mob">${_wkMobHtml(d)}</div>
+        ${_wkCountHtml(d)}
         <div id="weeklyPartners" class="mt-5 text-xs leading-relaxed text-slate-700"></div>
-        <p class="mt-2 text-[11px] font-semibold text-slate-400">Tap a subject to choose a section and plan its lessons.</p>`;
+        <p class="mt-2 text-[11px] font-semibold text-slate-400">Tap a class to choose a section and plan its lessons.</p>`;
       _loadWeeklyPartners(el);
     }).withFailureHandler(function () {
       const el = document.getElementById('weeklyRoutineBody');
