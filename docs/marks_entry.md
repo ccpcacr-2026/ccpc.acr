@@ -27,3 +27,7 @@ Shown at the top of the Marks Entry page only to people with the Exams tab (`can
 
 ## Not done yet
 Deadlines and automatic reminders (needs a column: supabase_admin OK), "overdue" colour on the board, absent flag (blank is treated as no mark), hardening of the old `save_exam_marks_bulk` (it still does not check the subject owner), removing the old Exams → Marks Entry tab and renaming the other Exams tabs.
+
+## Old Exams page (cleaned up)
+- The Exams → "Marks Entry ›" tab now simply opens the sidebar Marks Entry page; the Exams page opens on Subject Setup. "Term / Exam Setup" is labelled "(advanced)".
+- `save_exam_marks_bulk` (old path) now applies the same rules as the new page: only the subject's own teacher (or the exam admin) may write, and every mark must be a number from 0 to the part's full marks, otherwise nothing is saved.

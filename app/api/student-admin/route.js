@@ -6345,6 +6345,24 @@ async function _POST(req) {
     const examForSave = (await sbExam(`exams?id=eq.${encodeURIComponent(exam_id)}&select=*`))?.[0];
     if (examForSave && examForSave.is_locked) return NextResponse.json({ result: 'error', message: 'This exam is locked.' });
     if (examForSave && !_partIsOpen(examForSave, component_type_id)) return NextResponse.json({ result: 'error', message: 'Marks entry for this part is closed — open it in Term / Exam Setup.' });
+    // Same rules as the Marks Entry page: only the subject's own teacher (or the exam admin)
+    // may write, and every mark must be a number from 0 up to the part's full marks.
+    if (examForSave) {
+      const who = await _marksWho();
+      if (!who.full) {
+        const first = marks.find(m => m && m.student_id);
+        const stu = first ? (await sb(`students_data?student_id=eq.${encodeURIComponent(first.student_id)}&select=class,section`))?.[0] : null;
+        if (!who.owns(examForSave.pattern_id, subject_id, stu && stu.class, stu && stu.section)) return NextResponse.json({ result: 'error', message: 'This subject is not assigned to you.' }, { status: 403 });
+      }
+      const part = (await _componentsForSubject(examForSave.pattern_id, subject_id)).find(c => String(c.component_type_id) === String(component_type_id));
+      const full = part ? Number(part.full_marks) : null;
+      const bad = marks.filter(m => {
+        if (m.marks_obtained === '' || m.marks_obtained === undefined || m.marks_obtained === null) return false;
+        const n = Number(m.marks_obtained);
+        return !isFinite(n) || n < 0 || (full !== null && n > full);
+      });
+      if (bad.length) return NextResponse.json({ result: 'error', message: `${bad.length} mark${bad.length === 1 ? ' is' : 's are'} not a number between 0 and ${full === null ? 'the full marks' : full}. Nothing was saved.` });
+    }
     const rows = marks.map(m => ({
       exam_id, subject_id, component_type_id, student_id: m.student_id,
       marks_obtained: m.marks_obtained === '' || m.marks_obtained === undefined ? null : Number(m.marks_obtained),

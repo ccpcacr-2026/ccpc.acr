@@ -17408,9 +17408,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   const EXAMS_SUBTABS = [
     { id: 'ex-subjects', label: 'Subject Setup' },
     { id: 'ex-teachers', label: 'Marks Entry Teachers' },
-    // One page, three steps: terms, exam patterns, then the exams themselves.
-    { id: 'ex-setup', label: 'Term / Exam Setup', panels: ['ex-terms', 'ex-pattern', 'ex-exam-setup'] },
-    { id: 'ex-marks', label: 'Marks Entry' },
+    // One page, three steps: terms, exam patterns, then the exams themselves (the easy way is New exam on the Marks Entry page).
+    { id: 'ex-setup', label: 'Term / Exam Setup (advanced)', panels: ['ex-terms', 'ex-pattern', 'ex-exam-setup'] },
+    // Marks are typed on the Marks Entry page in the sidebar; this tab just takes you there.
+    { id: 'ex-marks', label: 'Marks Entry ›' },
     { id: 'ex-process', label: 'Result Process' },
     { id: 'ex-grades', label: 'Grade Setup' },
     { id: 'ex-board', label: 'Board Exam Records' },
@@ -17762,7 +17763,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     lucide.createIcons();
     _loadClassPatternsList();
     loadExamTerms(); // Exam Setup's term picker needs the list whichever tab opens
-    switchExamsTab(window.CCPCSetup && window.CCPCSetup.on() ? EXAMS_SUBTABS[0].id : 'ex-marks');
+    switchExamsTab(EXAMS_SUBTABS[0].id);
   }
 
   function switchExamsTab(tabId) {
@@ -17779,7 +17780,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       'ex-setup': () => { loadExamTerms(); loadExamPatternSetup(); loadExamSetupList(); },
       'ex-subjects': () => (_scmGrid ? loadSubjectSetup() : scmLoad()),
       'ex-teachers': stPanel,
-      'ex-marks': () => { loadExamSetupList(); _meLoadCards(); },
+      'ex-marks': () => loadMarksEntryView(),
       'ex-process': () => { loadExamSetupList(); rbInit(); },
       'ex-grades': loadGradeScales,
       'ex-board': loadBoardExamRecords,
