@@ -11142,7 +11142,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </div>
           <div>
             <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Learning Outcomes</label>
-            <textarea id="lpLearningOutcomes" rows="3" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none mt-1">${_escHtml(v.learning_outcomes || '')}</textarea>
+            <p class="text-[10px] text-slate-400 font-bold mt-0.5">Equations: put them between dollar signs, like $\\frac{a}{b}$, $x^2+3x-4=0$ or $\\sqrt{16}=4$. A preview appears below the phases.</p>
+            <textarea id="lpLearningOutcomes" rows="3" oninput="_lpMathPreviewSoon()" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none mt-1">${_escHtml(v.learning_outcomes || '')}</textarea>
           </div>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
@@ -11171,6 +11172,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             </tr></thead>
             <tbody id="lpPhasesBody">${_lpRenderPhaseRows(phases)}</tbody>
           </table>
+          <div id="lpMathPrev" class="hidden mt-3 p-3 bg-indigo-50 border border-indigo-100 rounded-xl"></div>
         </div>
 
         <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mt-4">
@@ -11195,6 +11197,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _lpRenderYoutubeSection();
     lucide.createIcons();
     setTimeout(_lpUpdatePhaseSummary, 0);
+    setTimeout(_lpMathPreview, 0);
   }
 
   // Live-updating recap beside the phase editor — Class/Subject/Chapter/
@@ -11322,8 +11325,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const html = phases.map((p, i) => `
       <tr class="border-t border-slate-100 align-top">
         <td class="px-2 py-1.5 font-black text-slate-700 whitespace-nowrap">${_escHtml(p.phase || LESSON_PHASES[i] || '')}<input type="hidden" class="lp-phase-name" value="${_escHtml(p.phase || LESSON_PHASES[i] || '')}"></td>
-        <td class="px-2 py-1.5"><textarea rows="2" class="lp-phase-teacher lp-autogrow w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs resize-y" oninput="_lpAutoGrow(this)">${_escHtml(p.teacher_activity || '')}</textarea></td>
-        <td class="px-2 py-1.5"><textarea rows="2" class="lp-phase-learner lp-autogrow w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs resize-y" oninput="_lpAutoGrow(this)">${_escHtml(p.learner_activity || '')}</textarea></td>
+        <td class="px-2 py-1.5"><textarea rows="2" class="lp-phase-teacher lp-autogrow w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs resize-y" oninput="_lpAutoGrow(this);_lpMathPreviewSoon()">${_escHtml(p.teacher_activity || '')}</textarea></td>
+        <td class="px-2 py-1.5"><textarea rows="2" class="lp-phase-learner lp-autogrow w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs resize-y" oninput="_lpAutoGrow(this);_lpMathPreviewSoon()">${_escHtml(p.learner_activity || '')}</textarea></td>
         <td class="px-2 py-1.5"><input type="number" min="0" class="lp-phase-duration w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs" value="${_escHtml(p.duration_minutes || '')}" oninput="_lpUpdatePhaseSummary()"></td>
       </tr>`).join('');
     setTimeout(() => { document.querySelectorAll('.lp-autogrow').forEach(_lpAutoGrow); _lpUpdatePhaseSummary(); }, 0);
@@ -11664,6 +11667,65 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     return s;
   }
 
+  // Real equations ($\frac{a}{b}$, $x^2$ ...) come from the shared public/js/math.js (KaTeX); text without
+  // dollar signs keeps the older plain conversion above. See "Maths equations" in GEMINI.md.
+  let _ccpcMathLoading = null, _ccpcMathFailed = false;
+  function _ccpcEnsureMath() {
+    if (window.CCPC_MATH && window.CCPC_MATH.loaded()) return Promise.resolve(true);
+    if (_ccpcMathFailed) return Promise.resolve(false);
+    if (_ccpcMathLoading) return _ccpcMathLoading;
+    const appScript = document.querySelector('script[src^="/app.js"]');
+    const version = (appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now();
+    _ccpcMathLoading = new Promise(resolve => {
+      const done = ok => { if (!ok) _ccpcMathFailed = true; _ccpcMathLoading = null; resolve(ok); };
+      const go = () => window.CCPC_MATH.ready().then(() => done(true), () => done(false));
+      if (window.CCPC_MATH) return go();
+      const sc = document.createElement('script');
+      sc.src = '/js/math.js?v=' + version;
+      sc.onload = go;
+      sc.onerror = () => { sc.remove(); done(false); };
+      document.head.appendChild(sc);
+    });
+    return _ccpcMathLoading;
+  }
+  const _CCPC_MATH_HINT = /\$\$|\\\(|\\\[|\$(?![\s$])[^$\n]*?[^\s$\\]\$(?!\d)/;
+  function _lpMath(raw) {
+    const t = String(raw == null ? '' : raw);
+    if (window.CCPC_MATH && window.CCPC_MATH.loaded() && window.CCPC_MATH.has(t)) return window.CCPC_MATH.toHtml(t);
+    return _lpMathify(t);
+  }
+  function _lpPlanHasMath(plan) {
+    if (!plan) return false;
+    const parts = [plan.learning_outcomes, plan.teaching_aids, plan.method, plan.topic].concat((plan.phases || []).map(p => (p.teacher_activity || '') + ' ' + (p.learner_activity || '')));
+    return _CCPC_MATH_HINT.test(parts.join(' \n '));
+  }
+  // The live "how it will look" box under the lesson plan form: shown only while a box holds an equation.
+  let _lpMathTimer = null;
+  function _lpMathPreviewSoon() {
+    clearTimeout(_lpMathTimer);
+    _lpMathTimer = setTimeout(_lpMathPreview, 350);
+  }
+  function _lpMathPreview() {
+    const box = document.getElementById('lpMathPrev');
+    if (!box) return;
+    const items = [['Learning outcomes', (document.getElementById('lpLearningOutcomes') || {}).value || '']];
+    document.querySelectorAll('#lpPhasesBody tr').forEach(tr => {
+      const ph = tr.querySelector('.lp-phase-name').value;
+      items.push([ph + ' — teacher', tr.querySelector('.lp-phase-teacher').value]);
+      items.push([ph + ' — learners', tr.querySelector('.lp-phase-learner').value]);
+    });
+    const withMath = items.filter(([, t]) => _CCPC_MATH_HINT.test(t));
+    if (!withMath.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    _ccpcEnsureMath().then(ok => {
+      const again = document.getElementById('lpMathPrev');
+      if (!again) return;
+      again.classList.remove('hidden');
+      again.innerHTML = '<p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Equation preview — how it will print</p>' +
+        (ok ? '' : '<p class="text-xs font-bold text-amber-700 mb-2">The equation tool could not be loaded, so the equations show as typed. Check your connection.</p>') +
+        withMath.map(([label, t]) => '<div class="mb-2"><div class="text-[10px] font-black text-slate-400">' + _escHtml(label) + '</div><div class="text-sm font-semibold text-slate-800" style="white-space:pre-line">' + (ok ? window.CCPC_MATH.toHtml(t) : _escHtml(t)) + '</div></div>').join('');
+    });
+  }
+
   function _lpBuildPrintHtml(payload, pageSize) {
     // _myProfileStable (never cleared) takes priority over _loginProfile
     // (a one-shot cache openMyProfile() nulls out after first use) — see
@@ -11688,7 +11750,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
     const esc = (typeof _escHtml === 'function') ? _escHtml : (s => String(s == null ? '' : s));
     const U = (val, w) => `<span class="uv${val ? ' has-val' : ''}"${w ? ' style="min-width:' + w + '"' : ''}>${esc(val || '')}</span>`;
-    const UM = (val, w) => `<span class="uv${val ? ' has-val' : ''}"${w ? ' style="min-width:' + w + '"' : ''}>${_lpMathify(val || '')}</span>`;
+    const UM = (val, w) => `<span class="uv${val ? ' has-val' : ''}"${w ? ' style="min-width:' + w + '"' : ''}>${_lpMath(val || '')}</span>`;
 
     // Greetings/Closing are the same procedural bookend every lesson —
     // printed output only needs the actual lecture content (Engagement
@@ -11698,8 +11760,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       .map(p => `
       <tr>
         <td class="ph-name">${esc(L.phases[p.phase] || p.phase || '')}</td>
-        <td>${_lpMathify(p.teacher_activity || '')}</td>
-        <td>${_lpMathify(p.learner_activity || '')}</td>
+        <td>${_lpMath(p.teacher_activity || '')}</td>
+        <td>${_lpMath(p.learner_activity || '')}</td>
         <td class="dur">${p.duration_minutes ? esc(p.duration_minutes) + ' ' + L.min : ''}</td>
       </tr>`).join('');
 
@@ -11732,12 +11794,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         </div>
 
         <div class="sec-title">${esc(L.learningOutcomes)}</div>
-        <div class="lo-box">${_lpMathify(payload.learning_outcomes || '')}</div>
+        <div class="lo-box">${_lpMath(payload.learning_outcomes || '')}</div>
 
         <div class="sec-title">${esc(L.generalMgmt)}</div>
         <div class="gen-grid">
-          <div class="lbl">${esc(L.teachingAids)}</div><div>${_lpMathify(payload.teaching_aids || '')}</div>
-          <div class="lbl">${esc(L.method)}</div><div>${_lpMathify(payload.method || '')}</div>
+          <div class="lbl">${esc(L.teachingAids)}</div><div>${_lpMath(payload.teaching_aids || '')}</div>
+          <div class="lbl">${esc(L.method)}</div><div>${_lpMath(payload.method || '')}</div>
         </div>
 
         <div class="sec-title">${esc(L.lessonPhases)}</div>
@@ -11755,7 +11817,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
     return `<!DOCTYPE html><html lang="${isBn ? 'bn' : 'en'}"><head><meta charset="UTF-8">
       <title>${isBn ? 'পাঠ পরিকল্পনা' : 'Lesson Plan'} &mdash; ${esc(payload.topic || payload.subject || 'CCPC')}</title>
-      <style>${css}</style></head><body>${html}${_lpAutoFitScript(dims.contentHeightMm)}</body></html>`;
+      ${(window.CCPC_MATH && window.CCPC_MATH.loaded()) ? `<link rel="stylesheet" href="${window.CCPC_MATH.CSS_URL}">` : ''}<style>${css}</style></head><body>${html}${_lpAutoFitScript(dims.contentHeightMm)}</body></html>`;
   }
 
   function _lpSetPageSize(size) {
@@ -11765,6 +11827,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   function _lpPrintPlan() {
     const payload = _lpGetPrintPayload();
+    if (_lpPlanHasMath(payload) && !(window.CCPC_MATH && window.CCPC_MATH.loaded()) && !_ccpcMathFailed) { _ccpcEnsureMath().then(() => _lpPrintPlan()); return; }
     const fullHtml = _lpBuildPrintHtml(payload, _lpPageSize);
     const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -11775,7 +11838,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       return;
     }
     win.focus();
-    setTimeout(function() { win.print(); setTimeout(function() { URL.revokeObjectURL(url); }, 1000); }, 800);
+    setTimeout(function() { win.print(); setTimeout(function() { URL.revokeObjectURL(url); }, 1000); }, _lpPlanHasMath(payload) ? 2000 : 800);
     // Print/Export never round-trips through the server otherwise, so this is
     // the one lesson-plan system-post hook that fires from the client rather
     // than from inside saveLessonPlan/bulkImportLessonPlans. Fire-and-forget —
@@ -11792,6 +11855,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const myId = window.APP_USER && window.APP_USER.user_id;
     const isOwner = isDuplicate || !plan || String(plan.created_by) === String(myId);
     const canManage = isOwner || _lpIsAdmin();
+    if (_lpPlanHasMath(plan) && !(window.CCPC_MATH && window.CCPC_MATH.loaded()) && !_ccpcMathFailed) { _ccpcEnsureMath().then(() => _lpRenderPrintView(plan, isDuplicate)); return; }
     const fullHtml = _lpBuildPrintHtml(plan || {}, _lpPageSize);
 
     container.innerHTML = `

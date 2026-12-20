@@ -26,6 +26,10 @@ const nextConfig = {
         headers: [{ key: 'Cache-Control', value: 'no-store' }],
       },
       {
+        source: '/js/math.js',
+        headers: [{ key: 'Cache-Control', value: 'no-store' }],
+      },
+      {
         source: '/js/exam-admin.js',
         headers: [{ key: 'Cache-Control', value: 'no-store' }],
       },
