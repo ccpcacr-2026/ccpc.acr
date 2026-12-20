@@ -4374,7 +4374,7 @@ let allStaffCache = [];
           <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:900;">${_escHtml(d.shortname)}</td>
           <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(d.description)}</td>
           <td style="border:1px solid #000;padding:3px 6px;">${d.cause === 'duty_outside' ? 'Outside campus' : 'In campus'}</td>
-          <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(d.periods.join(', '))}${_absTimeText(d) ? ' &middot; ' + _escHtml(_absTimeText(d)) : ''}</td>
+          <td style="border:1px solid #000;padding:3px 6px;">${_absTimeText(d) ? _escHtml(_absTimeText(d)) : _escHtml(d.periods.join(', '))}</td>
           <td style="border:1px solid #000;padding:3px 6px;">${adj.filter(a => a.absenceId === d.id).map(a => _escHtml(a.period) + ': ' + _escHtml(a.coveredBy)).join('<br>') || '—'}</td>
         </tr>`).join('')}</tbody></table>` : ''}`;
     _gfOpenPrintWindow('Adjustment Notice — ' + secLabel, html, 'table{border-collapse:collapse;} td,th{border:1px solid #000;}');
