@@ -2960,8 +2960,8 @@ let allStaffCache = [];
     if (!container) return;
     container.innerHTML = `<div class="text-center py-20 text-slate-400 text-xs font-black uppercase tracking-widest">Loading routine…</div>`;
 
-    const _routineProceed = function () {
-      google.script.run.withSuccessHandler(function (directory) {
+    const _routineProceed = function (pre) {
+      const onDir = function (directory) {
         _routineDirectory = Array.isArray(directory) ? directory : [];
         // Matched by shortname, not full name — full names are free text and
         // drift out of sync between the login system and the routine Google
@@ -2981,21 +2981,33 @@ let allStaffCache = [];
         _routineShortname = match ? match.shortname : null;
         _routineMode = match ? 'self' : 'other';
         _drawRoutineShell();
-      }).withFailureHandler(function () {
+      };
+      // the teacher list was already fetched together with the sections: use it unless the section changed meanwhile
+      if (pre && pre.ok && pre.section === _routineSection) { onDir(pre.dir); return; }
+      google.script.run.withSuccessHandler(onDir).withFailureHandler(function () {
         container.innerHTML = `<div class="p-8 text-center text-red-400 text-xs font-bold">Could not load the teacher directory.</div>`;
-      }).getRoutineDirectory(_routineSection);
+      }).getRoutineTeachers(_routineSection);
     };
     // Everyone sees the routine of the section they teach in (school / college / honours); Cord and VP also get the
     // adjustment board for the sections they coordinate.
+    // Both lookups start at once; the screen is drawn when both are back (it used to wait for one, then the other).
+    const sec0 = _routineSection;
+    let pre = { ok: false, section: sec0 }, secFn = null, preDone = false;
+    const go = () => { if (preDone && secFn) secFn(); };
+    google.script.run.withSuccessHandler(function (d) { pre = { ok: Array.isArray(d), section: sec0, dir: d }; preDone = true; go(); })
+      .withFailureHandler(function () { preDone = true; go(); }).getRoutineTeachers(sec0);
     google.script.run.withSuccessHandler(function (r) {
-      _routineScope = r && Array.isArray(r.sections) ? r : null;
-      _routineSeason = r && r.season || null;
-      // Open on the section you teach in, not on a section remembered from an earlier visit (unless you picked one this session).
-      if (!_routineSectionChosen && r && Array.isArray(r.teaching) && r.teaching.length && !r.teaching.includes(_routineSection)) _routineSection = r.teaching[0];
-      const vis = _routineVisibleSections();
-      if (vis.length && !vis.some(x => x.key === _routineSection)) _routineSection = vis[0].key;
-      _routineProceed();
-    }).withFailureHandler(function () { _routineScope = null; _routineProceed(); }).getMyRoutineSections(window.APP_USER && window.APP_USER.user_id);
+      secFn = function () {
+        _routineScope = r && Array.isArray(r.sections) ? r : null;
+        _routineSeason = r && r.season || null;
+        // Open on the section you teach in, not on a section remembered from an earlier visit (unless you picked one this session).
+        if (!_routineSectionChosen && r && Array.isArray(r.teaching) && r.teaching.length && !r.teaching.includes(_routineSection)) _routineSection = r.teaching[0];
+        const vis = _routineVisibleSections();
+        if (vis.length && !vis.some(x => x.key === _routineSection)) _routineSection = vis[0].key;
+        _routineProceed(pre);
+      };
+      go();
+    }).withFailureHandler(function () { secFn = function () { _routineScope = null; _routineProceed(pre); }; go(); }).getMyRoutineSections(window.APP_USER && window.APP_USER.user_id);
   }
 
   // Switching sections is a full reload, not just a redraw — every one of
@@ -3131,14 +3143,16 @@ let allStaffCache = [];
     if (isCoord) _updateRoutineTopTabButtons();
     // Always open on today, or on the next working day when today is a holiday, vacation or weekly off day,
     // showing the person's own routine. Choosing a date by hand afterwards works as before.
-    const _startRoutine = iso => {
-      const di = document.getElementById('routineDateInput');
-      if (di && iso) { di.value = iso; di.dataset.userPicked = '1'; }
-      _loadRoutineBoard(false, true); // then loads the periods for the chosen day
-    };
+    // The board (for the pickers and the adjustment list) and the calendar lookup start together; the periods of the
+    // chosen day are loaded as soon as the day is known and reuse the board that is already on its way.
+    const _di0 = document.getElementById('routineDateInput');
+    if (_di0) _di0.dataset.userPicked = '1';   // the day is chosen below, never taken from the sheet date
+    _loadRoutineBoard(false, false);
     _wdCall(_isoPlus(0), _isoPlus(21), r => {
       const d = r && Array.isArray(r.days) ? r.days.find(x => !x.off || x.makeup) : null;
-      _startRoutine(d ? d.date : _isoPlus(0));
+      const di = document.getElementById('routineDateInput');
+      if (di) di.value = d ? d.date : _isoPlus(0);
+      _loadMyRoutinePeriods();
     });
     if (isCoord) _startRoutinePolling();
   }
@@ -3368,6 +3382,15 @@ let allStaffCache = [];
     if (el.offsetHeight > 120) { el.style.minHeight = el.offsetHeight + 'px'; setTimeout(() => { el.style.minHeight = ''; }, 6000); }
     el.innerHTML = '<div class="text-center py-8 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div>';
 
+    // The board (adjustments of the live day) is asked for at the same time as the week, not after it.
+    let boardBox = null, boardWait = [];
+    if (wantAdjustments) {
+      const fresh = _routineBoardCache && !_routineBoardCache.error && _routineBoardSec === _routineSection && (Date.now() - _routineBoardAt) < 4000;
+      if (fresh) boardBox = { v: _routineBoardCache };
+      else _fetchBoard(b => { boardBox = { v: b }; boardWait.splice(0).forEach(f => f(b)); }, () => { boardBox = { v: null }; boardWait.splice(0).forEach(f => f(null)); });
+    }
+    const boardReady = cb => (boardBox ? cb(boardBox.v) : boardWait.push(cb));
+
     google.script.run.withSuccessHandler(function (weekRes) {
       if (!weekRes || weekRes.error || !weekRes.periods) { el.innerHTML = `<div class="p-8 text-center text-red-400 text-xs font-bold">${(weekRes && weekRes.error) || 'Could not load routine.'}</div>`; return; }
       const dayData = weekRes.days[weekday] || {};
@@ -3379,7 +3402,8 @@ let allStaffCache = [];
         // for that day actually live: on it → the live sheet; before it →
         // that day has rolled off into the archive; after it → Setup New
         // Day hasn't run for it yet, so there's nothing adjusted to show.
-        google.script.run.withSuccessHandler(function (board) {
+        boardReady(function (board) {
+          if (!board) { _paintRoutine(el, weekRes.periods, dayData, null); return; }
           const sheetDate = (board && !board.error) ? board.isoDate : '';
           if (sheetDate && dateStr === sheetDate) {
             const row = (board.rows || []).find(r => r.shortname.toLowerCase() === _routineShortname.trim().toLowerCase());
@@ -3394,9 +3418,7 @@ let allStaffCache = [];
           } else {
             _paintRoutine(el, weekRes.periods, dayData, null);
           }
-        }).withFailureHandler(function () {
-          _paintRoutine(el, weekRes.periods, dayData, null);
-        }).getTodayRoutineBoard(_routineSection);
+        });
       } else {
         _paintRoutine(el, weekRes.periods, dayData, null);
       }
@@ -3594,8 +3616,17 @@ let allStaffCache = [];
   // separately — calling _loadMyRoutinePeriods() before this resolves would
   // race it using the browser's today(), which can legitimately not match
   // the "Selected" sheet's actual working day and flash an empty routine.
+  // Several parts of the page ask for today's board at the same moment; they share one request.
+  let _boardWaiters = [], _boardWaitSection = '', _routineBoardAt = 0, _routineBoardSec = '';
+  function _fetchBoard(onOk, onFail) {
+    if (_boardWaiters.length && _boardWaitSection === _routineSection) { _boardWaiters.push({ onOk, onFail }); return; }
+    const mine = { onOk, onFail }, sec = _routineSection; _boardWaiters = [mine]; _boardWaitSection = sec;
+    const take = () => { const w = _boardWaiters; _boardWaiters = []; return w; };
+    google.script.run.withSuccessHandler(function (b) { _routineBoardAt = Date.now(); _routineBoardSec = sec; take().forEach(w => w.onOk(b)); })
+      .withFailureHandler(function (e) { take().forEach(w => w.onFail && w.onFail(e)); }).getTodayRoutineBoard(_routineSection);
+  }
   function _loadRoutineBoard(silent, isInitial) {
-    google.script.run.withSuccessHandler(function (board) {
+    _fetchBoard(function (board) {
       _applyPendingOverrides(board);
       _routineBoardCache = board;
       _renderTeacherPicker(board);
@@ -3632,12 +3663,12 @@ let allStaffCache = [];
         }
       }
       if (isInitial || dateChanged) _loadMyRoutinePeriods();
-    }).withFailureHandler(function () {
+    }, function () {
       if (isInitial) _loadMyRoutinePeriods(); // fall back to browser-today rather than leaving periods stuck on "Loading…"
       if (silent) return;
       const el = document.getElementById('routineTeacherPicker');
       if (el) el.innerHTML = '<option value="">Network error loading today\'s schedule.</option>';
-    }).getTodayRoutineBoard(_routineSection);
+    });
   }
 
   // Keeps the Cord/Admin adjustment board in sync with the sheet without any
@@ -3656,7 +3687,10 @@ let allStaffCache = [];
     const el = document.getElementById('routineTeacherPicker');
     if (!el) return;
     if (!board || board.error) { el.innerHTML = `<option value="">${(board && board.error) || "Could not load today's schedule."}</option>`; return; }
-    const rows = board.rows.filter(r => board.periods.some(p => r.periods[p]));
+    // Only teachers who are in this section's routine as a real person: a vacant post (NT-1 ...) or a name with no
+    // routine is not listed. (While the list is still loading, nothing is filtered out.)
+    const known = new Set((_routineDirectory || []).map(d => String(d.shortname).trim().toLowerCase()));
+    const rows = board.rows.filter(r => board.periods.some(p => r.periods[p]) && (!known.size || known.has(String(r.shortname).trim().toLowerCase())));
     if (!_selectedAdjustShortname && rows.length) _selectedAdjustShortname = rows[0].shortname;
 
     // The list of teacher names is effectively static through a school day —

@@ -1327,15 +1327,49 @@ async function _resolveUserIdsByShortnames(shortnames) {
   return out;
 }
 
+// Teachers of a section's published routine, from the database. Cached for a short time (cleared when a routine is published).
+const _teachCache = {};
+async function _routineTeachersFast(sectionKey) {
+  if (!ROUTINE_SECTIONS.includes(sectionKey)) return [];
+  const hit = _teachCache[sectionKey];
+  if (hit && Date.now() - hit.t < 20000) return hit.v;
+  const [slots, profs] = await Promise.all([
+    supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&select=teacher_shortnames,teacher_ids&limit=10000`),
+    supabaseRequest('users_profile?select=teacher_id,full_name,shortname,designation'),
+  ]);
+  const byId = {}, byShort = {};
+  (Array.isArray(profs) ? profs : []).forEach(p => {
+    byId[String(p.teacher_id)] = p;
+    const k = String(p.shortname || '').trim().toUpperCase();
+    if (k) byShort[k] = k in byShort ? null : p;
+  });
+  const seen = {};
+  (Array.isArray(slots) ? slots : []).forEach(r => (r.teacher_shortnames || []).forEach((sn, i) => {
+    const key = String(sn).trim(); if (!key) return;
+    const e = seen[key.toUpperCase()] || (seen[key.toUpperCase()] = { shortname: key, id: '' });
+    const id = (r.teacher_ids || [])[i]; if (id && !e.id) e.id = id;
+  }));
+  const out = [];
+  Object.values(seen).forEach(e => {
+    const p = (e.id && byId[e.id]) || byShort[e.shortname.toUpperCase()] || null;
+    if (!p && sectionKey === 'school') return;   // a vacant post, not a person
+    out.push({ shortname: e.shortname, fullName: (p && p.full_name) || e.shortname, designation: (p && p.designation) || '' });
+  });
+  _teachCache[sectionKey] = { t: Date.now(), v: out };
+  return out;
+}
+
 // Same shortname -> full_name -> teacher_id chain as _resolveUserIdsByShortnames
 // above, but genuinely section-aware (school/college/honours each have their
 // own "Logged in info" directory) -- used by the Routine Printer's publish
 // step, which (unlike class-teacher assignment) does need to resolve
 // College/Honours shortnames against the right directory, not always 'school'.
-async function _resolveShortnamesForSection(sectionKey, shortnames) {
-  const [directory, profiles] = await Promise.all([
-    handlers.getRoutineDirectory([sectionKey]),
+async function _resolveShortnamesForSection(sectionKey, shortnames, fast) {
+  // fast: the directory comes from the published routine in the database (cached), not the live staff sheet.
+  const [directory, profiles, cur] = await Promise.all([
+    fast ? _routineTeachersFast(sectionKey) : handlers.getRoutineDirectory([sectionKey]),
     supabaseRequest('users_profile?select=teacher_id,full_name,shortname'),
+    supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&select=teacher_shortnames,teacher_ids&limit=10000`).catch(() => null),
   ]);
   const profileByName = {};
   (Array.isArray(profiles) ? profiles : []).forEach(p => {
@@ -1351,13 +1385,10 @@ async function _resolveShortnamesForSection(sectionKey, shortnames) {
     profileByShort[k] = k in profileByShort ? null : p.teacher_id;
   });
   const knownByShort = {};
-  try {
-    const cur = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&select=teacher_shortnames,teacher_ids&limit=10000`);
-    (Array.isArray(cur) ? cur : []).forEach(r => (r.teacher_shortnames || []).forEach((sn, i) => {
-      const id = (r.teacher_ids || [])[i];
-      if (id) knownByShort[String(sn).trim().toUpperCase()] = id;
-    }));
-  } catch (e) { /* the fallbacks are optional */ }
+  (Array.isArray(cur) ? cur : []).forEach(r => (r.teacher_shortnames || []).forEach((sn, i) => {
+    const id = (r.teacher_ids || [])[i];
+    if (id) knownByShort[String(sn).trim().toUpperCase()] = id;
+  }));
   const out = {};
   shortnames.forEach(sn => {
     const entry = (directory || []).find(d => d.shortname.toLowerCase() === String(sn || '').trim().toLowerCase());
@@ -1432,29 +1463,38 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
   // Rotating subjects (Library/PS, P.Edu./CE ...): days 1-15 the first subject runs and the second one's teacher is free,
   // from the 16th the other way round; a day or range set in the routine settings wins. A free cell is marked "(free)".
   let rot = _distCore.makeRotation(null);
-  try {
-    const set = await supabaseRequest(`system_settings?key=eq.${_distCore.ROTATION_KEY}&select=value`);
-    if (Array.isArray(set) && set[0] && set[0].value && Array.isArray(set[0].value.pairs)) rot = _distCore.makeRotation(set[0].value);
-  } catch { /* the built-in pairs apply */ }
   const byTeacher = {};
   // Periods Cord has postponed for this section and date: the class is not held (nobody earns class XP for it).
   let postponed = [];
-  try {
-    const pp = await supabaseRequest(`postponed_periods?section=eq.${encodeURIComponent(sectionKey)}&class_date=eq.${encodeURIComponent(dayRow.adjustment_date)}&select=period_label,class_name`);
-    if (Array.isArray(pp)) postponed = pp;
-  } catch { /* none */ }
   // Classes sitting an exam on this date have no regular classes (when the Admin's policy says so).
   let examPapers = [];
-  try {
-    const pol = await supabaseRequest('system_settings?key=eq.adjust_policy&select=value');
-    if (_duty.normalizePolicy(Array.isArray(pol) && pol[0] ? pol[0].value : null).pause_on_exam) {
-      const sets = await supabaseRequest(`exam_routine_sets?section=eq.${encodeURIComponent(sectionKey)}&active=eq.true&select=id`);
-      if (Array.isArray(sets) && sets.length) {
-        const pp = await supabaseRequest(`exam_routine_papers?set_id=in.(${sets.map(x => x.id).join(',')})&exam_date=eq.${encodeURIComponent(dayRow.adjustment_date)}&select=class_name,periods`);
-        if (Array.isArray(pp)) examPapers = pp;
-      }
-    }
-  } catch { /* no exam pause */ }
+  // The three lookups do not depend on each other, so they run together (the board used to wait for them one by one).
+  await Promise.all([
+    (async () => {
+      try {
+        const set = await supabaseRequest(`system_settings?key=eq.${_distCore.ROTATION_KEY}&select=value`);
+        if (Array.isArray(set) && set[0] && set[0].value && Array.isArray(set[0].value.pairs)) rot = _distCore.makeRotation(set[0].value);
+      } catch { /* the built-in pairs apply */ }
+    })(),
+    (async () => {
+      try {
+        const pp = await supabaseRequest(`postponed_periods?section=eq.${encodeURIComponent(sectionKey)}&class_date=eq.${encodeURIComponent(dayRow.adjustment_date)}&select=period_label,class_name`);
+        if (Array.isArray(pp)) postponed = pp;
+      } catch { /* none */ }
+    })(),
+    (async () => {
+      try {
+        const pol = await supabaseRequest('system_settings?key=eq.adjust_policy&select=value');
+        if (_duty.normalizePolicy(Array.isArray(pol) && pol[0] ? pol[0].value : null).pause_on_exam) {
+          const sets = await supabaseRequest(`exam_routine_sets?section=eq.${encodeURIComponent(sectionKey)}&active=eq.true&select=id`);
+          if (Array.isArray(sets) && sets.length) {
+            const pp = await supabaseRequest(`exam_routine_papers?set_id=in.(${sets.map(x => x.id).join(',')})&exam_date=eq.${encodeURIComponent(dayRow.adjustment_date)}&select=class_name,periods`);
+            if (Array.isArray(pp)) examPapers = pp;
+          }
+        }
+      } catch { /* no exam pause */ }
+    })(),
+  ]);
   const isExam = (cls, per) => examPapers.some(x => _exam.classCovers(x.class_name, cls) && (!(x.periods || []).length || x.periods.includes(per)));
   const isPostponed = (cls, per) => postponed.some(x => x.period_label === per && (!x.class_name || x.class_name === cls));
   slots.forEach(slot => {
@@ -4307,6 +4347,13 @@ const handlers = {
   // Routine Settings for where an Admin configures those addresses.
 
   // Full staff directory with shortname mapping, sourced from the "Logged in info" sheet.
+  // The people the client lists (the "Other's" picker, the adjustment board, the cover list): only teachers who are in
+  // the section's published routine and, at school, who are a real person (a vacant post such as NT-1 is left out).
+  // Read from the database and cached for a short time, so it is much faster than the staff sheet below.
+  async getRoutineTeachers([sectionKey]) {
+    return _routineTeachersFast(sectionKey);
+  },
+
   async getRoutineDirectory([sectionKey]) {
     const cfg = await _getRoutineSectionConfig(sectionKey);
     if (!cfg.routineSheetId) {
@@ -4361,7 +4408,7 @@ const handlers = {
   async getWeeklyRoutine([sectionKey, shortname]) {
     const target = String(shortname || '').trim();
     if (!target) return { periods: PERIOD_LABELS, days: {} };
-    const resolved = await _resolveShortnamesForSection(sectionKey, [target]);
+    const resolved = await _resolveShortnamesForSection(sectionKey, [target], true);
     const teacherId = resolved[target];
     // A teacher the routine could not link to an account yet (many college teachers) is still found by the shortname in the cell.
     const safeSn = target.replace(/[(),{}"]/g, '');
@@ -4443,6 +4490,7 @@ const handlers = {
       const fr = await supabaseRequest('rpc/regular_class_freeze', 'POST', {}, 20000);
       if (fr && fr.error) console.error('regular class freeze failed', fr.details || fr.error);
     } catch (e) { console.error('regular class freeze failed', e && e.message); }
+    delete _teachCache[section];
     const delRes = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(section)}`, 'DELETE', null, 20000);
     if (delRes && delRes.error) return { success: false, message: 'Could not clear the old routine: ' + (delRes.details || delRes.error) };
     const CHUNK = 500;
@@ -4473,11 +4521,14 @@ const handlers = {
   // Also `visible`: the sections whose routine this person sees — the ones they teach in plus the ones they coordinate
   // (an Admin, and a Cord / VP without a section of their own, see all of them). Someone teaching in none sees all.
   async getMyRoutineSections([callerId]) {
-    const sc = await _routineScope(callerId);
+    const [sc, prof, sea] = await Promise.all([
+      _routineScope(callerId),
+      callerId ? supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(callerId)}&select=shortname`) : Promise.resolve(null),
+      supabaseRequest('system_settings?key=eq.routine_season&select=value'),
+    ]);
     const mine = sc.ok ? (sc.all ? ROUTINE_SECTIONS.slice() : ROUTINE_SECTIONS.filter(k => sc.sections.has(k))) : [];
     let teaching = [], mySn = '';
     if (callerId) {
-      const prof = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(callerId)}&select=shortname`);
       const sn = String((Array.isArray(prof) && prof[0] && prof[0].shortname) || '').trim().replace(/[(),{}"]/g, '');
       mySn = sn;
       const cond = `teacher_ids.cs.{${encodeURIComponent(callerId)}}` + (sn ? `,teacher_shortnames.cs.{${encodeURIComponent(sn)}}` : '');
@@ -4485,7 +4536,6 @@ const handlers = {
       teaching = ROUTINE_SECTIONS.filter(k => (Array.isArray(rows) ? rows : []).some(r => r.section === k));
     }
     const visible = (sc.ok && sc.all) || (!teaching.length && !mine.length) ? ROUTINE_SECTIONS.slice() : ROUTINE_SECTIONS.filter(k => teaching.includes(k) || mine.includes(k));
-    const sea = await supabaseRequest('system_settings?key=eq.routine_season&select=value');
     const season = (Array.isArray(sea) && sea[0] && sea[0].value && sea[0].value.school) || null;
     // my_shortname comes from the server by account id: the profile sent at sign-in exists only for Teacher / Staff
     // logins, so a Cord, VP or Admin account (for example MA) would otherwise never find its own routine.
@@ -4583,7 +4633,7 @@ const handlers = {
     const inRoutine = new Set();
     const routineRows = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&select=teacher_shortnames&limit=10000`);
     (Array.isArray(routineRows) ? routineRows : []).forEach(r => (r.teacher_shortnames || []).forEach(n => inRoutine.add(String(n).trim().toLowerCase())));
-    const directory = (await handlers.getRoutineDirectory([sectionKey]) || []).filter(d => !inRoutine.size || inRoutine.has(String(d.shortname).trim().toLowerCase()));
+    const directory = (await _routineTeachersFast(sectionKey) || []).filter(d => !inRoutine.size || inRoutine.has(String(d.shortname).trim().toLowerCase()));
     const known = new Set((Array.isArray(directory) ? directory : []).map(d => String(d.shortname).trim().toLowerCase()));
     // every teacher of the section, including ones with no class on this day
     const rows = (board.rows || []).filter(r => known.has(r.shortname.toLowerCase()));
