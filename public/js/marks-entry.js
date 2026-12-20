@@ -105,6 +105,8 @@
 .mk-t td:not(.l){padding-left:22px;padding-right:22px}
 .mk-t .rl{width:52px;font-weight:900;color:var(--mk-muted)}
 .mk-in{width:84px;border:2px solid var(--mk-bd);background:var(--mk-in);color:var(--mk-in-t);border-radius:10px;padding:5px 8px;text-align:center;font:inherit;font-weight:900;height:calc(var(--mk-rh) - 8px)}
+.mk-in[type=number],.mk-big{-moz-appearance:textfield;appearance:textfield}
+.mk-in[type=number]::-webkit-outer-spin-button,.mk-in[type=number]::-webkit-inner-spin-button,.mk-big::-webkit-outer-spin-button,.mk-big::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .mk-in:focus{outline:none;border-color:var(--mk-focus);box-shadow:0 0 0 3px color-mix(in srgb,var(--mk-focus) 30%,transparent)}
 .mk-in.bad,.mk-in.refused{background:var(--mk-bad);color:var(--mk-bad-t);border-color:var(--mk-bad-t)}
 .mk-in.low{background:var(--mk-low);color:var(--mk-low-t)}
@@ -171,6 +173,9 @@
   const BN = '০১২৩৪৫৬৭৮৯';
   const ascii = s => String(s == null ? '' : s).replace(/[০-৯]/g, d => String(BN.indexOf(d))).replace(/[,،]/g, '.').replace(/\s+/g, '');
   const isMobile = () => window.matchMedia('(max-width: 760px)').matches;
+  // Touch screens (phones, tablets) get a real number field, so the keyboard is always the number pad; a mouse and keyboard keep a plain box so the arrow keys move between cells.
+  const touchy = () => isMobile() || window.matchMedia('(pointer: coarse)').matches;
+  const numAttrs = () => (touchy() ? 'type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next"' : 'inputmode="decimal"');
   const num = v => { const n = Number(v); return v === '' || v == null || !isFinite(n) ? null : n; };
   const fmt = n => (n == null ? '' : String(Math.round(n * 100) / 100));
   const kk = (sid, pid) => sid + '|' + pid;
@@ -472,7 +477,7 @@
     const head = sh.parts.map(p => `<th>${esc(p.name)}<small>out of ${fmt(p.full)}${p.pass ? ' · pass ' + fmt(p.pass) : ''}</small></th>`).join('');
     const rows = sh.roster.map((stu, ri) => `<tr data-sid="${esc(stu.student_id)}"><td class="rl">${esc(stu.roll)}</td>
       <td class="l"><div class="nm">${S.B.avatar(stu.student_name, stu.photo, 'w-7 h-7')}<span>${esc(stu.student_name)}</span></div></td>
-      ${sh.parts.map((p, ci) => { const raw = curVal(stu, p.id), k = kk(stu.student_id, p.id); return `<td><input class="${cellClass(p, raw, k)}" inputmode="decimal" autocomplete="off" data-r="${ri}" data-c="${ci}" data-sid="${esc(stu.student_id)}" data-pid="${p.id}" value="${esc(raw)}" ${sh.locked ? 'disabled' : ''} title="${esc(S.refused.get(k) || checkVal(p, raw) || '')}"></td>`; }).join('')}
+      ${sh.parts.map((p, ci) => { const raw = curVal(stu, p.id), k = kk(stu.student_id, p.id); return `<td><input class="${cellClass(p, raw, k)}" ${numAttrs()} autocomplete="off" data-r="${ri}" data-c="${ci}" data-sid="${esc(stu.student_id)}" data-pid="${p.id}" value="${esc(raw)}" ${sh.locked ? 'disabled' : ''} title="${esc(S.refused.get(k) || checkVal(p, raw) || '')}"></td>`; }).join('')}
       <td class="mk-tot" data-tot="${esc(stu.student_id)}">${fmt(rowTotal(stu))}</td></tr>`).join('');
     S.host.innerHTML = `<div class="mk-root">
       <div class="mk-top"><button class="mk-btn" data-a="back">‹ Back</button>
@@ -585,7 +590,7 @@
     const existing = card.querySelector('.mk-big');
     if (!existing) {
       card.innerHTML = `<div class="mk-card"><div class="cnt"></div><div class="av"></div><div class="rl"></div><div class="nm"></div>
-        <input class="mk-big" inputmode="decimal" enterkeyhint="next" autocomplete="off" ${sh.locked ? 'disabled' : ''}>
+        <input class="mk-big" type="number" inputmode="decimal" step="any" min="0" enterkeyhint="next" autocomplete="off" ${sh.locked ? 'disabled' : ''}>
         <div class="mk-hint"></div></div>
         <div class="mk-nav"><button class="mk-btn" data-a="mprev">‹ Previous</button><button class="mk-btn pri nx" data-a="mnext"></button></div>`;
     }

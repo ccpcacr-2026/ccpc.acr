@@ -737,7 +737,7 @@
 
     function inputFor(row, c, extra) {
       const v = cell(row, c);
-      return `<input class="ms-in" data-r="${row.id}" data-c="${c.id}" value="${esc(v)}" ${c.type === 'number' ? 'inputmode="decimal"' : ''} autocomplete="off" spellcheck="false"${styleAttr(c.style)} ${extra || ''}>`;
+      return `<input class="ms-in" data-r="${row.id}" data-c="${c.id}" value="${esc(v)}" ${c.type === 'number' ? (window.matchMedia('(pointer: coarse)').matches || S.mobile ? 'type="number" inputmode="decimal" step="any"' : 'inputmode="decimal"') : ''} autocomplete="off" spellcheck="false"${styleAttr(c.style)} ${extra || ''}>`;
     }
     const calcText = v => esc(show(v)).replace(/\n/g, '<br>');
     // What a total / combined / rank cell shows: the pieces with their own look, or the text.
@@ -1674,6 +1674,7 @@
   .ms-he { padding:6px 0; border-bottom:1px solid #f1f5f9; font-size:13px; } .ms-he span { color:var(--ms-mute); font-size:12px; } .ms-he div { margin-top:2px; }
   .ms-in { font:inherit; width:100%; height:29px; border:0; border-radius:0; padding:0 8px; background:transparent; outline:0; font-variant-numeric:tabular-nums; }
   .ms-grid td.num .ms-in { text-align:right; }
+  .ms-in[type=number] { -moz-appearance:textfield; appearance:textfield; } .ms-in[type=number]::-webkit-outer-spin-button, .ms-in[type=number]::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
   .ms-in:focus { outline:2px solid var(--ms-green); outline-offset:-2px; background:#fff; }
   .ms-in.saving { background:#fef3c7; } .ms-in.ok { background:#dcfce7; } .ms-in.err { background:#fee2e2; color:#7f1d1d; }
   .ms-empty { padding:24px; text-align:center; color:var(--ms-mute); }
