@@ -204,13 +204,49 @@
   }
 
   // ── open ──────────────────────────────────────────────────────────────
-  async function open(host, bridge) {
+  async function open(host, bridge, startTab) {
     injectCss();
     S = { host, B: bridge, data: null, sheet: null, edits: new Map(), refused: new Map(), filter: '', examChip: '', classChip: null, saving: false, timer: null, mPart: 0, mIdx: 0, mList: false, mode: '' };
     host.innerHTML = '<div class="mk-root"><p class="mk-empty">Loading your marks sheets…</p></div>';
     applyLook();
     bindOnce(host);
     await loadHome();
+    if (startTab && startTab !== 'sheets' && S.data && S.data.can_setup) await gotoTab(startTab);
+  }
+
+  // The exam admin's extra pages (Progress, Exams) live in their own file, loaded the first time they are asked for.
+  function tabsHtml(active) {
+    if (!S || !S.data || !S.data.can_setup) return '';
+    const t = [['sheets', 'My sheets'], ['progress', 'Progress'], ['exams', 'Exams']];
+    return `<div class="mk-chips">${t.map(([k, n]) => `<button class="mk-chip ${active === k ? 'on' : ''}" data-a="tab" data-v="${k}">${n}</button>`).join('')}</div>`;
+  }
+  function adminScript() {
+    if (window.CCPC_EXAMADMIN) return Promise.resolve();
+    const me = document.querySelector('script[src*="/js/marks-entry.js"]');
+    const v = me ? (me.getAttribute('src').split('?v=')[1] || '') : '';
+    return new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = '/js/exam-admin.js' + (v ? '?v=' + v : '');
+      sc.onload = resolve;
+      sc.onerror = () => { sc.remove(); reject(new Error('Could not load this page. Check your connection and try again.')); };
+      document.head.appendChild(sc);
+    });
+  }
+  async function gotoTab(v) {
+    S.returnTab = null;
+    if (v === 'sheets') return loadHome();
+    S.mode = 'admin'; S.sheet = null; S.lastTab = v;
+    S.host.innerHTML = '<div class="mk-root"><p class="mk-empty">Loading…</p></div>'; applyLook();
+    try {
+      await adminScript();
+      await window.CCPC_EXAMADMIN.open(S.host, {
+        api: S.B.api, toast: S.B.toast, tabs: tabsHtml, applyLook, legacy: S.B.legacy,
+        goto: gotoTab,
+        openSheet: args => { S.returnTab = S.lastTab; return openSheet(args); },
+      }, v);
+    } catch (e) {
+      S.host.innerHTML = `<div class="mk-root"><p class="mk-note">${esc(e.message || 'Could not load.')}</p><button class="mk-btn" data-a="reload">Try again</button></div>`; applyLook();
+    }
   }
 
   async function loadHome() {
@@ -274,8 +310,9 @@
           <div class="g"><span>${r.st.pct}%</span><em>${ex.locked ? 'Locked' : r.st.done ? 'Done ✓ · review' : r.st.got ? 'Continue ›' : 'Enter marks ›'}</em></div>
         </button>`).join('')}</div></div>`;
     }).join('');
-    const hint = d.is_admin ? 'No exam has a part open for entry. Open one in Exams → Create exam.' : 'Nothing is assigned to you right now. Ask the exam admin to add you under Marks Entry Teachers.';
+    const hint = d.is_admin ? 'No exam has a part open for entry. Open the Exams tab above and create one.' : 'Nothing is assigned to you right now. Ask the exam admin to add you under Marks Entry Teachers.';
     S.host.innerHTML = `<div class="mk-root">
+      ${tabsHtml('sheets')}
       <div class="mk-h"><div><h2>Marks Entry</h2><div class="mk-sub">Your subjects · type the marks, they save as you go</div></div><span class="mk-sp"></span>
         <input class="mk-find" data-a="find" placeholder="Find a class, subject…" value="${esc(S.filter)}">
         <button class="mk-btn" data-a="dlall" title="One Excel file with a worksheet for each of your sheets">⬇ Excel (all)</button>
@@ -634,11 +671,12 @@
       const b = e.target.closest('[data-a]'); if (!b || !S) return;
       const a = b.dataset.a;
       if (a === 'open') return openSheet({ exam_id: b.dataset.ex, subject_id: b.dataset.sub, class: b.dataset.cls, section: b.dataset.sec });
+      if (a === 'tab') return gotoTab(b.dataset.v);
       if (a === 'chip') { S.examChip = b.dataset.v; return renderHome(); }
       if (a === 'cchip') { S.classChip = b.dataset.v; return renderHome(); }
       if (a === 'look') return openLook();
       if (a === 'reload') return loadHome();
-      if (a === 'back') { if (S.sheet && (dirtyCount() || S.saving)) { const ok = await save(true); if (!ok && invalidCount()) { S.B.toast('Some marks are still red — fix them, or they stay saved on this device.', 'error'); } } if (S.timer) { clearTimeout(S.timer); S.timer = null; } return loadHome(); }
+      if (a === 'back') { if (S.sheet && (dirtyCount() || S.saving)) { const ok = await save(true); if (!ok && invalidCount()) { S.B.toast('Some marks are still red — fix them, or they stay saved on this device.', 'error'); } } if (S.timer) { clearTimeout(S.timer); S.timer = null; } if (S.returnTab) { const t = S.returnTab; S.returnTab = null; return gotoTab(t); } return loadHome(); }
       if (a === 'save') return save(false);
       if (a === 'dlx') return downloadSheetXlsx();
       if (a === 'dlcsv') return downloadSheetCsv();

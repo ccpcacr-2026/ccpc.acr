@@ -822,6 +822,7 @@ const ADMIN_TAB_ACTIONS = {
     'get_exam_component_types', 'save_exam_component_type', 'get_subject_components_setup', 'save_subject_component', 'delete_subject_component',
     'get_exam_patterns', 'save_exam_pattern', 'duplicate_exam_pattern', 'delete_exam_pattern',
     'get_exams', 'save_exam', 'save_exams_bulk', 'update_exam_group', 'save_exam_open_parts', 'lock_exam', 'archive_exam', 'duplicate_exam',
+    'get_exam_wizard_info', 'create_exam_easy', 'get_exam_readiness', 'get_entry_owners', 'nudge_marks_teachers',
     'get_exam_usage', 'clear_exam_marks', 'delete_exam',
     'get_exam_entry_sheets', 'save_exam_entry_sheets_bulk', 'get_marks_entry_cards',
     'get_exam_marks_for_entry', 'save_exam_marks_bulk',
@@ -5962,11 +5963,220 @@ async function _POST(req) {
     if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
     return NextResponse.json({ result: 'success', settings: next });
   }
+  // ── Exam admin, in plain words: create an exam in one go, check it is ready,
+  // see how far marks entry has got, and nudge the teachers who are behind.
+  // The term / exam pattern / exam records still exist underneath; these
+  // actions find or create them so a person never has to know the words.
+  const _examLevel = name => {
+    const t = String(name || '');
+    if (/bba|honou?rs|b\.?sc|\bba\b|mba|prof|mang/i.test(t)) return 'Honours';
+    if (/^(eleven|twelve|xi|xii)\b/i.test(t)) return 'College';
+    return 'School';
+  };
+  if (action === 'get_exam_wizard_info') {
+    const [terms, eps, types, list, exams] = await Promise.all([
+      sbExam('exam_terms?is_archived=eq.false&select=*&order=id.desc'),
+      sbExam('exam_patterns?select=*&order=name.asc'),
+      sbExam('exam_component_types?select=id,name,default_full_marks&order=id.asc'),
+      _examClassList(),
+      sbExam('exams?is_archived=eq.false&select=term_id,name,exam_pattern_id,pattern_id,open_parts&order=id.desc'),
+    ]);
+    if (list.error) return NextResponse.json({ result: 'error', message: list.error });
+    const classes = (list.patterns || []).filter(p => !p.orphan || p.in_exam).map(p => ({
+      id: p.id, label: p.label, students: p.students || 0, level: _examLevel(p.class_name || p.label),
+    }));
+    // what was set up before, so "like last time" can copy it
+    const groups = new Map();
+    (Array.isArray(exams) ? exams : []).forEach(e => {
+      const k = `${e.term_id}|${e.name || ''}|${e.exam_pattern_id || ''}`;
+      if (!groups.has(k)) groups.set(k, { term_id: e.term_id, name: e.name || '', exam_pattern_id: e.exam_pattern_id, pattern_ids: [] });
+      groups.get(k).pattern_ids.push(e.pattern_id);
+    });
+    return NextResponse.json({
+      result: 'success',
+      terms: Array.isArray(terms) ? terms : [], exam_patterns: Array.isArray(eps) ? eps : [],
+      parts: Array.isArray(types) ? types : [], classes, previous: [...groups.values()],
+      year: String(new Date().getFullYear()),
+    });
+  }
+  if (action === 'create_exam_easy') {
+    const who = await _marksWho();
+    if (!who.tab) return NextResponse.json({ result: 'error', message: 'Only the exam admin can create an exam.' }, { status: 403 });
+    const name = String(payload.name || '').trim();
+    const ids = [...new Set((Array.isArray(payload.pattern_ids) ? payload.pattern_ids : []).map(Number).filter(Boolean))];
+    const partIds = [...new Set((Array.isArray(payload.part_ids) ? payload.part_ids : []).map(Number).filter(Boolean))];
+    if (!name) return NextResponse.json({ result: 'error', message: 'Give the exam a name.' });
+    if (!ids.length) return NextResponse.json({ result: 'error', message: 'Tick at least one class.' });
+    if (!partIds.length) return NextResponse.json({ result: 'error', message: 'Tick at least one thing that is marked (CT, CQ, MCQ ...).' });
+    // 1. the period it belongs to (term): an existing one, or find / create by name
+    let termId = Number(payload.term_id) || null, madeTerm = false;
+    if (!termId) {
+      const nt = payload.new_term || {};
+      const tname = String(nt.name || '').trim(), year = String(nt.academic_year || '').trim();
+      if (!tname || !year) return NextResponse.json({ result: 'error', message: 'Pick which exam period this belongs to.' });
+      const all = await sbExam('exam_terms?select=id,name,academic_year');
+      const hit = (Array.isArray(all) ? all : []).find(t => String(t.name).trim().toLowerCase() === tname.toLowerCase() && String(t.academic_year) === year);
+      if (hit) termId = hit.id;
+      else {
+        const r = await sbExam('exam_terms', 'POST', { name: tname, term_type: String(nt.term_type || 'Term'), academic_year: year });
+        if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
+        termId = (Array.isArray(r) ? r[0] : r).id; madeTerm = true;
+      }
+    }
+    // 2. the set of marked parts (exam pattern): the same set if one exists, else a new one
+    const types = await sbExam('exam_component_types?select=id,name&order=id.asc');
+    const typeList = Array.isArray(types) ? types : [];
+    const wantSet = partIds.map(String).sort().join(',');
+    const eps = await sbExam('exam_patterns?select=*');
+    let ep = (Array.isArray(eps) ? eps : []).find(p => (p.active_component_type_ids || []).map(String).sort().join(',') === wantSet);
+    if (!ep) {
+      const label = partIds.map(id => (typeList.find(t => Number(t.id) === id) || {}).name).filter(Boolean).join(' + ');
+      const r = await sbExam('exam_patterns', 'POST', { name: label || 'Parts', active_component_type_ids: partIds.map(String), enforce_component_pass_gate: true });
+      if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
+      ep = Array.isArray(r) ? r[0] : r;
+    }
+    // 3. one exam per class; a class that already has this name in this period is left alone
+    const existing = await sbExam(`exams?term_id=eq.${termId}&select=pattern_id,name`);
+    if (existing?.error) return NextResponse.json({ result: 'error', message: existing.error });
+    const have = new Set(existing.filter(e => (e.name || '') === name).map(e => String(e.pattern_id)));
+    const rows = ids.filter(pid => !have.has(String(pid))).map(pid => ({
+      term_id: termId, pattern_id: pid, exam_pattern_id: ep.id, name,
+      ...(payload.entry === 'later' ? { open_parts: [] } : {}),
+    }));
+    if (rows.length) {
+      const r = await sbExam('exams', 'POST', rows);
+      if (r?.error) return NextResponse.json({ result: 'error', message: _examWriteError(r.error) });
+    }
+    return NextResponse.json({ result: 'success', created: rows.length, skipped: ids.length - rows.length, term_id: termId, made_term: madeTerm, exam_pattern_id: ep.id });
+  }
+  // Is each exam ready for marks? One sentence per problem, with where to fix it.
+  if (action === 'get_exam_readiness') {
+    const who = await _marksWho();
+    if (!who.tab) return NextResponse.json({ result: 'error', message: 'Only the exam admin can see this.' }, { status: 403 });
+    const exams = await sbExam('exams?is_archived=eq.false&select=*,exam_patterns(name,active_component_type_ids),exam_terms(name,academic_year)&order=id.desc');
+    if (!Array.isArray(exams)) return NextResponse.json({ result: 'error', message: exams?.error || 'Could not read exams.' });
+    const [teacherRows, patList, marksCount] = await Promise.all([
+      sbExamAllRows('subject_teachers?select=pattern_id,subject_id'),
+      _patterns(),
+      sbExamAllRows('exam_marks?select=exam_id'),
+    ]);
+    const hasTeacher = new Set((Array.isArray(teacherRows) ? teacherRows : []).map(r => `${r.pattern_id}|${r.subject_id}`));
+    const marksByExam = new Map();
+    (Array.isArray(marksCount) ? marksCount : []).forEach(m => marksByExam.set(String(m.exam_id), (marksByExam.get(String(m.exam_id)) || 0) + 1));
+    const pats = Array.isArray(patList) ? patList : [];
+    const uniquePatterns = [...new Set(exams.map(e => e.pattern_id))];
+    const perPattern = new Map();
+    await Promise.all(uniquePatterns.map(async pid => {
+      const exSample = exams.find(e => e.pattern_id === pid);
+      const [subjects, students] = await Promise.all([_subjectsForPattern(pid), _studentsForPattern(pid, await _examYear(exSample))]);
+      const comps = await _componentsForPattern(pid);
+      perPattern.set(String(pid), { subjects, students: students.length, comps });
+    }));
+    const classLabel = pid => { const p = pats.find(x => String(x.id) === String(pid)); return (p && (p.display_name || p.label || p.name)) || ('Class ' + pid); };
+    const cap = (arr, n = 6) => arr.length > n ? arr.slice(0, n).join(', ') + ` and ${arr.length - n} more` : arr.join(', ');
+    const groups = new Map();
+    exams.forEach(e => {
+      const k = `${e.term_id}|${e.name || ''}|${e.exam_pattern_id || ''}`;
+      if (!groups.has(k)) groups.set(k, { key: k, term_id: e.term_id, term: e.exam_terms?.name || '', year: e.exam_terms?.academic_year || '', name: e.name || e.exam_terms?.name || 'Exam', exam_pattern_id: e.exam_pattern_id, parts: e.exam_patterns?.name || '', exams: [] });
+      groups.get(k).exams.push(e);
+    });
+    const out = [];
+    for (const g of groups.values()) {
+      const active = new Set((g.exams[0].exam_patterns?.active_component_type_ids || []).map(String));
+      const noStudents = [], weightBad = [], noMarksSetup = [], noTeacher = [];
+      let entered = 0;
+      for (const e of g.exams) {
+        const info = perPattern.get(String(e.pattern_id)); const label = classLabel(e.pattern_id);
+        entered += marksByExam.get(String(e.id)) || 0;
+        if (!info || !info.students) { noStudents.push(label); continue; }
+        info.subjects.forEach(sub => {
+          const all = info.comps.get(String(sub.id)) || [];
+          const used = all.filter(c => !active.size || active.has(String(c.component_type_id)));
+          if (!used.length) { noMarksSetup.push(`${label} · ${sub.name}`); return; }
+          if (used.some(c => !(Number(c.full_marks) > 0))) { weightBad.push(`${label} · ${sub.name} (a part has no full marks)`); return; }
+          if (used.length === all.length) {
+            const sum = Math.round(all.reduce((n, c) => n + (Number(c.weight_percent) || 0), 0) * 100) / 100;
+            if (Math.abs(sum - 100) > 0.01) weightBad.push(`${label} · ${sub.name} adds to ${sum}%`);
+          }
+          if (!hasTeacher.has(`${e.pattern_id}|${sub.id}`)) noTeacher.push(`${label} · ${sub.name}`);
+        });
+      }
+      const closed = g.exams.every(e => Array.isArray(e.open_parts) && e.open_parts.length === 0);
+      const locked = g.exams.filter(e => e.is_locked).length;
+      const checks = [];
+      checks.push(noStudents.length
+        ? { id: 'students', level: 'fail', text: `${noStudents.length} class${noStudents.length === 1 ? ' has' : 'es have'} no students: ${cap(noStudents)}.`, fix: 'classes' }
+        : { id: 'students', level: 'ok', text: `All ${g.exams.length} classes have students.` });
+      checks.push(weightBad.length
+        ? { id: 'marks', level: 'fail', text: `Marks setup needs fixing — ${cap(weightBad)}.`, fix: 'subjects' }
+        : { id: 'marks', level: 'ok', text: 'Full marks and weights are set for every subject.' });
+      if (noMarksSetup.length) checks.push({ id: 'noparts', level: 'warn', text: `${noMarksSetup.length} subject${noMarksSetup.length === 1 ? ' has' : 's have'} none of the ticked parts, so nothing is marked for ${noMarksSetup.length === 1 ? 'it' : 'them'}: ${cap(noMarksSetup, 4)}.`, fix: 'subjects' });
+      checks.push(noTeacher.length
+        ? { id: 'teachers', level: 'warn', text: `${noTeacher.length} subject${noTeacher.length === 1 ? ' has' : 's have'} no teacher to enter marks: ${cap(noTeacher, 5)}. Only the exam admin can fill ${noTeacher.length === 1 ? 'it' : 'them'}.`, fix: 'teachers' }
+        : { id: 'teachers', level: 'ok', text: 'Every subject has a teacher to enter marks.' });
+      checks.push(closed
+        ? { id: 'entry', level: 'fail', text: 'Marks entry is closed — teachers cannot type yet.', fix: 'open' }
+        : { id: 'entry', level: 'ok', text: 'Marks entry is open.' });
+      if (locked) checks.push({ id: 'locked', level: 'warn', text: `${locked} class${locked === 1 ? ' is' : 'es are'} locked — marks cannot change.`, fix: 'unlock' });
+      const rank = { ok: 0, warn: 1, fail: 2 };
+      const status = checks.reduce((m, c) => rank[c.level] > rank[m] ? c.level : m, 'ok');
+      out.push({ key: g.key, term_id: g.term_id, term: g.term, year: g.year, name: g.name, parts: g.parts, classes: g.exams.length,
+        exam_ids: g.exams.map(e => e.id), entered, status, checks });
+    }
+    out.sort((a, b) => b.exam_ids[0] - a.exam_ids[0]);
+    return NextResponse.json({ result: 'success', groups: out });
+  }
+  // Who owns a sheet — for the progress board.
+  if (action === 'get_entry_owners') {
+    const who = await _marksWho();
+    if (!who.tab) return NextResponse.json({ result: 'error', message: 'Only the exam admin can see this.' }, { status: 403 });
+    const examRow = (await sbExam(`exams?id=eq.${encodeURIComponent(payload.exam_id)}&select=pattern_id`))?.[0];
+    if (!examRow) return NextResponse.json({ result: 'error', message: 'Exam not found.' });
+    const rows = await sbExam(`subject_teachers?pattern_id=eq.${examRow.pattern_id}&subject_id=eq.${encodeURIComponent(payload.subject_id)}&select=teacher_id`);
+    const ids = (Array.isArray(rows) ? rows : []).map(r => r.teacher_id);
+    const staff = ids.length ? await sbTeacher(`users_profile?teacher_id=in.(${ids.map(encodeURIComponent).join(',')})&select=teacher_id,full_name,shortname`) : [];
+    return NextResponse.json({ result: 'success', teachers: (Array.isArray(staff) ? staff : []).map(t => ({ id: t.teacher_id, name: t.full_name, short: t.shortname })) });
+  }
+  // A reminder to the teachers of the sheets that are behind.
+  if (action === 'nudge_marks_teachers') {
+    const who = await _marksWho();
+    if (!who.tab) return NextResponse.json({ result: 'error', message: 'Only the exam admin can send reminders.' }, { status: 403 });
+    const items = (Array.isArray(payload.items) ? payload.items : []).slice(0, 200)
+      .map(i => ({ exam_id: Number(i.exam_id), subject_id: Number(i.subject_id) })).filter(i => i.exam_id && i.subject_id);
+    if (!items.length) return NextResponse.json({ result: 'error', message: 'Nothing to remind about.' });
+    const exams = await sbExam(`exams?id=in.(${[...new Set(items.map(i => i.exam_id))].join(',')})&select=id,pattern_id,name,exam_terms(name)`);
+    const subs = await sbExam(`subjects?id=in.(${[...new Set(items.map(i => i.subject_id))].join(',')})&select=id,name`);
+    const pats = await _patterns();
+    const exById = new Map((Array.isArray(exams) ? exams : []).map(e => [e.id, e]));
+    const subName = new Map((Array.isArray(subs) ? subs : []).map(s => [s.id, s.name]));
+    const st = await sbExam(`subject_teachers?pattern_id=in.(${[...new Set((Array.isArray(exams) ? exams : []).map(e => e.pattern_id))].join(',')})&select=pattern_id,subject_id,teacher_id`);
+    const byTeacher = new Map(); let noOwner = 0;
+    items.forEach(i => {
+      const ex = exById.get(i.exam_id); if (!ex) return;
+      const owners = (Array.isArray(st) ? st : []).filter(r => r.pattern_id === ex.pattern_id && r.subject_id === i.subject_id);
+      if (!owners.length) { noOwner++; return; }
+      const cp = (Array.isArray(pats) ? pats : []).find(p => p.id === ex.pattern_id);
+      const line = `${subName.get(i.subject_id) || 'Subject'} (${(cp && (cp.display_name || cp.name)) || 'class'}, ${ex.name || ex.exam_terms?.name || 'exam'})`;
+      owners.forEach(o => { if (!byTeacher.has(o.teacher_id)) byTeacher.set(o.teacher_id, new Set()); byTeacher.get(o.teacher_id).add(line); });
+    });
+    const now = new Date().toISOString();
+    const notes = [...byTeacher.entries()].map(([tid, lines]) => ({
+      user_id: tid, type: 'marks_reminder', title: 'Please finish your marks entry',
+      message: `The exam office is waiting for marks: ${[...lines].slice(0, 6).join(', ')}${lines.size > 6 ? ` and ${lines.size - 6} more` : ''}. Open Marks Entry in the menu.`,
+      data: { link: '#marks_entry' }, is_read: false, created_at: now,
+    }));
+    if (notes.length) {
+      const r = await sbTeacher('notifications', 'POST', notes);
+      if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
+    }
+    return NextResponse.json({ result: 'success', teachers: notes.length, no_owner: noOwner });
+  }
+
   // The to-do list: every exam this person can fill in, a subject per row
   // group, each with its parts and a count of marks already in per section.
   if (action === 'get_my_marks_sheets') {
     const who = await _marksWho();
-    const base = { is_admin: who.full, settings: who.settings };
+    const base = { is_admin: who.full, can_setup: !!who.tab, settings: who.settings };
     if (!who.sees) return NextResponse.json({ result: 'success', ...base, exams: [] });
     const [exams, patterns] = await Promise.all([
       sbExam('exams?is_archived=eq.false&select=*,exam_patterns(active_component_type_ids),exam_terms(name,academic_year)&order=id.desc'),

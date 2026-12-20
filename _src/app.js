@@ -17444,6 +17444,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <h2 class="text-2xl font-black text-slate-800 tracking-tight">Exams</h2>
         <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Subjects &amp; marks → Term → Exam Pattern → Exam → Marks Entry → Result</p>
       </div>
+      <div class="flex flex-wrap items-center gap-3 mb-4 px-4 py-3 rounded-2xl bg-emerald-50 border border-emerald-200">
+        <span class="text-xs font-bold text-emerald-900 flex-1 min-w-[220px]">Easier way: create an exam on one screen, see what is still missing, and watch how far marks entry has got.</span>
+        <button type="button" onclick="loadMarksEntryView('exams')" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-[11px] font-black uppercase tracking-widest hover:bg-emerald-700">New exam &amp; checklist</button>
+        <button type="button" onclick="loadMarksEntryView('progress')" class="px-4 py-2 rounded-xl bg-white text-emerald-700 border border-emerald-300 text-[11px] font-black uppercase tracking-widest hover:bg-emerald-100">Entry progress</button>
+      </div>
       <div class="flex flex-wrap gap-2 mb-5">${tabBar}</div>
 
       <div id="ex-terms" style="display:none" class="mb-8">
@@ -20208,8 +20213,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       document.head.appendChild(sc);
     });
   }
-  function loadMarksEntryView() {
+  function loadMarksEntryView(startTab) {
     if (!_hasModuleAccess('marks_entry')) { showToast('Not available in current role', 'error'); return; }
+    startTab = typeof startTab === 'string' ? startTab : '';
     _setViewHash('marks_entry');
     setActiveNavLink('nav-marks-entry');
     setContentHeader('Marks Entry', 'pencil-line');
@@ -20221,7 +20227,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       toast: (text, type) => showToast(text, type === 'error' ? 'error' : 'success'),
       avatar: (name, photo, size) => _avatar(name, photo, size),
       userId: window.APP_USER && window.APP_USER.user_id,
-    })).catch(e => {
+      legacy: tab => { loadAdminExamsView(); switchExamsTab(tab); },
+    }, startTab)).catch(e => {
       const host = document.getElementById('marksEntryHost');
       if (host) host.innerHTML = `<p class="p-6 text-sm font-bold text-red-600">${_escHtml(e.message || 'Could not open Marks Entry.')}</p>`;
     });
