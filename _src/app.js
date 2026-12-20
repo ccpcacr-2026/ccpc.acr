@@ -3021,7 +3021,7 @@ let allStaffCache = [];
       .join('');
     const myShortname = _routineMyShortname();
     const myEntry = myShortname ? _routineDirectory.find(d => String(d.shortname).trim().toLowerCase() === myShortname) : null;
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = _isoPlus(0);
 
     _routineTopTab = 'my';
     container.innerHTML = `
@@ -3129,7 +3129,17 @@ let allStaffCache = [];
     _updateRoutineModeButtons();
     _updateRoutineViewButtons();
     if (isCoord) _updateRoutineTopTabButtons();
-    _loadRoutineBoard(false, true); // resolves the sheet's actual date first, then loads periods for it
+    // Always open on today, or on the next working day when today is a holiday, vacation or weekly off day,
+    // showing the person's own routine. Choosing a date by hand afterwards works as before.
+    const _startRoutine = iso => {
+      const di = document.getElementById('routineDateInput');
+      if (di && iso) { di.value = iso; di.dataset.userPicked = '1'; }
+      _loadRoutineBoard(false, true); // then loads the periods for the chosen day
+    };
+    _wdCall(_isoPlus(0), _isoPlus(21), r => {
+      const d = r && Array.isArray(r.days) ? r.days.find(x => !x.off || x.makeup) : null;
+      _startRoutine(d ? d.date : _isoPlus(0));
+    });
     if (isCoord) _startRoutinePolling();
   }
 
@@ -71649,7 +71659,7 @@ ${floorCardHtml}
   // module the saved matrix doesn't mention (e.g. one just added above).
   const MODULE_DEFAULTS = {
     dashboard:     ALL_ROLES,
-    routine:       ALL_ROLES,
+    routine:       ALL_ROLES.filter(r => r !== 'Staff'),   // non-teaching staff have no class routine
     system:        ['HR','Admin','Principal','VP'],
     student_portal:['Admin','Student Portal Admin','HR'],
     inventory_admin:['Admin','Inventory Admin'],
