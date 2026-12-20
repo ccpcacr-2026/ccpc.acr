@@ -149,7 +149,7 @@
     paint(`<div class="mk-h"><div><h2>Entry progress</h2><div class="mk-sub">Share of marks typed, per class and subject</div></div><span class="mk-sp"></span>
         <button class="mk-btn" data-x="reprog">↻ Refresh</button>
         <button class="mk-btn pri" data-x="remindall" ${sheets - done ? '' : 'disabled'}>🔔 Remind everyone who is behind</button></div>
-      <div class="mk-chips">${groups.map(g => `<button class="mk-chip ${g.key === A.group ? 'on' : ''}" data-x="group" data-v="${esc(g.key)}">${esc(g.name)}${g.year ? ' ' + esc(g.year) : ''}</button>`).join('')}</div>
+      <div class="mk-chips">${groups.map(g => `<button class="mk-chip ${g.key === A.group ? 'on' : ''}" data-x="group" data-v="${esc(g.key)}">${esc(g.name)}${g.year && !String(g.name).includes(g.year) ? ' ' + esc(g.year) : ''}</button>`).join('')}</div>
       <div class="mk-sum"><span class="mk-pill ${all >= 100 ? 'ok' : 'mid'}">${all}% of all marks are in</span><span class="mk-pill ok">${done} sheets done</span><span class="mk-pill mid">${mid} in progress</span><span class="mk-pill">${sheets - done - mid} not started</span></div>
       ${desk}${mob}<div id="eaDet"></div>`);
     if (A.sel) showDetail(A.sel.exam_id, A.sel.subject_id, true);
