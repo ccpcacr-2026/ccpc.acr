@@ -3466,10 +3466,16 @@ let allStaffCache = [];
     const days = DAY_ORDER.filter(d => weekRes.days[d]);
     const periods = (weekRes.periods || []).filter(p => days.some(d => weekRes.days[d][p]));
     const counts = {};
-    days.forEach(d => periods.forEach(p => String(weekRes.days[d][p] || '').split(' + ').map(s => s.trim()).filter(Boolean).forEach(s => {
-      const q = _rtParse(s); const key = q.cls ? q.cls + '|' + q.subj : '|' + s;
-      counts[key] = (counts[key] || 0) + 1;
-    })));
+    // Several sections taught together in one period (e.g. a practical for X-A..X-D) are ONE class, not one per section.
+    days.forEach(d => periods.forEach(p => {
+      const bySubj = {};
+      String(weekRes.days[d][p] || '').split(' + ').map(s => s.trim()).filter(Boolean).forEach(s => {
+        const q = _rtParse(s);
+        if (!q.cls) { counts['|' + s] = (counts['|' + s] || 0) + 1; return; }
+        (bySubj[q.subj] = bySubj[q.subj] || []).push(q.cls);
+      });
+      Object.keys(bySubj).forEach(subj => { const key = [...new Set(bySubj[subj])].join(', ') + '|' + subj; counts[key] = (counts[key] || 0) + 1; });
+    }));
     const rank = c => { const i = RB_GRADE_LADDER.indexOf(String(c).split('-')[0]); return i < 0 ? 99 : i; };
     const list = Object.entries(counts).map(([k, n]) => { const i = k.indexOf('|'); return { cls: k.slice(0, i), subj: k.slice(i + 1), n }; })
       .sort((a, b) => rank(a.cls) - rank(b.cls) || a.cls.localeCompare(b.cls, undefined, { numeric: true }) || a.subj.localeCompare(b.subj));

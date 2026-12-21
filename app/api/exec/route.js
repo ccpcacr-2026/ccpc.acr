@@ -4776,11 +4776,15 @@ const handlers = {
       const dayCells = wk.days[WEEKDAYS[o && o.follow_dow != null ? o.follow_dow : natural]] || {};
       const lostHere = [];
       for (const per of PERIOD_LABELS) {
-        for (const c of parse(dayCells[per])) {
-          const r = row(c.cls, c.subj);
-          if (off) { r.holiday++; lostHere.push(c.cls + '|' + c.subj); continue; }
-          if (post.some(x => String(x.class_date).slice(0, 10) === d && x.period_label === per && (!x.class_name || String(x.class_name).trim() === c.cls))) { r.postponed++; continue; }
-          if (papers.some(x => String(x.exam_date).slice(0, 10) === d && _exam.classCovers(x.class_name, c.cls) && (!(x.periods || []).length || x.periods.includes(per)))) { r.exam++; continue; }
+        // sections taught together in one period (same subject) are one class, not one per section
+        const bySubj = {};
+        for (const c of parse(dayCells[per])) (bySubj[c.subj] = bySubj[c.subj] || []).push(c.cls);
+        for (const subj of Object.keys(bySubj)) {
+          const clsList = [...new Set(bySubj[subj])];
+          const r = row(clsList.join(', '), subj);
+          if (off) { r.holiday++; lostHere.push(r.cls + '|' + subj); continue; }
+          if (clsList.every(cl => post.some(x => String(x.class_date).slice(0, 10) === d && x.period_label === per && (!x.class_name || String(x.class_name).trim() === cl)))) { r.postponed++; continue; }
+          if (clsList.every(cl => papers.some(x => String(x.exam_date).slice(0, 10) === d && _exam.classCovers(x.class_name, cl) && (!(x.periods || []).length || x.periods.includes(per))))) { r.exam++; continue; }
           r.held++; r.dates.push(d);
         }
       }
