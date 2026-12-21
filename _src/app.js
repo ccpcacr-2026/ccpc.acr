@@ -71901,7 +71901,7 @@ ${floorCardHtml}
     inventory:     ALL_ROLES,
     ssc_result_analysis: ['Admin','HR','Principal','VP'],
     committees:    ['Teacher','Staff'],
-    lesson_plan:   ['Teacher'],
+    lesson_plan:   ['Teacher','Class Teacher','VP','Cord','Principal'],
     syllabus:      ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     distribution:  ['Teacher','Class Teacher','VP','Cord','Principal'],
     // Every check that matters (own subject / own class / Admin) is made per sheet on the server.
