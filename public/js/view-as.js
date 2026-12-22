@@ -101,7 +101,7 @@
           const what = String((body.args || [])[1] || '');
           // never recorded as the viewed person, in either mode
           if (what === 'seen' || what === 'views' || what === 'shared') return Promise.resolve(new Response('{"result":"success"}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
-          if (['boot', 'unread', 'list', 'one', 'comments', 'profile', 'club_targets'].includes(what)) return realFetch(input, init);
+          if (['boot', 'unread', 'list', 'one', 'comments', 'profile', 'club_targets', 'reactors'].includes(what)) return realFetch(input, init);
         }
 
         if (state.mode === 'edit') return realFetch(input, init);

@@ -64,7 +64,7 @@
 .cf-btn.pri{background:var(--acc) !important;color:var(--acc-ink) !important}
 .cf-btn.bad{background:var(--bad) !important;color:#fff !important}
 .cf-btn[disabled]{opacity:.5;cursor:default}
-.cf-pc{display:grid;grid-template-columns:230px minmax(0,590px) 280px;gap:20px;justify-content:center;padding:18px}
+.cf-pc{display:grid;grid-template-columns:minmax(150px,230px) minmax(380px,590px) minmax(150px,230px);gap:20px;justify-content:center;padding:18px}
 .cf-pc .cf-left,.cf-pc .cf-right{position:sticky;top:12px;align-self:start;display:flex;flex-direction:column;gap:12px}
 .cf-pc.two{grid-template-columns:220px minmax(0,620px)}
 .cf-pc.two .cf-right{display:none}
@@ -161,6 +161,14 @@ span.cf-eye:hover{background:none}
 .cf-vlist{display:flex;flex-direction:column;max-height:46vh;overflow-y:auto;margin-top:6px}
 .cf-vrow{display:flex;align-items:center;gap:10px;padding:8px 4px;min-height:52px}
 .cf-vrow .t{flex:1;min-width:0}
+.cf-rx{background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;cursor:pointer}.cf-rx:hover{text-decoration:underline}
+.cf.cf-pop{position:fixed;z-index:2147483100;width:320px;max-width:calc(100vw - 16px);min-height:0 !important;height:auto !important;max-height:min(380px,70vh);display:flex;flex-direction:column;overflow:hidden;background:var(--card) !important;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.22);padding:0}
+.cf-pop .cf-rxtabs{display:flex;gap:2px;padding:6px 6px 0;border-bottom:1px solid var(--line);overflow-x:auto;flex:none}
+.cf-pop .cf-rxtabs button,.cf-rxtabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 10px;font:inherit;font-size:13px;font-weight:700;color:var(--dim);cursor:pointer;white-space:nowrap}
+.cf-rxtabs button.on{color:var(--acc);border-bottom-color:var(--acc)}
+.cf-rxtabs{display:flex;gap:2px;border-bottom:1px solid var(--line);overflow-x:auto;margin-bottom:6px}
+.cf-rxlist{overflow-y:auto;padding:4px 10px 8px;flex:1}
+.cf-rxlist .cf-vrow{min-height:48px}.cf-rxlist .e{font-size:20px;line-height:1;flex:none}
 .cf-vrow .t b{display:block;font-size:14.5px;overflow-wrap:anywhere}
 .cf-vrow .t small,.cf-vrow time{color:var(--dim);font-size:12.5px}
 .cf.cf-spaces{display:flex;flex-direction:column;flex:none;min-height:0;height:auto;padding:0;gap:6px;width:100%;max-width:620px;margin:0 auto 12px;background:none !important}
@@ -276,7 +284,7 @@ span.cf-eye:hover{background:none}
 .cf-card{border-radius:10px;border:1px solid var(--line);box-shadow:none}
 .cf .cf-av{background:#e7e9ee}
 .cf .cf-av i{color:#414a59;font-weight:600}
-.cf-pc{gap:28px;padding:20px;grid-template-columns:216px minmax(0,600px) 260px}
+.cf-pc{gap:28px;padding:20px;grid-template-columns:minmax(150px,216px) minmax(380px,600px) minmax(150px,216px)}
 .cf-pc.two{grid-template-columns:208px minmax(0,640px)}
 .cf-pc .cf-left{gap:1px}
 .cf-nav{min-height:42px;padding:6px 10px !important;border-radius:7px !important;font-weight:500 !important;color:var(--ink) !important}
@@ -653,7 +661,7 @@ span.cf-eye:hover{background:none}
   function countsHtml(p) {
     const top = Object.entries(p.reactions).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => REACT[k][0]).join('');
     if (!p.total && !p.comments) return '';
-    return `<span>${p.total ? `${top} ${p.total}` : ''}</span><span>${p.comments ? `${p.comments} comment${p.comments === 1 ? '' : 's'}` : ''}</span>`;
+    return `<span>${p.total ? `<button type="button" class="cf-rx" data-do="reactors" title="See who reacted">${top} ${p.total}</button>` : ''}</span><span>${p.comments ? `${p.comments} comment${p.comments === 1 ? '' : 's'}` : ''}</span>`;
   }
   function noticeHtml(p) {
     return `<article class="cf-card cf-club" data-id="${esc(p.id)}">
@@ -774,6 +782,88 @@ span.cf-eye:hover{background:none}
       redrawPost(p.id);
     } catch (e) { box.innerHTML = `<div class="cf-err">${esc(e.message)}</div>`; }
   }
+
+  // Who reacted: a small floating list that opens from the reaction count under a post (on a computer it opens when the
+  // pointer rests on the count; a tap or click opens it too). On a phone it is a sheet.
+  let rxPop = null, rxTimer = 0, rxAnchor = null;
+  function closeReactors() { clearTimeout(rxTimer); if (rxPop) { rxPop.remove(); rxPop = null; } rxAnchor = null; }
+  function reactorsHtml(list) {
+    const kinds = Object.keys(REACT).filter(k => list.some(v => v.reaction === k));
+    return `<div class="cf-rxtabs"><button type="button" class="on" data-rk="">All ${list.length}</button>${kinds.map(k => `<button type="button" data-rk="${k}" title="${esc(REACT[k][1])}">${REACT[k][0]} ${list.filter(v => v.reaction === k).length}</button>`).join('')}</div><div class="cf-rxlist"></div>`;
+  }
+  function reactorsWire(box, list, after) {
+    const rows = box.querySelector('.cf-rxlist');
+    const paint = kind => {
+      const show = list.filter(v => !kind || v.reaction === kind);
+      rows.innerHTML = show.map(v => `<div class="cf-vrow">${avatar(v, 36)}<div class="t"><b>${esc(v.name)}</b><small>${esc(v.sub)}</small></div><span class="e" title="${esc((REACT[v.reaction] || [])[1] || '')}">${(REACT[v.reaction] || ['👍'])[0]}</span></div>`).join('');
+      if (after) after();
+    };
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-rk]');
+      if (!b) return;
+      box.querySelectorAll('[data-rk]').forEach(x => x.classList.toggle('on', x === b));
+      paint(b.dataset.rk);
+    });
+    paint('');
+  }
+  async function reactorsOpen(id, anchor) {
+    closeReactors();
+    if (phone) {
+      const o = sheet('Reactions', '<div class="cf-note" style="padding:0">Loading…</div>');
+      const box = o.querySelector('.cf-mb');
+      try {
+        const list = (await call('reactors', { id })).reactors;
+        if (!list.length) { box.innerHTML = '<div class="cf-note" style="padding:0">No reactions yet.</div>'; return; }
+        box.innerHTML = reactorsHtml(list);
+        reactorsWire(box, list);
+      } catch (e) { box.innerHTML = `<div class="cf-err">${esc(e.message)}</div>`; }
+      return;
+    }
+    const pop = document.createElement('div');
+    pop.className = 'cf cf-pop';
+    pop.innerHTML = '<div class="cf-note" style="padding:12px">Loading…</div>';
+    document.body.appendChild(pop);
+    rxPop = pop; rxAnchor = anchor;
+    const place = () => {
+      if (!anchor.isConnected) { closeReactors(); return; }
+      const r = anchor.getBoundingClientRect(), w = pop.offsetWidth || 320, h = pop.offsetHeight || 120;
+      pop.style.left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8) + 'px';
+      pop.style.top = (r.top - h - 6 >= 8 ? r.top - h - 6 : Math.min(r.bottom + 6, window.innerHeight - h - 8)) + 'px';
+    };
+    place();
+    try {
+      const list = (await call('reactors', { id })).reactors;
+      if (rxPop !== pop) return;
+      if (!list.length) { pop.innerHTML = '<div class="cf-note" style="padding:12px">No reactions yet.</div>'; place(); return; }
+      pop.innerHTML = reactorsHtml(list);
+      reactorsWire(pop, list, place);
+      place();
+    } catch (e) { if (rxPop === pop) { pop.innerHTML = `<div class="cf-err" style="padding:12px">${esc(e.message)}</div>`; place(); } }
+  }
+  const canHover = () => window.matchMedia && window.matchMedia('(hover: hover)').matches;
+  function onRxOver(e) {
+    const b = !phone && canHover() && e.target.closest && e.target.closest('[data-do="reactors"]');
+    if (!b) return;
+    clearTimeout(rxTimer);
+    if (rxAnchor === b) return;
+    const card = b.closest('.cf-post');
+    if (card) rxTimer = setTimeout(() => reactorsOpen(card.dataset.id, b), 350);
+  }
+  function onRxOut(e) {
+    if (!canHover()) return;
+    const from = e.target.closest && e.target.closest('[data-do="reactors"]');
+    if (!from) { clearTimeout(rxTimer); return; }
+    const to = e.relatedTarget;
+    if (to && rxPop && rxPop.contains(to)) return;
+    clearTimeout(rxTimer);
+    rxTimer = setTimeout(() => { if (rxPop && !rxPop.matches(':hover')) closeReactors(); }, 300);
+  }
+  document.addEventListener('mouseout', e => {
+    if (rxPop && rxPop.contains(e.target) && !(e.relatedTarget && (rxPop.contains(e.relatedTarget) || (rxAnchor && rxAnchor.contains(e.relatedTarget))))) { clearTimeout(rxTimer); rxTimer = setTimeout(() => closeReactors(), 300); }
+  });
+  document.addEventListener('mousedown', e => { if (rxPop && !rxPop.contains(e.target) && !(rxAnchor && rxAnchor.contains(e.target))) closeReactors(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeReactors(); });
+  window.addEventListener('scroll', () => { if (rxPop) closeReactors(); }, true);
 
   async function viewersSheet(id) {
     const o = sheet('Seen by', '<div class="cf-note" style="padding:0">Loading…</div>');
@@ -912,11 +1002,13 @@ span.cf-eye:hover{background:none}
     if (phone) {
       root.innerHTML = `<div class="cf-ph"><nav class="cf-tabs">${tabs().map(t => `<button type="button" class="cf-tab${isOn(t[0]) ? ' on' : ''}" data-go="${t[0]}">${icon(t[1], 22)}<span>${t[0] === 'profile' ? 'Profile' : t[0] === 'details' ? 'Details' : t[2]}</span>${badge(t)}</button>`).join('')}</nav><div class="cf-main"></div></div>`;
     } else {
-      const wide = root.clientWidth >= 1130;
+      // Left menu and right panel always have the same width, so the feed stays in the middle of the page.
+      const wide = root.clientWidth >= 900;
       root.innerHTML = `<div class="cf-pc${wide ? '' : ' two'}"><aside class="cf-left">${tabs().map(t => `<button type="button" class="cf-nav${isOn(t[0]) ? ' on' : ''}" data-go="${t[0]}">${t[0] === 'profile' ? avatar(boot.me, 32) : icon(t[1], 24)}<span>${t[0] === 'profile' ? esc(boot.me.name) : t[2]}</span>${badge(t)}</button>`).join('')}</aside>
         <div class="cf-main"></div>
-        <aside class="cf-right"><div class="cf-card cf-sec"><h3>Posting here</h3><div style="color:var(--dim);font-size:13.5px">Students’ posts appear after a teacher approves them. If a post shouldn’t be here, choose Report from its ••• menu.</div></div></aside></div>`;
+        <aside class="cf-right"><div data-rail></div><div class="cf-card cf-sec"><h3>Posting here</h3><div style="color:var(--dim);font-size:13.5px">Students’ posts appear after a teacher approves them. If a post shouldn’t be here, choose Report from its ••• menu.</div></div></aside></div>`;
     }
+    if (opts && opts.rail && !phone) { const r = root.querySelector('[data-rail]'); if (r) { try { opts.rail(r); } catch (_) { /* the panel just stays empty */ } } }
     return root.querySelector('.cf-main');
   }
   function composeBar() {
@@ -1193,6 +1285,7 @@ span.cf-eye:hover{background:none}
     if (act === 'compose') composer();
     else if (act === 'menu') postMenu(id);
     else if (act === 'viewers') viewersSheet(id);
+    else if (act === 'reactors') reactorsOpen(id, b);
     else if (act === 'audience') audienceEdit(id);
     else if (act === 'like') {
       const wrap = b.closest('.cf-likewrap'), p = posts.get(id);
@@ -1292,6 +1385,14 @@ span.cf-eye:hover{background:none}
       shell.className = 'cf-shell';
       main.before(shell);
       shell.append(nav, main);
+      if (!small && extra.rail) {
+        // The same right panel as on the feed, so the screen stays centred between the two sides.
+        const right = document.createElement('div');
+        right.className = 'cf cf-shellnav cf-shellright';
+        right.innerHTML = '<aside class="cf-right"><div data-rail></div></aside>';
+        shell.append(right);
+        try { extra.rail(right.querySelector('[data-rail]')); } catch (_) { /* the panel just stays empty */ }
+      }
     }).catch(() => {});
   }
   const shellCss = document.createElement('style');
@@ -1299,7 +1400,8 @@ span.cf-eye:hover{background:none}
     .cf.cf-shellnav{min-height:0 !important;height:auto !important;background:transparent !important;padding-bottom:10px}
     .cf-shellnav .cf-left{display:flex;flex-direction:column;gap:1px}
     @media (min-width:768px){
-      .cf-shell{display:grid;grid-template-columns:220px minmax(0,1fr);gap:16px;align-items:start}
+      .cf-shell{display:grid;grid-template-columns:minmax(150px,220px) minmax(380px,640px) minmax(150px,220px);gap:20px;justify-content:center;align-items:start}
+      .cf-shell > .cf-shellright{position:sticky;top:12px}
       .cf.cf-shellnav{position:sticky;top:12px;padding-top:16px}
       .cf-shell > :nth-child(2){min-width:0}
     }`;
@@ -1336,10 +1438,12 @@ span.cf-eye:hover{background:none}
   async function mount(el, options) {
     opts = options;
     addStyle();
-    if (root) { root.removeEventListener('click', onClick); root.removeEventListener('keydown', onKey); }
+    if (root) { root.removeEventListener('click', onClick); root.removeEventListener('mouseover', onRxOver); root.removeEventListener('mouseout', onRxOut); root.removeEventListener('keydown', onKey); }
     root = el;
     root.classList.add('cf');
     root.addEventListener('click', onClick);
+    root.addEventListener('mouseover', onRxOver);
+    root.addEventListener('mouseout', onRxOut);
     // Enter sends a comment (Shift+Enter starts a new line); on a phone the keyboard key says "Send"
     root.addEventListener('keydown', onKey);
     watchViews();

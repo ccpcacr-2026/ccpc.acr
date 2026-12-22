@@ -8290,8 +8290,31 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const container = document.getElementById('view-container');
     if (!container || !window.CCPCFeed) return;
     container.innerHTML = '<div id="newsfeedRoot"></div>';
-    window.CCPCFeed.mount(document.getElementById('newsfeedRoot'), { call: _feedCall, post: typeof postId === 'string' ? postId : null, view: feedView || null, arg: window._feedOpenArg || null, details: () => openMyProfile(), spaces: _feedSpaces(true) });
+    window.CCPCFeed.mount(document.getElementById('newsfeedRoot'), { rail: _feedRail, call: _feedCall, post: typeof postId === 'string' ? postId : null, view: feedView || null, arg: window._feedOpenArg || null, details: () => openMyProfile(), spaces: _feedSpaces(true) });
     window._feedOpenArg = null;
+  }
+  // Right-hand panel beside the newsfeed, the profile and the Class / Club / Staff room screens: what is coming up in
+  // the next two weeks. It also keeps the feed in the middle of the page. Remembered for five minutes.
+  let _feedRailCache = null;
+  function _feedRail(el) {
+    if (!el) return;
+    const paint = events => {
+      if (!el.isConnected) return;
+      const list = (events || []).slice(0, 6);
+      el.innerHTML = `<div class="cf-card cf-sec"><h3>Coming up</h3>${list.length
+        ? list.map(e => {
+            const d = new Date(e.date + 'T00:00:00');
+            return `<button type="button" onclick="loadCalendarView()" style="display:flex;gap:10px;align-items:center;width:100%;text-align:left;padding:6px 0;background:none;border:0;cursor:pointer">
+              <span style="flex:none;width:40px;text-align:center;border-radius:8px;background:rgba(79,70,229,.1);color:#4338ca;padding:3px 0;line-height:1.1"><span style="display:block;font-size:9px;font-weight:800;letter-spacing:.08em">${d.toLocaleDateString('en-GB', { month: 'short' }).toUpperCase()}</span><span style="display:block;font-size:16px;font-weight:800">${d.getDate()}</span></span>
+              <span style="min-width:0;font-size:13px;font-weight:600;line-height:1.25;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">${_escHtml(e.title || e.name || 'Event')}</span></button>`;
+          }).join('')
+        : '<div style="color:var(--dim);font-size:13.5px">Nothing coming up in the next two weeks.</div>'}
+        <button type="button" onclick="loadCalendarView()" style="margin-top:6px;background:none;border:0;padding:4px 0;cursor:pointer;font-size:12px;font-weight:700;color:#4f46e5">See the calendar →</button></div>`;
+    };
+    if (_feedRailCache && Date.now() - _feedRailCache.at < 5 * 60e3) return paint(_feedRailCache.events);
+    const t = new Date();
+    const from = t.toISOString().slice(0, 10), to = new Date(t.getTime() + 13 * 86400000).toISOString().slice(0, 10);
+    _calFetchEvents(from, to).then(events => { _feedRailCache = { at: Date.now(), events: events || [] }; paint(_feedRailCache.events); }).catch(() => {});
   }
   // The Forum's three sections are spaces next to the newsfeed, for people who have the Forum.
   const FEED_SPACE_SECTION = { class: 'student', staff: 'teacher', activity: 'system' };
@@ -8452,7 +8475,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (spaceCfg) {
       if (_forumSection === 'system') document.getElementById('forumSpacesBar').innerHTML = '<div class="mb-4"><h3 class="text-lg font-black text-slate-800">Activity</h3><p class="text-xs font-semibold text-slate-500 mt-0.5">What colleagues have done in the portal lately.</p></div>';
       else window.CCPCFeed.spaces(document.getElementById('forumSpacesBar'), spaceCfg, { student: 'class', teacher: 'staff' }[_forumSection]);
-      if (window.CCPCFeed.side) window.CCPCFeed.side(container.firstElementChild, _feedCall, v => (v === 'profile' ? openMyProfile() : v === 'activity' ? spaceCfg.go('activity') : loadNewsfeedView(null, v)), { activity: true, active: _forumSection === 'system' ? 'activity' : 'feed' });
+      if (window.CCPCFeed.side) window.CCPCFeed.side(container.firstElementChild, _feedCall, v => (v === 'profile' ? openMyProfile() : v === 'activity' ? spaceCfg.go('activity') : loadNewsfeedView(null, v)), { rail: _feedRail, activity: true, active: _forumSection === 'system' ? 'activity' : 'feed' });
     }
     _forumSetupInfiniteScroll();
     if (_forumSection === 'system') document.querySelectorAll('.forum-filter-chip').forEach(el => { if (el.dataset.type) el.style.display = 'none'; });
