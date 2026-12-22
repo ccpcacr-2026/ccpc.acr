@@ -1,6 +1,7 @@
 import { handleFeed } from '../../../lib/feed-core.mjs';
 import { rolesOf as _feedRolesOf } from '../../../lib/staff-session.mjs';
 import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
+import { isSuperAdmin } from '../../../lib/super-admin.mjs';
 import { NextResponse } from 'next/server';
 import { rankSubstitutes } from '../../../lib/substitute-rank.mjs';
 import { isOverseer as _isOverseerRoles, READ_ONLY_MESSAGE as _READ_ONLY } from '../../../lib/overseer.mjs';
@@ -686,12 +687,62 @@ async function _canRunSection(callerId, section, opts) {
 // grant already uses (e.g. Admission's Committee tab additively granting
 // 'admission_admin'). Re-checked fresh on every action below — the sidebar
 // link hiding is convenience only, never the real boundary.
+// ── ROLE ACCESS (Super Admin): what each role may do in each module ────────────────────────────────────
+// system_settings.role_permissions = { role: { moduleKey: level } }, levels in this order, each including the ones
+// before it: none < view < act (do the module's actions) < edit_own < edit < delete. The menu reads it (client), and
+// the modules below that check access on the server read it too; a role or module it says nothing about works as
+// it always did. system_settings.custom_roles = [{ name, created_at, created_by }]: roles made by the Super Admin.
+const _RANK = { none: 0, view: 1, act: 2, edit_own: 3, edit: 4, delete: 5 };
+const _BUILTIN_ROLES = ['Teacher', 'Staff', 'HR', 'Principal', 'VP', 'Admin', 'Cord', 'Admission Admin', 'Student Portal Admin', 'Canteen Admin', 'Inventory Admin', 'Accounts Admin', 'Class Teacher', 'Registration Admin', 'Study Zone Admin', 'School Cord', 'College Cord', 'Honours Cord'];
+const _ROLE_NAME = /^[A-Za-z0-9][A-Za-z0-9 .&'()-]{0,38}[A-Za-z0-9.)]$/;
+const _SUPER_ONLY = new Set(['getRoleAccess', 'saveRoleAccess', 'createCustomRole', 'deleteCustomRole']);
+let _rpCache = null;
+async function _rolePerms() {
+  if (_rpCache && Date.now() - _rpCache.at < 20e3) return _rpCache.v;
+  const rows = await supabaseRequest('system_settings?key=eq.role_permissions&select=value');
+  const v = (Array.isArray(rows) && rows[0] && rows[0].value && typeof rows[0].value === 'object') ? rows[0].value : {};
+  _rpCache = { at: Date.now(), v };
+  return v;
+}
+// The highest level the table gives these roles on a module, or null when it says nothing about any of them.
+async function _roleLevel(roles, moduleKey) {
+  const rp = await _rolePerms();
+  let best = null;
+  for (const r of roles || []) {
+    const l = rp[r] && rp[r][moduleKey];
+    if (typeof l === 'string' && l in _RANK && (best === null || _RANK[l] > _RANK[best])) best = l;
+  }
+  return best;
+}
+async function _roleAllows(roles, moduleKey, atLeast) {
+  const l = await _roleLevel(roles, moduleKey);
+  return l !== null && _RANK[l] >= _RANK[atLeast];
+}
+async function _roleSettings() {
+  const rows = await supabaseRequest('system_settings?key=in.(role_permissions,custom_roles)&select=key,value');
+  const m = {};
+  if (Array.isArray(rows)) rows.forEach(r => { m[r.key] = r.value; });
+  return { perms: (m.role_permissions && typeof m.role_permissions === 'object' && !Array.isArray(m.role_permissions)) ? m.role_permissions : {}, custom: Array.isArray(m.custom_roles) ? m.custom_roles : [] };
+}
+async function _saveSetting(key, value) {
+  _rpCache = null;
+  return supabaseRequest('system_settings?on_conflict=key', 'post', [{ key, value }]);
+}
+function _cleanLevels(levels) {
+  const out = {};
+  for (const [k, v] of Object.entries(levels && typeof levels === 'object' ? levels : {})) {
+    if (/^[a-z0-9_]{2,40}$/.test(k) && typeof v === 'string' && v in _RANK) out[k] = v;
+  }
+  return out;
+}
+
 async function _isIdCardAdmin(callerId) {
   if (!callerId) return false;
   const users = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(callerId)}&select=role`);
   const role = Array.isArray(users) && users[0] ? users[0].role : '';
   const roles = String(role || '').split(',').map(r => r.trim());
   if (roles.includes('Admin')) return true;
+  if (await _roleAllows(roles, 'id_card_process', 'view')) return true;
   const rows = await supabaseRequest(`system_settings?key=eq.user_module_permissions&select=value`);
   const perms = (Array.isArray(rows) && rows[0] && rows[0].value) || {};
   const grant = perms[callerId] && perms[callerId].id_card_process;
@@ -707,6 +758,7 @@ async function _isIdCardAdmin(callerId) {
 async function _isExamCommittee(callerId) {
   if (!callerId) return false;
   if (await _isCordVpOrAdmin(callerId)) return true;
+  if (await _roleAllows(await rolesOf(String(callerId)), 'exam_committee', 'view')) return true;
   const rows = await supabaseRequest(`system_settings?key=eq.user_module_permissions&select=value`);
   const perms = (Array.isArray(rows) && rows[0] && rows[0].value) || {};
   const grant = perms[callerId] && perms[callerId].exam_committee;
@@ -2623,6 +2675,50 @@ const handlers = {
     if (Array.isArray(res)) res.forEach(s => { settings[s.key] = s.value; });
     delete settings.ai_provider_keys; // server-side only
     return settings;
+  },
+
+  // ── ROLE ACCESS (Super Admin only: see _SUPER_ONLY / _execRefusal) ──
+  async getRoleAccess() {
+    const { perms, custom } = await _roleSettings();
+    return { result: 'success', role_permissions: perms, custom_roles: custom, built_in: _BUILTIN_ROLES };
+  },
+
+  async saveRoleAccess([, d]) {
+    const role = String((d && d.role) || '').trim();
+    const { perms, custom } = await _roleSettings();
+    if (!_BUILTIN_ROLES.includes(role) && !custom.some(c => c && c.name === role)) return { result: 'error', message: 'Unknown role.' };
+    const levels = _cleanLevels(d && d.levels);
+    if (!Object.keys(levels).length) return { result: 'error', message: 'Nothing to save.' };
+    perms[role] = { ...(perms[role] || {}), ...levels };
+    await _saveSetting('role_permissions', perms);
+    return { result: 'success', role_permissions: perms };
+  },
+
+  async createCustomRole([callerId, d]) {
+    const name = String((d && d.name) || '').trim().replace(/\s+/g, ' ');
+    if (!_ROLE_NAME.test(name)) return { result: 'error', message: 'Give the role a name of 2 to 40 letters, numbers or spaces.' };
+    const { perms, custom } = await _roleSettings();
+    if ([..._BUILTIN_ROLES, ...custom.map(c => c && c.name)].some(n => String(n).toLowerCase() === name.toLowerCase())) return { result: 'error', message: 'A role with this name already exists.' };
+    custom.push({ name, created_at: new Date().toISOString(), created_by: String(callerId || '') });
+    const levels = _cleanLevels(d && d.levels);
+    if (Object.keys(levels).length) perms[name] = levels;
+    await _saveSetting('custom_roles', custom);
+    if (perms[name]) await _saveSetting('role_permissions', perms);
+    return { result: 'success', custom_roles: custom, role_permissions: perms };
+  },
+
+  async deleteCustomRole([, d]) {
+    const name = String((d && d.name) || '').trim();
+    const { perms, custom } = await _roleSettings();
+    if (!custom.some(c => c && c.name === name)) return { result: 'error', message: 'Only a custom role can be deleted.' };
+    const users = await supabaseRequest(`app_users?role=ilike.*${encodeURIComponent(name)}*&select=user_id,role`);
+    const holders = (Array.isArray(users) ? users : []).filter(u => String(u.role || '').split(',').map(r => r.trim()).includes(name));
+    if (holders.length) return { result: 'error', message: `${holders.length} account${holders.length === 1 ? ' still has' : 's still have'} this role. Take it off first.` };
+    delete perms[name];
+    const rest = custom.filter(c => c && c.name !== name);
+    await _saveSetting('custom_roles', rest);
+    await _saveSetting('role_permissions', perms);
+    return { result: 'success', custom_roles: rest, role_permissions: perms };
   },
 
   // The only setting the sign-in screen needs; safe to answer before anyone signs in.
@@ -7529,6 +7625,7 @@ async function _maySetStaffCategories(session) {
   if (Array.isArray(rows)) rows.forEach(r => { map[r.key] = r.value; });
   const roles = (map.module_visibility || {}).payroll_admin;
   if (Array.isArray(roles) && session.has(roles)) return true;
+  if (await _roleAllows(session.roles, 'payroll_admin', 'edit')) return true;
   const grant = ((map.user_module_permissions || {})[session.id] || {}).payroll_admin;
   return !!(grant && grant.edit);
 }
@@ -7542,6 +7639,9 @@ const _OVERSEER_BLOCKED = new Set([
 ]);
 
 async function _execRefusal(fn, args, session) {
+  // Role Access belongs to the Super Admin alone, even against another Admin.
+  if (_SUPER_ONLY.has(fn) && !isSuperAdmin(session.id)) return 'Only the Super Admin can change role access.';
+  if (fn === 'updateSystemSettings' && !isSuperAdmin(session.id) && Object.keys((args && args[0]) || {}).some(k => k === 'role_permissions' || k === 'custom_roles')) return 'Only the Super Admin can change role access.';
   if (session.isAdmin) return null;
   if (_OVERSEER_BLOCKED.has(fn) && _isOverseerRoles(session.roles)) return _READ_ONLY;
   const targetIsAdmin = async id => { const r = await rolesOf(String(id || '')); return !!(r && r.includes('Admin')); };

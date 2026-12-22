@@ -896,7 +896,7 @@ let allStaffCache = [];
     if (_sysNav && activeRole === 'Admin') _sysNav.style.display = 'none';
     // What public/js/setup-hub.js needs from in here.
     window.CCPC_APP = { hasModule: _hasModuleAccess, superAdmin: _isSuperAdmin, hub: _hubOpen, hubNav: _hubNavHtml,
-      header: setContentHeader, nav: setActiveNavLink, openFees: loadAdminFeesView };
+      header: setContentHeader, nav: setActiveNavLink, openFees: loadAdminFeesView, level: _roleLevel };
     if (window.CCPCSetup) window.CCPCSetup.refresh();
     if (window._studyBadge) window._studyBadge();
     // Hide a nav section's group container/label if every link inside it is hidden
@@ -2085,6 +2085,7 @@ let allStaffCache = [];
       { id: 'sys-users',          label: 'Users',             icon: 'users',        need: 'view' },
       { id: 'sys-register',       label: 'Register',          icon: 'user-plus',    need: 'edit' },
       { id: 'sys-modules',        label: 'Module Access',     icon: 'layout-grid',  need: 'admin' },
+      { id: 'sys-role-access',    label: 'Role Access',       icon: 'shield-check', need: 'super' },
       { id: 'sys-user-perms',     label: 'Per-Person Access', icon: 'user-cog',     need: 'admin' },
       { id: 'sys-access-map',     label: 'Who has access',    icon: 'key-round',    need: 'admin' },
       { id: 'sys-profile-fields', label: 'Profile Privacy',   icon: 'eye-off',      need: 'admin' },
@@ -2096,6 +2097,7 @@ let allStaffCache = [];
 
   function _hubAllowed(need) {
     const role = window.ACTIVE_ROLE;
+    if (need === 'super') return _isSuperAdmin();
     if (need === 'admin') return role === 'Admin';
     if (need === 'edit')  return ['HR', 'VP', 'Admin'].includes(role);
     return true;
@@ -4996,6 +4998,7 @@ let allStaffCache = [];
       { id: 'sys-users',      label: 'Users',    icon: 'users' },
       ...(canEdit ? [{ id: 'sys-register', label: 'Register', icon: 'user-plus' }] : []),
       ...(adminOnly ? [{ id: 'sys-modules', label: 'Module Access', icon: 'layout-grid' }] : []),
+      ...(adminOnly && _isSuperAdmin() ? [{ id: 'sys-role-access', label: 'Role Access', icon: 'shield-check' }] : []),
       ...(adminOnly ? [{ id: 'sys-user-perms', label: 'Per-Person Access', icon: 'user-cog' }] : []),
       ...(adminOnly ? [{ id: 'sys-profile-fields', label: 'Profile Privacy', icon: 'eye-off' }] : []),
       ...(adminOnly ? [{ id: 'sys-routine-settings', label: 'Routine Settings', icon: 'calendar-clock' }] : []),
@@ -5118,7 +5121,7 @@ let allStaffCache = [];
           <div class="flex items-center justify-between flex-wrap gap-3 mb-4">
             <div>
               <p class="font-black text-slate-800 text-sm">Which role sees which module</p>
-              <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Admin always sees everything, regardless of this matrix</p>
+              <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Admin always sees everything here. Cells set in Role Access (Super Admin) override this table</p>
             </div>
             <button id="moduleAccessSaveBtn" onclick="saveModuleVisibility()" class="px-5 py-2.5 bg-blue-600 text-white text-[10px] font-black rounded-xl hover:bg-black transition-all uppercase tracking-widest shadow-lg shadow-blue-500/20 flex items-center gap-2">
               <i data-lucide="save" class="h-3.5 w-3.5"></i> Save Changes
@@ -5212,6 +5215,7 @@ let allStaffCache = [];
 
         <!-- Which staff can open and edit each module (public/js/access-map.js) -->
         ${adminOnly ? `<div id="sys-access-map" style="display:none;"></div>` : ''}
+        ${adminOnly && _isSuperAdmin() ? `<div id="sys-role-access" style="display:none;"></div>` : ''}
 
         <!-- Routine sheet/GAS addresses per section -->
         ${adminOnly ? _routineSettingsPanelHtml(true) : ''}
@@ -5654,7 +5658,7 @@ let allStaffCache = [];
   }
 
   function switchSysTab(tabId) {
-    const tabs = ['sys-users','sys-register','sys-modules','sys-user-perms','sys-profile-fields','sys-routine-settings','sys-view-as','sys-access-map'];
+    const tabs = ['sys-users','sys-register','sys-modules','sys-role-access','sys-user-perms','sys-profile-fields','sys-routine-settings','sys-view-as','sys-access-map'];
     tabs.forEach(id => {
       const panel = document.getElementById(id);
       const hdr   = document.getElementById(id + '-hdr');
@@ -5672,7 +5676,36 @@ let allStaffCache = [];
     if (tabId === 'sys-register') refreshProfileList();
     if (tabId === 'sys-view-as' && window.CCPCViewAs) window.CCPCViewAs.mount(document.getElementById('sys-view-as'));
     if (tabId === 'sys-access-map') _mountAccessMap();
+    if (tabId === 'sys-role-access') _mountRoleAccess();
     _hubMark(tabId);
+  }
+
+  // Role Access (Super Admin): what each role may do in each module, and custom roles. public/js/role-access.js
+  let _roleAccessScript = null;
+  function _mountRoleAccess() {
+    const el = document.getElementById('sys-role-access');
+    if (!el || !_isSuperAdmin()) return;
+    if (!_roleAccessScript) {
+      _roleAccessScript = new Promise((resolve, reject) => {
+        const appScript = document.querySelector('script[src^="/app.js"]');
+        const sc = document.createElement('script');
+        sc.src = '/js/role-access.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+        sc.onload = resolve;
+        sc.onerror = () => { sc.remove(); _roleAccessScript = null; reject(new Error('Could not load this page — check your connection and retry.')); };
+        document.head.appendChild(sc);
+      });
+    }
+    _roleAccessScript
+      .then(() => window.CCPCRoleAccess.mount(el, {
+        registry: MODULE_REGISTRY,
+        roles: () => ALL_ROLES.filter(r => !_customRoles.includes(r)),
+        legacyVisible: (mod, r) => _legacyVisibleForRole(mod, r),
+        me: () => window.APP_USER && window.APP_USER.user_id,
+        call: (fn, ...args) => new Promise((resolve, reject) => { google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args); }),
+        toast: (m, t) => showToast(m, t),
+        onChange: (perms, names) => { _rolePerms = perms; _setCustomRoles(names); updateSidebarForRole(window.ACTIVE_ROLE); },
+      }))
+      .catch(err => { el.innerHTML = '<p class="py-16 text-center text-sm font-bold text-red-600">' + _escHtml(err.message) + '</p>'; });
   }
 
   let _accessMapScript = null;
@@ -72123,6 +72156,30 @@ ${floorCardHtml}
   };
 
   let _moduleVisibility = null; // { moduleKey: [roles...] } once loaded from system_settings
+  // Role Access (Super Admin, Administration > Role Access): { role: { moduleKey: level } } and the custom role names.
+  // A level of View or higher shows the module to that role; a cell nobody set falls back to _moduleVisibility.
+  const _LEVEL_RANK = { none: 0, view: 1, act: 2, edit_own: 3, edit: 4, delete: 5 };
+  let _rolePerms = null;
+  let _customRoles = [];
+  function _setCustomRoles(names) {
+    _customRoles = (names || []).filter(n => typeof n === 'string' && n);
+    _customRoles.forEach(n => { if (!ALL_ROLES.includes(n)) ALL_ROLES.push(n); });
+  }
+  // The highest level the table gives this person's roles on a module, or null if it says nothing about them.
+  function _roleLevel(moduleKey) {
+    if (!_rolePerms) return null;
+    let best = null;
+    (window.USER_ROLES || [window.ACTIVE_ROLE]).forEach(r => {
+      const l = _rolePerms[r] && _rolePerms[r][moduleKey];
+      if (l in _LEVEL_RANK && (best === null || _LEVEL_RANK[l] > _LEVEL_RANK[best])) best = l;
+    });
+    return best;
+  }
+  function _legacyVisibleForRole(moduleKey, role) {
+    if (role === 'Admin') return true;
+    const allowed = (_moduleVisibility || {})[moduleKey] || MODULE_DEFAULTS[moduleKey] || ALL_ROLES;
+    return allowed.includes(role);
+  }
 
   // Per-person grants, additive to the role matrix above — an Admin can name
   // a specific individual and give them View/Edit/Delete on one module
@@ -72133,6 +72190,9 @@ ${floorCardHtml}
   // Admin always sees every module — a misconfigured matrix should never be
   // able to lock the one role that can fix the matrix out of the settings.
   function _isModuleVisibleForRole(moduleKey, role) {
+    if (_isSuperAdmin()) return true;   // the Super Admin is never limited by Role Access
+    const set = _rolePerms && _rolePerms[role] && _rolePerms[role][moduleKey];
+    if (set in _LEVEL_RANK) return _LEVEL_RANK[set] >= 1;
     if (role === 'Admin') return true;
     const matrix  = _moduleVisibility || {};
     const allowed = matrix[moduleKey] || MODULE_DEFAULTS[moduleKey] || ALL_ROLES;
@@ -72186,6 +72246,8 @@ ${floorCardHtml}
     google.script.run.withSuccessHandler(function (settings) {
       _moduleVisibility = (settings && settings.module_visibility) || null;
       _userModulePermissions = (settings && settings.user_module_permissions) || null;
+      _rolePerms = (settings && settings.role_permissions) || null;
+      _setCustomRoles(((settings && settings.custom_roles) || []).map(c => c && c.name));
       if (then) then();
     }).withFailureHandler(function () { if (then) then(); }).getSystemSettings();
   }
