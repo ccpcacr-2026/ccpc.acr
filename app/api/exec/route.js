@@ -6597,19 +6597,21 @@ const handlers = {
     const result = { result: 'success', class_name: uniq(classRows, 'class_name'), version: [], subject: [], chapter: [] };
     if (!f.class_name) return result;
 
-    const versionRows = await supabaseRequest(buildPath('version', [['class_name', f.class_name]]));
-    if (versionRows?.error) return { error: versionRows.details || versionRows.error };
-    result.version = uniq(versionRows, 'version');
-    if (!f.version) return result;
-
-    const subjectRows = await supabaseRequest(buildPath('subject', [['class_name', f.class_name], ['version', f.version]]));
+    // The order of the filters is Class, Subject, Chapter, Version: Version comes last.
+    const subjectRows = await supabaseRequest(buildPath('subject', [['class_name', f.class_name]]));
     if (subjectRows?.error) return { error: subjectRows.details || subjectRows.error };
     result.subject = uniq(subjectRows, 'subject');
     if (!f.subject) return result;
 
-    const chapterRows = await supabaseRequest(buildPath('chapter', [['class_name', f.class_name], ['version', f.version], ['subject', f.subject]]));
+    const chapterRows = await supabaseRequest(buildPath('chapter', [['class_name', f.class_name], ['subject', f.subject]]));
     if (chapterRows?.error) return { error: chapterRows.details || chapterRows.error };
     result.chapter = uniq(chapterRows, 'chapter');
+
+    // Versions are listed for the class and subject (and the chapter once one is picked), so a subject with no
+    // chapters still reaches its version.
+    const versionRows = await supabaseRequest(buildPath('version', [['class_name', f.class_name], ['subject', f.subject], ['chapter', f.chapter]]));
+    if (versionRows?.error) return { error: versionRows.details || versionRows.error };
+    result.version = uniq(versionRows, 'version');
     return result;
   },
 

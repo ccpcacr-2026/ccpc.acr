@@ -6996,8 +6996,8 @@ let allStaffCache = [];
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 mt-3">
-            <div id="lpFilterRow" class="flex flex-wrap items-center gap-2"></div>
-            <div id="lpOwnerFilterRow" class="flex flex-wrap items-center gap-2 lg:ml-auto"></div>
+            <div id="lpFilterRow" class="grid grid-cols-2 gap-1.5 w-full lg:w-auto lg:flex lg:flex-wrap lg:items-center lg:gap-2"></div>
+            <div id="lpOwnerFilterRow" class="grid grid-cols-2 gap-1.5 w-full lg:w-auto lg:flex lg:flex-wrap lg:items-center lg:gap-2 lg:ml-auto"></div>
           </div>
         </div>
         <div class="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-5 items-start">
@@ -10892,9 +10892,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   const LP_FILTER_STEPS = [
     { key: 'class_name', label: 'Class' },
-    { key: 'version',    label: 'Version' },
     { key: 'subject',    label: 'Subject' },
     { key: 'chapter',    label: 'Chapter' },
+    { key: 'version',    label: 'Version' },   // last: it narrows what the first three already chose
   ];
 
   function _lpRenderFilterRow() {
@@ -10906,15 +10906,18 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       // A step shows once every step before it has a value (the first step
       // always shows) — this is what makes selections reveal one at a time.
       const idx = LP_FILTER_STEPS.indexOf(step);
-      const unlocked = LP_FILTER_STEPS.slice(0, idx).every(s => _lpFilterState[s.key]);
+      // A step with nothing to choose (a subject without chapters) does not hold up the one after it.
+      const unlocked = LP_FILTER_STEPS.slice(0, idx).every(s => _lpFilterState[s.key] || !(_lpFilterOptions[s.key] || []).length);
       if (!unlocked) break;
       const options = _lpFilterOptions[step.key] || [];
-      html += `<select onchange="_lpOnFilterChange('${step.key}', this.value)" class="px-2.5 py-1.5 lg:px-3 lg:py-2 bg-white border border-slate-200 rounded-lg lg:rounded-xl font-bold text-[11px] lg:text-xs focus:ring-2 focus:ring-blue-600 outline-none max-w-[8rem] lg:max-w-none">
+      if (!options.length && !_lpFilterState[step.key] && idx > 0) continue;
+      const on = !!_lpFilterState[step.key];
+      html += `<select onchange="_lpOnFilterChange('${step.key}', this.value)" aria-label="${step.label}" class="w-full min-w-0 lg:w-auto px-2 py-1.5 lg:px-3 lg:py-2 border ${on ? 'bg-blue-50 border-blue-300 text-blue-700' : 'bg-white border-slate-200 text-slate-700'} rounded-lg lg:rounded-xl font-bold text-[10.5px] lg:text-xs focus:ring-2 focus:ring-blue-600 outline-none truncate lg:max-w-none">
         <option value="">${_escHtml(step.label)}${options.length ? ` (${options.length})` : ''}…</option>
         ${options.map(v => `<option value="${_escHtml(v)}" ${_lpFilterState[step.key] === v ? 'selected' : ''}>${_escHtml(v)}</option>`).join('')}
       </select>`;
     }
-    if (anyActive) html += `<button onclick="_lpClearFilters()" class="px-2 py-1.5 lg:px-3 lg:py-2 text-[11px] lg:text-xs font-black text-slate-400 hover:text-slate-600 flex items-center gap-1"><i data-lucide="x" class="h-3.5 w-3.5"></i><span class="hidden lg:inline">Clear</span></button>`;
+    if (anyActive) html += `<button onclick="_lpClearFilters()" class="col-span-2 justify-self-end lg:col-span-1 px-2 py-1 lg:px-3 lg:py-2 text-[10.5px] lg:text-xs font-black text-slate-400 hover:text-slate-600 flex items-center gap-1"><i data-lucide="x" class="h-3.5 w-3.5"></i><span class="hidden lg:inline">Clear</span></button>`;
     row.innerHTML = html;
     lucide.createIcons();
   }
@@ -10980,11 +10983,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!row) return;
     if (_lpScope === 'mine' || _lpScope === 'favorites') { row.innerHTML = ''; return; }
     row.innerHTML = `
-      <select onchange="_lpOnOwnerChange(this.value)" class="px-2.5 py-1.5 lg:px-3 lg:py-2 bg-white border border-slate-200 rounded-lg lg:rounded-xl font-bold text-[11px] lg:text-xs focus:ring-2 focus:ring-blue-600 outline-none max-w-[9.5rem] lg:max-w-none">
+      <select onchange="_lpOnOwnerChange(this.value)" aria-label="Owner" class="w-full min-w-0 lg:w-auto px-2 py-1.5 lg:px-3 lg:py-2 border ${_lpOwnerFilter.owner ? 'bg-blue-50 border-blue-300 text-blue-700' : 'bg-white border-slate-200 text-slate-700'} rounded-lg lg:rounded-xl font-bold text-[10.5px] lg:text-xs focus:ring-2 focus:ring-blue-600 outline-none truncate lg:max-w-none">
         <option value="">Owner (${_lpOwnerOptions.length})…</option>
         ${_lpOwnerOptions.map(o => `<option value="${_escHtml(o.id)}" ${_lpOwnerFilter.owner === o.id ? 'selected' : ''}>${_escHtml(o.name)}</option>`).join('')}
       </select>
-      <input type="text" value="${_escHtml(_lpOwnerFilter.search)}" oninput="_lpOnOwnerSearchInput(this.value)" placeholder="Search topic, chapter…" class="px-2.5 py-1.5 lg:px-3 lg:py-2 bg-white border border-slate-200 rounded-lg lg:rounded-xl font-bold text-[11px] lg:text-xs focus:ring-2 focus:ring-blue-600 outline-none w-32 lg:w-56">
+      <input type="text" value="${_escHtml(_lpOwnerFilter.search)}" oninput="_lpOnOwnerSearchInput(this.value)" placeholder="Search topic, chapter…" class="col-span-2 lg:col-span-1 w-full min-w-0 px-2 py-1.5 lg:px-3 lg:py-2 bg-white border border-slate-200 rounded-lg lg:rounded-xl font-bold text-[10.5px] lg:text-xs focus:ring-2 focus:ring-blue-600 outline-none lg:w-56">
       ${(_lpOwnerFilter.owner || _lpOwnerFilter.search) ? `<button onclick="_lpClearOwnerFilter()" class="px-2 py-1.5 lg:px-3 lg:py-2 text-[11px] lg:text-xs font-black text-slate-400 hover:text-slate-600 flex items-center gap-1"><i data-lucide="x" class="h-3.5 w-3.5"></i><span class="hidden lg:inline">Clear</span></button>` : ''}`;
     lucide.createIcons();
   }
@@ -11873,8 +11876,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
 
   function _lpPrintCss(isBn, pageSize) {
-    const bodyFont = isBn ? "'Noto Sans Bengali','Nirmala UI','Vrinda',Georgia,serif" : "Georgia,'Times New Roman',serif";
-    const uiFont = isBn ? "'Noto Sans Bengali','Nirmala UI','Vrinda',Arial,sans-serif" : "Arial,Helvetica,sans-serif";
+    // One face for everything in the preview and the print: Times New Roman for English; for Bangla a Sutonny-style
+    // face (SutonnyOMJ if the computer has it, else Noto Serif Bengali, loaded with the page, or Kalpurush). A letter
+    // missing from Times New Roman, such as every Bangla letter, falls through to the next face in the list.
+    const bodyFont = "'Times New Roman',Times,'SutonnyOMJ','Sutonny OMJ','Noto Serif Bengali','Kalpurush','Nirmala UI','Vrinda',serif";
+    const uiFont = bodyFont;
     const dims = _lpPageDims(pageSize);
     // Legal is 58.6mm taller than A4 at the same width — rather than let the
     // Lesson Phases table just end early and leave a blank gap at the
@@ -12207,6 +12213,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       </div></div>`;
 
     return `<!DOCTYPE html><html lang="${isBn ? 'bn' : 'en'}"><head><meta charset="UTF-8">
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+Bengali:wght@400;700&display=swap">
       <title>${isBn ? 'পাঠ পরিকল্পনা' : 'Lesson Plan'} &mdash; ${esc(payload.topic || payload.subject || 'CCPC')}</title>
       ${(window.CCPC_MATH && window.CCPC_MATH.loaded()) ? `<link rel="stylesheet" href="${window.CCPC_MATH.CSS_URL}">` : ''}<style>${css}</style></head><body>${html}${_lpAutoFitScript(dims.contentHeightMm)}</body></html>`;
   }
