@@ -1,7 +1,5 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // web-push is an older-style module with its own crypto code: let Node load it as it is instead of bundling it.
-  serverExternalPackages: ['web-push'],
   outputFileTracingIncludes: {
     '/': ['./public/app.html'],
     '/xp-guide/[who]': ['./guides/*.html']
