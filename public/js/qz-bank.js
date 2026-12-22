@@ -79,6 +79,7 @@
   // ── Page ──────────────────────────────────────────────────────────────────
 
   function showList() {
+    if (QZ.readOnly()) S.scope = 'all';
     S.root = document.createElement('div');
     S.root.className = 'max-w-6xl mx-auto pt-3 pb-6 qz-page';
     S.host.innerHTML = '';
@@ -96,13 +97,13 @@
             <p class="text-sm font-semibold text-white/80">Write a question once, reuse it in any quiz.</p>
             <div class="flex flex-wrap gap-2 mt-2" data-stats></div>
           </div>
-          <div class="flex flex-wrap gap-2">
+          ${QZ.readOnly() ? '' : `<div class="flex flex-wrap gap-2">
             <button type="button" data-act="new" class="qz-btn qz-btn-fun">${QZ.icon('plus')} New questions</button>
             <button type="button" data-act="import" class="qz-btn qz-btn-glass">${QZ.icon('upload')} Import Excel</button>
             <button type="button" data-act="notebook" class="qz-btn qz-btn-glass">${QZ.icon('sparkles')} From NotebookLM</button>
             <button type="button" data-act="dupes" class="qz-btn qz-btn-glass">${QZ.icon('copy-check')} Find duplicates</button>
             <button type="button" data-act="twins" class="qz-btn qz-btn-glass">${QZ.icon('languages')} BV / EV twins</button>
-          </div>
+          </div>`}
         </div>
       </div>
       <div class="qz-tabs mb-3" data-tabs role="tablist"></div>
@@ -127,9 +128,9 @@
   }
 
   function renderTabs() {
-    const tabs = [['mine', 'My questions'], ['sets', `My sets${S.sets && S.sets.length ? ` (${S.sets.length})` : ''}`], ['shared', 'Shared by others']];
-    if (S.canReview) tabs.push(['review', 'To review']);
-    if (S.canSeeAll) tabs.push(['all', 'All teachers']);
+    const tabs = QZ.readOnly() ? [['all', 'All teachers']] : [['mine', 'My questions'], ['sets', `My sets${S.sets && S.sets.length ? ` (${S.sets.length})` : ''}`], ['shared', 'Shared by others']];
+    if (S.canReview && !QZ.readOnly()) tabs.push(['review', 'To review']);
+    if (S.canSeeAll && !QZ.readOnly()) tabs.push(['all', 'All teachers']);
     S.root.querySelector('[data-tabs]').innerHTML = tabs.map(([key, label]) =>
       `<button type="button" role="tab" aria-selected="${S.scope === key}" data-act="scope" data-v="${key}" class="qz-tab ${S.scope === key ? 'on' : 'bg-white border border-slate-200'}">${label}</button>`).join('');
   }
@@ -240,7 +241,7 @@
     return `
       <article class="bg-white rounded-3xl border-2 ${selected ? 'border-indigo-500 shadow-md' : 'border-slate-200'} p-3 md:p-4" data-row="${q.id}">
         <div class="flex gap-3">
-          <label class="pt-0.5 cursor-pointer"><input type="checkbox" data-select="${q.id}" ${selected ? 'checked' : ''} class="qz-check w-5 h-5 rounded accent-indigo-600" aria-label="Select this question"></label>
+          ${QZ.readOnly() ? '' : `<label class="pt-0.5 cursor-pointer"><input type="checkbox" data-select="${q.id}" ${selected ? 'checked' : ''} class="qz-check w-5 h-5 rounded accent-indigo-600" aria-label="Select this question"></label>`}
           <div class="min-w-0 grow">
             <div class="flex flex-wrap gap-1 mb-2">
               ${QZ.tagChips(q)}${own}${from}
@@ -253,14 +254,14 @@
         </div>
         <div class="flex flex-wrap justify-end gap-1.5 mt-3">
           ${button('preview', 'smartphone', 'Preview')}
-          ${q.mine ? `
+          ${QZ.readOnly() ? '' : q.mine ? `
             ${button('share', 'users', 'Share…')}
             ${q.is_shared || (q.shared_with || []).length ? button('make-private', 'lock', 'Make private') : ''}
             ${button('duplicate', 'copy', 'Duplicate')}
             ${button('edit', 'pencil', 'Edit', 'qz-btn-primary')}` : `
             ${S.scope !== 'review' || q.is_shared ? button('copy', 'copy-plus', 'Copy to my bank', q.may_edit ? '' : 'qz-btn-primary') : ''}
             ${q.may_edit ? button('edit', 'pencil', 'Edit', 'qz-btn-primary') : ''}`}
-          ${q.mine || q.may_archive || isAdmin() ? button('archive', q.archived ? 'archive-restore' : 'archive', q.archived ? 'Restore' : 'Archive') : ''}
+          ${!QZ.readOnly() && (q.mine || q.may_archive || isAdmin()) ? button('archive', q.archived ? 'archive-restore' : 'archive', q.archived ? 'Restore' : 'Archive') : ''}
         </div>
       </article>`;
   }

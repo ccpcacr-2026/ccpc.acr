@@ -119,6 +119,9 @@
   QZ.hasBangla = v => /[ঀ-৿]/.test(String(v ?? ''));
   QZ.userId = () => (window.APP_USER && window.APP_USER.user_id) || '';
   QZ.roles = () => window.USER_ROLES || [window.ACTIVE_ROLE];
+  // The Principal's read-only view (same rule as lib/overseer.mjs, which is what refuses the writes): a Principal with no
+  // working role looks at every teacher's questions, quizzes, material and challenges, and has none of their own.
+  QZ.readOnly = () => { const r = QZ.roles(); return r.includes('Principal') && !r.some(x => ['Admin', 'Teacher', 'Cord', 'VP', 'Class Teacher', 'Study Zone Admin', 'School Cord', 'College Cord', 'Honours Cord'].includes(x)); };
 
   QZ.debounce = (fn, ms) => {
     let t = null;

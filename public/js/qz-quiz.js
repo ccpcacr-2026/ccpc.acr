@@ -46,6 +46,7 @@
   // ── List ──────────────────────────────────────────────────────────────────
 
   function showList() {
+    if (QZ.readOnly()) S.scope = 'all';
     S.root = document.createElement('div');
     S.root.className = 'max-w-6xl mx-auto pt-3 pb-6 qz-page';
     S.host.innerHTML = '';
@@ -61,7 +62,7 @@
             <h2 class="text-2xl md:text-3xl font-extrabold leading-tight">Quizzes</h2>
             <p class="text-sm font-semibold text-white/80">Preparation before a lesson, a check after it.</p>
           </div>
-          <button type="button" data-act="new" class="qz-btn qz-btn-fun">${QZ.icon('plus')} New quiz</button>
+          ${QZ.readOnly() ? '' : `<button type="button" data-act="new" class="qz-btn qz-btn-fun">${QZ.icon('plus')} New quiz</button>`}
         </div>
       </div>
       <div class="qz-tabs mb-3" data-scope></div>
@@ -96,7 +97,7 @@
 
   function renderControls() {
     if (!alive()) return;
-    const scopes = [['mine', 'My quizzes'], ...(S.canReview ? [['review', 'To review']] : []), ...(S.canSeeAll ? [['all', 'All teachers']] : [])];
+    const scopes = QZ.readOnly() ? [] : [['mine', 'My quizzes'], ...(S.canReview ? [['review', 'To review']] : []), ...(S.canSeeAll ? [['all', 'All teachers']] : [])];
     S.root.querySelector('[data-scope]').innerHTML = scopes.length > 1
       ? scopes.map(([v, label]) => `<button type="button" data-act="scope" data-v="${v}" class="qz-tab ${S.scope === v ? 'on' : 'bg-white border border-slate-200'}">${label}</button>`).join('')
       : '';
@@ -143,8 +144,8 @@
     const editable = full || !!q.may_change;
     if (QZ.results && q.status !== 'draft') out.push(button('results', 'bar-chart-3', 'Results', 'qz-btn-primary'));
     out.push(button('edit', editable ? 'pencil' : 'eye', editable ? 'Edit' : 'View', QZ.results && q.status !== 'draft' ? '' : 'qz-btn-primary'));
-    out.push(button('duplicate', 'copy', 'Duplicate'));
-    if (editable) {
+    if (!QZ.readOnly()) out.push(button('duplicate', 'copy', 'Duplicate'));
+    if (editable && !QZ.readOnly()) {
       if (q.state === 'open') out.push(button('close', 'square', 'Close now'));
       if (q.state === 'scheduled') {
         if (full) out.push(button('start', 'play', 'Start now'));
@@ -170,7 +171,7 @@
           <div class="qz-font text-5xl mb-2" aria-hidden="true">🎯</div>
           <p class="qz-font text-lg font-extrabold text-slate-700">${none ? 'No quizzes yet' : 'Nothing matches these filters'}</p>
           <p class="text-xs font-semibold text-slate-400 mt-1">${none ? 'Pick questions from your bank and give your class a game to play.' : 'Try another status or clear the search.'}</p>
-          ${none ? '<div class="flex justify-center mt-4"><button type="button" data-act="new" class="qz-btn qz-btn-fun">+ New quiz</button></div>' : ''}
+          ${none && !QZ.readOnly() ? '<div class="flex justify-center mt-4"><button type="button" data-act="new" class="qz-btn qz-btn-fun">+ New quiz</button></div>' : ''}
         </div>`;
       renderBulk();
       QZ.icons();

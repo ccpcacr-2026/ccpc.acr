@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import * as Q from '../../../lib/quiz-core.mjs';
 import { reviewScope, covers } from '../../../lib/review-scope.mjs';
 import { fetchPicture, PictureError } from '../../../lib/fetch-picture.mjs';
+import { isOverseer, READ_ONLY_MESSAGE } from '../../../lib/overseer.mjs';
 
 // Question Bank & Quizzes, teacher side. The student side is in ccpc-students
 // (/api/portal). Rules both sides must agree on live in lib/quiz-core.mjs.
@@ -18,6 +19,8 @@ const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
 const BUCKET = 'quiz';
 const MEDIA_BUCKET = 'quiz-media';
 const SEE_ALL_ROLES = ['Admin', 'Study Zone Admin', 'VP', 'Cord', 'Principal'];
+// A Principal with no working role looks at everything and changes nothing (lib/overseer.mjs).
+const READ_ACTIONS = new Set(['get_bank_options', 'list_bank_questions', 'get_bank_questions', 'scan_bank_duplicates', 'twin_overview', 'get_bank_shares', 'list_sets', 'get_set', 'image_data', 'get_audience_options', 'get_audience_students', 'list_quizzes', 'get_quiz', 'get_quiz_results', 'get_attempt_detail', 'get_combined_results']);
 const THEMES = ['ocean', 'sunset', 'forest', 'galaxy', 'candy', 'ember'];
 const BANK_FIELDS = ['class_name', 'subject', 'version', 'chapter', 'topic', 'type', 'text', 'image', 'media', 'options', 'correct', 'marks', 'explanation', 'fixed_order', 'time_sec'];
 const TAG_LEVELS = ['class_name', 'subject', 'chapter', 'topic'];
@@ -91,7 +94,8 @@ async function loadUser(userId) {
     name: profile[0]?.full_name || rows[0].email || rows[0].user_id,
     isAdmin: roles.includes('Admin') || roles.includes('Study Zone Admin'),
     seesAll: roles.some(r => SEE_ALL_ROLES.includes(r)),
-    bankAll: roles.some(r => r === 'Admin' || r === 'Study Zone Admin' || r === 'Cord'),
+    readOnly: isOverseer(roles),
+    bankAll: isOverseer(roles) || roles.some(r => r === 'Admin' || r === 'Study Zone Admin' || r === 'Cord'),
     reviews: reviewScope(reviewing),   // classes this teacher reviews (Study Zone Settings)
   };
 }
@@ -1512,6 +1516,7 @@ async function _POST(req) {
   }
   try {
     const user = await loadUser(user_id);
+    if (user.readOnly && !READ_ACTIONS.has(action)) throw new HttpError(READ_ONLY_MESSAGE, 403);
     return NextResponse.json({ result: 'success', ...(await actions[action](payload, user)) });
   } catch (e) {
     if (e instanceof HttpError) return NextResponse.json({ result: 'error', message: e.message }, { status: e.status });

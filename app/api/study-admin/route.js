@@ -2,6 +2,7 @@ import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import * as Q from '../../../lib/quiz-core.mjs';
 import { reviewScope, covers } from '../../../lib/review-scope.mjs';
+import { isOverseer, READ_ONLY_MESSAGE } from '../../../lib/overseer.mjs';
 
 // Study Zone, teacher side: adding study material, and checking the flashcards,
 // questions and material students send. The student side is ccpc-students
@@ -18,7 +19,9 @@ export const dynamic = 'force-dynamic';
 
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
-const SEE_ALL_ROLES = ['Admin', 'Study Zone Admin', 'VP'];
+const SEE_ALL_ROLES = ['Admin', 'Study Zone Admin', 'VP', 'Principal'];
+// A Principal with no working role looks at everything and changes nothing (lib/overseer.mjs).
+const READ_ACTIONS = new Set(['pending_count', 'list', 'cards', 'paths', 'path_progress', 'opened_material', 'materials']);
 const WAITING = 'or=(card_status.eq.pending,question_status.eq.pending)';
 const DECISIONS = { approve: 'approved', return: 'returned', reject: 'rejected' };
 const TAG_LEVELS = ['class_name', 'subject', 'chapter', 'topic'];
@@ -136,6 +139,7 @@ async function loadUser(userId) {
     id: rows[0].user_id,
     name: profile[0]?.full_name || rows[0].email || rows[0].user_id,
     seesAll: roles.some(r => SEE_ALL_ROLES.includes(r)),
+    readOnly: isOverseer(roles),
     reviews: reviewScope(reviewing),
   };
 }
@@ -594,6 +598,7 @@ const actions = {
   },
 
   async opened_material(payload, user) {
+    if (user.readOnly) return {};   // looking is not counted as a teacher opening it
     const [m] = await sb('student', `materials?id=eq.${Number(payload.id) || 0}&status=eq.approved&select=id,owner_type,owner_id`);
     if (m && m.owner_type === 'teacher' && m.owner_id !== user.id) {
       await sb('student', 'material_opens?on_conflict=material_id,user_id', {
@@ -715,6 +720,7 @@ async function _POST(req) {
   }
   try {
     const user = await loadUser(userId);
+    if (user.readOnly && !READ_ACTIONS.has(action)) throw new HttpError(READ_ONLY_MESSAGE, 403);
     return NextResponse.json({ result: 'success', ...(await actions[action](payload || {}, user)) });
   } catch (e) {
     if (!(e instanceof HttpError)) console.error('study-admin', action, e);

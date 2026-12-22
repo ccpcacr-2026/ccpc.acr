@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import * as Q from '../../../lib/quiz-core.mjs';
 import * as C from '../../../lib/challenge-core.mjs';
 import { settleChallenges, loadRules } from '../../../lib/challenge-settle.mjs';
+import { isOverseer, READ_ONLY_MESSAGE } from '../../../lib/overseer.mjs';
 
 // Challenge (Arena), teacher side: set up a round, watch the duels, crown the winner.
 // The student side is in ccpc-students (/api/challenge). Rules both sides share:
@@ -13,6 +14,8 @@ export const dynamic = 'force-dynamic';
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
 const SEE_ALL_ROLES = ['Admin', 'Study Zone Admin', 'VP', 'Cord', 'Principal'];
+// A Principal with no working role looks at everything and changes nothing (lib/overseer.mjs).
+const READ_ACTIONS = new Set(['list_rounds', 'get_round', 'get_xp_rates']);
 const THEMES = ['ocean', 'sunset', 'forest', 'galaxy', 'candy', 'ember'];
 const enc = encodeURIComponent;
 const nowIso = () => new Date().toISOString();
@@ -54,7 +57,8 @@ async function loadUser(userId) {
     name: profile[0]?.full_name || rows[0].email || rows[0].user_id,
     isAdmin: roles.includes('Admin') || roles.includes('Study Zone Admin'),
     seesAll: roles.some(r => SEE_ALL_ROLES.includes(r)),
-    bankAll: roles.some(r => r === 'Admin' || r === 'Study Zone Admin' || r === 'Cord'),
+    readOnly: isOverseer(roles),
+    bankAll: isOverseer(roles) || roles.some(r => r === 'Admin' || r === 'Study Zone Admin' || r === 'Cord'),
   };
 }
 
@@ -299,6 +303,7 @@ async function _POST(request) {
     const handler = Object.prototype.hasOwnProperty.call(ACTIONS, action) ? ACTIONS[action] : null;
     if (!handler) throw new HttpError('Unknown action.', 404);
     const user = await loadUser(user_id);
+    if (user.readOnly && !READ_ACTIONS.has(action)) throw new HttpError(READ_ONLY_MESSAGE, 403);
     const out = await handler(payload, user);
     return NextResponse.json({ result: 'success', ...out });
   } catch (err) {

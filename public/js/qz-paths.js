@@ -28,7 +28,7 @@
       <div class="space-y-3">
         <p class="text-xs font-bold text-slate-500">Students take the steps in order. A step completes by itself when they have studied its material for the time you set; the clock stops while they are not really reading or watching.</p>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <button type="button" class="qz-btn qz-btn-go" data-path-new>${QZ.icon('plus', 'h-3.5 w-3.5')} New learning path</button>
+          ${QZ.readOnly() ? '<span></span>' : `<button type="button" class="qz-btn qz-btn-go" data-path-new>${QZ.icon('plus', 'h-3.5 w-3.5')} New learning path</button>`}
           ${canSeeAll ? QZ.switchHtml('data-path-everyone', everyone, 'All teachers') : ''}
         </div>
         ${message ? `<div class="py-10 text-center text-sm font-bold text-slate-500">${message}</div>`
@@ -42,8 +42,8 @@
             </div>
             <div class="flex flex-wrap gap-2 md:shrink-0">
               <button type="button" class="qz-btn qz-btn-primary grow md:grow-0" data-path-progress="${p.id}">${QZ.icon('users', 'h-3.5 w-3.5')} Progress</button>
-              <button type="button" class="qz-btn qz-btn-plain" data-path-edit="${p.id}">${QZ.icon('pencil', 'h-3.5 w-3.5')} Edit</button>
-              <button type="button" class="qz-btn qz-btn-plain" data-path-remove="${p.id}">${QZ.icon('trash-2', 'h-3.5 w-3.5')} Remove</button>
+              ${QZ.readOnly() ? '' : `<button type="button" class="qz-btn qz-btn-plain" data-path-edit="${p.id}">${QZ.icon('pencil', 'h-3.5 w-3.5')} Edit</button>
+              <button type="button" class="qz-btn qz-btn-plain" data-path-remove="${p.id}">${QZ.icon('trash-2', 'h-3.5 w-3.5')} Remove</button>`}
             </div>
           </article>`).join('') || '<div class="py-10 text-center text-sm font-bold text-slate-500">No learning path yet. Upload the material first, then put it in order here.</div>'}
       </div>`;
@@ -315,6 +315,7 @@
     mount(box, call) {
       host = box;
       api = call;
+      if (QZ.readOnly()) everyone = true;
       box.addEventListener('click', onClick);
       box.addEventListener('change', e => {
         if (e.target.matches('[data-path-everyone]')) { everyone = e.target.checked; load(); }

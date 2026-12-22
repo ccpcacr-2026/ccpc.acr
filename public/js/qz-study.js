@@ -144,8 +144,8 @@
         <p class="text-xs font-bold text-slate-500 break-words">${esc(c.mine ? 'Your card' : [c.by, c.by_class].filter(Boolean).join(' · '))}</p>
         <div class="flex gap-2">
           <button type="button" class="qz-btn qz-btn-plain" data-prevcard="${c.id}">${QZ.icon('eye', 'h-3.5 w-3.5')} Preview</button>
-          ${c.mine || c.reviewing ? `<button type="button" class="qz-btn qz-btn-plain" data-editcard="${c.id}">${QZ.icon('pencil', 'h-3.5 w-3.5')} Edit</button>` : ''}
-          ${c.mine || c.reviewing || canSeeAll ? `<button type="button" class="qz-btn qz-btn-plain" data-dropcard="${c.id}">${QZ.icon('eye-off', 'h-3.5 w-3.5')} Remove</button>` : ''}
+          ${!QZ.readOnly() && (c.mine || c.reviewing) ? `<button type="button" class="qz-btn qz-btn-plain" data-editcard="${c.id}">${QZ.icon('pencil', 'h-3.5 w-3.5')} Edit</button>` : ''}
+          ${!QZ.readOnly() && (c.mine || c.reviewing || canSeeAll) ? `<button type="button" class="qz-btn qz-btn-plain" data-dropcard="${c.id}">${QZ.icon('eye-off', 'h-3.5 w-3.5')} Remove</button>` : ''}
         </div>
       </div>
     </article>`;
@@ -283,7 +283,7 @@
   }
   const KIND_TILE = { pdf: 'PDF', video: '▶', youtube: '▶', link: '▶' };
   function materialRow(m) {
-    const mayRemove = canSeeAll || String(m.teacher_id) === String(me);
+    const mayRemove = !QZ.readOnly() && (canSeeAll || String(m.teacher_id) === String(me));
     return `
       <article class="qzf-item">
         <span class="qzf-kind" data-kind="${esc(m.kind)}" aria-hidden="true">${KIND_TILE[m.kind] || ''}</span>
@@ -376,15 +376,15 @@
     host.innerHTML = `
       <div class="qz-root max-w-4xl mx-auto space-y-3 pb-24" data-study>
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap gap-2" role="tablist">${tab('waiting', 'Waiting')}${tab('done', 'Checked')}${tab('cards', 'Flashcards')}${tab('material', 'My material')}${tab('all', 'All material')}${tab('paths', 'Learning paths')}</div>
+          <div class="flex flex-wrap gap-2" role="tablist">${QZ.readOnly() ? `${tab('cards', 'Flashcards')}${tab('all', 'All material')}${tab('paths', 'Learning paths')}` : `${tab('waiting', 'Waiting')}${tab('done', 'Checked')}${tab('cards', 'Flashcards')}${tab('material', 'My material')}${tab('all', 'All material')}${tab('paths', 'Learning paths')}`}</div>
           ${view === 'cards' ? `${QZ.switchHtml('data-allcards', allCards, 'All flashcards')}${versionToggle()}` : canSeeAll && view !== 'all' && view !== 'paths' ? QZ.switchHtml('data-everyone', everyone, 'All teachers') : ''}
         </div>
-        ${view === 'paths' ? '<div data-paths></div>' : `<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+        ${view === 'paths' ? '<div data-paths></div>' : `${QZ.readOnly() ? '' : `<div class="grid grid-cols-1 md:grid-cols-2 gap-2">
           <button type="button" class="qz-btn qz-btn-go w-full" data-newcard>${QZ.icon('plus', 'h-3.5 w-3.5')} New flashcard</button>
           <button type="button" class="qz-btn qz-btn-plain w-full" data-cardimport>${QZ.icon('file-spreadsheet', 'h-3.5 w-3.5')} Flashcards from Excel</button>
           <button type="button" class="qz-btn qz-btn-plain w-full" data-cardnotebook>${QZ.icon('sparkles', 'h-3.5 w-3.5')} Flashcards from NotebookLM</button>
           <button type="button" class="qz-btn qz-btn-primary w-full" data-add>${QZ.icon('upload', 'h-3.5 w-3.5')} Upload study material</button>
-        </div>
+        </div>`}
         ${message ? `<div class="py-12 text-center text-sm font-bold text-slate-500">${message}</div>`
     : rows || `<div class="py-12 text-center text-sm font-bold text-slate-500">${empty}</div>`}`}
       </div>`;
@@ -932,6 +932,7 @@
         });
       }
       view = start || 'waiting';
+      if (QZ.readOnly()) { allCards = true; everyone = true; if (!['cards', 'all', 'paths'].includes(view)) view = 'all'; }   // the Principal looks at everyone's, changes nothing
       pick = {};
       load();
     },

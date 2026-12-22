@@ -3,6 +3,7 @@ import { rolesOf as _feedRolesOf } from '../../../lib/staff-session.mjs';
 import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import { rankSubstitutes } from '../../../lib/substitute-rank.mjs';
+import { isOverseer as _isOverseerRoles, READ_ONLY_MESSAGE as _READ_ONLY } from '../../../lib/overseer.mjs';
 import * as _duty from '../../../lib/duty-core.mjs';
 import * as _exam from '../../../lib/exam-core.mjs';
 import * as _distCore from '../../../lib/distribute-core.mjs';
@@ -620,6 +621,18 @@ async function _isCordOrAdmin(callerId) {
   const role = Array.isArray(users) && users[0] ? users[0].role : '';
   const roles = String(role || '').split(',').map(r => r.trim());
   return roles.some(r => ['Cord', 'Admin'].includes(r));
+}
+
+// A Principal with no working role looks at everyone's routine, lesson plans, quizzes and study material and
+// changes nothing (lib/overseer.mjs). "Sees every lesson plan" = Admin, Cord, or that Principal.
+async function _isOverseerCaller(callerId) {
+  if (!callerId) return false;
+  const users = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(callerId)}&select=role`);
+  const role = Array.isArray(users) && users[0] ? users[0].role : '';
+  return _isOverseerRoles(String(role || '').split(',').map(r => r.trim()).filter(Boolean));
+}
+async function _canSeeEveryPlan(callerId) {
+  return (await _isCordOrAdmin(callerId)) || (await _isOverseerCaller(callerId));
 }
 
 // Cord, VP and Admin run the adjustment board (set up a day, cover a period).
@@ -6358,7 +6371,7 @@ const handlers = {
     // lesson plans (duplicate cleanup, ownership reassignment, etc.), not
     // just their own + whatever's been explicitly shared.
     const wantsAll = scope === 'all';
-    if (wantsAll && !(await _isCordOrAdmin(callerId))) return { error: 'Admin access required.' };
+    if (wantsAll && !(await _canSeeEveryPlan(callerId))) return { error: 'Admin access required.' };
     let path = 'lesson_plans?select=id,class_name,subject,version,chapter,lesson_number,lesson_refs,topic,is_shared,created_by,forked_from_id,updated_at,youtube_url,lesson_code,class_date,period';
     if (wantsAll) {
       // no visibility filter — every row
@@ -6392,7 +6405,7 @@ const handlers = {
   // author school-wide for Admin/Cord.
   async getLessonPlanOwners([callerId, scope]) {
     if (!callerId) return { error: 'Not signed in.' };
-    const isAdmin = await _isCordOrAdmin(callerId);
+    const isAdmin = await _canSeeEveryPlan(callerId);
     const visibility = (scope === 'all' && isAdmin)
       ? ''
       : `&or=(created_by.eq.${encodeURIComponent(callerId)},is_shared.eq.true)`;
@@ -6460,7 +6473,7 @@ const handlers = {
     if (rows?.error) return { error: rows.details || rows.error };
     const plan = Array.isArray(rows) && rows[0];
     if (!plan) return { error: 'Lesson plan not found.' };
-    if (plan.created_by !== callerId && !plan.is_shared) return { error: 'This lesson plan is private to its author.' };
+    if (plan.created_by !== callerId && !plan.is_shared && !(await _isOverseerCaller(callerId))) return { error: 'This lesson plan is private to its author.' };
     return { result: 'success', plan };
   },
 
@@ -6494,9 +6507,11 @@ const handlers = {
   async getLessonPlanFilterOptions([callerId, scope, filters]) {
     if (!callerId) return { error: 'Not signed in.' };
     const f = filters || {};
-    const visibility = scope === 'shared'
-      ? `is_shared=eq.true&created_by=neq.${encodeURIComponent(callerId)}`
-      : `created_by=eq.${encodeURIComponent(callerId)}`;
+    const everyone = scope === 'all' && await _canSeeEveryPlan(callerId);
+    const visibility = everyone ? 'created_by=not.is.null'
+      : scope === 'shared'
+        ? `is_shared=eq.true&created_by=neq.${encodeURIComponent(callerId)}`
+        : `created_by=eq.${encodeURIComponent(callerId)}`;
     const buildPath = (col, precedingFilters) => {
       let path = `lesson_plans?select=${col}&${visibility}`;
       precedingFilters.forEach(([k, v]) => { if (v) path += `&${k}=eq.${encodeURIComponent(v)}`; });
@@ -7443,8 +7458,17 @@ async function _maySetStaffCategories(session) {
   return !!(grant && grant.edit);
 }
 
+// Everything a Principal with no working role may NOT do in the routine and lesson plan screens.
+const _OVERSEER_BLOCKED = new Set([
+  'publishRoutineImport', 'setRoutineSeason', 'submitClassAdjustment', 'runDailyRoutineSetup', 'savePostponement', 'removePostponement',
+  'saveAbsence', 'removeAbsence', 'publishExamRoutine', 'removeExamRoutine', 'saveRoomInvigilators',
+  'saveLessonPlan', 'deleteLessonPlan', 'deleteLessonPlansBulk', 'bulkImportLessonPlans', 'reassignLessonPlanOwner',
+  'cleanupLessonPlanReferenceNumbers', 'translateLessonPlanBatch', 'generateLessonPlanDraft', 'saveLessonCurriculum', 'deleteLessonCurriculum',
+]);
+
 async function _execRefusal(fn, args, session) {
   if (session.isAdmin) return null;
+  if (_OVERSEER_BLOCKED.has(fn) && _isOverseerRoles(session.roles)) return _READ_ONLY;
   const targetIsAdmin = async id => { const r = await rolesOf(String(id || '')); return !!(r && r.includes('Admin')); };
   const manager = session.has(ACCOUNT_MANAGERS);
   const noManager = 'Only Admin, HR or VP can manage staff accounts.';

@@ -866,6 +866,9 @@ let allStaffCache = [];
       const el = document.getElementById(m.navId);
       if (el) el.style.display = _hasModuleAccess(m.key) ? '' : 'none';
     });
+    // A Principal has no lesson plans of their own: the link opens everyone's.
+    const _lpNav = document.querySelector('#nav-lesson-plan .nav-text');
+    if (_lpNav) _lpNav.textContent = _isOverseer() ? 'Lesson Plans' : 'My Lesson Plan';
     // Admin reaches Users / Module Access / ... from inside Administration (one hub).
     const _sysNav = document.getElementById('nav-system');
     if (_sysNav && activeRole === 'Admin') _sysNav.style.display = 'none';
@@ -2887,6 +2890,13 @@ let allStaffCache = [];
 
   // The sections this person may run (their 'School Cord' / 'College Cord' / 'Honours Cord' roles in Users & Access; none = all). null = not loaded yet / all.
   let _routineScope = null;
+  // The Principal's read-only view: a Principal who holds no working role has no routine, lesson plans, quizzes or
+  // study material of their own and looks at everyone's. Same rule as lib/overseer.mjs, which is what actually
+  // refuses the writes; this only hides the buttons that would be refused.
+  function _isOverseer() {
+    const roles = window.USER_ROLES || [window.ACTIVE_ROLE];
+    return roles.includes('Principal') && !roles.some(r => ['Admin','Teacher','Cord','VP','Class Teacher','Study Zone Admin','School Cord','College Cord','Honours Cord'].includes(r));
+  }
   function _isRoutineCoordinator() {
     const byRole = (window.USER_ROLES || [window.ACTIVE_ROLE]).some(r => ['Cord', 'VP', 'Admin'].includes(r));
     if (!byRole) return false;
@@ -3027,6 +3037,8 @@ let allStaffCache = [];
     const container = document.getElementById('view-container');
     if (!container) return;
     const isCoord = _isRoutineCoordinator();
+    const isOv = _isOverseer();            // Principal: every teacher's routine and the adjustment board, nothing to change
+    const showBoard = isCoord || isOv;
     const options = (_routineShortname ? '' : '<option value="" disabled selected>Pick a teacher…</option>') + _routineDirectory.slice()
       .sort((a, b) => a.fullName.localeCompare(b.fullName))
       .map(d => `<option value="${d.shortname}" ${d.shortname === _routineShortname ? 'selected' : ''}>${d.fullName} (${d.shortname})</option>`)
@@ -3048,10 +3060,10 @@ let allStaffCache = [];
         </div>` : `<div class="text-[11px] font-black text-slate-400 uppercase tracking-widest">${_escHtml((_routineVisibleSections()[0] || {}).label || '')} routine</div>`}
         ${_routineSection === 'school' && isCoord ? (() => { const w = _routineSeason ? _routineSeason === 'winter' : (new Date().getMonth() >= 10 || new Date().getMonth() <= 2); const b = on => `class="flex-1 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-widest ${on ? 'bg-amber-500 text-white shadow' : 'bg-white border border-slate-200 text-slate-500'}"`; return `<div class="flex items-center gap-2"><span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">School period times</span><div class="flex gap-1" style="min-width:200px"><button onclick="_setRoutineSeason('summer')" ${b(!w)}>Summer</button><button onclick="_setRoutineSeason('winter')" ${b(w)}>Winter</button></div></div>`; })() : ''}
 
-        ${isCoord ? `
+        ${showBoard ? `
         <div class="flex gap-2">
           <button id="routineTopTabMy" onclick="_setRoutineTopTab('my')" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all">
-            <i data-lucide="user" class="h-3.5 w-3.5"></i> My Routine
+            <i data-lucide="user" class="h-3.5 w-3.5"></i> ${isOv ? "Teachers' Routine" : 'My Routine'}
           </button>
           <button id="routineTopTabAdjust" onclick="_setRoutineTopTab('adjust')" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all">
             <i data-lucide="arrow-left-right" class="h-3.5 w-3.5"></i> Adjustment Board
@@ -3066,6 +3078,9 @@ let allStaffCache = [];
             <div class="flex items-center gap-3 text-xs">
               <span class="font-black text-slate-800">${myEntry.fullName}</span>
               <span class="px-2 py-0.5 bg-slate-100 rounded-full font-black text-slate-500">${myEntry.shortname}</span>
+            </div>` : isOv ? `
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs font-bold text-slate-600">
+              Read-only view. Pick any teacher below to see their routine, or open the Adjustment Board to see who is covering whom.
             </div>` : `
             <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs font-bold text-amber-800">
               We couldn't automatically match your account to the routine sheet (your profile's Short Name may not match the routine sheet's short name column). Pick your name below under "Other's" to view your own schedule — and ask an Admin to fix your Short Name so this works automatically next time.
@@ -3073,10 +3088,10 @@ let allStaffCache = [];
 
           <div class="space-y-2">
             <div class="flex gap-2">
-              <div class="flex-1 min-w-0 flex rounded-xl border border-slate-200 overflow-hidden">
+              ${isOv ? '' : `<div class="flex-1 min-w-0 flex rounded-xl border border-slate-200 overflow-hidden">
                 <button id="routineModeSelf" onclick="_setRoutineMode('self')" class="flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all">Self</button>
                 <button id="routineModeOther" onclick="_setRoutineMode('other')" class="flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all">Other's</button>
-              </div>
+              </div>`}
               <div class="flex-1 min-w-0 flex rounded-xl border border-slate-200 overflow-hidden">
                 <button id="routineViewSchedule" onclick="_setRoutineViewMode(false)" class="flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all">Routine</button>
                 <button id="routineViewAdjustment" onclick="_setRoutineViewMode(true)" class="flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all">Adjust</button>
@@ -3108,7 +3123,7 @@ let allStaffCache = [];
           </div>
         </div>
 
-        ${isCoord ? `
+        ${showBoard ? `
         <div id="routineAdjustPanel" class="hidden bg-white rounded-3xl border border-slate-200 shadow-sm p-5 space-y-4">
           <div class="flex items-start justify-between gap-2">
             <div>
@@ -3120,27 +3135,27 @@ let allStaffCache = [];
             </div>
           </div>
           <div class="flex flex-wrap gap-2">
-            <button onclick="_openDailySetupPrompt()" class="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2 py-2.5 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wide hover:bg-emerald-700"><i data-lucide="calendar" class="h-3.5 w-3.5 shrink-0"></i><span class="truncate">Setup New Day</span></button>
-            <button onclick="_openPostponeDialog()" class="flex-1 min-w-[9rem] flex items-center justify-center gap-1.5 px-2 py-2.5 bg-rose-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wide hover:bg-rose-700" style="min-height:44px"><i data-lucide="calendar-x" class="h-3.5 w-3.5 shrink-0"></i><span class="truncate">Postpone classes</span></button>
+            ${isOv ? '' : `<button onclick="_openDailySetupPrompt()" class="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2 py-2.5 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wide hover:bg-emerald-700"><i data-lucide="calendar" class="h-3.5 w-3.5 shrink-0"></i><span class="truncate">Setup New Day</span></button>
+            <button onclick="_openPostponeDialog()" class="flex-1 min-w-[9rem] flex items-center justify-center gap-1.5 px-2 py-2.5 bg-rose-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wide hover:bg-rose-700" style="min-height:44px"><i data-lucide="calendar-x" class="h-3.5 w-3.5 shrink-0"></i><span class="truncate">Postpone classes</span></button>`}
             <button onclick="_toggleAdjustmentsList()" class="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2 py-2.5 bg-amber-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wide hover:bg-amber-600"><i data-lucide="clipboard-list" class="h-3.5 w-3.5 shrink-0"></i><span class="truncate">Today's Adj.</span></button>
           </div>
 
           <div id="routineAdjustmentsList" class="hidden"></div>
 
-          <div class="border-t border-slate-100 pt-4">
+          ${isOv ? '' : `<div class="border-t border-slate-100 pt-4">
             <p class="text-xs font-black text-indigo-600 uppercase tracking-widest mb-3">Select a teacher for adjustment</p>
             <select id="routineTeacherPicker" onchange="_selectAdjustTeacher(this.value)"
               class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold focus:ring-2 focus:ring-blue-600 outline-none shadow-sm mb-4">
               <option value="">Loading…</option>
             </select>
             <div id="routineTeacherPeriods"></div>
-          </div>
+          </div>`}
         </div>` : ''}
       </div>`;
     lucide.createIcons();
     _updateRoutineModeButtons();
     _updateRoutineViewButtons();
-    if (isCoord) _updateRoutineTopTabButtons();
+    if (showBoard) _updateRoutineTopTabButtons();
     // Always open on today, or on the next working day when today is a holiday, vacation or weekly off day,
     // showing the person's own routine. Choosing a date by hand afterwards works as before.
     // The board (for the pickers and the adjustment list) and the calendar lookup start together; the periods of the
@@ -6869,9 +6884,11 @@ let allStaffCache = [];
   function loadLessonPlanView() {
     _setViewHash('lesson_plan');
     setActiveNavLink('nav-lesson-plan');
-    setContentHeader('My Lesson Plan', 'notebook-pen');
+    const ov = _isOverseer();   // Principal: all teachers' plans, read-only
+    setContentHeader(ov ? 'Lesson Plans' : 'My Lesson Plan', 'notebook-pen');
     const container = document.getElementById('view-container');
     if (!container) return;
+    if (ov) _lpScope = 'all';
     // _lpScope is intentionally left as whatever it already was — this view
     // remounts on "← Back to Lesson Plans" from the form/print/table/import
     // views, and switching the user back to "My Plans" from "Shared Library"
@@ -6894,7 +6911,7 @@ let allStaffCache = [];
     // NEITHER the always-visible desktop row NOR the mobile dropdown
     // trigger showed up, hiding these options entirely). flex-wrap already
     // lets them wrap onto a second line on a narrow screen instead.
-    const moreActions = `
+    const moreActions = ov ? '' : `
       <button onclick="loadLessonPlanDuplicatesView()" title="Find lesson plans that look like duplicates" class="${actionBtn}"><i data-lucide="copy-check" class="h-3.5 w-3.5 shrink-0"></i><span class="${actionLabel}">Duplicates</span></button>
       ${_lpIsAdmin() ? `<button onclick="_lpCleanupRefNumbers()" title="Strip leftover [reference number] citation markers from already-saved lesson plans" class="${actionBtn}"><i data-lucide="eraser" class="h-3.5 w-3.5 shrink-0"></i><span class="${actionLabel}">Clean Ref Numbers</span></button>` : ''}
       <button onclick="loadLessonPlanBulkImportView()" title="Bulk Import" class="${actionBtn}"><i data-lucide="upload-cloud" class="h-3.5 w-3.5 shrink-0"></i><span class="${actionLabel}">Bulk Import</span></button>
@@ -6904,14 +6921,14 @@ let allStaffCache = [];
         <div class="sticky top-0 z-20 bg-white/95 backdrop-blur rounded-2xl shadow-sm px-2.5 py-2.5 lg:px-4 lg:py-3 mb-5 -mx-1">
           <div class="flex items-center justify-between flex-wrap gap-2 lg:gap-3">
             <div class="flex gap-1.5 lg:gap-2 flex-wrap">
-              <button id="lpTabMine" onclick="_lpSetScope('mine')" class="${tabBtn}">My Plans</button>
-              <button id="lpTabShared" onclick="_lpSetScope('shared')" class="${tabBtn}">Shared Library</button>
-              ${_lpIsAdmin() ? `<button id="lpTabAll" onclick="_lpSetScope('all')" class="${tabBtn}">All Plans</button>` : ''}
-              <button id="lpTabFavorites" onclick="_lpSetScope('favorites')" class="${tabBtn} flex items-center gap-1"><i data-lucide="star" class="h-3.5 w-3.5"></i><span class="hidden lg:inline">Favorites</span></button>
+              ${ov ? '' : `<button id="lpTabMine" onclick="_lpSetScope('mine')" class="${tabBtn}">My Plans</button>
+              <button id="lpTabShared" onclick="_lpSetScope('shared')" class="${tabBtn}">Shared Library</button>`}
+              ${_lpIsAdmin() || ov ? `<button id="lpTabAll" onclick="_lpSetScope('all')" class="${tabBtn}">All Plans</button>` : ''}
+              ${ov ? '' : `<button id="lpTabFavorites" onclick="_lpSetScope('favorites')" class="${tabBtn} flex items-center gap-1"><i data-lucide="star" class="h-3.5 w-3.5"></i><span class="hidden lg:inline">Favorites</span></button>`}
             </div>
             <div class="flex gap-1.5 lg:gap-2 items-center flex-wrap">
               ${moreActions}
-              <button onclick="_openLessonPlanForm(null)" class="px-2.5 py-2 lg:px-4 lg:py-2.5 rounded-lg lg:rounded-xl font-black text-[9px] lg:text-[10px] uppercase tracking-widest bg-blue-600 text-white hover:bg-black transition-all flex items-center gap-1 lg:gap-1.5 whitespace-nowrap"><i data-lucide="plus" class="h-3.5 w-3.5 shrink-0"></i><span class="hidden lg:inline">New Lesson Plan</span></button>
+              ${ov ? '' : `<button onclick="_openLessonPlanForm(null)" class="px-2.5 py-2 lg:px-4 lg:py-2.5 rounded-lg lg:rounded-xl font-black text-[9px] lg:text-[10px] uppercase tracking-widest bg-blue-600 text-white hover:bg-black transition-all flex items-center gap-1 lg:gap-1.5 whitespace-nowrap"><i data-lucide="plus" class="h-3.5 w-3.5 shrink-0"></i><span class="hidden lg:inline">New Lesson Plan</span></button>`}
             </div>
           </div>
           <div class="flex flex-wrap items-center justify-between gap-2 mt-3">
@@ -11114,8 +11131,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="flex items-center gap-1 shrink-0">
           ${p.youtube_url ? '<i data-lucide="play-circle" title="Has a related video" class="h-3.5 w-3.5 text-indigo-400"></i>' : ''}
           ${statusChip || owner ? `<span data-owner-desk class="max-md:hidden flex items-center gap-1.5">${statusChip}${owner ? `<span class="text-[10px] font-black text-slate-600 truncate max-w-[200px]" title="${_escHtml(owner)}">👤 ${_escHtml(owner)}</span>` : ''}</span>` : ''}
-          <button type="button" onclick="_lpToggleFavorite('lesson_plan',${p.id})" title="${isFav ? 'Remove from Favorites' : 'Add to Favorites'}" class="w-7 h-7 rounded-lg hover:bg-slate-50 flex items-center justify-center"><i data-lucide="star" class="h-3.5 w-3.5 ${isFav ? 'text-amber-400 fill-amber-400' : 'text-slate-300'}"></i></button>
-          <button type="button" onclick="_lpDuplicatePlan(${p.id})" title="Duplicate as a new plan" class="w-7 h-7 rounded-lg hover:bg-slate-50 flex items-center justify-center"><i data-lucide="copy" class="h-3.5 w-3.5 text-slate-300"></i></button>
+          ${_isOverseer() ? '' : `<button type="button" onclick="_lpToggleFavorite('lesson_plan',${p.id})" title="${isFav ? 'Remove from Favorites' : 'Add to Favorites'}" class="w-7 h-7 rounded-lg hover:bg-slate-50 flex items-center justify-center"><i data-lucide="star" class="h-3.5 w-3.5 ${isFav ? 'text-amber-400 fill-amber-400' : 'text-slate-300'}"></i></button>
+          <button type="button" onclick="_lpDuplicatePlan(${p.id})" title="Duplicate as a new plan" class="w-7 h-7 rounded-lg hover:bg-slate-50 flex items-center justify-center"><i data-lucide="copy" class="h-3.5 w-3.5 text-slate-300"></i></button>`}
         </div>
       </div>`;
   }
@@ -11227,6 +11244,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   function _lpSwitchView(mode) {
     if (mode === _lpViewMode) return;
+    if (_isOverseer() && mode === 'table') return;   // a Principal only reads
     if (_lpViewMode === 'table' && document.getElementById('lpPhasesBody')) {
       _lpCurrentPlan = Object.assign({}, _lpCurrentPlan, _lpCollectFormPayload());
     }
@@ -11235,6 +11253,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
 
   function _lpViewToggleHtml() {
+    if (_isOverseer()) return '';
     return `
       <div class="flex gap-1 mb-4 bg-slate-100 rounded-xl p-1 w-fit">
         <button onclick="_lpSwitchView('print')" class="px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${_lpViewMode === 'print' ? 'bg-white shadow-sm text-blue-600' : 'text-slate-400 hover:text-slate-600'}">Print View</button>
@@ -12148,7 +12167,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="flex items-center justify-between mb-4 flex-wrap gap-3">
           <button onclick="loadLessonPlanView()" class="text-[10px] font-black text-slate-400 uppercase tracking-widest hover:text-slate-600">&larr; Back to Lesson Plans</button>
           <div class="flex gap-2">
-            ${(plan && plan.id && !isDuplicate) ? `<button onclick="_lpDuplicatePlan(${plan.id})" title="Duplicate as a new plan" class="p-2.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"><i data-lucide="copy" class="h-3.5 w-3.5"></i></button>` : ''}
+            ${(plan && plan.id && !isDuplicate && !_isOverseer()) ? `<button onclick="_lpDuplicatePlan(${plan.id})" title="Duplicate as a new plan" class="p-2.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"><i data-lucide="copy" class="h-3.5 w-3.5"></i></button>` : ''}
             <button onclick="_lpPrintPlan()" title="Print / Export PDF" class="flex items-center gap-1.5 px-3 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-black font-black text-[10px] uppercase tracking-widest"><i data-lucide="printer" class="h-3.5 w-3.5"></i>Print / Export</button>
             ${(plan && plan.id && !isOwner && _lpIsAdmin() && !isDuplicate) ? `<button onclick="_lpOpenReassignOwner(${plan.id})" title="Reassign owner (Admin)" class="p-2.5 bg-white border border-amber-200 text-amber-600 rounded-xl hover:bg-amber-50"><i data-lucide="user-cog" class="h-3.5 w-3.5"></i></button>` : ''}
             ${(plan && plan.id && canManage && !isDuplicate) ? `<button onclick="_deleteLessonPlanForm(${plan.id})" title="Delete" class="p-2.5 bg-white border border-red-200 text-red-500 rounded-xl hover:bg-red-50"><i data-lucide="trash-2" class="h-3.5 w-3.5"></i></button>` : ''}
@@ -71901,7 +71920,7 @@ ${floorCardHtml}
     inventory:     ALL_ROLES,
     ssc_result_analysis: ['Admin','HR','Principal','VP'],
     committees:    ['Teacher','Staff'],
-    lesson_plan:   ['Teacher'],
+    lesson_plan:   ['Teacher','Principal'],   // Principal: read-only, every teacher's plans
     syllabus:      ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     distribution:  ['Teacher','Class Teacher','VP','Cord','Principal'],
     // Every check that matters (own subject / own class / Admin) is made per sheet on the server.

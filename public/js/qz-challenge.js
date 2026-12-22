@@ -56,6 +56,7 @@
     QZ.injectStyle();
     host = el;
     host.classList.add('qz-page');
+    if (QZ.readOnly()) all = true;   // the Principal looks at every teacher's rounds
     host.innerHTML = '<div class="py-16 text-center text-indigo-500"><span class="qz-spin"></span></div>';
     try { if (!rates) rates = await api('get_xp_rates').catch(() => null); await loadList(); } catch (err) { host.innerHTML = `<p class="py-16 text-center text-sm font-bold text-red-600">${esc(err.message)}</p>`; }
   }
@@ -91,7 +92,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div><h2 class="font-black text-slate-800 text-lg">Challenge rounds</h2>
             <p class="text-xs font-bold text-slate-500">Students challenge a classmate to a quiz duel. You choose the questions, the class and the deadline.${rates ? ` Students earn ${rates.play} XP for playing and ${rates.win} more for winning; you earn ${rates.teacher} XP for every finished pair.` : ''}</p></div>
-          <div class="flex gap-2">${canSeeAll ? `<label class="qz-btn qz-btn-plain gap-2"><input type="checkbox" data-all ${all ? 'checked' : ''}> All teachers</label>` : ''}<button type="button" data-new class="qz-btn qz-btn-primary">+ New round</button></div>
+          <div class="flex gap-2">${canSeeAll ? `<label class="qz-btn qz-btn-plain gap-2"><input type="checkbox" data-all ${all ? 'checked' : ''}> All teachers</label>` : ''}${QZ.readOnly() ? '' : '<button type="button" data-new class="qz-btn qz-btn-primary">+ New round</button>'}</div>
         </div>
         ${rounds.length ? `<div class="grid gap-3 md:grid-cols-2 lg:grid-cols-3">${rounds.map(roundCard).join('')}</div>` : '<div class="qz-solid rounded-3xl border border-dashed border-slate-300 p-10 text-center"><p class="text-3xl mb-2">⚔️</p><p class="font-black text-slate-700">No challenge round yet</p><p class="text-xs font-bold text-slate-500 mt-1">Make one: pick a class, add questions from your bank, set the deadline.</p></div>'}
       </div>`;
@@ -142,7 +143,7 @@
   function drawRound() {
     const { round: r, standings, duels, flags, counts, champions } = current;
     const mobile = QZ.isMobile();
-    const mine = canSeeAll || r.created_by === QZ.userId();
+    const mine = !QZ.readOnly() && (canSeeAll || r.created_by === QZ.userId());
     const closed = r.status === 'closed';
     const body = {
       standings: standings.length
