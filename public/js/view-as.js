@@ -86,6 +86,8 @@
         try { const u = new URL(url, location.href); path = u.origin === location.origin ? u.pathname : u.href; } catch (_) { /* keep */ }
         const sameOrigin = path.charAt(0) === '/';
         if (path === '/api/view-as') return realFetch(input, init);
+        // The Study Zone preview only reads and opens a view-only tab, so it is safe in either mode.
+        if (path === '/api/study-preview') return realFetch(input, init);
 
         let body = null;
         if (init && typeof init.body === 'string') { try { body = JSON.parse(init.body); } catch (_) { body = null; } }
