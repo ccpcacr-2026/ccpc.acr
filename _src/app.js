@@ -76169,6 +76169,79 @@ ${floorCardHtml}
     if (route) route();
   }
 
+  // ── Phone alerts (web push): this phone agrees to receive notifications and messages ─────────────────────────
+  // Server: app/api/push/route.js (this phone's pass), lib/push-dispatcher.mjs (sends them). The browser asks
+  // permission only after a tap, so the button below is the only way in.
+  const _pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const _pushNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  const _pushIOSBrowser = () => /iphone|ipad|ipod/i.test(navigator.userAgent) && !navigator.standalone && !(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  function _pushKey(b64) {
+    const raw = atob((b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+    return Uint8Array.from(raw, c => c.charCodeAt(0));
+  }
+  async function _pushApi(action, extra) {
+    const r = await fetch('/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action }, extra || {})) });
+    const j = await r.json().catch(() => null);
+    if (!j || j.result !== 'success') throw new Error((j && j.message) || 'Could not reach the server.');
+    return j;
+  }
+  async function _pushThisPhone() {
+    if (!_pushSupported()) return null;
+    const reg = await navigator.serviceWorker.getRegistration();
+    return reg ? reg.pushManager.getSubscription() : null;
+  }
+  async function _pushRender() {
+    const box = document.getElementById('pushCard');
+    if (!box) return;
+    const card = (body, tone) => `<div class="rounded-2xl border ${tone || 'border-slate-200 bg-white'} p-4 flex flex-wrap items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0"><i data-lucide="smartphone" class="h-4 w-4"></i></div>
+      <div class="flex-1 min-w-[200px]"><p class="font-black text-slate-800 text-sm">Alerts on this phone</p>${body}</div></div>`;
+    const btn = (label, fn, cls) => `<button type="button" onclick="${fn}()" class="px-4 py-2 rounded-xl text-[11px] font-black ${cls || 'bg-indigo-600 text-white'}">${label}</button>`;
+    let html;
+    if (_pushNative()) html = card('<p class="text-xs font-bold text-slate-500 mt-0.5">Phone alerts work in the browser version. Open the portal in Chrome and add it to your home screen.</p>');
+    else if (_pushIOSBrowser()) html = card('<p class="text-xs font-bold text-slate-500 mt-0.5">On iPhone, first add this portal to your Home Screen (Share, then Add to Home Screen), open it from there, then come back here to turn alerts on.</p>');
+    else if (!_pushSupported()) html = card('<p class="text-xs font-bold text-slate-500 mt-0.5">This browser cannot show phone alerts. Use Chrome on Android, or Safari on iPhone with the app added to the Home Screen.</p>');
+    else if (Notification.permission === 'denied') html = card('<p class="text-xs font-bold text-amber-700 mt-0.5">Alerts are blocked for this site in the browser settings. Allow notifications for this site, then reload this page.</p>', 'border-amber-200 bg-amber-50');
+    else {
+      let on = false;
+      try { on = !!(await _pushThisPhone()) && Notification.permission === 'granted'; } catch (e) { on = false; }
+      html = on
+        ? card('<p class="text-xs font-bold text-emerald-700 mt-0.5">On. New notifications and messages will reach this phone even when the app is closed.</p>', 'border-emerald-200 bg-emerald-50')
+          .replace('</div></div>', `</div><div class="flex gap-2">${btn('Send a test', '_pushTest', 'bg-white border border-emerald-200 text-emerald-700')}${btn('Turn off', '_pushToggle', 'bg-white border border-slate-200 text-slate-600')}</div></div>`)
+        : card('<p class="text-xs font-bold text-slate-500 mt-0.5">Get new notifications and messages on this phone, even when the app is closed.</p>')
+          .replace('</div></div>', `</div>${btn('Turn on alerts', '_pushToggle')}</div>`);
+    }
+    box.innerHTML = html;
+    if (window.lucide) lucide.createIcons();
+  }
+  async function _pushToggle() {
+    try {
+      const existing = await _pushThisPhone();
+      if (existing) {
+        const endpoint = existing.endpoint;
+        await existing.unsubscribe();
+        await _pushApi('unsubscribe', { endpoint });
+        showToast('Alerts are off on this phone.');
+      } else {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') { showToast('Alerts were not allowed on this phone.', 'error'); return _pushRender(); }
+        const reg = await navigator.serviceWorker.ready;
+        const { publicKey } = await _pushApi('key');
+        const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: _pushKey(publicKey) });
+        await _pushApi('subscribe', { subscription: sub.toJSON() });
+        showToast('Alerts are on. Sending a test…');
+        await _pushApi('test');
+      }
+    } catch (e) {
+      showToast((e && e.message) || 'Could not change phone alerts.', 'error');
+    }
+    _pushRender();
+  }
+  async function _pushTest() {
+    try { await _pushApi('test'); showToast('Test sent. It should arrive in a few seconds.'); }
+    catch (e) { showToast((e && e.message) || 'Could not send the test.', 'error'); }
+  }
+
   function loadNotificationsView() {
     _setViewHash('notifications');
     setActiveNavLink('nav-notifications');
@@ -76187,11 +76260,13 @@ ${floorCardHtml}
             <i data-lucide="check-check" class="h-3 w-3"></i> Mark All Read
           </button>
         </div>
+        <div id="pushCard"></div>
         <div id="notifList" class="space-y-2">
           <div class="text-center py-8 text-slate-400 text-xs font-black uppercase tracking-widest">Loading notifications…</div>
         </div>
       </div>`;
     lucide.createIcons();
+    _pushRender();
 
     const myId = window.APP_USER && window.APP_USER.user_id;
     if (!myId) return;
