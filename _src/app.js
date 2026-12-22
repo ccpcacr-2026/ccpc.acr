@@ -854,6 +854,22 @@ let allStaffCache = [];
     }, 1000);
   }
 
+  // A "Dashboard" link at the top of the sidebar: the home page (today, upcoming events, announcements, quick access)
+  // used to be reachable only through the header's menu button.
+  function _ensureDashboardNav() {
+    if (document.getElementById('nav-home-dashboard')) return;
+    const nav = document.querySelector('nav.custom-scrollbar');
+    if (!nav) return;
+    const a = document.createElement('a');
+    a.href = 'javascript:void(0)';
+    a.id = 'nav-home-dashboard';
+    a.className = 'nav-link';
+    a.innerHTML = '<div class="nav-icon-box"><i data-lucide="layout-dashboard" class="nav-icon"></i></div><span class="nav-text">Dashboard</span>';
+    a.addEventListener('click', () => { loadMainDashboard(); if (typeof closeMobileSidebar === 'function') closeMobileSidebar(); });
+    nav.insertBefore(a, nav.firstElementChild);
+    if (window.lucide) lucide.createIcons();
+  }
+
   function updateSidebarForRole(activeRole) {
     setTimeout(_initAiWidget, 0);
     setTimeout(_initGyany, 0);
@@ -869,6 +885,12 @@ let allStaffCache = [];
     // A Principal has no lesson plans of their own: the link opens everyone's.
     const _lpNav = document.querySelector('#nav-lesson-plan .nav-text');
     if (_lpNav) _lpNav.textContent = _isOverseer() ? 'Lesson Plans' : 'My Lesson Plan';
+    // Principal, VP, Cord: no class or assignments of their own, so these two pages open on everyone's.
+    const _mcNav = document.querySelector('#nav-my-class .nav-text');
+    if (_mcNav) _mcNav.textContent = _myClassCanPick() ? 'Classes' : 'My Class';
+    const _cmNav = document.querySelector('#nav-my-committees .nav-text');
+    if (_cmNav) _cmNav.textContent = _isOverseer() ? 'Committees' : 'My Assignments';
+    _ensureDashboardNav();
     // Admin reaches Users / Module Access / ... from inside Administration (one hub).
     const _sysNav = document.getElementById('nav-system');
     if (_sysNav && activeRole === 'Admin') _sysNav.style.display = 'none';
@@ -5686,12 +5708,16 @@ let allStaffCache = [];
     }
     _setViewHash('committees');
     setActiveNavLink('nav-my-committees');
-    setContentHeader('My Assignments', 'users-2');
+    setContentHeader(_isOverseer() ? 'Committees' : 'My Assignments', 'users-2');
     showLoading(true);
     fetch('/views/CommitteeView.html')
       .then(r => r.text())
       .then(html => {
         document.getElementById('view-container').innerHTML = html;
+        if (_isOverseer()) {
+          const h = document.querySelector('#view-container h2'); if (h) h.textContent = 'Committees';
+          const sub = document.querySelector('#view-container h2 + p'); if (sub) sub.textContent = 'Every committee, its members, chat log and evaluations (read-only)';
+        }
         lucide.createIcons();
         renderMyCommitteeCards();
         showLoading(false);
@@ -5727,10 +5753,44 @@ let allStaffCache = [];
     { label: 'Class Announcements', icon: 'megaphone', accent: '#ec4899', action: "loadAnnouncementsView()" },
   ];
 
+  // Principal, VP, Cord and Admin have no class of their own: the page opens with a class picker and every
+  // screen below shows the picked class (the server only honours the pick for those four roles).
+  let _myClassPick = null;
+  function _myClassCanPick() {
+    return (window.USER_ROLES || [window.ACTIVE_ROLE]).some(r => ['Principal', 'VP', 'Cord', 'Admin'].includes(r));
+  }
+  function _myClassOnPick(value) {
+    _myClassPick = value ? JSON.parse(value) : null;
+    try { sessionStorage.setItem('ccpc_myclass_pick', value || ''); } catch (e) {}
+    const note = document.getElementById('myClassPickNote');
+    if (note) note.textContent = _myClassPick ? `Showing ${_myClassPick.className}${_myClassPick.section ? ' / ' + _myClassPick.section : ''}. Pick Today's Attendance, Attendance Report or Students below.` : 'Pick a class to see its students, attendance and reports.';
+  }
+  function _myClassPickerHtml() {
+    return `<div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-4 mb-4">
+      <label class="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Class</label>
+      <select id="myClassPicker" onchange="_myClassOnPick(this.value)" class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold focus:ring-2 focus:ring-blue-600 outline-none"><option value="">Loading classes…</option></select>
+      <p id="myClassPickNote" class="text-[11px] font-bold text-slate-500 mt-2"></p>
+    </div>`;
+  }
+  function _myClassFillPicker() {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(res => {
+      const sel = document.getElementById('myClassPicker');
+      if (!sel) return;
+      const list = (res && res.classes) || [];
+      let saved = ''; try { saved = sessionStorage.getItem('ccpc_myclass_pick') || ''; } catch (e) {}
+      sel.innerHTML = `<option value="">${list.length ? 'Pick a class…' : 'No classes found'}</option>` + list.map(c => {
+        const v = JSON.stringify({ className: c.className, section: c.section });
+        return `<option value='${_escHtml(v)}' ${v === saved ? 'selected' : ''}>${_escHtml(c.className)}${c.section ? ' / ' + _escHtml(c.section) : ''}${c.teacher ? ' — ' + _escHtml(c.teacher) : ''}</option>`;
+      }).join('');
+      _myClassOnPick(sel.value);
+    }).withFailureHandler(() => {}).getMyClassAssignments(myId, true);
+  }
+
   function loadMyClassView() {
     _setViewHash('myclass');
     setActiveNavLink('nav-my-class');
-    setContentHeader('My Class', 'graduation-cap');
+    setContentHeader(_myClassCanPick() ? 'Classes' : 'My Class', 'graduation-cap');
     const container = document.getElementById('view-container');
     if (!container) return;
     const myId = window.APP_USER && window.APP_USER.user_id;
@@ -5744,10 +5804,14 @@ let allStaffCache = [];
         <span class="text-[10.5px] font-black text-slate-600 text-center leading-tight tracking-tight">${_escHtml(t.label)}</span>
       </button>`;
 
+    const canPick = _myClassCanPick();
+    if (!canPick) _myClassPick = null;
     container.innerHTML = `<div class="pt-4 max-w-3xl mx-auto pb-10">
+      ${canPick ? _myClassPickerHtml() : ''}
       <div id="myClassGrid" class="grid grid-cols-3 gap-3">${MY_CLASS_GRID_TILES.map(tileHtml).join('')}</div>
     </div>`;
     lucide.createIcons();
+    if (canPick) _myClassFillPicker();
 
     google.script.run
       .withSuccessHandler(res => {
@@ -5810,7 +5874,7 @@ let allStaffCache = [];
         const body = document.getElementById('myClassBody');
         if (body) body.innerHTML = `<div class="text-center py-16 text-red-400 text-xs font-black uppercase tracking-widest">Failed to load class roster</div>`;
       })
-      .getMyClassRoster(myId);
+      .getMyClassRoster(myId, _myClassPick);
   }
 
   function _myClassSetRosterSort(value) {
@@ -6054,7 +6118,7 @@ let allStaffCache = [];
       .withFailureHandler(() => {
         if (body) body.innerHTML = `<div class="text-center py-8 text-red-400 text-xs font-black uppercase tracking-widest">Failed to load report</div>`;
       })
-      .getMyClassAttendanceReport(myId, from, to);
+      .getMyClassAttendanceReport(myId, from, to, _myClassPick);
   }
 
   function exportMyClassAttendanceReportCsv() {
@@ -6230,7 +6294,7 @@ let allStaffCache = [];
       .withFailureHandler(() => {
         if (body) body.innerHTML = `<div class="text-center py-8 text-red-400 text-xs font-black uppercase tracking-widest">Failed to load</div>`;
       })
-      .getMyClassTodayAttendance(myId);
+      .getMyClassTodayAttendance(myId, _myClassPick);
   }
 
   // Unsaved-edit count banner, pinned under the list — only visible while
@@ -6583,7 +6647,7 @@ let allStaffCache = [];
         const body = document.getElementById('classTabTableBody');
         if (body) body.innerHTML = `<div class="text-center py-12 text-red-400 text-xs font-black uppercase tracking-widest">Failed to load</div>`;
       })
-      .getMyClassTabTable(myId, tabName);
+      .getMyClassTabTable(myId, tabName, _myClassPick);
   }
 
   // Groups unfilled students by class-section (e.g. "Eight-A: 2, 4, 9") --
@@ -69446,7 +69510,7 @@ ${floorCardHtml}
   function loadMainDashboard() {
     _homeSubView = 'dashboard';
     _setViewHash('home');
-    setActiveNavLink('nav-calendar'); // closest thing to "home" in the sidebar
+    setActiveNavLink('nav-home-dashboard');
     setContentHeader('Dashboard', 'layout-dashboard');
     const container = document.getElementById('view-container');
     if (!container) return;
@@ -70129,7 +70193,7 @@ ${floorCardHtml}
     google.script.run
       .withSuccessHandler(res => {
         _clubsMyTeacherClubs = (res && res.result === 'success' && res.clubs) || [];
-        _clubsActiveTab = _clubsMyTeacherClubs.length ? 'my_club' : 'notices';
+        _clubsActiveTab = _isOverseer() ? 'overview' : _clubsMyTeacherClubs.length ? 'my_club' : 'notices';
         _renderClubsTabs(isAdmin);
         _renderClubsBody(isAdmin);
       })
@@ -70169,6 +70233,7 @@ ${floorCardHtml}
     const tabs = document.getElementById('clubsTabs');
     if (!tabs) return;
     const items = [];
+    if (_isOverseer()) items.push(['overview', 'All Clubs']);   // Principal: every club, read-only
     if (_clubsMyTeacherClubs.length) items.push(['my_club', 'My Club']);
     items.push(['notices', 'Club Notices']);
     if (isAdmin) items.push(['manage', 'Manage Clubs']);
@@ -70187,6 +70252,7 @@ ${floorCardHtml}
   function _renderClubsBody(isAdmin) {
     const body = document.getElementById('clubsBody');
     if (!body) return;
+    if (_clubsActiveTab === 'overview' && _isOverseer()) { _clubsRenderOverview(); return; }
     if (_clubsActiveTab === 'manage' && isAdmin) { _clubsRenderManage(); return; }
     if (_clubsActiveTab === 'my_club' && _clubsMyTeacherClubs.length) { _clubsRenderMyClub(); return; }
     if (_clubsActiveTab === 'notices') { _clubsRenderNoticesTab(); return; }
@@ -70457,6 +70523,52 @@ ${floorCardHtml}
       })
       .withFailureHandler(() => showToast('Could not load clubs.', 'error'))
       .listClubs(myId);
+  }
+
+  // Principal: every club with its teachers, branches and members. Nothing here can be changed.
+  function _clubsRenderOverview() {
+    const body = document.getElementById('clubsBody');
+    if (!body) return;
+    body.innerHTML = `<div class="text-center py-10 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div>`;
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run
+      .withSuccessHandler(res => {
+        if (!res || res.result !== 'success') { body.innerHTML = `<p class="text-xs text-red-500 text-center py-8">${_escHtml((res && res.message) || 'Could not load clubs.')}</p>`; return; }
+        const list = res.clubs || [];
+        body.innerHTML = `<div class="flex flex-col gap-3">${list.length ? list.map(c => `
+          <div class="bg-white border border-slate-100 rounded-2xl p-3">
+            <div class="flex items-center gap-2 mb-1.5">
+              ${c.badge_url ? `<img src="${_escHtml(c.badge_url)}" class="w-9 h-9 rounded-lg object-cover shrink-0">` : ''}
+              <p class="flex-1 min-w-0 text-sm font-black text-slate-800 break-words">${_escHtml(c.name)}</p>
+              <span class="text-[10px] text-slate-500 font-black whitespace-nowrap">${c.member_count} member${c.member_count === 1 ? '' : 's'}</span>
+            </div>
+            ${c.description ? `<p class="text-[11px] text-slate-500 font-semibold mb-2">${_escHtml(c.description)}</p>` : ''}
+            <div class="flex flex-wrap gap-1.5 mb-2">${(c.teachers || []).map(t => `<span class="inline-flex px-2 py-1 bg-blue-50 text-blue-700 rounded-full text-[10px] font-bold">${_escHtml(t.full_name)}${t.branch_name ? ` · ${_escHtml(t.branch_name)}` : ''}</span>`).join('') || '<span class="text-[10px] text-slate-400 font-bold">No club teacher yet</span>'}</div>
+            ${(c.branches || []).length ? `<div class="flex flex-wrap gap-1.5 mb-2">${c.branches.map(b => `<span class="inline-flex px-2 py-1 bg-violet-50 text-violet-700 rounded-full text-[10px] font-bold">${_escHtml(b.name)}</span>`).join('')}</div>` : ''}
+            <button onclick="_clubsOverviewRoster(${c.id}, this)" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-lg text-[10px] font-black uppercase tracking-widest text-slate-600">Show members</button>
+            <div id="clubsRoster_${c.id}" class="mt-2"></div>
+          </div>`).join('') : '<p class="text-xs text-slate-400 text-center py-8">No clubs yet.</p>'}</div>`;
+      })
+      .withFailureHandler(() => { body.innerHTML = '<p class="text-xs text-red-500 text-center py-8">Could not load clubs.</p>'; })
+      .listClubs(myId);
+  }
+
+  function _clubsOverviewRoster(clubId, btn) {
+    const box = document.getElementById('clubsRoster_' + clubId);
+    if (!box) return;
+    if (box.innerHTML) { box.innerHTML = ''; if (btn) btn.textContent = 'Show members'; return; }
+    box.innerHTML = '<p class="text-[10px] text-slate-400 font-bold">Loading…</p>';
+    if (btn) btn.textContent = 'Hide members';
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run
+      .withSuccessHandler(res => {
+        const rows = (res && res.result === 'success' && res.students) || [];
+        box.innerHTML = rows.length
+          ? `<div class="overflow-x-auto"><table class="w-full text-[11px]"><thead><tr class="text-left text-[9px] font-black uppercase tracking-widest text-slate-400"><th class="py-1 pr-2">Name</th><th class="py-1 pr-2">Class</th><th class="py-1 pr-2">Roll</th><th class="py-1">Branch</th></tr></thead><tbody>${rows.map(r => `<tr class="border-t border-slate-50"><td class="py-1 pr-2 font-bold text-slate-700">${_escHtml(r.student_name)}</td><td class="py-1 pr-2">${_escHtml(r.class)}${r.section ? '/' + _escHtml(r.section) : ''}</td><td class="py-1 pr-2">${_escHtml(r.roll)}</td><td class="py-1">${_escHtml(r.branch_name || '—')}</td></tr>`).join('')}</tbody></table></div>`
+          : `<p class="text-[10px] text-slate-400 font-bold">${_escHtml((res && res.message) || 'No members yet.')}</p>`;
+      })
+      .withFailureHandler(() => { box.innerHTML = '<p class="text-[10px] text-red-500 font-bold">Could not load members.</p>'; })
+      .getClubRoster(myId, clubId);
   }
 
   function _clubsRenderManageBody() {
@@ -73491,7 +73603,8 @@ ${floorCardHtml}
         lucide.createIcons(); return;
       }
       const myId = window.APP_USER && window.APP_USER.user_id;
-      const myGroups = groups.filter(g => Array.isArray(g.members_list) && g.members_list.some(m => m.user_id === myId));
+      const ov = _isOverseer();   // Principal: every committee, nothing to change
+      const myGroups = ov ? groups : groups.filter(g => Array.isArray(g.members_list) && g.members_list.some(m => m.user_id === myId));
       if (!myGroups.length) {
         grid.innerHTML = `<div class="col-span-3 flex flex-col items-center py-16 text-slate-400"><i data-lucide="shield-off" class="h-12 w-12 opacity-20 mb-3"></i><p class="font-black uppercase tracking-widest text-xs">Not assigned to any committee</p></div>`;
         lucide.createIcons(); return;
@@ -73512,21 +73625,47 @@ ${floorCardHtml}
               ${g.date_of_creation?`<p class="text-[9px] text-slate-400 font-bold mt-1">Est. ${g.date_of_creation}</p>`:''}
             </div>
             <div class="flex flex-col items-end gap-1">
-              ${isChairman?`<span class="px-3 py-1 bg-amber-100 text-amber-600 text-[10px] font-black uppercase rounded-full">Chairman</span>`:`<span class="px-3 py-1 bg-blue-100 text-blue-600 text-[10px] font-black uppercase rounded-full">Member</span>`}
+              ${ov ? '' : isChairman?`<span class="px-3 py-1 bg-amber-100 text-amber-600 text-[10px] font-black uppercase rounded-full">Chairman</span>`:`<span class="px-3 py-1 bg-blue-100 text-blue-600 text-[10px] font-black uppercase rounded-full">Member</span>`}
               ${isClosed?`<span class="px-2 py-0.5 bg-red-100 text-red-600 text-[9px] font-black uppercase rounded-full">Closed</span>`:`<span class="px-2 py-0.5 bg-emerald-100 text-emerald-600 text-[9px] font-black uppercase rounded-full">Active</span>`}
             </div>
           </div>
           <div class="flex items-center gap-2 mb-5 text-sm font-bold text-slate-500"><i data-lucide="users" class="h-4 w-4"></i><span>${members.length} Member${members.length!==1?'s':''}</span></div>
           <div class="flex gap-2 mt-2">
-            <button onclick="openCommEvalModal(${g.id},'${safeName}','${safeSub}',JSON.parse(this.dataset.members))" data-members="${safeMembers}" class="flex-1 py-3 bg-blue-600 text-white text-[10px] font-black rounded-2xl hover:bg-black transition-all uppercase tracking-widest">Evaluate</button>
-            <button onclick="openCommChat(${g.id},'${safeName}','${safeSub}')" class="flex items-center gap-1.5 justify-center px-4 py-3 bg-emerald-600 text-white text-[10px] font-black rounded-2xl hover:bg-black transition-all uppercase tracking-widest"><i data-lucide="message-circle" class="h-3.5 w-3.5"></i> Chat</button>
-            ${isChairman ? `<button onclick="openCommitteeEdit(${g.id})" class="flex items-center gap-1.5 justify-center px-4 py-3 bg-slate-100 text-slate-700 text-[10px] font-black rounded-2xl hover:bg-black hover:text-white transition-all uppercase tracking-widest"><i data-lucide="pencil" class="h-3.5 w-3.5"></i></button>` : ''}
+            ${ov ? `<button onclick="_commShowActivity(${g.id},'${safeName}')" class="flex-1 py-3 bg-blue-600 text-white text-[10px] font-black rounded-2xl hover:bg-black transition-all uppercase tracking-widest">Evaluations</button>` : `<button onclick="openCommEvalModal(${g.id},'${safeName}','${safeSub}',JSON.parse(this.dataset.members))" data-members="${safeMembers}" class="flex-1 py-3 bg-blue-600 text-white text-[10px] font-black rounded-2xl hover:bg-black transition-all uppercase tracking-widest">Evaluate</button>`}
+            <button onclick="openCommChat(${g.id},'${safeName}','${safeSub}')" class="flex items-center gap-1.5 justify-center px-4 py-3 bg-emerald-600 text-white text-[10px] font-black rounded-2xl hover:bg-black transition-all uppercase tracking-widest"><i data-lucide="message-circle" class="h-3.5 w-3.5"></i> ${ov ? 'Chat log' : 'Chat'}</button>
+            ${isChairman && !ov ? `<button onclick="openCommitteeEdit(${g.id})" class="flex items-center gap-1.5 justify-center px-4 py-3 bg-slate-100 text-slate-700 text-[10px] font-black rounded-2xl hover:bg-black hover:text-white transition-all uppercase tracking-widest"><i data-lucide="pencil" class="h-3.5 w-3.5"></i></button>` : ''}
           </div>
         </div>`;
       }).join('');
       lucide.createIcons();
     }).withFailureHandler(()=>{ if (grid) grid.innerHTML=''; showToast('Failed to load committees','error'); })
       .getUserCommittees();
+  }
+
+  // Principal: who has been marked by whom in one committee (read-only).
+  function _commShowActivity(committeeId, name) {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    let box = document.getElementById('commActivityModal');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'commActivityModal';
+      box.style.cssText = 'position:fixed;inset:0;z-index:90;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:12px';
+      box.onclick = e => { if (e.target === box) box.remove(); };
+      document.body.appendChild(box);
+    }
+    box.innerHTML = `<div class="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between gap-2 px-5 py-4 border-b border-slate-100"><p class="font-black text-slate-800">${_escHtml(name)} — evaluations</p><button onclick="document.getElementById('commActivityModal').remove()" class="text-slate-400 hover:text-slate-700 text-xl px-2">&times;</button></div>
+      <div id="commActivityBody" class="p-4 overflow-y-auto"><p class="text-center text-xs font-black text-slate-400 uppercase tracking-widest py-8">Loading…</p></div></div>`;
+    google.script.run.withSuccessHandler(res => {
+      const el = document.getElementById('commActivityBody');
+      if (!el) return;
+      if (!res || res.result !== 'success') { el.innerHTML = `<p class="text-center text-xs font-bold text-red-500 py-8">${_escHtml((res && res.message) || 'Could not load.')}</p>`; return; }
+      const rows = res.evaluations || [];
+      el.innerHTML = rows.length
+        ? `<div class="hidden md:block"><table class="w-full text-xs"><thead><tr class="text-left text-[9px] font-black uppercase tracking-widest text-slate-400"><th class="py-2 pr-2">Marked</th><th class="py-2 pr-2">By</th><th class="py-2 pr-2">As</th><th class="py-2 pr-2">Marks</th><th class="py-2">Date</th></tr></thead><tbody>${rows.map(r => `<tr class="border-t border-slate-50"><td class="py-2 pr-2 font-bold text-slate-700">${_escHtml(r.evaluated)}</td><td class="py-2 pr-2">${_escHtml(r.by)}</td><td class="py-2 pr-2">${_escHtml(r.role)}</td><td class="py-2 pr-2 font-black">${_escHtml(r.marks)}</td><td class="py-2 text-slate-400">${_escHtml(String(r.date || '').slice(0, 10))}</td></tr>`).join('')}</tbody></table></div>
+           <div class="md:hidden space-y-2">${rows.map(r => `<div class="p-3 rounded-2xl bg-slate-50 border border-slate-100 text-xs"><p class="font-black text-slate-800">${_escHtml(r.evaluated)} <span class="text-blue-600">${_escHtml(r.marks)}</span></p><p class="text-slate-500 font-semibold">by ${_escHtml(r.by)} (${_escHtml(r.role)}) · ${_escHtml(String(r.date || '').slice(0, 10))}</p></div>`).join('')}</div>`
+        : '<p class="text-center text-xs font-bold text-slate-400 py-8">No evaluation has been given in this committee yet.</p>';
+    }).withFailureHandler(() => { const el = document.getElementById('commActivityBody'); if (el) el.innerHTML = '<p class="text-center text-xs font-bold text-red-500 py-8">Could not load.</p>'; }).getCommitteeActivity(myId, committeeId);
   }
 
   function openCommEvalModal(commId, name, sub, members) {
@@ -74264,6 +74403,8 @@ ${floorCardHtml}
     document.getElementById('chatAliasPanel').style.display = 'none';
     document.getElementById('chatMentionDrop').style.display = 'none';
     document.getElementById('chatInput').value = '';
+    const _chatBar = document.getElementById('chatInput').parentElement.parentElement;   // the typing area: a Principal only reads
+    if (_chatBar) _chatBar.style.display = _isOverseer() ? 'none' : '';
     document.getElementById('commChatModal').style.display  = '';
     _loadChatMessages();
   }

@@ -467,7 +467,18 @@ async function _sbStudentWrite(path, method, payload) {
 // (the two sheets share the same shortname vocabulary, confirmed against the
 // "Logged in info" tab). Free-standing (not a `handlers` property) since it's
 // an internal building block only the validated handlers below should call.
+// The class-teacher list is rebuilt from a Google Sheet plus three tables, which took several seconds on every call
+// (the Calendar and the Dashboard waited 10+ s for anyone who is not Admin/Cord/VP). It changes a few times a year,
+// so one copy is kept for a minute; the admin save below clears it at once.
+let _ctaCache = null;
 async function _getClassTeacherAssignments() {
+  if (_ctaCache && Date.now() - _ctaCache.at < 60e3) return structuredClone(await _ctaCache.p);
+  const p = _getClassTeacherAssignmentsFresh();
+  _ctaCache = { at: Date.now(), p };
+  p.catch(() => { if (_ctaCache && _ctaCache.p === p) _ctaCache = null; });
+  return structuredClone(await p);
+}
+async function _getClassTeacherAssignmentsFresh() {
   const [sheetRows, profiles, directory, dbAssignments] = await Promise.all([
     // Best-effort — the sheet stays authoritative when reachable, but a
     // sheet outage should never take down the DB-backed fallback below too.
@@ -756,6 +767,25 @@ async function _isClubLockAdmin(callerId) {
   return roles.some(r => ['Admin', 'VP', 'Cord'].includes(r));
 }
 
+// Admin/VP/Cord, or a Principal with no working role (read-only, lib/overseer.mjs): sees every club.
+async function _canSeeAllClubs(callerId) {
+  return (await _isClubLockAdmin(callerId)) || (await _isOverseerCaller(callerId));
+}
+
+// "My Class" for the Principal, VP, Cord and Admin: they have no class of their own, so they pick one. `pick` is
+// { className, section } sent by the class picker; anybody else asking for a pick is ignored and gets their own class.
+async function _classesFor(userId, pick) {
+  const all = await _getClassTeacherAssignments();
+  if (pick && pick.className) {
+    const users = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(userId)}&select=role`);
+    const roles = String((Array.isArray(users) && users[0] && users[0].role) || '').split(',').map(r => r.trim());
+    if (roles.some(r => ['Principal', 'VP', 'Cord', 'Admin'].includes(r))) {
+      return all.filter(a => a.className === pick.className && String(a.section || '') === String(pick.section || ''));
+    }
+  }
+  return all.filter(a => a.resolvedUserId === userId);
+}
+
 // Part 19 (Club Notices) — is this user the verified class teacher of ANY
 // class (not a specific one)? Reuses the same resolver getMyClassRoster
 // already relies on for its own, narrower per-class check.
@@ -772,7 +802,7 @@ async function _isAnyClassTeacher(userId) {
 // a whole-club teacher), a Set of branch ids (a teacher of those branches), or null (none).
 async function _clubNoticeScope(userId, clubId) {
   if (!userId || !clubId) return null;
-  if (await _isClubLockAdmin(userId)) return 'all';
+  if (await _canSeeAllClubs(userId)) return 'all';
   const rows = await supabaseRequest(`club_teachers?club_id=eq.${encodeURIComponent(clubId)}&user_id=eq.${encodeURIComponent(userId)}&select=branch_id`);
   if (!Array.isArray(rows) || !rows.length) return null;
   if (rows.some(r => r.branch_id == null)) return 'all';
@@ -1744,6 +1774,15 @@ async function _ensureGoogleHolidaysFresh(callerId) {
   }
 }
 
+// Every student with a birth date, kept for ten minutes: the Calendar and the Dashboard read it on every open.
+let _birthdayCache = null;
+async function _birthdayStudents() {
+  if (_birthdayCache && Date.now() - _birthdayCache.at < 600e3) return _birthdayCache.rows;
+  const rows = await _sbStudent('students_data?select=student_id,student_name,class,section,date_of_birth&date_of_birth=not.is.null');
+  _birthdayCache = { at: Date.now(), rows: Array.isArray(rows) ? rows : [] };
+  return _birthdayCache.rows;
+}
+
 // ─── All handler functions ────────────────────────────────────────────────────
 
 const handlers = {
@@ -2639,7 +2678,7 @@ const handlers = {
     // student's own class teacher or Admin/VP/Cord -- a schoolwide broadcast
     // of every student's birthdate would be a real privacy regression.
     const roles = String((Array.isArray(caller) && caller[0] && caller[0].role) || '').split(',').map(r => r.trim());
-    const isBroad = roles.some(r => ['Admin', 'Cord', 'VP'].includes(r));
+    const isBroad = roles.some(r => ['Admin', 'Cord', 'VP', 'Principal'].includes(r));
     let myClassKeys = null;
     if (!isBroad) {
       const assignments = await _getClassTeacherAssignments();
@@ -2648,8 +2687,8 @@ const handlers = {
         .map(a => `${CLASS_TEACHER_NAME_TO_STUDENT_CLASS[a.className] || a.className}||${CLASS_TEACHER_SECTION_ALIASES[a.section] || a.section}`));
     }
     if (isBroad || (myClassKeys && myClassKeys.size)) {
-      const students = await _sbStudent('students_data?select=student_id,student_name,class,section,date_of_birth');
-      (Array.isArray(students) ? students : []).forEach(s => {
+      const students = await _birthdayStudents();
+      students.forEach(s => {
         if (!s.date_of_birth) return;
         if (!isBroad && !myClassKeys.has(`${s.class}||${s.section}`)) return;
         const md = s.date_of_birth.slice(5); // 'MM-DD'
@@ -2928,6 +2967,23 @@ const handlers = {
     const map = {};
     (Array.isArray(rows) ? rows : []).forEach(s => { map[s.student_id] = s; });
     return map;
+  },
+
+  // What the members of one committee have been marked, for the Principal's read-only Committees page (and Admin / VP / HR).
+  async getCommitteeActivity([callerId, committeeId]) {
+    const users = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(callerId || '')}&select=role`);
+    const roles = String((Array.isArray(users) && users[0] && users[0].role) || '').split(',').map(r => r.trim());
+    if (!roles.some(r => ['Admin', 'VP', 'HR', 'Principal'].includes(r))) return { result: 'error', message: 'Only the Principal, VP, HR or an Admin can see committee evaluations.' };
+    if (!committeeId) return { result: 'error', message: 'Missing committee.' };
+    const rows = await supabaseRequest(`committee_evaluations_new?committee_id=eq.${encodeURIComponent(committeeId)}&select=evaluated_id,evaluated_by_id,evaluator_role,marks,date&order=date.desc`);
+    const list = Array.isArray(rows) ? rows : [];
+    const ids = [...new Set(list.flatMap(r => [r.evaluated_id, r.evaluated_by_id]).filter(Boolean))];
+    const names = {};
+    if (ids.length) {
+      const profiles = await supabaseRequest(`users_profile?teacher_id=in.(${ids.map(encodeURIComponent).join(',')})&select=teacher_id,full_name`);
+      (Array.isArray(profiles) ? profiles : []).forEach(p => { names[p.teacher_id] = p.full_name; });
+    }
+    return { result: 'success', evaluations: list.map(r => ({ evaluated: names[r.evaluated_id] || r.evaluated_id, by: names[r.evaluated_by_id] || r.evaluated_by_id, role: r.evaluator_role, marks: r.marks, date: r.date })) };
   },
 
   async getCommitteeChat([committeeId]) {
@@ -5310,19 +5366,39 @@ const handlers = {
   // _getClassTeacherAssignments (free-standing, above) does the actual sheet
   // resolution; these two handlers only ever look up by the CALLER's own
   // userId — a class/section is never accepted from the client.
-  async getMyClassAssignments([userId]) {
+  async getMyClassAssignments([userId, every]) {
     if (!userId) return { classes: [] };
     const assignments = await _getClassTeacherAssignments();
+    if (every) {
+      // the class picker of the Principal / VP / Cord / Admin: every class and section once, with its class teacher
+      const users = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(userId)}&select=role`);
+      const roles = String((Array.isArray(users) && users[0] && users[0].role) || '').split(',').map(r => r.trim());
+      if (!roles.some(r => ['Principal', 'VP', 'Cord', 'Admin'].includes(r))) return { classes: [] };
+      const names = {};
+      const ids = [...new Set(assignments.map(a => a.resolvedUserId).filter(Boolean))];
+      if (ids.length) {
+        const profiles = await supabaseRequest(`users_profile?teacher_id=in.(${ids.map(encodeURIComponent).join(',')})&select=teacher_id,full_name`);
+        (Array.isArray(profiles) ? profiles : []).forEach(p => { names[p.teacher_id] = p.full_name; });
+      }
+      const seen = new Set();
+      const classes = [];
+      assignments.forEach(a => {
+        const key = a.className + '||' + (a.section || '');
+        if (seen.has(key)) return;
+        seen.add(key);
+        classes.push({ className: a.className, section: a.section || '', teacher: a.resolvedUserId ? (names[a.resolvedUserId] || a.resolvedUserId) : '' });
+      });
+      return { classes };
+    }
     const classes = assignments
       .filter(a => a.resolvedUserId === userId)
       .map(({ classKey, className, section, extraCriteria }) => ({ classKey, className, section, extraCriteria: extraCriteria || {} }));
     return { classes };
   },
 
-  async getMyClassRoster([userId]) {
+  async getMyClassRoster([userId, pick]) {
     if (!userId) return { classes: [] };
-    const assignments = await _getClassTeacherAssignments();
-    const mine = assignments.filter(a => a.resolvedUserId === userId);
+    const mine = await _classesFor(userId, pick);
     if (!mine.length) return { classes: [] };
 
     const classes = await Promise.all(mine.map(async ({ classKey, className, section, extraCriteria }) => {
@@ -5383,7 +5459,7 @@ const handlers = {
   // _sbStudentUpsert), same split class_teacher_assignments already uses.
 
   async listClubs([callerId]) {
-    if (!(await _isCordOrAdmin(callerId))) return { result: 'error', message: 'Only an Admin/Cord can manage clubs.' };
+    if (!(await _isCordOrAdmin(callerId)) && !(await _isOverseerCaller(callerId))) return { result: 'error', message: 'Only an Admin/Cord can manage clubs.' };
     const clubs = await supabaseRequest('clubs?select=id,name,description,badge_url&order=name.asc');
     const list = Array.isArray(clubs) ? clubs : [];
     if (!list.length) return { result: 'success', clubs: [] };
@@ -5567,7 +5643,7 @@ const handlers = {
       supabaseRequest(`club_teachers?user_id=eq.${encodeURIComponent(callerId)}&select=club_id,branch_id`),
     ]);
     const rows = Array.isArray(mine) ? mine : [];
-    const everyClub = await _isClubLockAdmin(callerId);
+    const everyClub = await _canSeeAllClubs(callerId);
     const list = (Array.isArray(clubs) ? clubs : []).filter(c => everyClub || rows.some(r => r.club_id === c.id));
     list.forEach(c => {
       const own = rows.filter(r => r.club_id === c.id);
@@ -5642,7 +5718,7 @@ const handlers = {
   async getClubRoster([callerId, clubId]) {
     if (!callerId) return { result: 'error', message: 'Not signed in.' };
     if (!clubId) return { result: 'error', message: 'Missing club id.' };
-    const isAdmin = await _isCordOrAdmin(callerId);
+    const isAdmin = (await _isCordOrAdmin(callerId)) || (await _isOverseerCaller(callerId));
     if (!isAdmin && !(await _isClubTeacherOf(callerId, clubId))) {
       return { result: 'error', message: 'You are not a teacher for this club.' };
     }
@@ -5757,11 +5833,10 @@ const handlers = {
   // shares the roster query with) getMyClassRoster; a student outside every
   // one of the caller's own assigned classes is never a valid target,
   // checked server-side, never trusted from the client.
-  async getMyClassTodayAttendance([userId]) {
+  async getMyClassTodayAttendance([userId, pick]) {
     if (!userId) return { classes: [] };
     const today = _todayBdIso();
-    const assignments = await _getClassTeacherAssignments();
-    const mine = assignments.filter(a => a.resolvedUserId === userId);
+    const mine = await _classesFor(userId, pick);
     if (!mine.length) return { classes: [] };
 
     // School-wide, unfiltered by class — must paginate (plain _sbStudent
@@ -5899,11 +5974,10 @@ const handlers = {
   // [fromDate, toDate] and folds it into one present/absent count per
   // student — the report itself (day-by-day breakdown, CSV, printing) is
   // built client-side from this summary, nothing is persisted here.
-  async getMyClassAttendanceReport([userId, fromDate, toDate]) {
+  async getMyClassAttendanceReport([userId, fromDate, toDate, pick]) {
     if (!userId) return { classes: [] };
     if (!fromDate || !toDate) return { classes: [], error: 'fromDate and toDate required.' };
-    const assignments = await _getClassTeacherAssignments();
-    const mine = assignments.filter(a => a.resolvedUserId === userId);
+    const mine = await _classesFor(userId, pick);
     if (!mine.length) return { classes: [] };
 
     const feeRows = await supabaseRequest('system_settings?key=eq.attendance_absent_fee&select=value').catch(() => null);
@@ -6029,6 +6103,7 @@ const handlers = {
     const existingCriteria = new Map();
     (Array.isArray(existing) ? existing : []).forEach(r => existingCriteria.set(`${r.class}||${r.section}||${r.user_id}`, r.extra_criteria || {}));
     const cleanWithCriteria = clean.map(r => ({ ...r, extra_criteria: existingCriteria.get(`${r.class}||${r.section}||${r.user_id}`) || {} }));
+    _ctaCache = null;
     const del = await _sbStudentWrite('class_teacher_assignments?id=gt.0', 'DELETE');
     if (del && del.error) return { success: false, message: del.error };
     if (cleanWithCriteria.length) {
@@ -6052,11 +6127,9 @@ const handlers = {
   // re-derived server-side from the caller's own resolved classes, never
   // from client input, and submissions are queried scoped to just those
   // student_ids.
-  async getMyClassTabTable([userId, tabName]) {
+  async getMyClassTabTable([userId, tabName, pick]) {
     if (!userId || !tabName) return { error: 'Not authorized.' };
-    const assignments = await _getClassTeacherAssignments();
-    const mine = assignments
-      .filter(a => a.resolvedUserId === userId)
+    const mine = (await _classesFor(userId, pick))
       .map(a => ({
         classKey: a.classKey,
         studentClass: CLASS_TEACHER_NAME_TO_STUDENT_CLASS[a.className] || a.className,
@@ -7461,7 +7534,7 @@ async function _maySetStaffCategories(session) {
 // Everything a Principal with no working role may NOT do in the routine and lesson plan screens.
 const _OVERSEER_BLOCKED = new Set([
   'publishRoutineImport', 'setRoutineSeason', 'submitClassAdjustment', 'runDailyRoutineSetup', 'savePostponement', 'removePostponement',
-  'saveAbsence', 'removeAbsence', 'publishExamRoutine', 'removeExamRoutine', 'saveRoomInvigilators',
+  'postClubNotice', 'deleteClubNotice', 'sendCommitteeMessage', 'saveAbsence', 'removeAbsence', 'publishExamRoutine', 'removeExamRoutine', 'saveRoomInvigilators',
   'saveLessonPlan', 'deleteLessonPlan', 'deleteLessonPlansBulk', 'bulkImportLessonPlans', 'reassignLessonPlanOwner',
   'cleanupLessonPlanReferenceNumbers', 'translateLessonPlanBatch', 'generateLessonPlanDraft', 'saveLessonCurriculum', 'deleteLessonCurriculum',
 ]);
@@ -7612,7 +7685,7 @@ function _forCaller(fn, result, session) {
 // but an Admin they are overwritten with the id from the signed token (Admin keeps theirs: View as user).
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
-  feedApi: 0,
+  feedApi: 0, getCommitteeActivity: 0,
   getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, countClassesInRange: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,

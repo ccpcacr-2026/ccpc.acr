@@ -95,7 +95,7 @@ async function loadUser(userId) {
     isAdmin: roles.includes('Admin') || roles.includes('Study Zone Admin'),
     seesAll: roles.some(r => SEE_ALL_ROLES.includes(r)),
     readOnly: isOverseer(roles),
-    bankAll: isOverseer(roles) || roles.some(r => r === 'Admin' || r === 'Study Zone Admin' || r === 'Cord'),
+    bankAll: isOverseer(roles) || roles.some(r => r === 'Admin' || r === 'Study Zone Admin' || r === 'Cord' || r === 'VP'),
     reviews: reviewScope(reviewing),   // classes this teacher reviews (Study Zone Settings)
   };
 }

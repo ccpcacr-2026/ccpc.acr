@@ -47,7 +47,10 @@
   const READ_FIRST = new Set('get load list search find fetch read view check is has count lookup resolve preview export download stats stat summary report calc compute me whoami status history overview options filters filter directory show query validate verify exists available details detail leaderboard ranks badges mine my today dashboard info suggest autocomplete totals total tally compare analyse analyze audit'.split(' '));
   const WRITE_WORD = new Set('save set update create delete remove add mark submit send post upload record insert import reset change approve reject assign toggle publish touch beat ping track award claim redeem finish log visit login register enroll apply confirm cancel archive restore trigger generate issue pay transfer clear purge mute edit write store put patch rename replace reply react vote notify invite grant revoke block unblock enable disable activate deactivate promote demote upgrade finalize finalise reopen recalc recalculate'.split(' '));
   const wordsOf = n => String(n || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[^A-Za-z0-9]+/g, ' ').trim().toLowerCase().split(' ').filter(Boolean);
+  // Study Zone screens name their reads with a plain noun, which the word rule cannot tell from a save.
+  const READ_EXACT = new Set(['cards', 'materials', 'paths', 'path_progress', 'pending_count', 'opened_material']);
   function isRead(name) {
+    if (READ_EXACT.has(name)) return true;
     const w = wordsOf(name);
     if (!w.length || !READ_FIRST.has(w[0])) return false;
     return !w.slice(1).some(x => WRITE_WORD.has(x));

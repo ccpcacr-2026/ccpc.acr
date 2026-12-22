@@ -393,6 +393,65 @@ button.qz-chip{min-height:30px}
     return { el, body: el.querySelector('[data-body]'), foot: el.querySelector('[data-foot]'), close };
   };
 
+  // ── Study Zone as a student ──────────────────────────────────────────────
+  // Every teacher and the Principal can open the student portal's Study Zone as one chosen student, view only
+  // (app/api/study-preview/route.js). The student's own tab is opened by the click so it is not blocked.
+  QZ.previewButton = () => `<button type="button" data-preview-student class="qz-btn qz-btn-plain">${QZ.icon('eye', 'h-3.5 w-3.5')} See Study Zone as a student</button>`;
+  QZ.previewAsStudent = function () {
+    const call = async (action, payload) => {
+      const res = await fetch('/api/study-preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action, user_id: QZ.userId() }, payload || {})) });
+      const j = await res.json().catch(() => null);
+      if (!j || j.result !== 'success') throw new Error((j && j.message) || 'Could not reach the server.');
+      return j;
+    };
+    const m = QZ.modal({
+      id: 'studyPreviewModal', title: 'See the Study Zone as a student', size: 'md',
+      html: `<p class="text-xs font-bold text-slate-500 mb-3">Pick a student to see their Study Zone exactly as they do: flashcards, material, learning paths, quizzes, challenges and XP. View only: nothing is saved and nothing counts for the student.</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
+          <select class="qz-input" data-class aria-label="Class"><option value="">Pick a class…</option></select>
+          <input type="search" class="qz-input" data-q placeholder="or search a name or ID" aria-label="Search a student" autocomplete="off">
+        </div>
+        <div data-list class="space-y-1.5 mt-3"><p class="text-center text-xs font-bold text-slate-400 py-6">Pick a class or type at least two letters.</p></div>`,
+    });
+    const list = m.body.querySelector('[data-list]'), sel = m.body.querySelector('[data-class]'), q = m.body.querySelector('[data-q]');
+    const draw = items => {
+      list.innerHTML = items.length ? items.map(s => `<button type="button" data-id="${esc(s.id)}" class="w-full text-left flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border border-slate-200 hover:bg-indigo-50 hover:border-indigo-200"><span class="min-w-0"><span class="block text-sm font-black text-slate-800 truncate">${esc(s.name)}</span><span class="block text-[11px] font-bold text-slate-400">${esc(s.detail)}</span></span><span class="text-[10px] font-black uppercase tracking-widest text-indigo-600 shrink-0">Open</span></button>`).join('')
+        : '<p class="text-center text-xs font-bold text-slate-400 py-6">No student found.</p>';
+    };
+    call('classes').then(r => {
+      const order = r.items.slice().sort((a, b) => String(a.class_name).localeCompare(String(b.class_name), undefined, { numeric: true }) || String(a.section).localeCompare(String(b.section)));
+      sel.innerHTML = '<option value="">Pick a class…</option>' + order.map(c => `<option value='${esc(JSON.stringify(c))}'>${esc(c.class_name)}${c.section ? ' / ' + esc(c.section) : ''}</option>`).join('');
+    }).catch(() => {});
+    sel.addEventListener('change', async () => {
+      if (!sel.value) return;
+      q.value = '';
+      list.innerHTML = '<p class="text-center text-xs font-bold text-slate-400 py-6">Loading…</p>';
+      try { draw((await call('roster', JSON.parse(sel.value))).items); } catch (e) { QZ.fail(e); }
+    });
+    let timer = 0;
+    q.addEventListener('input', () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        if (q.value.trim().length < 2) return;
+        sel.value = '';
+        try { draw((await call('search', { q: q.value })).items); } catch (e) { QZ.fail(e); }
+      }, 300);
+    });
+    list.addEventListener('click', async e => {
+      const b = e.target.closest('[data-id]');
+      if (!b) return;
+      const tab = window.open('about:blank', '_blank');
+      b.disabled = true;
+      try {
+        const r = await call('start', { target_id: b.dataset.id });
+        if (tab) tab.location.href = r.url; else window.location.href = r.url;
+        QZ.toast(`Opened ${r.name} in a new tab.`);
+        m.close();
+      } catch (err) { if (tab) tab.close(); b.disabled = false; QZ.fail(err); }
+    });
+  };
+  document.addEventListener('click', e => { if (e.target.closest('[data-preview-student]')) QZ.previewAsStudent(); });
+
   // ── Tag combobox: pick an existing label or add a new one ─────────────────
 
   // Typing slips; two letters swapped ("Motoin") count as one.

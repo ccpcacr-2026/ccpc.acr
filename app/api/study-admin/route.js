@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic';
 
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
-const SEE_ALL_ROLES = ['Admin', 'Study Zone Admin', 'VP', 'Principal'];
+const SEE_ALL_ROLES = ['Admin', 'Study Zone Admin', 'VP', 'Cord', 'Principal'];
 // A Principal with no working role looks at everything and changes nothing (lib/overseer.mjs).
 const READ_ACTIONS = new Set(['pending_count', 'list', 'cards', 'paths', 'path_progress', 'opened_material', 'materials']);
 const WAITING = 'or=(card_status.eq.pending,question_status.eq.pending)';

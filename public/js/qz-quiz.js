@@ -62,7 +62,7 @@
             <h2 class="text-2xl md:text-3xl font-extrabold leading-tight">Quizzes</h2>
             <p class="text-sm font-semibold text-white/80">Preparation before a lesson, a check after it.</p>
           </div>
-          ${QZ.readOnly() ? '' : `<button type="button" data-act="new" class="qz-btn qz-btn-fun">${QZ.icon('plus')} New quiz</button>`}
+          <div class="flex flex-wrap gap-2">${QZ.previewButton()}${QZ.readOnly() ? '' : `<button type="button" data-act="new" class="qz-btn qz-btn-fun">${QZ.icon('plus')} New quiz</button>`}</div>
         </div>
       </div>
       <div class="qz-tabs mb-3" data-scope></div>
