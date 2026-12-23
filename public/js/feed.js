@@ -825,7 +825,7 @@ span.cf-eye:hover{background:none}
   // Everyone sees the count of their own posts; only an Admin can open the list of names.
   function eyeHtml(p) {
     if (p.views == null) return '';
-    return boot.admin ? `<button type="button" class="cf-eye" data-do="viewers" title="Seen by ${p.views}">${icon('eye', 15)}${p.views}</button>` : `<span class="cf-eye" title="Seen by ${p.views}">${icon('eye', 15)}${p.views}</span>`;
+    return (boot.power && boot.power.see_seen) ? `<button type="button" class="cf-eye" data-do="viewers" title="Seen by ${p.views}">${icon('eye', 15)}${p.views}</button>` : `<span class="cf-eye" title="Seen by ${p.views}">${icon('eye', 15)}${p.views}</span>`;
   }
   function countsHtml(p) {
     const top = Object.entries(p.reactions).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => REACT[k][0]).join('');
@@ -1198,7 +1198,7 @@ span.cf-eye:hover{background:none}
     const t = [['feed', 'home', 'Newsfeed'], ['profile', 'user', 'My profile'], ['saved', 'bookmark', 'Saved']];
     if (opts && opts.spaces && opts.spaces.activity) t.push(['activity', 'pulse', 'Activity']);
     if (boot.approver) t.push(['pending', 'check', 'Approvals', boot.pending, 'pending']);
-    if (boot.admin) t.push(['controls', 'gear', 'Controls', boot.reports, 'reports']);
+    if (boot.admin || (boot.power && (boot.power.controls || boot.power.block || boot.power.reports))) t.push(['controls', 'gear', 'Controls', boot.reports, 'reports']);
     return t;
   }
   const isOn = k => (k === 'profile' ? (view === 'profile' || view === 'user') && (!viewArg || viewArg === boot.me.id) : view === k || (k === 'feed' && view === 'club'));
@@ -1298,10 +1298,13 @@ span.cf-eye:hover{background:none}
     let r;
     try { r = await call('controls'); } catch (e) { box.innerHTML = `<div class="cf-empty">${esc(e.message)}</div>`; return; }
     if (mySeq !== seq) return;
-    const s = r.settings;
+    const s = r.settings || {}, can = r.can || {};
+    const pw = k => ((s.powers || {})[k]) || { levels: [], people: [] };
     const sw = (k, label, hint) => `<button type="button" class="cf-sw" role="switch" aria-checked="${!!s[k]}" data-sw="${k}"><span class="l">${label}${hint ? `<small>${hint}</small>` : ''}</span><span class="k"></span></button>`;
     const personRow = (p, btn) => `<div class="cf-row">${avatar(p, 36)}<div class="n">${esc(p.name)}<small>${esc(p.sub)}</small></div>${btn}</div>`;
-    box.innerHTML = `
+    const LV = [['VP', 'VP'], ['Cord', 'Coordinator'], ['Principal', 'Principal'], ['HR', 'HR'], ['Staff', 'All teachers and staff']];
+    box.innerHTML = [
+      ((can.controls) ? `
       <div class="cf-card cf-sec"><h3>Newsfeed</h3>${sw('enabled', 'Open the newsfeed to everyone', 'While this is off, only Admins can see it.')}</div>
       <div class="cf-card cf-sec"><h3>Posting</h3>${sw('staff_posting', 'Teachers and staff can post')}${sw('student_posting', 'Students can post')}${sw('staff_comments', 'Teachers and staff can comment')}${sw('student_comments', 'Students can comment')}${sw('reactions', 'Likes and reactions')}${sw('sharing', 'Sharing posts')}${sw('mentions', 'Tagging people (@name)', 'People get a notice when they are tagged in a post or comment.')}${sw('polls', 'Polls')}</div>
       <div class="cf-card cf-sec"><h3>Approval</h3>${sw('student_approval', 'Student posts wait for approval')}${sw('class_teacher_approves', 'The class teacher can approve', 'For students of their own class and section.')}${sw('staff_approval', 'Teacher and staff posts wait for approval')}
@@ -1314,13 +1317,23 @@ span.cf-eye:hover{background:none}
         <input type="search" placeholder="Search a teacher or student to allow…" data-find="video"><div class="cf-hits" data-hits="video"></div></div>
       <div class="cf-card cf-sec"><h3>Other</h3>${sw('public_posts', 'Admin can make a post public', 'A public post can be seen on the internet without signing in.')}
         <div class="cf-row"><div class="n">Photos in one post</div><input type="number" min="1" max="12" value="${s.max_photos}" data-num="max_photos" style="width:92px"></div>
-        <div class="cf-row"><div class="n">Posts one person can make in a day</div><input type="number" min="1" max="500" value="${s.posts_per_day}" data-num="posts_per_day" style="width:92px"></div></div>
+        <div class="cf-row"><div class="n">Posts one person can make in a day</div><input type="number" min="1" max="500" value="${s.posts_per_day}" data-num="posts_per_day" style="width:92px"></div></div>`
+        : ''),
+      (can.powers ? `
+      <div class="cf-card cf-sec"><h3>Who can do what</h3><div class="cf-note" style="padding:0 0 8px">Admins can always do everything. Choose which other levels, or named people, also get each power. Only an Admin can change this.</div>
+        ${r.power_list.map(x => `<div style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(x.label)}</b>
+          <div class="cf-chips" style="margin:8px 0">${LV.map(([lv, name]) => `<button type="button" class="${pw(x.key).levels.includes(lv) ? 'on' : ''}" data-pw="${x.key}" data-lv="${lv}">${name}</button>`).join('')}</div>
+          ${(r.power_people[x.key] || []).map(p => personRow(p, `<button type="button" class="cf-btn" data-unpw="${x.key}" data-who="${esc(p.id)}">Remove</button>`)).join('')}
+          <input type="search" placeholder="Add a teacher…" data-find="pw:${x.key}"><div class="cf-hits" data-hits="pw:${x.key}"></div></div>`).join('')}</div>` : ''),
+      (can.block ? `
       <div class="cf-card cf-sec"><h3>Blocked from posting</h3>
         ${r.blocks.length ? r.blocks.map(b => personRow(b.person, `<button type="button" class="cf-btn" data-unblock="${esc(b.person.id)}">Unblock</button>`)).join('') : '<div style="color:var(--dim);font-size:13.5px">Nobody is blocked.</div>'}
-        <input type="search" placeholder="Search a teacher or student to block…" data-find="block"><div class="cf-hits" data-hits="block"></div></div>
+        <input type="search" placeholder="Search a teacher or student to block…" data-find="block"><div class="cf-hits" data-hits="block"></div></div>` : ''),
+      (can.reports ? `
       <div class="cf-card cf-sec"><h3>Reports</h3>
         ${r.reports.length ? r.reports.map(x => `<div class="cf-rep"><div><b>${esc(x.author ? x.author.name : 'Deleted')}</b> <span style="color:var(--dim)">· ${x.comment_id ? 'comment' : 'post'} · reported by ${esc(x.by.name)}, ${esc(ago(x.at))}</span></div>${x.text ? `<div>${esc(x.text)}</div>` : ''}${x.reason ? `<div style="color:var(--dim)">“${esc(x.reason)}”</div>` : ''}
-          <div class="cf-row" style="min-height:0"><button type="button" class="cf-btn bad" data-rdel="${esc(x.id)}" data-post="${esc(x.post_id)}" data-comment="${esc(x.comment_id || '')}">Delete the ${x.comment_id ? 'comment' : 'post'}</button><button type="button" class="cf-btn" data-rok="${esc(x.id)}">It’s fine</button></div></div>`).join('') : '<div style="color:var(--dim);font-size:13.5px">No reports.</div>'}</div>`;
+          <div class="cf-row" style="min-height:0"><button type="button" class="cf-btn bad" data-rdel="${esc(x.id)}" data-post="${esc(x.post_id)}" data-comment="${esc(x.comment_id || '')}">Delete the ${x.comment_id ? 'comment' : 'post'}</button><button type="button" class="cf-btn" data-rok="${esc(x.id)}">It’s fine</button></div></div>`).join('') : '<div style="color:var(--dim);font-size:13.5px">No reports.</div>'}</div>` : ''),
+    ].join('');
 
     const save = async (patch, again) => {
       try { const res = await call('controls_save', { settings: patch }); Object.assign(s, res.settings); toast('Saved.'); if (again) go_('controls'); return true; } catch (e) { fail(e); return false; }
@@ -1333,6 +1346,13 @@ span.cf-eye:hover{background:none}
           const k = b.dataset.sw, v = !s[k];
           if (k === 'enabled' && v && !(await ask('Open the newsfeed?', 'All teachers, staff and students will see the newsfeed in their portal.', 'Open it'))) return;
           if (await save({ [k]: v })) b.setAttribute('aria-checked', String(!!s[k]));
+        } else if (b.dataset.pw) {
+          const k = b.dataset.pw, lv = b.dataset.lv, cur = pw(k);
+          const levels = cur.levels.includes(lv) ? cur.levels.filter(x => x !== lv) : [...cur.levels, lv];
+          if (await save({ powers: { ...(s.powers || {}), [k]: { ...cur, levels } } })) b.classList.toggle('on', pw(k).levels.includes(lv));
+        } else if (b.dataset.unpw) {
+          const k = b.dataset.unpw, cur = pw(k);
+          await save({ powers: { ...(s.powers || {}), [k]: { ...cur, people: cur.people.filter(x => x !== b.dataset.who) } } }, true);
         } else if (b.dataset.role) {
           const role = b.dataset.role;
           const next = s.approver_roles.includes(role) ? s.approver_roles.filter(x => x !== role) : [...s.approver_roles, role];
@@ -1341,6 +1361,7 @@ span.cf-eye:hover{background:none}
         else if (b.dataset.unblock) { await call('block', { user_id: b.dataset.unblock, on: false }); go_('controls'); }
         else if (b.dataset.pick) {
           if (b.dataset.kind === 'video') await save({ video_people: [...s.video_people, b.dataset.pick] }, true);
+          else if (b.dataset.kind.startsWith('pw:')) { const k = b.dataset.kind.slice(3), cur = pw(k); await save({ powers: { ...(s.powers || {}), [k]: { ...cur, people: [...new Set([...cur.people, b.dataset.pick])] } } }, true); }
           else if (await ask('Block from posting?', 'They will still be able to read the newsfeed, but not post, comment or react. You can unblock them here any time.', 'Block', true)) { await call('block', { user_id: b.dataset.pick, on: true }); go_('controls'); }
         } else if (b.dataset.rok) { await call('report_close', { id: b.dataset.rok }); boot.reports = Math.max(0, boot.reports - 1); go_('controls'); }
         else if (b.dataset.rdel) {
@@ -1361,7 +1382,7 @@ span.cf-eye:hover{background:none}
       timer = setTimeout(async () => {
         try {
           const res = await call('find_people', { q });
-          out.innerHTML = res.people.length ? res.people.map(p => personRow(p, `<button type="button" class="cf-btn" data-pick="${esc(p.id)}" data-kind="${kind}">${kind === 'video' ? 'Allow' : 'Block'}</button>`)).join('') : '<div class="cf-note">Nobody found.</div>';
+          out.innerHTML = res.people.filter(p => !(kind.startsWith('pw:') && String(p.id).startsWith('student:'))).length ? res.people.filter(p => !(kind.startsWith('pw:') && String(p.id).startsWith('student:'))).map(p => personRow(p, `<button type="button" class="cf-btn" data-pick="${esc(p.id)}" data-kind="${kind}">${kind === 'video' || kind.startsWith('pw:') ? 'Allow' : 'Block'}</button>`)).join('') : '<div class="cf-note">Nobody found.</div>';
         } catch (x) { fail(x); }
       }, 300);
     };
