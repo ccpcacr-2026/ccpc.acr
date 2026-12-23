@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 process.env.SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || 'test-key';
 process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'http://localhost';
-const { makeSettler, makeChecker, verifySign, newTranId } = await import('../lib/hr-pay.mjs');
+const { makeSettler, makeChecker, verifySign, newTranId, dueForCheck } = await import('../lib/hr-pay.mjs');
 
 // an in-memory stand-in for the database
 function memory(payments, apps = {}) {
@@ -110,4 +110,30 @@ test('transaction ids are unique and short enough for the gateway', () => {
   const ids = new Set(Array.from({ length: 200 }, newTranId));
   assert.equal(ids.size, 200);
   assert.ok([...ids].every(i => /^HR[0-9A-F]+$|^HR[0-9A-Z]+$/.test(i) && i.length <= 30));
+});
+
+test('dueForCheck: young open attempts are looked at often, old ones rarely', () => {
+  const now = Date.parse('2026-12-24T12:00:00Z');
+  const ago = ms => new Date(now - ms).toISOString();
+  // 5 minutes old, last checked 2 minutes ago -> due; checked 30 s ago -> not yet
+  assert.equal(dueForCheck({ status: 'pending', created_at: ago(5 * 60e3), last_checked_at: ago(120e3) }, now), true);
+  assert.equal(dueForCheck({ status: 'pending', created_at: ago(5 * 60e3), last_checked_at: ago(30e3) }, now), false);
+  // never checked -> due
+  assert.equal(dueForCheck({ status: 'created', created_at: ago(60e3) }, now), true);
+  // 1 hour old: every 10 minutes
+  assert.equal(dueForCheck({ status: 'pending', created_at: ago(3600e3), last_checked_at: ago(5 * 60e3) }, now), false);
+  assert.equal(dueForCheck({ status: 'pending', created_at: ago(3600e3), last_checked_at: ago(11 * 60e3) }, now), true);
+  // 10 hours old: hourly
+  assert.equal(dueForCheck({ status: 'pending', created_at: ago(10 * 3600e3), last_checked_at: ago(30 * 60e3) }, now), false);
+  assert.equal(dueForCheck({ status: 'pending', created_at: ago(10 * 3600e3), last_checked_at: ago(61 * 60e3) }, now), true);
+});
+
+test('dueForCheck: ended attempts get a second look for a day; paid and old ones never', () => {
+  const now = Date.parse('2026-12-24T12:00:00Z');
+  const ago = ms => new Date(now - ms).toISOString();
+  assert.equal(dueForCheck({ status: 'failed', created_at: ago(2 * 3600e3), last_checked_at: ago(40 * 60e3) }, now), true);
+  assert.equal(dueForCheck({ status: 'cancelled', created_at: ago(2 * 3600e3), last_checked_at: ago(10 * 60e3) }, now), false);
+  assert.equal(dueForCheck({ status: 'expired', created_at: ago(30 * 3600e3), last_checked_at: ago(3600e3) }, now), false);
+  assert.equal(dueForCheck({ status: 'paid', created_at: ago(3600e3) }, now), false);
+  assert.equal(dueForCheck({ status: 'pending', created_at: ago(8 * 864e5) }, now), false);
 });

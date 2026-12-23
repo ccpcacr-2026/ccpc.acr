@@ -6,7 +6,7 @@ import { cleanFields as _hrCleanFields, TEACHER_TEMPLATE as _HR_TEMPLATE } from 
 import { addEvent, statusText } from '../../../lib/hr-account.mjs';
 import { signedUrls } from '../../../lib/hr-files.mjs';
 import { FILE_PATH } from '../../../lib/hr-form.mjs';
-import { paymentsFor } from '../../../lib/hr-pay.mjs';
+import { paymentsFor, paymentReport, sweepPayments } from '../../../lib/hr-pay.mjs';
 import { getGateway, saveGateway, cleanGatewayInput, publicView, openSession, returnUrls, HOSTS } from '../../../lib/sslcommerz.mjs';
 import { sendSms, smsHistory, getSmsSettings, saveSmsSettings, normalizePhone, maskPhone, resetMessage, DEFAULT_RESET_TEXT } from '../../../lib/sms.mjs';
 import { randomInt as _randomInt, randomBytes as _randomBytes, createHash as _createHash, timingSafeEqual as _timingSafeEqual } from 'node:crypto';
@@ -703,7 +703,7 @@ async function _canRunSection(callerId, section, opts) {
 const _RANK = { none: 0, view: 1, act: 2, edit_own: 3, edit: 4, delete: 5 };
 const _BUILTIN_ROLES = ['Teacher', 'Staff', 'HR', 'Principal', 'VP', 'Admin', 'Cord', 'Admission Admin', 'Student Portal Admin', 'Canteen Admin', 'Inventory Admin', 'Accounts Admin', 'Class Teacher', 'Registration Admin', 'Study Zone Admin', 'School Cord', 'College Cord', 'Honours Cord'];
 const _ROLE_NAME = /^[A-Za-z0-9][A-Za-z0-9 .&'()-]{0,38}[A-Za-z0-9.)]$/;
-const _SUPER_ONLY = new Set(['getRoleAccess', 'saveRoleAccess', 'createCustomRole', 'deleteCustomRole', 'getSmsGateway', 'saveSmsGateway', 'testSmsGateway', 'getSmsLog', 'getPaymentGateway', 'savePaymentGateway', 'testPaymentGateway']);
+const _SUPER_ONLY = new Set(['getRoleAccess', 'saveRoleAccess', 'createCustomRole', 'deleteCustomRole', 'getSmsGateway', 'saveSmsGateway', 'testSmsGateway', 'getSmsLog', 'getPaymentGateway', 'savePaymentGateway', 'testPaymentGateway', 'getPaymentReport', 'runPaymentCheck']);
 
 // ── PASSWORD RESET BY SMS CODE ────────────────────────────────────────────────────────────────────────
 // Kept in this server's memory (a code lives ten minutes, so a restart only means asking again).
@@ -2779,6 +2779,25 @@ const handlers = {
     const u = await saveGateway(r.value);
     if (u && u.error) return { result: 'error', message: 'Could not save.' };
     return { result: 'success', settings: publicView(r.value) };
+  },
+
+  // Payments between two dates (Dhaka time): totals, what needs a look, and every payment with who paid and the bank reference.
+  async getPaymentReport([, d]) {
+    d = d || {};
+    const day = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+    const from = day(d.from), to = day(d.to);
+    if (!from || !to || to < from) return { result: 'error', message: 'Choose a start and an end date.' };
+    if ((Date.parse(to) - Date.parse(from)) / 864e5 > 400) return { result: 'error', message: 'Choose a range of at most 400 days.' };
+    try {
+      const r = await paymentReport(new Date(Date.parse(from + 'T00:00:00+06:00')).toISOString(), new Date(Date.parse(to + 'T00:00:00+06:00') + 864e5).toISOString());
+      return { result: 'success', ...r };
+    } catch (e) { console.error('[pay report]', e && e.message); return { result: 'error', message: 'Could not load the payments.' }; }
+  },
+
+  // "Check now": asks SSLCommerz about every payment that has not ended (the background check does the same every two minutes).
+  async runPaymentCheck() {
+    const r = await sweepPayments({ limit: 60, force: true });
+    return r.ok ? { result: 'success', ...r } : { result: 'error', message: r.message || 'Could not check.' };
   },
 
   // Opens a payment page for 10 BDT with the saved store, to prove the Store ID and password are accepted. Nobody is sent there and nothing is charged.

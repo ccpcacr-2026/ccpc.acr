@@ -6,6 +6,7 @@
   'use strict';
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let ctx = null, box = null, s = null, urls = null, busy = false, result = null;
+  let rp = null; // the payments report on screen: { from, to, data, loading, error }
 
   const field = 'w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-800 outline-none focus:border-blue-500';
   const label = 'block text-[11px] font-black text-slate-600 mb-1';
@@ -25,6 +26,8 @@
         <div class="flex flex-wrap items-center gap-2"><h3 class="text-base font-black text-slate-800">Payment Gateway</h3>${chip(s.enabled, s.enabled ? 'Payments on' : 'Payments off')}${chip(!live, live ? 'Live' : 'Sandbox (test money)', live ? 'amber' : '')}</div>
         <p class="text-xs text-slate-500 mt-1 leading-relaxed">Set up SSLCommerz once here. Applicants then pay the application fee of a circular online. The fee of each circular is set in HR Admin. The Store Password is saved on the server and is never shown again.</p>
       </div>
+
+      <div id="pg-pay"></div>
 
       <div class="${card} space-y-4">
         <div>
@@ -87,6 +90,79 @@
         </ol>
       </div>
     </div>`;
+    paintPay();
+  }
+
+  // ── payments report ──────────────────────────────────────────────────
+  const dhaka = d => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+  const money = v => 'Tk ' + (Math.round(Number(v || 0) * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const when = iso => (iso ? new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }) : '—');
+  function range(kind) {
+    const today = dhaka(new Date()), y = today.slice(0, 4), m = today.slice(5, 7);
+    if (kind === 'today') return [today, today];
+    if (kind === 'last') { const a = new Date(Date.UTC(Number(y), Number(m) - 2, 1)), b = new Date(Date.UTC(Number(y), Number(m) - 1, 0)); return [a.toISOString().slice(0, 10), b.toISOString().slice(0, 10)]; }
+    return [`${y}-${m}-01`, today];
+  }
+  const STATUS = { paid: ['Paid', 'bg-emerald-50 text-emerald-700'], pending: ['Waiting', 'bg-amber-50 text-amber-700'], created: ['Waiting', 'bg-amber-50 text-amber-700'], failed: ['Failed', 'bg-red-50 text-red-600'], cancelled: ['Cancelled', 'bg-slate-100 text-slate-600'], expired: ['Not completed', 'bg-slate-100 text-slate-500'], duplicate: ['Duplicate', 'bg-purple-50 text-purple-700'], refunded: ['Refunded', 'bg-blue-50 text-blue-700'] };
+  const pill = st => { const [l, c] = STATUS[st] || [st, 'bg-slate-100 text-slate-600']; return `<span class="px-2 py-0.5 rounded-full text-[10px] font-black ${c}">${esc(l)}</span>`; };
+  function paintPay() {
+    const el = box.querySelector('#pg-pay');
+    if (!el) return;
+    if (!rp) { const [from, to] = range('month'); rp = { from, to, data: null, loading: false, error: '' }; loadPay(); }
+    const d = rp.data, t = d && d.totals, a = d && d.attention;
+    const tile = (n, l, sub, tone) => `<div class="rounded-xl border border-slate-200 bg-white px-3 py-2.5"><p class="text-[10px] font-black uppercase tracking-widest text-slate-400">${l}</p><p class="text-lg font-black ${tone || 'text-slate-800'}">${n}</p>${sub ? `<p class="text-[10px] text-slate-400">${sub}</p>` : ''}</div>`;
+    const flags = !a ? [] : [
+      a.waiting.length ? `${a.waiting.length} payment${a.waiting.length === 1 ? ' has' : 's have'} been waiting for more than 20 minutes (${a.waiting.map(x => esc(x.tran_id)).join(', ')}). Press “Check now”.` : '',
+      a.unsettled.length ? `Paid in the payment record but not marked paid on the application: ${a.unsettled.map(esc).join(', ')}.` : '',
+      a.duplicates.length ? `${a.duplicates.length} duplicate payment${a.duplicates.length === 1 ? '' : 's'} (the application was already paid): ${a.duplicates.map(x => esc(x.tran_id)).join(', ')}. These need a refund from the SSLCommerz panel.` : '',
+      a.unknown.length ? `SSLCommerz reported ${a.unknown.length} transaction${a.unknown.length === 1 ? '' : 's'} we have no record of: ${a.unknown.map(esc).join(', ')}.` : '',
+      ...a.events.filter(e => e.kind !== 'duplicate').map(e => `${when(e.at)}: ${e.kind === 'hold' ? 'a payment was held because the gateway marked it risky' : 'a payment did not match what we asked for'} (${esc(e.tran_id)}).`),
+    ].filter(Boolean);
+    el.innerHTML = `
+      <div class="${card} space-y-4">
+        <div>
+          <h4 class="text-sm font-black text-slate-800">Payments</h4>
+          <p class="text-xs text-slate-500 mt-1">Every application fee paid through SSLCommerz. The portal also checks every unfinished payment with SSLCommerz by itself every 2 minutes, so a payment is not missed even if the applicant closed the page.</p>
+        </div>
+        <div class="flex flex-wrap items-end gap-2">
+          ${[['today', 'Today'], ['month', 'This month'], ['last', 'Last month']].map(([k, n]) => `<button type="button" data-pg="prange-${k}" class="px-3 py-2 rounded-lg border border-slate-200 text-[11px] font-black text-slate-600 bg-slate-50">${n}</button>`).join('')}
+          <div><label class="${label}" for="pp-from">From</label><input id="pp-from" type="date" class="${field} !py-2" value="${esc(rp.from)}"></div>
+          <div><label class="${label}" for="pp-to">To</label><input id="pp-to" type="date" class="${field} !py-2" value="${esc(rp.to)}"></div>
+          <button type="button" data-pg="pshow" class="px-4 py-2.5 rounded-lg bg-blue-600 text-white text-[11px] font-black uppercase tracking-widest">Show</button>
+          <button type="button" data-pg="pcheck" class="px-4 py-2.5 rounded-lg bg-amber-500 text-white text-[11px] font-black uppercase tracking-widest" ${busy ? 'disabled' : ''}>Check now</button>
+        </div>
+        ${rp.loading ? '<p class="py-6 text-center text-xs font-bold text-slate-400">Loading…</p>' : rp.error ? `<p class="py-4 text-sm font-bold text-red-600">${esc(rp.error)}</p>` : !d ? '' : `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          ${tile(money(t.paid.amount), 'Received', t.paid.count + ' paid', 'text-emerald-700')}${tile(t.pending.count, 'Waiting', money(t.pending.amount), t.pending.count ? 'text-amber-600' : '')}${tile(t.failed.count + t.cancelled.count + t.expired.count, 'Not completed', 'failed, cancelled or left')}${tile(t.duplicate.count, 'Duplicates', money(t.duplicate.amount), t.duplicate.count ? 'text-purple-700' : '')}
+        </div>
+        ${flags.length ? `<div class="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 space-y-1">${flags.map(f => `<p class="text-xs font-bold text-amber-800">${f}</p>`).join('')}</div>` : '<p class="text-xs font-bold text-emerald-700">Everything is matched. No payment needs a look.</p>'}
+        ${d.truncated ? '<p class="text-[11px] font-bold text-amber-700">More than 2,000 payments in this range. Narrow the dates for exact totals.</p>' : ''}
+        ${d.rows.length ? `
+        <div class="flex items-center justify-between gap-2"><p class="text-[11px] font-black text-slate-600">${d.rows.length} payment attempt${d.rows.length === 1 ? '' : 's'}</p><button type="button" data-pg="pcsv" class="px-3 py-1.5 rounded-lg border border-slate-200 text-[11px] font-black text-slate-600 bg-slate-50">Download CSV</button></div>
+        <div class="max-md:hidden overflow-x-auto rounded-xl border border-slate-100">
+          <table class="w-full text-xs"><thead class="bg-slate-50 text-[10px] uppercase tracking-widest text-slate-400"><tr>${['Time', 'Applicant', 'Post', 'Amount', 'Transaction', 'Bank ref', 'Status'].map(c => `<th class="text-left px-3 py-2 font-black">${c}</th>`).join('')}</tr></thead>
+            <tbody class="divide-y divide-slate-100">${d.rows.map(r => `<tr><td class="px-3 py-2 whitespace-nowrap text-slate-500">${esc(when(r.created_at))}</td><td class="px-3 py-2"><b class="text-slate-800">${esc(r.name || '—')}</b><br><span class="font-mono text-slate-500">${esc(r.phone)}</span></td><td class="px-3 py-2 text-slate-600">${esc(r.circular || '—')}</td><td class="px-3 py-2 font-bold text-slate-800">${money(r.amount)}</td><td class="px-3 py-2 font-mono text-[11px] text-slate-600">${esc(r.tran_id)}</td><td class="px-3 py-2 font-mono text-[11px] text-slate-600">${esc(r.bank_tran_id || '—')}</td><td class="px-3 py-2">${pill(r.status)}${r.mode === 'sandbox' ? ' <span class="text-[9px] font-black text-slate-400">TEST</span>' : ''}</td></tr>`).join('')}</tbody></table>
+        </div>
+        <div class="md:hidden space-y-2">${d.rows.map(r => `<div class="rounded-xl border border-slate-200 p-3"><div class="flex items-start justify-between gap-2"><div class="min-w-0"><p class="text-sm font-black text-slate-800 truncate">${esc(r.name || '—')}</p><p class="text-[11px] text-slate-500 truncate">${esc(r.circular || '—')}</p></div>${pill(r.status)}</div><p class="mt-1 text-sm font-black text-slate-800">${money(r.amount)}${r.mode === 'sandbox' ? ' <span class="text-[9px] font-black text-slate-400">TEST</span>' : ''}</p><p class="font-mono text-[11px] text-slate-500 break-all">${esc(r.tran_id)}${r.bank_tran_id ? ' · ' + esc(r.bank_tran_id) : ''}</p><p class="mt-1 text-[11px] text-slate-400">${esc(when(r.created_at))} · ${esc(r.phone)}</p></div>`).join('')}</div>` : '<p class="py-6 text-center text-xs font-bold text-slate-400">No payments in this period.</p>'}`}
+      </div>`;
+  }
+  async function loadPay() {
+    rp.loading = true; rp.error = ''; paintPay();
+    try {
+      const r = await ctx.call('getPaymentReport', ctx.me(), { from: rp.from, to: rp.to });
+      if (!r || r.result !== 'success') throw new Error((r && r.message) || 'Could not load the payments.');
+      rp.data = r;
+    } catch (e) { rp.data = null; rp.error = (e && e.message) || 'Could not load the payments.'; }
+    rp.loading = false; paintPay();
+  }
+  function payCsv() {
+    const rows = (rp && rp.data && rp.data.rows) || [];
+    const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const csv = '\uFEFF' + [['Time', 'Applicant', 'Mobile', 'Post', 'Reference', 'Amount', 'Status', 'Transaction', 'Bank reference', 'Card or wallet', 'Paid at', 'Mode'].join(','), ...rows.map(r => [when(r.created_at), r.name, "'" + r.phone, r.circular, r.ref, r.amount, r.status, r.tran_id, r.bank_tran_id, r.card_brand, r.paid_at ? when(r.paid_at) : '', r.mode].map(q).join(','))].join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `payments-${rp.from}_to_${rp.to}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
   }
 
   const val = id => { const e = box.querySelector('#' + id); return e ? e.value : ''; };
@@ -100,6 +176,18 @@
     const b = e.target.closest('[data-pg]');
     if (!b || busy) return;
     const k = b.dataset.pg;
+    if (k.startsWith('prange-')) { const [f, tt] = range(k.slice(7)); rp.from = f; rp.to = tt; loadPay(); return; }
+    if (k === 'pshow') { rp.from = val('pp-from') || rp.from; rp.to = val('pp-to') || rp.to; loadPay(); return; }
+    if (k === 'pcsv') { payCsv(); return; }
+    if (k === 'pcheck') {
+      busy = true; ctx.toast('Checking with SSLCommerz…');
+      try {
+        const r = await ctx.call('runPaymentCheck', ctx.me());
+        if (!r || r.result !== 'success') throw new Error((r && r.message) || 'Could not check.');
+        ctx.toast(r.checked ? `Checked ${r.checked}: ${r.paid} paid, ${r.still} still open${r.unreachable ? ', ' + r.unreachable + ' could not be reached' : ''}` : 'Nothing is waiting.');
+      } catch (err) { ctx.toast((err && err.message) || 'Could not check', 'error'); }
+      busy = false; loadPay(); return;
+    }
     if (k === 'mode-sandbox' || k === 'mode-live' || k === 'on') {
       const pw = keepTyped();
       if (k === 'on') s.enabled = !s.enabled; else s.mode = k === 'mode-live' ? 'live' : 'sandbox';
