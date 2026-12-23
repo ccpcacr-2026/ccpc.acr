@@ -13356,21 +13356,21 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       <div class="pt-4 max-w-4xl mx-auto pb-10">
         <div>
           <h2 class="text-2xl font-black text-slate-800 tracking-tight">NCTB Books</h2>
-          <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Official NCTB 2026 books, Class One to Nine-Ten — each link opens the official PDF from nctb.gov.bd</p>
+          <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Official NCTB 2026 books, Class One to Nine-Ten — each link opens the official PDF from NCTB</p>
         </div>
         <div id="tbClassTabs" class="flex flex-wrap gap-2 my-5"></div>
         <div id="tbSubjectList" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
 
         <div class="mt-10">
           <h2 class="text-lg font-black text-slate-800 tracking-tight">National Curriculum (Syllabus)</h2>
-          <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Subject-wise curriculum documents from nctb.gov.bd, by level</p>
+          <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Subject-wise curriculum documents from NCTB, by level</p>
           <div id="curLevelTabs" class="flex flex-wrap gap-2 my-4"></div>
           <div id="curSubjectList" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
         </div>
 
         <div class="mt-10">
           <h2 class="text-lg font-black text-slate-800 tracking-tight">Official Publications &amp; Notices</h2>
-          <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">From nctb.gov.bd/pages/publications</p>
+          <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">From NCTB publications</p>
           <div id="tbPublicationsList" class="space-y-2 mt-4"></div>
         </div>
       </div>`;
