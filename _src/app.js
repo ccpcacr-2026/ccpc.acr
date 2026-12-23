@@ -8407,10 +8407,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if ((!window._feedOn && !inFeed) || !nav || nav.style.display === 'none' || nav.classList.contains('hidden')) return null;
     return {
       keys: ['school', 'class', 'club', 'staff'],
+      inline: ['class', 'staff'],   // these two open inside the newsfeed, with the same post box as CCPC
       activity: true,
       openPost: id => { _forumSection = 'student'; _forumFilterType = 'post'; _forumOpenPostFromNotification(id); },
       go: key => {
-        if (key === 'school' || key === 'club') { loadNewsfeedView(null, key === 'club' ? 'club' : null); return; }
+        if (key === 'school' || key === 'club' || key === 'class' || key === 'staff') { loadNewsfeedView(null, key === 'school' ? null : key); return; }
         _forumSection = FEED_SPACE_SECTION[key];
         _forumFilterType = key === 'activity' ? '' : 'post';
         document.getElementById('view-container').innerHTML = '';
