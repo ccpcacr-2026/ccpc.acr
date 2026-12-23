@@ -88,6 +88,7 @@
     busy = true;
     try {
       if (b.dataset.sg === 'save') {
+        if (/YOUR_API_KEY|YOUR_SENDER_ID/.test(val('sg-url'))) throw new Error('Replace YOUR_API_KEY and YOUR_SENDER_ID in the address with your real values first.');
         const r = await ctx.call('saveSmsGateway', ctx.me(), {
           url: val('sg-url'), method: val('sg-method'), headers: val('sg-headers'), bodyTemplate: val('sg-body'),
           phoneFormat: val('sg-format'), successMatch: val('sg-ok'), resetTemplate: val('sg-reset'), limits: readLimits(),
