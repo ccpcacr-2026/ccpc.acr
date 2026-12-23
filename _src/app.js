@@ -343,6 +343,46 @@ let allStaffCache = [];
         performLogin(document.getElementById('loginId').value, document.getElementById('loginPass').value, false);
       };
     }
+    _initForgotPassword();
+  }
+
+  // Forgot password: ID -> code sent by SMS to the registered mobile -> code + new password.
+  function _initForgotPassword() {
+    const box = document.getElementById('forgotBox');
+    const link = document.getElementById('forgotLink');
+    if (!box || !link || box.dataset.wired) return;
+    box.dataset.wired = '1';
+    const $ = id => document.getElementById(id);
+    const msg = (text, bad) => { const m = $('fpMsg'); m.textContent = text || ''; m.className = 'text-[11px] font-bold text-center ' + (bad ? 'text-red-500' : 'text-emerald-600') + (text ? '' : ' hidden'); };
+    const call = (fn, ...a) => new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](...a));
+    const step = n => { $('fpStep1').classList.toggle('hidden', n !== 1); $('fpStep2').classList.toggle('hidden', n !== 2); };
+    link.onclick = () => { $('loginForm').classList.add('hidden'); link.classList.add('hidden'); box.classList.remove('hidden'); $('fpId').value = $('loginId').value || ''; step(1); msg(''); };
+    $('fpBack').onclick = () => { box.classList.add('hidden'); $('loginForm').classList.remove('hidden'); link.classList.remove('hidden'); msg(''); };
+    $('fpSend').onclick = async () => {
+      const id = $('fpId').value.trim();
+      if (!id) return msg('Enter your ID first.', true);
+      $('fpSend').disabled = true; msg('');
+      try {
+        const r = await call('requestPasswordOtp', id);
+        if (r && r.success) { step(2); msg(r.message + (r.hint ? ' (' + r.hint + ')' : '')); } else msg((r && r.message) || 'Could not send the code.', true);
+      } catch (e) { msg('Connection error. Please try again.', true); }
+      $('fpSend').disabled = false;
+    };
+    $('fpReset').onclick = async () => {
+      const otp = $('fpOtp').value.trim(), p1 = $('fpPass').value, p2 = $('fpPass2').value;
+      if (!/^\d{6}$/.test(otp)) return msg('Enter the 6-digit code.', true);
+      if (p1.length < 6) return msg('The new password needs at least 6 characters.', true);
+      if (p1 !== p2) return msg('The two passwords do not match.', true);
+      $('fpReset').disabled = true;
+      try {
+        const r = await call('resetPasswordWithOtp', $('fpId').value.trim(), otp, p1);
+        if (r && r.success) {
+          $('fpOtp').value = ''; $('fpPass').value = ''; $('fpPass2').value = '';
+          $('fpBack').onclick(); const e = $('loginError'); if (e) { e.textContent = 'Password changed. Sign in with the new one.'; e.className = 'text-emerald-600 text-[10px] font-black uppercase text-center'; }
+        } else msg((r && r.message) || 'Could not reset the password.', true);
+      } catch (e) { msg('Connection error. Please try again.', true); }
+      $('fpReset').disabled = false;
+    };
   }
 
   function performLogin(id, pass, isAuto) {
@@ -350,7 +390,7 @@ let allStaffCache = [];
     const loginId = document.getElementById('loginId');
     const loginPw = document.getElementById('loginPass');
     const btn     = document.querySelector('#loginForm button[type="submit"]');
-    if (err) err.classList.add('hidden');
+    if (err) { err.classList.add('hidden'); err.textContent = 'Invalid Credentials'; err.className = 'text-red-500 text-[10px] font-black uppercase text-center hidden'; }
     showLoading(true);
 
     function restoreBtn() {
@@ -2086,6 +2126,7 @@ let allStaffCache = [];
       { id: 'sys-register',       label: 'Register',          icon: 'user-plus',    need: 'edit' },
       { id: 'sys-modules',        label: 'Module Access',     icon: 'layout-grid',  need: 'admin' },
       { id: 'sys-role-access',    label: 'Role Access',       icon: 'shield-check', need: 'super' },
+      { id: 'sys-sms-gateway',    label: 'SMS Gateway',       icon: 'message-square', need: 'super' },
       { id: 'sys-user-perms',     label: 'Per-Person Access', icon: 'user-cog',     need: 'admin' },
       { id: 'sys-hr-committee',   label: 'HR Committee',      icon: 'briefcase',    need: 'admin' },
       { id: 'sys-access-map',     label: 'Who has access',    icon: 'key-round',    need: 'admin' },
@@ -5000,6 +5041,7 @@ let allStaffCache = [];
       ...(canEdit ? [{ id: 'sys-register', label: 'Register', icon: 'user-plus' }] : []),
       ...(adminOnly ? [{ id: 'sys-modules', label: 'Module Access', icon: 'layout-grid' }] : []),
       ...(adminOnly && _isSuperAdmin() ? [{ id: 'sys-role-access', label: 'Role Access', icon: 'shield-check' }] : []),
+      ...(adminOnly && _isSuperAdmin() ? [{ id: 'sys-sms-gateway', label: 'SMS Gateway', icon: 'message-square' }] : []),
       ...(adminOnly ? [{ id: 'sys-user-perms', label: 'Per-Person Access', icon: 'user-cog' }] : []),
       ...(adminOnly ? [{ id: 'sys-hr-committee', label: 'HR Committee', icon: 'briefcase' }] : []),
       ...(adminOnly ? [{ id: 'sys-profile-fields', label: 'Profile Privacy', icon: 'eye-off' }] : []),
@@ -5218,6 +5260,7 @@ let allStaffCache = [];
         <!-- Which staff can open and edit each module (public/js/access-map.js) -->
         ${adminOnly ? `<div id="sys-access-map" style="display:none;"></div>` : ''}
         ${adminOnly && _isSuperAdmin() ? `<div id="sys-role-access" style="display:none;"></div>` : ''}
+        ${adminOnly && _isSuperAdmin() ? `<div id="sys-sms-gateway" style="display:none;"></div>` : ''}
         ${adminOnly ? `<div id="sys-hr-committee" style="display:none;"></div>` : ''}
 
         <!-- Routine sheet/GAS addresses per section -->
@@ -5675,7 +5718,7 @@ let allStaffCache = [];
   }
 
   function switchSysTab(tabId) {
-    const tabs = ['sys-users','sys-register','sys-modules','sys-role-access','sys-user-perms','sys-hr-committee','sys-profile-fields','sys-routine-settings','sys-view-as','sys-access-map'];
+    const tabs = ['sys-users','sys-register','sys-modules','sys-role-access','sys-sms-gateway','sys-user-perms','sys-hr-committee','sys-profile-fields','sys-routine-settings','sys-view-as','sys-access-map'];
     tabs.forEach(id => {
       const panel = document.getElementById(id);
       const hdr   = document.getElementById(id + '-hdr');
@@ -5695,7 +5738,32 @@ let allStaffCache = [];
     if (tabId === 'sys-access-map') _mountAccessMap();
     if (tabId === 'sys-role-access') _mountRoleAccess();
     if (tabId === 'sys-hr-committee') _mountHrCommittee();
+    if (tabId === 'sys-sms-gateway') _mountSmsGateway();
     _hubMark(tabId);
+  }
+
+  // SMS Gateway (Super Admin): the one SMS provider setup. public/js/sms-gateway.js
+  let _smsGatewayScript = null;
+  function _mountSmsGateway() {
+    const el = document.getElementById('sys-sms-gateway');
+    if (!el || !_isSuperAdmin()) return;
+    if (!_smsGatewayScript) {
+      _smsGatewayScript = new Promise((resolve, reject) => {
+        const appScript = document.querySelector('script[src^="/app.js"]');
+        const sc = document.createElement('script');
+        sc.src = '/js/sms-gateway.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+        sc.onload = resolve;
+        sc.onerror = () => { sc.remove(); _smsGatewayScript = null; reject(new Error('Could not load this page. Check your connection and retry.')); };
+        document.head.appendChild(sc);
+      });
+    }
+    _smsGatewayScript
+      .then(() => window.CCPCSmsGateway.mount(el, {
+        me: () => window.APP_USER && window.APP_USER.user_id,
+        call: (fn, ...args) => new Promise((resolve, reject) => { google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args); }),
+        toast: (m, t) => showToast(m, t),
+      }))
+      .catch(e => { el.innerHTML = `<p class="text-xs font-bold text-red-500 py-10 text-center">${_escHtml(e.message || 'Could not load.')}</p>`; });
   }
 
   // HR Committee (Admin): people who do part of the HR work without the HR role, with their permission per area.

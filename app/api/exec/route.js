@@ -2,6 +2,8 @@ import { handleFeed } from '../../../lib/feed-core.mjs';
 import { rolesOf as _feedRolesOf } from '../../../lib/staff-session.mjs';
 import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 import { isSuperAdmin } from '../../../lib/super-admin.mjs';
+import { sendSms, getSmsSettings, saveSmsSettings, normalizePhone, maskPhone, resetMessage, DEFAULT_RESET_TEXT } from '../../../lib/sms.mjs';
+import { randomInt as _randomInt, randomBytes as _randomBytes, createHash as _createHash, timingSafeEqual as _timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { rankSubstitutes } from '../../../lib/substitute-rank.mjs';
 import { isOverseer as _isOverseerRoles, READ_ONLY_MESSAGE as _READ_ONLY } from '../../../lib/overseer.mjs';
@@ -695,7 +697,20 @@ async function _canRunSection(callerId, section, opts) {
 const _RANK = { none: 0, view: 1, act: 2, edit_own: 3, edit: 4, delete: 5 };
 const _BUILTIN_ROLES = ['Teacher', 'Staff', 'HR', 'Principal', 'VP', 'Admin', 'Cord', 'Admission Admin', 'Student Portal Admin', 'Canteen Admin', 'Inventory Admin', 'Accounts Admin', 'Class Teacher', 'Registration Admin', 'Study Zone Admin', 'School Cord', 'College Cord', 'Honours Cord'];
 const _ROLE_NAME = /^[A-Za-z0-9][A-Za-z0-9 .&'()-]{0,38}[A-Za-z0-9.)]$/;
-const _SUPER_ONLY = new Set(['getRoleAccess', 'saveRoleAccess', 'createCustomRole', 'deleteCustomRole']);
+const _SUPER_ONLY = new Set(['getRoleAccess', 'saveRoleAccess', 'createCustomRole', 'deleteCustomRole', 'getSmsGateway', 'saveSmsGateway', 'testSmsGateway']);
+
+// ── PASSWORD RESET BY SMS CODE ────────────────────────────────────────────────────────────────────────
+// Kept in this server's memory (a code lives ten minutes, so a restart only means asking again).
+// A code can be wrong 5 times, one person can ask once a minute and 5 times an hour, and the whole portal 300 times an hour.
+const _otps = globalThis.__pwOtps || (globalThis.__pwOtps = new Map());
+const _otpHash = (salt, code) => _createHash('sha256').update(salt + ':' + code).digest();
+const _otpAsk = globalThis.__pwOtpAsk || (globalThis.__pwOtpAsk = []);   // when codes were sent, newest last
+async function _phoneOf(user) {
+  if (user.phone) return user.phone;
+  const rows = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(user.user_id)}&select=mobile,phone`);
+  const p = Array.isArray(rows) && rows[0];
+  return (p && (p.mobile || p.phone)) || '';
+}
 
 // ── HR COMMITTEE (Admin only) ─────────────────────────────────────────────────────────────────────────
 // People who do some of the HR role's work without having the HR role. system_settings.hr_committee =
@@ -2719,6 +2734,91 @@ const handlers = {
     delete settings.ai_provider_keys; // server-side only
     delete settings.hr_committee;     // read through getHrCommittee / getMyHrAreas only
     return settings;
+  },
+
+  // ── SMS GATEWAY (Super Admin only) ──
+  async getSmsGateway() {
+    const s = await getSmsSettings();
+    return { result: 'success', settings: { url: s.url || '', method: String(s.method || 'GET').toUpperCase(), headers: s.headers || {}, bodyTemplate: s.bodyTemplate || '', messageTemplate: s.messageTemplate || '', resetTemplate: s.resetTemplate || DEFAULT_RESET_TEXT, phoneFormat: s.phoneFormat === 'intl' ? 'intl' : 'local' } };
+  },
+
+  async saveSmsGateway([, d]) {
+    d = d || {};
+    const url = String(d.url || '').trim();
+    if (url && !/^https?:\/\//i.test(url)) return { result: 'error', message: 'The gateway address must start with http:// or https://' };
+    if (url.length > 2000) return { result: 'error', message: 'The gateway address is too long.' };
+    let headers = d.headers;
+    if (typeof headers === 'string') { try { headers = headers.trim() ? JSON.parse(headers) : {}; } catch { return { result: 'error', message: 'Headers must be JSON, for example {"Authorization":"Bearer KEY"}.' }; } }
+    if (!headers || typeof headers !== 'object' || Array.isArray(headers)) headers = {};
+    const clean = {};
+    for (const [k, v] of Object.entries(headers)) if (/^[\w-]{1,60}$/.test(k) && typeof v === 'string' && v.length <= 500) clean[k] = v;
+    const old = await getSmsSettings();
+    const value = {
+      ...old, url,
+      method: String(d.method || 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET',
+      headers: clean,
+      bodyTemplate: String(d.bodyTemplate || '').slice(0, 4000),
+      messageTemplate: String(d.messageTemplate || '').slice(0, 300),
+      resetTemplate: String(d.resetTemplate || '').slice(0, 300) || DEFAULT_RESET_TEXT,
+      phoneFormat: d.phoneFormat === 'intl' ? 'intl' : 'local',
+    };
+    await saveSmsSettings(value);
+    return { result: 'success' };
+  },
+
+  async testSmsGateway([, d]) {
+    const code = String(_randomInt(100000, 1000000));
+    const r = await sendSms(String((d && d.phone) || ''), await resetMessage(code), { otp: code });
+    return r.ok ? { result: 'success' } : { result: 'error', message: r.error };
+  },
+
+  // The two functions below are open to people who cannot sign in. They say the same thing whether or not the ID exists.
+  async requestPasswordOtp([idOrEmail]) {
+    const generic = { success: true, message: 'If this ID has a registered mobile number, a code has been sent to it.' };
+    const clean = String(idOrEmail || '').trim();
+    if (!clean || /[,()"\\&#*]/.test(clean) || clean.length > 120) return generic;
+    const now = Date.now();
+    while (_otpAsk.length && now - _otpAsk[0] > 3600e3) _otpAsk.shift();
+    if (_otpAsk.length >= 300) return { success: false, message: 'Too many requests right now. Please try again later.' };
+    const rows = await supabaseRequest(`app_users?or=(user_id.eq.${encodeURIComponent(clean)},email.eq.${encodeURIComponent(clean)})&select=user_id,phone`);
+    const user = Array.isArray(rows) && rows[0];
+    if (!user) return generic;
+    const old = _otps.get(user.user_id);
+    if (old && now - old.sentAt < 60e3) return { success: false, message: 'A code was sent a moment ago. Please wait a minute before asking again.' };
+    if (old && old.asked >= 5 && now - old.firstAt < 3600e3) return { success: false, message: 'Too many codes asked for this ID. Please try again in an hour.' };
+    const phone = await _phoneOf(user);
+    const s = await getSmsSettings().catch(() => ({}));
+    const to = normalizePhone(phone, s.phoneFormat === 'intl' ? 'intl' : 'local');
+    if (!s.url) return { success: false, message: 'Password reset by SMS is not set up yet. Please ask an Admin.' };
+    if (!to) return generic;
+    const code = String(_randomInt(100000, 1000000));
+    const salt = _randomBytes(8).toString('hex');
+    const sent = await sendSms(to, await resetMessage(code), { otp: code });
+    if (!sent.ok) return { success: false, message: 'The code could not be sent. Please try again later or ask an Admin.' };
+    _otpAsk.push(now);
+    const fresh = old && now - old.firstAt < 3600e3;
+    _otps.set(user.user_id, { salt, hash: _otpHash(salt, code), exp: now + 10 * 60e3, tries: 0, sentAt: now, asked: fresh ? old.asked + 1 : 1, firstAt: fresh ? old.firstAt : now });
+    return { ...generic, hint: maskPhone(to) };
+  },
+
+  async resetPasswordWithOtp([idOrEmail, otp, newPassword]) {
+    const bad = { success: false, message: 'That code is wrong or has expired.' };
+    const clean = String(idOrEmail || '').trim();
+    const pass = String(newPassword || '').trim();
+    if (pass.length < 6 || pass.length > 64) return { success: false, message: 'The new password must be 6 to 64 characters.' };
+    if (!clean || /[,()"\\&#*]/.test(clean) || clean.length > 120) return bad;
+    const rows = await supabaseRequest(`app_users?or=(user_id.eq.${encodeURIComponent(clean)},email.eq.${encodeURIComponent(clean)})&select=user_id`);
+    const user = Array.isArray(rows) && rows[0];
+    const rec = user && _otps.get(user.user_id);
+    if (!rec || Date.now() > rec.exp) return bad;
+    if (rec.tries >= 5) { _otps.delete(user.user_id); return bad; }
+    rec.tries++;
+    const mine = _otpHash(rec.salt, String(otp || '').replace(/\D/g, ''));
+    if (!_timingSafeEqual(mine, rec.hash)) return bad;
+    const result = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(user.user_id)}`, 'patch', { password: pass });
+    if (result && result.error) return { success: false, message: 'The password could not be changed. Please try again.' };
+    _otps.delete(user.user_id);
+    return { success: true, message: 'Your password has been changed. You can sign in now.' };
   },
 
   // ── HR COMMITTEE (Admin only: see _HR_ONLY / _execRefusal) ──
@@ -7705,7 +7805,7 @@ const handlers = {
 
 // ── Who may call what ───────────────────────────────────────────────────────
 // Every function needs a signed-in staff member except the two that do the signing in.
-const PUBLIC_FNS = new Set(['attemptLogin', 'loginAndGetProfile', 'getLoginTheme']);
+const PUBLIC_FNS = new Set(['attemptLogin', 'loginAndGetProfile', 'getLoginTheme', 'requestPasswordOtp', 'resetPasswordWithOtp']);
 const ACCOUNT_MANAGERS = ['Admin', 'HR', 'VP'];
 const _hasAdminRole = v => String(v || '').split(',').some(r => r.trim() === 'Admin');
 
