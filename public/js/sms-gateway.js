@@ -37,6 +37,15 @@
         <div><label class="${label}" for="sg-reset">Password reset message</label>
           <textarea id="sg-reset" rows="2" maxlength="300" class="${field}">${esc(s.resetTemplate)}</textarea>
           <p class="${hint}">Keep <b>{otp}</b> in the text. It becomes the 6-digit code.</p></div>
+        <div>
+          <p class="${label}">Password reset code limits</p>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            ${[['userPerMinute', 'Per person, per minute'], ['userPerHour', 'Per person, per hour'], ['portalPerMinute', 'Whole portal, per minute'], ['portalPerHour', 'Whole portal, per hour']].map(([k, l]) => `
+            <div><label class="text-[10px] font-bold text-slate-500 block mb-1" for="sg-${k}">${l}</label>
+              <input id="sg-${k}" type="number" min="0" max="100000" inputmode="numeric" class="${field}" value="${esc((s.limits || {})[k])}"></div>`).join('')}
+          </div>
+          <p class="${hint}">How many codes may be sent. The most recent minute or hour is counted. Use 0 for no limit.</p>
+        </div>
         <div class="flex flex-wrap items-center gap-3 pt-1">
           <button type="button" data-sg="save" class="px-5 py-2.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black uppercase tracking-widest" ${busy ? 'disabled' : ''}>Save</button>
         </div>
@@ -54,6 +63,8 @@
 
   const val = id => { const e = box.querySelector('#' + id); return e ? e.value : ''; };
 
+  const readLimits = () => Object.fromEntries(['userPerMinute', 'userPerHour', 'portalPerMinute', 'portalPerHour'].map(k => [k, val('sg-' + k)]));
+
   async function onClick(e) {
     const b = e.target.closest('[data-sg]');
     if (!b || busy) return;
@@ -62,10 +73,10 @@
       if (b.dataset.sg === 'save') {
         const r = await ctx.call('saveSmsGateway', ctx.me(), {
           url: val('sg-url'), method: val('sg-method'), headers: val('sg-headers'), bodyTemplate: val('sg-body'),
-          phoneFormat: val('sg-format'), resetTemplate: val('sg-reset'),
+          phoneFormat: val('sg-format'), resetTemplate: val('sg-reset'), limits: readLimits(),
         });
         if (!r || r.result !== 'success') throw new Error((r && r.message) || 'Could not save.');
-        s = { ...s, url: val('sg-url').trim(), method: val('sg-method'), bodyTemplate: val('sg-body'), phoneFormat: val('sg-format'), resetTemplate: val('sg-reset') };
+        s = { ...s, url: val('sg-url').trim(), method: val('sg-method'), bodyTemplate: val('sg-body'), phoneFormat: val('sg-format'), resetTemplate: val('sg-reset'), limits: readLimits() };
         try { s.headers = val('sg-headers').trim() ? JSON.parse(val('sg-headers')) : {}; } catch (_) { /* the server already refused it */ }
         ctx.toast('SMS gateway saved');
       } else {

@@ -705,7 +705,18 @@ const _SUPER_ONLY = new Set(['getRoleAccess', 'saveRoleAccess', 'createCustomRol
 const _otps = globalThis.__pwOtps || (globalThis.__pwOtps = new Map());
 const _otpHash = (salt, code) => _createHash('sha256').update(salt + ':' + code).digest();
 const _otpAsk = globalThis.__pwOtpAsk || (globalThis.__pwOtpAsk = []);   // when codes were sent, newest last
-async function _phoneOf(user) {
+const _otpLog = globalThis.__pwOtpLog || (globalThis.__pwOtpLog = new Map());   // user id -> when their codes were sent
+// The limits are set by the Super Admin (Administration > SMS Gateway). 0 means no limit.
+const _LIMIT_DEFAULTS = { userPerMinute: 1, userPerHour: 5, portalPerMinute: 30, portalPerHour: 300 };
+const _cleanLimits = d => {
+  const out = {};
+  for (const k of Object.keys(_LIMIT_DEFAULTS)) {
+    const n = Number(d && d[k]);
+    out[k] = Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), 100000) : _LIMIT_DEFAULTS[k];
+  }
+  return out;
+};
+const _within = (list, ms, now) => list.filter(x => now - x < ms).length;async function _phoneOf(user) {
   if (user.phone) return user.phone;
   const rows = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(user.user_id)}&select=mobile,phone`);
   const p = Array.isArray(rows) && rows[0];
@@ -2739,7 +2750,7 @@ const handlers = {
   // ── SMS GATEWAY (Super Admin only) ──
   async getSmsGateway() {
     const s = await getSmsSettings();
-    return { result: 'success', settings: { url: s.url || '', method: String(s.method || 'GET').toUpperCase(), headers: s.headers || {}, bodyTemplate: s.bodyTemplate || '', messageTemplate: s.messageTemplate || '', resetTemplate: s.resetTemplate || DEFAULT_RESET_TEXT, phoneFormat: s.phoneFormat === 'intl' ? 'intl' : 'local' } };
+    return { result: 'success', settings: { url: s.url || '', method: String(s.method || 'GET').toUpperCase(), headers: s.headers || {}, bodyTemplate: s.bodyTemplate || '', messageTemplate: s.messageTemplate || '', resetTemplate: s.resetTemplate || DEFAULT_RESET_TEXT, phoneFormat: s.phoneFormat === 'intl' ? 'intl' : 'local', limits: _cleanLimits(s.limits) } };
   },
 
   async saveSmsGateway([, d]) {
@@ -2761,6 +2772,7 @@ const handlers = {
       messageTemplate: String(d.messageTemplate || '').slice(0, 300),
       resetTemplate: String(d.resetTemplate || '').slice(0, 300) || DEFAULT_RESET_TEXT,
       phoneFormat: d.phoneFormat === 'intl' ? 'intl' : 'local',
+      limits: _cleanLimits(d.limits),
     };
     await saveSmsSettings(value);
     return { result: 'success' };
@@ -2779,15 +2791,16 @@ const handlers = {
     if (!clean || /[,()"\\&#*]/.test(clean) || clean.length > 120) return generic;
     const now = Date.now();
     while (_otpAsk.length && now - _otpAsk[0] > 3600e3) _otpAsk.shift();
-    if (_otpAsk.length >= 300) return { success: false, message: 'Too many requests right now. Please try again later.' };
+    const s = await getSmsSettings().catch(() => ({}));
+    const lim = _cleanLimits(s.limits);
+    if ((lim.portalPerMinute && _within(_otpAsk, 60e3, now) >= lim.portalPerMinute) || (lim.portalPerHour && _otpAsk.length >= lim.portalPerHour)) return { success: false, message: 'Too many requests right now. Please try again later.' };
     const rows = await supabaseRequest(`app_users?or=(user_id.eq.${encodeURIComponent(clean)},email.eq.${encodeURIComponent(clean)})&select=user_id,phone`);
     const user = Array.isArray(rows) && rows[0];
     if (!user) return generic;
-    const old = _otps.get(user.user_id);
-    if (old && now - old.sentAt < 60e3) return { success: false, message: 'A code was sent a moment ago. Please wait a minute before asking again.' };
-    if (old && old.asked >= 5 && now - old.firstAt < 3600e3) return { success: false, message: 'Too many codes asked for this ID. Please try again in an hour.' };
+    const mine = (_otpLog.get(user.user_id) || []).filter(x => now - x < 3600e3);
+    if (lim.userPerMinute && _within(mine, 60e3, now) >= lim.userPerMinute) return { success: false, message: 'A code was sent a moment ago. Please wait a minute before asking again.' };
+    if (lim.userPerHour && mine.length >= lim.userPerHour) return { success: false, message: 'Too many codes asked for this ID. Please try again later.' };
     const phone = await _phoneOf(user);
-    const s = await getSmsSettings().catch(() => ({}));
     const to = normalizePhone(phone, s.phoneFormat === 'intl' ? 'intl' : 'local');
     if (!s.url) return { success: false, message: 'Password reset by SMS is not set up yet. Please ask an Admin.' };
     if (!to) return generic;
@@ -2796,8 +2809,9 @@ const handlers = {
     const sent = await sendSms(to, await resetMessage(code), { otp: code });
     if (!sent.ok) return { success: false, message: 'The code could not be sent. Please try again later or ask an Admin.' };
     _otpAsk.push(now);
-    const fresh = old && now - old.firstAt < 3600e3;
-    _otps.set(user.user_id, { salt, hash: _otpHash(salt, code), exp: now + 10 * 60e3, tries: 0, sentAt: now, asked: fresh ? old.asked + 1 : 1, firstAt: fresh ? old.firstAt : now });
+    mine.push(now);
+    _otpLog.set(user.user_id, mine);
+    _otps.set(user.user_id, { salt, hash: _otpHash(salt, code), exp: now + 10 * 60e3, tries: 0 });
     return { ...generic, hint: maskPhone(to) };
   },
 
