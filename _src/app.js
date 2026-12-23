@@ -2130,6 +2130,7 @@ let allStaffCache = [];
       { id: 'sys-modules',        label: 'Module Access',     icon: 'layout-grid',  need: 'admin' },
       { id: 'sys-role-access',    label: 'Role Access',       icon: 'shield-check', need: 'super' },
       { id: 'sys-sms-gateway',    label: 'SMS Gateway',       icon: 'message-square', need: 'super' },
+      { id: 'sys-payment-gateway', label: 'Payment Gateway',  icon: 'credit-card',  need: 'super' },
       { id: 'sys-user-perms',     label: 'Per-Person Access', icon: 'user-cog',     need: 'admin' },
       { id: 'sys-hr-committee',   label: 'HR Committee',      icon: 'briefcase',    need: 'admin' },
       { id: 'sys-access-map',     label: 'Who has access',    icon: 'key-round',    need: 'admin' },
@@ -5045,6 +5046,7 @@ let allStaffCache = [];
       ...(adminOnly ? [{ id: 'sys-modules', label: 'Module Access', icon: 'layout-grid' }] : []),
       ...(adminOnly && _isSuperAdmin() ? [{ id: 'sys-role-access', label: 'Role Access', icon: 'shield-check' }] : []),
       ...(adminOnly && _isSuperAdmin() ? [{ id: 'sys-sms-gateway', label: 'SMS Gateway', icon: 'message-square' }] : []),
+      ...(adminOnly && _isSuperAdmin() ? [{ id: 'sys-payment-gateway', label: 'Payment Gateway', icon: 'credit-card' }] : []),
       ...(adminOnly ? [{ id: 'sys-user-perms', label: 'Per-Person Access', icon: 'user-cog' }] : []),
       ...(adminOnly ? [{ id: 'sys-hr-committee', label: 'HR Committee', icon: 'briefcase' }] : []),
       ...(adminOnly ? [{ id: 'sys-profile-fields', label: 'Profile Privacy', icon: 'eye-off' }] : []),
@@ -5264,6 +5266,7 @@ let allStaffCache = [];
         ${adminOnly ? `<div id="sys-access-map" style="display:none;"></div>` : ''}
         ${adminOnly && _isSuperAdmin() ? `<div id="sys-role-access" style="display:none;"></div>` : ''}
         ${adminOnly && _isSuperAdmin() ? `<div id="sys-sms-gateway" style="display:none;"></div>` : ''}
+        ${adminOnly && _isSuperAdmin() ? `<div id="sys-payment-gateway" style="display:none;"></div>` : ''}
         ${adminOnly ? `<div id="sys-hr-committee" style="display:none;"></div>` : ''}
 
         <!-- Routine sheet/GAS addresses per section -->
@@ -5721,7 +5724,7 @@ let allStaffCache = [];
   }
 
   function switchSysTab(tabId) {
-    const tabs = ['sys-users','sys-register','sys-modules','sys-role-access','sys-sms-gateway','sys-user-perms','sys-hr-committee','sys-profile-fields','sys-routine-settings','sys-view-as','sys-access-map'];
+    const tabs = ['sys-users','sys-register','sys-modules','sys-role-access','sys-sms-gateway','sys-payment-gateway','sys-user-perms','sys-hr-committee','sys-profile-fields','sys-routine-settings','sys-view-as','sys-access-map'];
     tabs.forEach(id => {
       const panel = document.getElementById(id);
       const hdr   = document.getElementById(id + '-hdr');
@@ -5742,7 +5745,32 @@ let allStaffCache = [];
     if (tabId === 'sys-role-access') _mountRoleAccess();
     if (tabId === 'sys-hr-committee') _mountHrCommittee();
     if (tabId === 'sys-sms-gateway') _mountSmsGateway();
+    if (tabId === 'sys-payment-gateway') _mountPaymentGateway();
     _hubMark(tabId);
+  }
+
+  // Payment Gateway (Super Admin): SSLCommerz setup for the application fee. public/js/payment-gateway.js
+  let _payGatewayScript = null;
+  function _mountPaymentGateway() {
+    const el = document.getElementById('sys-payment-gateway');
+    if (!el || !_isSuperAdmin()) return;
+    if (!_payGatewayScript) {
+      _payGatewayScript = new Promise((resolve, reject) => {
+        const appScript = document.querySelector('script[src^="/app.js"]');
+        const sc = document.createElement('script');
+        sc.src = '/js/payment-gateway.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+        sc.onload = resolve;
+        sc.onerror = () => { sc.remove(); _payGatewayScript = null; reject(new Error('Could not load this page. Check your connection and retry.')); };
+        document.head.appendChild(sc);
+      });
+    }
+    _payGatewayScript
+      .then(() => window.CCPCPayGateway.mount(el, {
+        me: () => window.APP_USER && window.APP_USER.user_id,
+        call: (fn, ...args) => new Promise((resolve, reject) => { google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args); }),
+        toast: (m, t) => showToast(m, t),
+      }))
+      .catch(e => { el.innerHTML = `<p class="text-xs font-bold text-red-500 py-10 text-center">${_escHtml(e.message || 'Could not load.')}</p>`; });
   }
 
   // SMS Gateway (Super Admin): the one SMS provider setup. public/js/sms-gateway.js

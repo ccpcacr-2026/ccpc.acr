@@ -4,6 +4,7 @@ import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailabl
 import { isSuperAdmin } from '../../../lib/super-admin.mjs';
 import { cleanFields as _hrCleanFields, TEACHER_TEMPLATE as _HR_TEMPLATE } from '../../../lib/hr-form.mjs';
 import { addEvent, statusText } from '../../../lib/hr-account.mjs';
+import { getGateway, saveGateway, cleanGatewayInput, publicView, openSession, returnUrls, HOSTS } from '../../../lib/sslcommerz.mjs';
 import { sendSms, smsHistory, getSmsSettings, saveSmsSettings, normalizePhone, maskPhone, resetMessage, DEFAULT_RESET_TEXT } from '../../../lib/sms.mjs';
 import { randomInt as _randomInt, randomBytes as _randomBytes, createHash as _createHash, timingSafeEqual as _timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
@@ -699,7 +700,7 @@ async function _canRunSection(callerId, section, opts) {
 const _RANK = { none: 0, view: 1, act: 2, edit_own: 3, edit: 4, delete: 5 };
 const _BUILTIN_ROLES = ['Teacher', 'Staff', 'HR', 'Principal', 'VP', 'Admin', 'Cord', 'Admission Admin', 'Student Portal Admin', 'Canteen Admin', 'Inventory Admin', 'Accounts Admin', 'Class Teacher', 'Registration Admin', 'Study Zone Admin', 'School Cord', 'College Cord', 'Honours Cord'];
 const _ROLE_NAME = /^[A-Za-z0-9][A-Za-z0-9 .&'()-]{0,38}[A-Za-z0-9.)]$/;
-const _SUPER_ONLY = new Set(['getRoleAccess', 'saveRoleAccess', 'createCustomRole', 'deleteCustomRole', 'getSmsGateway', 'saveSmsGateway', 'testSmsGateway', 'getSmsLog']);
+const _SUPER_ONLY = new Set(['getRoleAccess', 'saveRoleAccess', 'createCustomRole', 'deleteCustomRole', 'getSmsGateway', 'saveSmsGateway', 'testSmsGateway', 'getSmsLog', 'getPaymentGateway', 'savePaymentGateway', 'testPaymentGateway']);
 
 // ── PASSWORD RESET BY SMS CODE ────────────────────────────────────────────────────────────────────────
 // Kept in this server's memory (a code lives ten minutes, so a restart only means asking again).
@@ -2759,7 +2760,30 @@ const handlers = {
     if (Array.isArray(res)) res.forEach(s => { settings[s.key] = s.value; });
     delete settings.ai_provider_keys; // server-side only
     delete settings.hr_committee;     // read through getHrCommittee / getMyHrAreas only
+    delete settings.payment_gateway;  // holds the SSLCommerz store password: Payment Gateway screen only
     return settings;
+  },
+
+  // ── PAYMENT GATEWAY: SSLCommerz (Super Admin only) ──
+  async getPaymentGateway() {
+    return { result: 'success', settings: publicView(await getGateway()), urls: returnUrls() };
+  },
+
+  async savePaymentGateway([, d]) {
+    const old = await getGateway();
+    const r = cleanGatewayInput(d, old);
+    if (r.error) return { result: 'error', message: r.error };
+    const u = await saveGateway(r.value);
+    if (u && u.error) return { result: 'error', message: 'Could not save.' };
+    return { result: 'success', settings: publicView(r.value) };
+  },
+
+  // Opens a payment page for 10 BDT with the saved store, to prove the Store ID and password are accepted. Nobody is sent there and nothing is charged.
+  async testPaymentGateway() {
+    const g = await getGateway();
+    const r = await openSession(g, { tranId: 'TEST' + Date.now().toString(36).toUpperCase(), amount: 10, name: 'Connection test', phone: '01700000000', productName: 'Connection test' });
+    if (!r.ok) return { result: 'error', message: r.error };
+    return { result: 'success', mode: g.mode, host: HOSTS[g.mode === 'live' ? 'live' : 'sandbox'] };
   },
 
   // ── SMS GATEWAY (Super Admin only) ──
