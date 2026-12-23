@@ -3,7 +3,7 @@ import { rolesOf as _feedRolesOf } from '../../../lib/staff-session.mjs';
 import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 import { isSuperAdmin } from '../../../lib/super-admin.mjs';
 import { cleanFields as _hrCleanFields, TEACHER_TEMPLATE as _HR_TEMPLATE } from '../../../lib/hr-form.mjs';
-import { sendSms, getSmsSettings, saveSmsSettings, normalizePhone, maskPhone, resetMessage, DEFAULT_RESET_TEXT } from '../../../lib/sms.mjs';
+import { sendSms, smsHistory, getSmsSettings, saveSmsSettings, normalizePhone, maskPhone, resetMessage, DEFAULT_RESET_TEXT } from '../../../lib/sms.mjs';
 import { randomInt as _randomInt, randomBytes as _randomBytes, createHash as _createHash, timingSafeEqual as _timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { rankSubstitutes } from '../../../lib/substitute-rank.mjs';
@@ -698,7 +698,7 @@ async function _canRunSection(callerId, section, opts) {
 const _RANK = { none: 0, view: 1, act: 2, edit_own: 3, edit: 4, delete: 5 };
 const _BUILTIN_ROLES = ['Teacher', 'Staff', 'HR', 'Principal', 'VP', 'Admin', 'Cord', 'Admission Admin', 'Student Portal Admin', 'Canteen Admin', 'Inventory Admin', 'Accounts Admin', 'Class Teacher', 'Registration Admin', 'Study Zone Admin', 'School Cord', 'College Cord', 'Honours Cord'];
 const _ROLE_NAME = /^[A-Za-z0-9][A-Za-z0-9 .&'()-]{0,38}[A-Za-z0-9.)]$/;
-const _SUPER_ONLY = new Set(['getRoleAccess', 'saveRoleAccess', 'createCustomRole', 'deleteCustomRole', 'getSmsGateway', 'saveSmsGateway', 'testSmsGateway']);
+const _SUPER_ONLY = new Set(['getRoleAccess', 'saveRoleAccess', 'createCustomRole', 'deleteCustomRole', 'getSmsGateway', 'saveSmsGateway', 'testSmsGateway', 'getSmsLog']);
 
 // ── PASSWORD RESET BY SMS CODE ────────────────────────────────────────────────────────────────────────
 // Kept in this server's memory (a code lives ten minutes, so a restart only means asking again).
@@ -717,7 +717,16 @@ const _cleanLimits = d => {
   }
   return out;
 };
-const _within = (list, ms, now) => list.filter(x => now - x < ms).length;async function _phoneOf(user) {
+const _within = (list, ms, now) => list.filter(x => now - x < ms).length;
+// Who a staff account is (name and designation), kept with every SMS in the history.
+async function _whoIs(userId) {
+  const id = String(userId || '');
+  try {
+    const r = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(id)}&select=full_name,designation&limit=1`);
+    const row = Array.isArray(r) && r[0];
+    return { id, name: (row && row.full_name) || id, designation: (row && row.designation) || '' };
+  } catch (e) { return { id, name: id, designation: '' }; }
+}async function _phoneOf(user) {
   if (user.phone) return user.phone;
   const rows = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(user.user_id)}&select=mobile,phone`);
   const p = Array.isArray(rows) && rows[0];
@@ -2753,9 +2762,10 @@ const handlers = {
   },
 
   // ── SMS GATEWAY (Super Admin only) ──
+
   async getSmsGateway() {
     const s = await getSmsSettings();
-    return { result: 'success', settings: { url: s.url || '', method: String(s.method || 'GET').toUpperCase(), headers: s.headers || {}, bodyTemplate: s.bodyTemplate || '', messageTemplate: s.messageTemplate || '', resetTemplate: s.resetTemplate || DEFAULT_RESET_TEXT, phoneFormat: s.phoneFormat === 'intl' ? 'intl' : 'local', successMatch: s.successMatch || '', limits: _cleanLimits(s.limits) } };
+    return { result: 'success', settings: { url: s.url || '', method: String(s.method || 'GET').toUpperCase(), headers: s.headers || {}, bodyTemplate: s.bodyTemplate || '', messageTemplate: s.messageTemplate || '', resetTemplate: s.resetTemplate || DEFAULT_RESET_TEXT, phoneFormat: s.phoneFormat === 'intl' ? 'intl' : 'local', successMatch: s.successMatch || '', costPerSms: Number(s.costPerSms) > 0 ? Number(s.costPerSms) : 0, limits: _cleanLimits(s.limits) } };
   },
 
   async saveSmsGateway([, d]) {
@@ -2778,16 +2788,43 @@ const handlers = {
       resetTemplate: String(d.resetTemplate || '').slice(0, 300) || DEFAULT_RESET_TEXT,
       phoneFormat: d.phoneFormat === 'intl' ? 'intl' : 'local',
       successMatch: String(d.successMatch || '').trim().slice(0, 100),
+      costPerSms: Math.min(1000, Math.max(0, Math.round((Number(d.costPerSms) || 0) * 10000) / 10000)),
       limits: _cleanLimits(d.limits),
     };
     await saveSmsSettings(value);
     return { result: 'success' };
   },
 
-  async testSmsGateway([, d]) {
+  async testSmsGateway([callerId, d]) {
     const code = String(_randomInt(100000, 1000000));
-    const r = await sendSms(String((d && d.phone) || ''), await resetMessage(code), { otp: code });
+    const r = await sendSms(String((d && d.phone) || ''), await resetMessage(code), { otp: code, purpose: 'Test message', who: await _whoIs(callerId) });
     return r.ok ? { result: 'success' } : { result: 'error', message: r.error };
+  },
+
+  // Sent messages between two dates (Dhaka time), with the number of SMS parts and the cost at the price set in the gateway.
+  async getSmsLog([, d]) {
+    d = d || {};
+    const day = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+    const from = day(d.from), to = day(d.to);
+    if (!from || !to || to < from) return { result: 'error', message: 'Choose a start and an end date.' };
+    if ((Date.parse(to) - Date.parse(from)) / 864e5 > 400) return { result: 'error', message: 'Choose a range of at most 400 days.' };
+    const end = new Date(Date.parse(to + 'T00:00:00+06:00') + 864e5).toISOString();
+    let rows;
+    try { rows = await smsHistory(new Date(Date.parse(from + 'T00:00:00+06:00')).toISOString(), end); }
+    catch (e) { return { result: 'error', message: 'The SMS history is not ready yet. Ask for the SMS history database step to be applied.' }; }
+    const settings = await getSmsSettings().catch(() => ({}));
+    const rate = Number(settings.costPerSms) > 0 ? Number(settings.costPerSms) : 0;
+    const dhakaDay = iso => new Date(Date.parse(iso) + 6 * 3600e3).toISOString().slice(0, 10);
+    const sum = list => ({ messages: list.length, sent: list.filter(r => r.ok).length, failed: list.filter(r => !r.ok).length, parts: list.filter(r => r.ok).reduce((n, r) => n + r.parts, 0) });
+    const withCost = o => ({ ...o, cost: Math.round(o.parts * rate * 100) / 100 });
+    const group = keyOf => { const m = new Map(); for (const r of rows) { const k = keyOf(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
+    return {
+      result: 'success', rate, truncated: rows.length >= 5000,
+      totals: withCost(sum(rows)),
+      byPurpose: [...group(r => r.purpose || 'Other')].map(([k, l]) => ({ name: k, ...withCost(sum(l)) })).sort((a, b) => b.messages - a.messages),
+      byDay: [...group(r => dhakaDay(r.at))].map(([k, l]) => ({ day: k, ...withCost(sum(l)) })).sort((a, b) => (a.day < b.day ? 1 : -1)),
+      rows: rows.slice(0, 300),
+    };
   },
 
   // The two functions below are open to people who cannot sign in. They say the same thing whether or not the ID exists.
@@ -2812,7 +2849,7 @@ const handlers = {
     if (!to) return generic;
     const code = String(_randomInt(100000, 1000000));
     const salt = _randomBytes(8).toString('hex');
-    const sent = await sendSms(to, await resetMessage(code), { otp: code });
+    const sent = await sendSms(to, await resetMessage(code), { otp: code, purpose: 'Password reset', who: await _whoIs(user.user_id) });
     if (!sent.ok) return { success: false, message: 'The code could not be sent. Please try again later or ask an Admin.' };
     _otpAsk.push(now);
     mine.push(now);

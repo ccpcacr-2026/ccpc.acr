@@ -18,3 +18,12 @@ test('a masked number shows only the first 3 and last 2 digits', () => {
   assert.equal(maskPhone('01712345678'), '017••••••78');
   assert.equal(maskPhone('123'), '');
 });
+
+import { smsParts } from '../lib/sms.mjs';
+test('SMS parts: 160 English characters per part, 70 with Bangla', () => {
+  assert.equal(smsParts('Your CCPC OTP is 123456. It works for 10 minutes. Do not share it with anyone.'), 1);
+  assert.equal(smsParts('a'.repeat(160)), 1);
+  assert.equal(smsParts('a'.repeat(161)), 2);
+  assert.equal(smsParts('আপনার কোড ১২৩৪৫৬'), 1);
+  assert.equal(smsParts('আ'.repeat(71)), 2);
+});
