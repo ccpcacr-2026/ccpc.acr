@@ -14442,6 +14442,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _cwaClassSections = Array.isArray(sections) ? sections : [];
       _scopeColumnValues = (scopeRes && scopeRes.result === 'success' && scopeRes.values) || {};
       _tabUserGrantsMatrix = (tabGrantsRes && tabGrantsRes.result === 'success' && tabGrantsRes.matrix) || {};
+      _refreshTabPeople();
       renderStaffAccessList();
       renderStaffAccessDetail();
     }).catch(() => {
@@ -14770,7 +14771,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     });
     _adminFetch('save_admin_tab_user_grants', { matrix: next }).then(res => {
       if (res && res.result === 'success') {
-        _tabUserGrantsMatrix = res.matrix;
+        _tabUserGrantsMatrix = res.matrix; _refreshTabPeople();
         renderStaffAccessList();
         showToast('Admin tab access updated');
       } else showToast((res && res.message) || 'Save failed', 'error');
@@ -14975,15 +14976,49 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     }).catch(() => {});
   }
 
+  // Tiny names under a tab: people whose role is ticked for it, plus anyone given the tab personally.
+  function _tabPeopleHtml(tab, roles) {
+    const users = allUsersCache || [];
+    if (!users.length) return '';
+    const given = new Set(_tabUserGrantsMatrix[tab] || []);
+    const names = [];
+    users.forEach(u => {
+      const mine = String(u.role || '').split(',').map(s => s.trim()).filter(Boolean);
+      if (!(mine.includes('Admin') || mine.some(r => roles.includes(r)) || given.has(u.user_id))) return;
+      const s = (allStaffCache || []).find(x => x.teacher_id === u.user_id);
+      names.push(((s && s.full_name) || u.email || u.user_id) + (given.has(u.user_id) && !mine.some(r => roles.includes(r)) && !mine.includes('Admin') ? ' (personal)' : ''));
+    });
+    names.sort((a, b) => a.localeCompare(b));
+    const shown = names.slice(0, 8).map(_escHtml).join(', ');
+    return `<div class="mt-0.5 font-bold text-slate-400" style="font-size:9.5px;line-height:1.3;max-width:300px;white-space:normal">${names.length ? shown + (names.length > 8 ? ` +${names.length - 8} more` : '') : 'Nobody has access.'}</div>`;
+  }
+  function _refreshTabPeople() {
+    document.querySelectorAll('#tabAccessBody tr').forEach(tr => {
+      const cb = tr.querySelector('.tab-access-cb'); if (!cb) return;
+      const roles = [...tr.querySelectorAll('.tab-access-cb:checked')].map(c => c.dataset.role);
+      const slot = tr.querySelector('[data-tab-people]'); if (slot) slot.innerHTML = _tabPeopleHtml(cb.dataset.tab, roles);
+    });
+  }
+
   function renderAdminTabVisibility() {
     const thead = document.querySelector('#tabAccessTable thead tr');
     const tbody = document.getElementById('tabAccessBody');
     if (!thead || !tbody) return;
+    // the names need the user list and staff names; fill them in once they are here, and as boxes are ticked
+    if (!tbody.dataset.peopleWired) {
+      tbody.dataset.peopleWired = '1';
+      tbody.addEventListener('change', _refreshTabPeople);
+      _ensureStaffCache(() => {
+        const done = () => _refreshTabPeople();
+        if (allUsersCache.length) done();
+        else google.script.run.withSuccessHandler(d => { allUsersCache = Array.isArray(d) ? d : []; done(); }).withFailureHandler(done).getAppUsers();
+      });
+    }
     thead.innerHTML = '<th class="py-2 pr-3">Tab</th>' + TAB_ACCESS_ROLES.map(r => `<th class="py-2 px-2 text-center">${r}</th>`).join('');
     tbody.innerHTML = Object.keys(TAB_ACCESS_LABELS).map(tab => {
       const allowed = _tabAccessMatrix[tab] || _tabAccessDefaults[tab] || [];
       return `<tr class="border-b border-slate-50">
-        <td class="py-2 pr-3 font-black text-slate-700 text-xs">${TAB_ACCESS_LABELS[tab]}</td>
+        <td class="py-2 pr-3 font-black text-slate-700 text-xs">${TAB_ACCESS_LABELS[tab]}<div data-tab-people>${_tabPeopleHtml(tab, allowed)}</div></td>
         ${TAB_ACCESS_ROLES.map(r => `<td class="py-2 px-2 text-center"><input type="checkbox" class="tab-access-cb" data-tab="${tab}" data-role="${r}" ${allowed.includes(r) ? 'checked' : ''}></td>`).join('')}
       </tr>`;
     }).join('');
