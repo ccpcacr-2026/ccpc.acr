@@ -146,7 +146,7 @@
   /* ───────── applicants ───────── */
   const nameOf = (a) => {
     const f = (cur.fields || []).find(x => /^(applicant_name|name|full_name)$/.test(x.id)) || (cur.fields || []).find(x => x.type === 'text');
-    return (f && a.data && a.data[f.id]) || '—';
+    return (f && a.data && a.data[f.id]) || a.applicant_name || '—';
   };
   const cell = (f, v) => {
     if (f.type === 'checkbox') return v ? 'Yes' : 'No';

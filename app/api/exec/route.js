@@ -3,6 +3,7 @@ import { rolesOf as _feedRolesOf } from '../../../lib/staff-session.mjs';
 import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 import { isSuperAdmin } from '../../../lib/super-admin.mjs';
 import { cleanFields as _hrCleanFields, TEACHER_TEMPLATE as _HR_TEMPLATE } from '../../../lib/hr-form.mjs';
+import { addEvent, statusText } from '../../../lib/hr-account.mjs';
 import { sendSms, smsHistory, getSmsSettings, saveSmsSettings, normalizePhone, maskPhone, resetMessage, DEFAULT_RESET_TEXT } from '../../../lib/sms.mjs';
 import { randomInt as _randomInt, randomBytes as _randomBytes, createHash as _createHash, timingSafeEqual as _timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
@@ -2933,14 +2934,22 @@ const handlers = {
 
   async hrListApplications([, id]) {
     const rows = await supabaseRequest(`hr_applications?circular_id=eq.${encodeURIComponent(String(id || ''))}&select=*&order=created_at.asc&limit=5000`);
-    return Array.isArray(rows) ? { result: 'success', applications: rows } : { result: 'error', message: 'Could not load the applications.' };
+    if (!Array.isArray(rows)) return { result: 'error', message: 'Could not load the applications.' };
+    // the name the applicant gave when making their account
+    const phones = [...new Set(rows.map(r => r.phone))];
+    const accts = phones.length ? await supabaseRequest(`hr_applicants?phone=in.(${phones.map(encodeURIComponent).join(',')})&select=phone,name`) : [];
+    const nameBy = Object.fromEntries((Array.isArray(accts) ? accts : []).map(a => [a.phone, a.name]));
+    return { result: 'success', applications: rows.map(r => ({ ...r, applicant_name: nameBy[r.phone] || '' })) };
   },
 
   async hrSetApplication([, id, d]) {
     const patch = { updated_at: new Date().toISOString() };
+    const appId = encodeURIComponent(String(id || ''));
+    const before = d && d.status ? await supabaseRequest(`hr_applications?id=eq.${appId}&select=status`) : null;
     if (d && ['submitted', 'shortlisted', 'interview', 'selected', 'rejected'].includes(d.status)) patch.status = d.status;
     if (d && typeof d.note === 'string') patch.note = d.note.trim().slice(0, 1000);
     const res = await supabaseRequest(`hr_applications?id=eq.${encodeURIComponent(String(id || ''))}`, 'patch', patch);
+    if (Array.isArray(res) && res[0] && patch.status && Array.isArray(before) && before[0] && before[0].status !== patch.status) await addEvent(res[0].id, 'status', 'Your application status is now: ' + statusText(patch.status) + '.');
     return Array.isArray(res) && res[0] ? { result: 'success', application: res[0] } : { result: 'error', message: 'Could not save.' };
   },
 
