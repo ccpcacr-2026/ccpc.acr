@@ -409,7 +409,9 @@ let allStaffCache = [];
           window.USER_ROLES  = who.roles || [who.role];
           window.ACTIVE_ROLE = who.role;
           window.USER_ROLE   = who.role;
-          if (who.profile) window._loginProfile = who.profile; // pre-loaded scalar profile
+          // Never carry the previous person's profile into this sign-in (the name on the dashboard came from here).
+          window._myProfileStable = null;
+          window._loginProfile = who.profile || null; // pre-loaded scalar profile
           // window._loginProfile is a ONE-SHOT cache — openMyProfile() nulls
           // it out the moment "My Profile" is viewed once (see ~952 below),
           // since that was its only intended consumer. Anything else reading
@@ -419,7 +421,7 @@ let allStaffCache = [];
           // NEVER-cleared copy fetched independently right here so print/
           // export always has a name to show regardless of what else in the
           // session has consumed the one-shot cache.
-          google.script.run.withSuccessHandler(p => { window._myProfileStable = p; }).withFailureHandler(() => {}).getMyProfile(who.email, who.user_id);
+          google.script.run.withSuccessHandler(p => { window._myProfileStable = p; try { _renderDashboardWelcome(p); } catch (e) {} }).withFailureHandler(() => {}).getMyProfile(who.email, who.user_id);
           localStorage.setItem('ccpc_user_id', id);
           localStorage.setItem('ccpc_pass', pass);
           // Login screen only ever gets hidden (never unmounted), so its
@@ -493,14 +495,14 @@ let allStaffCache = [];
       localStorage.removeItem('ccpc_pass');
       window.APP_USER = null;
       window.USER_ROLE = null;
+      window._myProfileStable = null;
+      window._loginProfile = null;
       window.removeEventListener('hashchange', _routeByHash);
       _diaryNfcScanStop();
       _destroyRealtime();
       history.replaceState(null, '', window.location.pathname);
-      if (_detachedLoginScreen) { document.body.appendChild(_detachedLoginScreen); _detachedLoginScreen = null; }
-      document.getElementById('login-screen').classList.remove('hidden');
-      document.getElementById('app-screen').classList.add('hidden');
-      document.getElementById('view-container').innerHTML = '';
+      // A fresh page, so nothing of this person (profile, caches, open screens) can show for the next one who signs in.
+      window.location.replace(window.location.pathname);
     }
   }
 
