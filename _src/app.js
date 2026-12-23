@@ -2087,6 +2087,7 @@ let allStaffCache = [];
       { id: 'sys-modules',        label: 'Module Access',     icon: 'layout-grid',  need: 'admin' },
       { id: 'sys-role-access',    label: 'Role Access',       icon: 'shield-check', need: 'super' },
       { id: 'sys-user-perms',     label: 'Per-Person Access', icon: 'user-cog',     need: 'admin' },
+      { id: 'sys-hr-committee',   label: 'HR Committee',      icon: 'briefcase',    need: 'admin' },
       { id: 'sys-access-map',     label: 'Who has access',    icon: 'key-round',    need: 'admin' },
       { id: 'sys-profile-fields', label: 'Profile Privacy',   icon: 'eye-off',      need: 'admin' },
       { id: 'sys-view-as',        label: 'View as user',      icon: 'eye',          need: 'admin' } ] },
@@ -2099,7 +2100,7 @@ let allStaffCache = [];
     const role = window.ACTIVE_ROLE;
     if (need === 'super') return _isSuperAdmin();
     if (need === 'admin') return role === 'Admin';
-    if (need === 'edit')  return ['HR', 'VP', 'Admin'].includes(role);
+    if (need === 'edit')  return ['HR', 'VP', 'Admin'].includes(role) || _hrCan('accounts', 'edit');
     return true;
   }
 
@@ -2867,14 +2868,14 @@ let allStaffCache = [];
   }
 
   function _requireAdminRole() {
-    if (!['HR','Admin','Principal','VP'].includes(window.ACTIVE_ROLE)) {
+    if (!['HR','Admin','Principal','VP'].includes(window.ACTIVE_ROLE) && !_hrAny()) {
       showToast('Not available in current role', 'error'); return false;
     }
     return true;
   }
 
   function _requireEditRole() {
-    if (!['HR','Admin','VP'].includes(window.ACTIVE_ROLE)) {
+    if (!['HR','Admin','VP'].includes(window.ACTIVE_ROLE) && !_hrAny('edit')) {
       showToast('You have view-only access in this role', 'error'); return false;
     }
     return true;
@@ -4977,7 +4978,7 @@ let allStaffCache = [];
     if (role === 'Admin') { _hubOpen(typeof tab === 'string' ? tab : 'sys-users'); return; }
     _setViewHash('system');
     setActiveNavLink('nav-system');
-    const canEdit  = ['HR', 'VP', 'Admin'].includes(role);
+    const canEdit  = ['HR', 'VP', 'Admin'].includes(role) || _hrCan('accounts', 'edit');
     const adminOnly = role === 'Admin';
     renderSystemView(role, canEdit, adminOnly);
   }
@@ -5000,6 +5001,7 @@ let allStaffCache = [];
       ...(adminOnly ? [{ id: 'sys-modules', label: 'Module Access', icon: 'layout-grid' }] : []),
       ...(adminOnly && _isSuperAdmin() ? [{ id: 'sys-role-access', label: 'Role Access', icon: 'shield-check' }] : []),
       ...(adminOnly ? [{ id: 'sys-user-perms', label: 'Per-Person Access', icon: 'user-cog' }] : []),
+      ...(adminOnly ? [{ id: 'sys-hr-committee', label: 'HR Committee', icon: 'briefcase' }] : []),
       ...(adminOnly ? [{ id: 'sys-profile-fields', label: 'Profile Privacy', icon: 'eye-off' }] : []),
       ...(adminOnly ? [{ id: 'sys-routine-settings', label: 'Routine Settings', icon: 'calendar-clock' }] : []),
       ...(adminOnly ? [{ id: 'sys-view-as', label: 'View as user', icon: 'eye' }] : []),
@@ -5216,6 +5218,7 @@ let allStaffCache = [];
         <!-- Which staff can open and edit each module (public/js/access-map.js) -->
         ${adminOnly ? `<div id="sys-access-map" style="display:none;"></div>` : ''}
         ${adminOnly && _isSuperAdmin() ? `<div id="sys-role-access" style="display:none;"></div>` : ''}
+        ${adminOnly ? `<div id="sys-hr-committee" style="display:none;"></div>` : ''}
 
         <!-- Routine sheet/GAS addresses per section -->
         ${adminOnly ? _routineSettingsPanelHtml(true) : ''}
@@ -5672,7 +5675,7 @@ let allStaffCache = [];
   }
 
   function switchSysTab(tabId) {
-    const tabs = ['sys-users','sys-register','sys-modules','sys-role-access','sys-user-perms','sys-profile-fields','sys-routine-settings','sys-view-as','sys-access-map'];
+    const tabs = ['sys-users','sys-register','sys-modules','sys-role-access','sys-user-perms','sys-hr-committee','sys-profile-fields','sys-routine-settings','sys-view-as','sys-access-map'];
     tabs.forEach(id => {
       const panel = document.getElementById(id);
       const hdr   = document.getElementById(id + '-hdr');
@@ -5691,7 +5694,35 @@ let allStaffCache = [];
     if (tabId === 'sys-view-as' && window.CCPCViewAs) window.CCPCViewAs.mount(document.getElementById('sys-view-as'));
     if (tabId === 'sys-access-map') _mountAccessMap();
     if (tabId === 'sys-role-access') _mountRoleAccess();
+    if (tabId === 'sys-hr-committee') _mountHrCommittee();
     _hubMark(tabId);
+  }
+
+  // HR Committee (Admin): people who do part of the HR work without the HR role, with their permission per area.
+  // public/js/hr-committee.js; the server applies the areas (app/api/exec/route.js: _hrGrant).
+  let _hrCommitteeScript = null;
+  function _mountHrCommittee() {
+    const el = document.getElementById('sys-hr-committee');
+    if (!el || window.ACTIVE_ROLE !== 'Admin') return;
+    if (!_hrCommitteeScript) {
+      _hrCommitteeScript = new Promise((resolve, reject) => {
+        const appScript = document.querySelector('script[src^="/app.js"]');
+        const sc = document.createElement('script');
+        sc.src = '/js/hr-committee.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+        sc.onload = resolve;
+        sc.onerror = () => { sc.remove(); _hrCommitteeScript = null; reject(new Error('Could not load this page. Check your connection and retry.')); };
+        document.head.appendChild(sc);
+      });
+    }
+    const staff = new Promise(res => _ensureStaffCache(() => res()));
+    Promise.all([_hrCommitteeScript, staff])
+      .then(() => window.CCPCHrCommittee.mount(el, {
+        me: () => window.APP_USER && window.APP_USER.user_id,
+        staff: () => allStaffCache,
+        call: (fn, ...args) => new Promise((resolve, reject) => { google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args); }),
+        toast: (m, t) => showToast(m, t),
+      }))
+      .catch(e => { el.innerHTML = `<p class="text-xs font-bold text-red-500 py-10 text-center">${_escHtml(e.message || 'Could not load.')}</p>`; });
   }
 
   // Role Access (Super Admin): what each role may do in each module, and custom roles. public/js/role-access.js
@@ -72309,12 +72340,23 @@ ${floorCardHtml}
   // wants to let a specific person in without changing their role, or wants
   // to layer a stricter per-action check on top of View. action is 'edit' or
   // 'delete'.
+  // What this person may do as an HR committee member (Administration > HR Committee): { area: 'none'|'view'|'edit' }.
+  // Only adds to what their roles already give; the server applies the same areas on every request.
+  let _hrMine = {};
+  function _hrCan(area, need) {
+    const lv = _hrMine[area];
+    return need === 'edit' ? lv === 'edit' : lv === 'view' || lv === 'edit';
+  }
+  function _hrAny(need) { return Object.keys(_hrMine).some(k => _hrCan(k, need === 'edit' ? 'edit' : 'view')); }
+
   function _hasUserModulePermission(moduleKey, action) {
     const grant = _userModuleGrant(moduleKey);
     return !!(grant && grant[action]);
   }
 
   function _loadModuleVisibility(then) {
+    const _uid = window.APP_USER && window.APP_USER.user_id;
+    if (_uid) google.script.run.withSuccessHandler(function (r) { _hrMine = (r && r.areas) || {}; }).withFailureHandler(function () {}).getMyHrAreas(_uid);
     google.script.run.withSuccessHandler(function (settings) {
       _moduleVisibility = (settings && settings.module_visibility) || null;
       _userModulePermissions = (settings && settings.user_module_permissions) || null;
@@ -72558,7 +72600,7 @@ ${floorCardHtml}
   }
 
   function loadUserData_forSystem() {
-    const canEdit = ['HR','VP','Admin'].includes(window.ACTIVE_ROLE);
+    const canEdit = ['HR','VP','Admin'].includes(window.ACTIVE_ROLE) || _hrCan('accounts', 'edit');
     google.script.run.withSuccessHandler(data => {
       allUsersCache = Array.isArray(data) ? data : [];
       // Render user table for system view
@@ -73984,7 +74026,7 @@ ${floorCardHtml}
       }
       const myId   = window.APP_USER && window.APP_USER.user_id;
       const myRole = window.ACTIVE_ROLE;
-      const canEditAll = ['Admin','HR','VP'].includes(myRole);
+      const canEditAll = ['Admin','HR','VP'].includes(myRole) || _hrCan('committees', 'edit');
       const archivedList  = groups.filter(g => g.status === 'archived');
       const visibleGroups = _showArchived ? groups : groups.filter(g => g.status !== 'archived');
       let cardsHtml = visibleGroups.map(g => {

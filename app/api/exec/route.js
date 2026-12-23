@@ -696,6 +696,49 @@ const _RANK = { none: 0, view: 1, act: 2, edit_own: 3, edit: 4, delete: 5 };
 const _BUILTIN_ROLES = ['Teacher', 'Staff', 'HR', 'Principal', 'VP', 'Admin', 'Cord', 'Admission Admin', 'Student Portal Admin', 'Canteen Admin', 'Inventory Admin', 'Accounts Admin', 'Class Teacher', 'Registration Admin', 'Study Zone Admin', 'School Cord', 'College Cord', 'Honours Cord'];
 const _ROLE_NAME = /^[A-Za-z0-9][A-Za-z0-9 .&'()-]{0,38}[A-Za-z0-9.)]$/;
 const _SUPER_ONLY = new Set(['getRoleAccess', 'saveRoleAccess', 'createCustomRole', 'deleteCustomRole']);
+
+// ── HR COMMITTEE (Admin only) ─────────────────────────────────────────────────────────────────────────
+// People who do some of the HR role's work without having the HR role. system_settings.hr_committee =
+// { members: [{ user_id, areas: { area: 'none'|'view'|'edit' }, added_at }] }. Each area is one set of things the HR role
+// may do on the server (see _execRefusal): View lets the member read, Edit lets them change. The role itself is untouched.
+const _HR_AREAS = {
+  accounts: 'Staff accounts (Users, Register, roles)',
+  registry: 'Staff registry and ACR records',
+  personnel: 'Personnel records and profiles',
+  categories: 'Staff categories',
+  committees: 'Committee management',
+};
+const _HR_ONLY = new Set(['getHrCommittee', 'saveHrCommitteeMember', 'removeHrCommitteeMember', 'pullHrCommitteeMembers']);
+const _hrNone = () => Object.fromEntries(Object.keys(_HR_AREAS).map(k => [k, 'none']));
+function _cleanHrAreas(a) {
+  const out = _hrNone();
+  for (const k of Object.keys(out)) if (a && (a[k] === 'view' || a[k] === 'edit')) out[k] = a[k];
+  return out;
+}
+async function _hrMembers() {
+  const rows = await supabaseRequest('system_settings?key=eq.hr_committee&select=value');
+  const v = Array.isArray(rows) && rows[0] && rows[0].value;
+  return Array.isArray(v && v.members) ? v.members.filter(m => m && m.user_id) : [];
+}
+async function _hrAreasOf(userId) {
+  const m = (await _hrMembers()).find(x => String(x.user_id) === String(userId));
+  return m ? _cleanHrAreas(m.areas) : _hrNone();
+}
+// May this signed-in person do this much in this HR area? (View = read, Edit = read and change.) Looked up once per request.
+async function _hrGrant(session, area, need = 'edit') {
+  if (!session._hr) session._hr = await _hrAreasOf(session.id);
+  const lv = session._hr[area];
+  return need === 'view' ? lv === 'view' || lv === 'edit' : lv === 'edit';
+}
+const _hrSees = (session, area) => !!session._hr && (session._hr[area] === 'view' || session._hr[area] === 'edit');
+// The committee page itself unlocks the Users & access screen for its members (the same additive View grant Admission uses).
+async function _grantSystemView(userId) {
+  const rows = await supabaseRequest('system_settings?key=eq.user_module_permissions&select=value');
+  const perms = (Array.isArray(rows) && rows[0] && rows[0].value) || {};
+  perms[userId] = perms[userId] || {};
+  perms[userId].system = Object.assign({ view: true, edit: false, delete: false }, perms[userId].system, { view: true });
+  await supabaseRequest('system_settings?on_conflict=key', 'post', [{ key: 'user_module_permissions', value: perms }]);
+}
 let _rpCache = null;
 async function _rolePerms() {
   if (_rpCache && Date.now() - _rpCache.at < 20e3) return _rpCache.v;
@@ -2674,7 +2717,69 @@ const handlers = {
     const settings = {};
     if (Array.isArray(res)) res.forEach(s => { settings[s.key] = s.value; });
     delete settings.ai_provider_keys; // server-side only
+    delete settings.hr_committee;     // read through getHrCommittee / getMyHrAreas only
     return settings;
+  },
+
+  // ── HR COMMITTEE (Admin only: see _HR_ONLY / _execRefusal) ──
+  async getHrCommittee() {
+    const members = await _hrMembers();
+    const ids = members.map(m => String(m.user_id));
+    const [profiles, groups] = await Promise.all([
+      ids.length ? supabaseRequest(`users_profile?teacher_id=in.(${ids.map(encodeURIComponent).join(',')})&select=teacher_id,full_name,designation`) : [],
+      supabaseRequest('committee_groups?select=id,committee_name,sub_committee,members_list,status&order=committee_name.asc'),
+    ]);
+    const byId = {};
+    (Array.isArray(profiles) ? profiles : []).forEach(p => { byId[p.teacher_id] = p; });
+    return {
+      result: 'success', areas: _HR_AREAS,
+      members: members.map(m => ({ user_id: String(m.user_id), name: (byId[m.user_id] && byId[m.user_id].full_name) || String(m.user_id), designation: (byId[m.user_id] && byId[m.user_id].designation) || '', areas: _cleanHrAreas(m.areas) })),
+      committees: (Array.isArray(groups) ? groups : []).filter(g => g.status !== 'archived' && g.status !== 'closed').map(g => ({ id: g.id, name: g.committee_name, sub: g.sub_committee || '', count: Array.isArray(g.members_list) ? g.members_list.length : 0 })),
+    };
+  },
+
+  async saveHrCommitteeMember([, d]) {
+    const uid = String((d && d.user_id) || '').trim();
+    if (!/^[\w.-]{1,40}$/.test(uid)) return { result: 'error', message: 'Pick a staff member.' };
+    const known = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(uid)}&select=user_id`);
+    if (!Array.isArray(known) || !known[0]) return { result: 'error', message: 'That person has no portal account.' };
+    const members = await _hrMembers();
+    const areas = _cleanHrAreas(d.areas);
+    const at = members.findIndex(m => String(m.user_id) === uid);
+    if (at >= 0) members[at] = { ...members[at], areas }; else members.push({ user_id: uid, areas, added_at: new Date().toISOString() });
+    await _saveSetting('hr_committee', { members });
+    if (Object.values(areas).some(l => l !== 'none')) await _grantSystemView(uid);
+    return { result: 'success' };
+  },
+
+  async removeHrCommitteeMember([, d]) {
+    const uid = String((d && d.user_id) || '').trim();
+    const members = (await _hrMembers()).filter(m => String(m.user_id) !== uid);
+    await _saveSetting('hr_committee', { members });
+    return { result: 'success' };
+  },
+
+  // Adds everyone on one or more existing committees as HR members (with no permission yet; the Admin sets those per person).
+  async pullHrCommitteeMembers([, d]) {
+    const ids = (Array.isArray(d && d.committee_ids) ? d.committee_ids : []).map(i => parseInt(i, 10)).filter(Boolean);
+    if (!ids.length) return { result: 'error', message: 'Pick a committee first.' };
+    const groups = await supabaseRequest(`committee_groups?id=in.(${ids.join(',')})&select=members_list`);
+    const want = new Set();
+    (Array.isArray(groups) ? groups : []).forEach(g => (Array.isArray(g.members_list) ? g.members_list : []).forEach(m => { if (m && /^[\w.-]{1,40}$/.test(String(m.user_id || ''))) want.add(String(m.user_id)); }));
+    if (!want.size) return { result: 'error', message: 'That committee has no members to add.' };
+    const accounts = await supabaseRequest(`app_users?user_id=in.(${[...want].map(encodeURIComponent).join(',')})&select=user_id`);
+    const real = new Set((Array.isArray(accounts) ? accounts : []).map(a => String(a.user_id)));
+    const members = await _hrMembers();
+    const have = new Set(members.map(m => String(m.user_id)));
+    let added = 0;
+    for (const uid of want) if (real.has(uid) && !have.has(uid)) { members.push({ user_id: uid, areas: _hrNone(), added_at: new Date().toISOString() }); added++; }
+    if (added) await _saveSetting('hr_committee', { members });
+    return { result: 'success', added, skipped: want.size - added };
+  },
+
+  // What the signed-in person may do as an HR committee member (their own row only).
+  async getMyHrAreas([callerId]) {
+    return { result: 'success', areas: await _hrAreasOf(callerId) };
   },
 
   // ── ROLE ACCESS (Super Admin only: see _SUPER_ONLY / _execRefusal) ──
@@ -7620,6 +7725,7 @@ async function _committeeMembers(id) {
 }
 async function _maySetStaffCategories(session) {
   if (session.has(['HR', 'VP', 'Accounts Admin'])) return true;
+  if (await _hrGrant(session, 'categories')) return true;
   const rows = await supabaseRequest('system_settings?key=in.(module_visibility,user_module_permissions)&select=key,value');
   const map = {};
   if (Array.isArray(rows)) rows.forEach(r => { map[r.key] = r.value; });
@@ -7643,31 +7749,33 @@ async function _execRefusal(fn, args, session) {
   if (_SUPER_ONLY.has(fn) && !isSuperAdmin(session.id)) return 'Only the Super Admin can change role access.';
   if (fn === 'updateSystemSettings' && !isSuperAdmin(session.id) && Object.keys((args && args[0]) || {}).some(k => k === 'role_permissions' || k === 'custom_roles')) return 'Only the Super Admin can change role access.';
   if (session.isAdmin) return null;
+  if (_HR_ONLY.has(fn)) return 'Only an Admin can manage the HR committee.';
   if (_OVERSEER_BLOCKED.has(fn) && _isOverseerRoles(session.roles)) return _READ_ONLY;
   const targetIsAdmin = async id => { const r = await rolesOf(String(id || '')); return !!(r && r.includes('Admin')); };
-  const manager = session.has(ACCOUNT_MANAGERS);
+  // Staff accounts: the HR, VP and Admin roles, or an HR committee member given this area (View = read, Edit = change).
+  const mgr = async (need = 'edit') => session.has(ACCOUNT_MANAGERS) || await _hrGrant(session, 'accounts', need);
   const noManager = 'Only Admin, HR or VP can manage staff accounts.';
   const noAdmin = 'Only an Admin can change an Admin account or give the Admin role.';
   switch (fn) {
     case 'saveAppUser': {
-      if (!manager) return noManager;
+      if (!(await mgr())) return noManager;
       const d = args[0] || {};
       return _hasAdminRole(d.role) || await targetIsAdmin(d.user_id) ? noAdmin : null;
     }
     case 'bulkCreateUsersFromProfiles': {
-      if (!manager) return noManager;
+      if (!(await mgr())) return noManager;
       for (const p of Array.isArray(args[0]) ? args[0] : []) if (_hasAdminRole(p.role) || await targetIsAdmin(p.teacher_id)) return noAdmin;
       return null;
     }
     case 'deleteAppUser':
     case 'updateAppUserPassword':
-      if (!manager) return noManager;
+      if (!(await mgr())) return noManager;
       return await targetIsAdmin(args[0]) ? noAdmin : null;
     case 'updateAppUserRole':
-      if (!manager) return noManager;
+      if (!(await mgr())) return noManager;
       return _hasAdminRole(args[1]) || await targetIsAdmin(args[0]) ? noAdmin : null;
     case 'saveAppUserFull': {
-      if (!manager) return noManager;
+      if (!(await mgr())) return noManager;
       const d = args[1] || {};
       return _hasAdminRole(d.role) || await targetIsAdmin(args[0]) || await targetIsAdmin(d.user_id) ? noAdmin : null;
     }
@@ -7676,7 +7784,7 @@ async function _execRefusal(fn, args, session) {
     case 'savePersonalProfile': {
       const tid = String((args[0] || {}).teacher_id || '');
       if (tid === session.id) return null;
-      if (!session.has(['HR', 'VP', 'Principal', 'Cord'])) return 'You can only edit your own profile.';
+      if (!session.has(['HR', 'VP', 'Principal', 'Cord']) && !(await _hrGrant(session, 'personnel'))) return 'You can only edit your own profile.';
       return await targetIsAdmin(tid) ? noAdmin : null;
     }
     case 'uploadPhoto':
@@ -7684,7 +7792,7 @@ async function _execRefusal(fn, args, session) {
       const tid = String(args[2] || '');
       if (!/^[\w.-]+$/.test(tid) || String(args[1]) !== `photo_${tid}.jpg`) return 'That photo cannot be saved.';
       if (tid === session.id) return null;
-      if (!session.has(['HR', 'VP', 'Principal', 'Cord'])) return 'You can only change your own photo.';
+      if (!session.has(['HR', 'VP', 'Principal', 'Cord']) && !(await _hrGrant(session, 'personnel'))) return 'You can only change your own photo.';
       return await targetIsAdmin(tid) ? noAdmin : null;
     }
     case 'updateSystemSettings': {
@@ -7700,23 +7808,23 @@ async function _execRefusal(fn, args, session) {
     case 'getTeacherTraceReport':
     case 'getCourseMarks':
     case 'getBonusPenalty':
-      return session.has(REGISTRY_ROLES) ? null : 'Only HR, the Principal or VP can see ACR records.';
+      return session.has(REGISTRY_ROLES) || await _hrGrant(session, 'registry', 'view') ? null : 'Only HR, the Principal or VP can see ACR records.';
     case 'saveCourseMark':
     case 'deleteCourseMark':
     case 'saveBonusPenalty':
     case 'deleteBonusPenalty':
     case 'toggleEvaluatable':
-      return session.has(REGISTRY_ROLES) ? null : 'Only HR, the Principal or VP can change ACR records.';
+      return session.has(REGISTRY_ROLES) || await _hrGrant(session, 'registry') ? null : 'Only HR, the Principal or VP can change ACR records.';
     case 'updateMarks':
     case 'saveCommitteeEval':
     case 'getInitialDashboardData':
       return 'Only an Admin can do this.';
     case 'getStaffDetails':
     case 'getMyProfileSections':
-      return String(args[0] || '') === session.id || session.has(PERSONNEL_ROLES) ? null : 'You can only open your own personnel record.';
+      return String(args[0] || '') === session.id || session.has(PERSONNEL_ROLES) || await _hrGrant(session, 'personnel', 'view') ? null : 'You can only open your own personnel record.';
     case 'getProfilesWithoutUsers':
     case 'previewRenameTeacherIdImpact':
-      return manager ? null : noManager;
+      return (await mgr('view')) ? null : noManager;
     case 'saveStaffCategoryGroup':
     case 'deleteStaffCategoryGroup':
     case 'saveStaffCategorySubgroup':
@@ -7730,10 +7838,10 @@ async function _execRefusal(fn, args, session) {
     case 'deleteCommittee':
     case 'archiveCommittee':
     case 'unarchiveCommittee':
-      return session.has(COMMITTEE_MANAGERS) ? null : 'Only Admin, HR or VP can manage committees.';
+      return session.has(COMMITTEE_MANAGERS) || await _hrGrant(session, 'committees') ? null : 'Only Admin, HR or VP can manage committees.';
     case 'updateCommittee':
     case 'closeCommitteeActivity': {
-      if (session.has(COMMITTEE_MANAGERS)) return null;
+      if (session.has(COMMITTEE_MANAGERS) || await _hrGrant(session, 'committees')) return null;
       const members = await _committeeMembers(args[0]);
       return members && members[0] && String(members[0].user_id) === session.id ? null : "Only the committee's chairman, Admin, HR or VP can do this.";
     }
@@ -7741,7 +7849,7 @@ async function _execRefusal(fn, args, session) {
     case 'sendCommitteeMessage':
     case 'updateMemberAliases':
     case 'deleteLastOwnMessage': {
-      if (session.has(COMMITTEE_OVERSEERS)) return null;
+      if (session.has(COMMITTEE_OVERSEERS) || await _hrGrant(session, 'committees', 'view')) return null;
       return _inCommittee(await _committeeMembers(args[0]), session.id) ? null : 'This chat is only for members of the committee.';
     }
     case 'saveCommitteeEvalNew': {
@@ -7770,10 +7878,10 @@ async function _execRefusal(fn, args, session) {
 // What a non-Admin gets back from two shared lists, minus the parts that are not theirs to read.
 function _forCaller(fn, result, session) {
   if (session.isAdmin || !Array.isArray(result)) return result;
-  if (fn === 'getAllStaffData' && !session.has(REGISTRY_ROLES)) {
+  if (fn === 'getAllStaffData' && !session.has(REGISTRY_ROLES) && !_hrSees(session, 'registry')) {
     return result.map(({ yearly_acr, ...rest }) => rest);
   }
-  if (fn === 'getUserCommittees' && !session.has(COMMITTEE_OVERSEERS)) {
+  if (fn === 'getUserCommittees' && !session.has(COMMITTEE_OVERSEERS) && !_hrSees(session, 'committees')) {
     return result.map(g => {
       if (_inCommittee(g.members_list, session.id)) return g;
       const { chat_messages, member_aliases, ...rest } = g;
@@ -7787,7 +7895,7 @@ function _forCaller(fn, result, session) {
 // but an Admin they are overwritten with the id from the signed token (Admin keeps theirs: View as user).
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
-  feedApi: 0, getCommitteeActivity: 0,
+  feedApi: 0, getCommitteeActivity: 0, getMyHrAreas: 0, getHrCommittee: 0, saveHrCommitteeMember: 0, removeHrCommitteeMember: 0, pullHrCommitteeMembers: 0,
   getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, countClassesInRange: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,
@@ -7874,6 +7982,7 @@ export async function POST(request) {
       await _asCaller(fn, list, session);
     }
     let result = setup === 'grant' ? await runGranted(() => handler(list)) : await handler(list);
+    if (session && (fn === 'getAllStaffData' || fn === 'getUserCommittees') && !session._hr) session._hr = await _hrAreasOf(session.id);
     if (session) result = _forCaller(fn, result, session);
     if (PUBLIC_FNS.has(fn) && result && result.success && result.user_id) {
       result = { ...result, session: await issueToken(result.user_id) };
