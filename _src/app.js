@@ -734,6 +734,7 @@ let allStaffCache = [];
     bus_tracker:   () => loadAdminBusTrackerView(),
     payroll:       () => loadAdminPayrollView(),
     accounts_admin:() => loadAccountsAdminView(),
+    hr_admin:      () => loadHrAdminView(),
     admission_admin:() => loadAdmissionAdminView(),
     clubs:         () => loadClubsView(),
     profile:       () => openMyProfile(),
@@ -20849,6 +20850,40 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         else showToast((res2 && res2.message) || 'Failed', 'error');
       });
     });
+  }
+
+  // ── HR Admin (sidebar): job circulars, the application form HR designs, and the applicants. public/js/hr-admin.js ──
+  let _hrAdminScript = null;
+  function loadHrAdminView() {
+    if (!_hasModuleAccess('hr_admin')) { showToast('Not available in current role', 'error'); return; }
+    _setViewHash('hr_admin');
+    setActiveNavLink('nav-hr-admin');
+    setContentHeader('HR Admin', 'briefcase');
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    container.innerHTML = '<div id="hrAdminHost" class="p-3 sm:p-5"><p class="text-sm text-slate-400 p-6">Loading…</p></div>';
+    if (!_hrAdminScript) {
+      _hrAdminScript = new Promise((resolve, reject) => {
+        const appScript = document.querySelector('script[src^="/app.js"]');
+        const sc = document.createElement('script');
+        sc.src = '/js/hr-admin.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+        sc.onload = resolve;
+        sc.onerror = () => { sc.remove(); _hrAdminScript = null; reject(new Error('Could not load HR Admin. Check your connection and retry.')); };
+        document.head.appendChild(sc);
+      });
+    }
+    _hrAdminScript.then(() => window.CCPCHrAdmin.mount(document.getElementById('hrAdminHost'), {
+      me: () => window.APP_USER && window.APP_USER.user_id,
+      call: (fn, ...args) => new Promise((resolve, reject) => { google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args); }),
+      toast: (m, type) => showToast(m, type === 'error' ? 'error' : 'success'),
+      confirm: msg => new Promise(res => showConfirm(msg, () => res(true))),
+      origin: location.origin,
+      canEdit: (window.USER_ROLES || [window.ACTIVE_ROLE]).some(r => r === 'Admin' || r === 'HR') || _hrCan('recruitment', 'edit'),
+    })).catch(e => {
+      const host = document.getElementById('hrAdminHost');
+      if (host) host.innerHTML = `<p class="p-6 text-sm font-bold text-red-600">${_escHtml(e.message || 'Could not open HR Admin.')}</p>`;
+    });
+    if (window.lucide) lucide.createIcons();
   }
 
   // ── Marks Entry page (sidebar) — public/js/marks-entry.js holds the sheet; this is the bridge it is given ──
@@ -72174,6 +72209,7 @@ ${floorCardHtml}
     { key: 'inventory_admin',  label: 'Inventory Admin',    navId: 'nav-inventory-admin' },
     { key: 'payroll_admin',    label: 'Payroll Admin',      navId: 'nav-payroll' },
     { key: 'accounts_admin',   label: 'Accounts Admin',     navId: 'nav-accounts-admin' },
+    { key: 'hr_admin',         label: 'HR Admin',           navId: 'nav-hr-admin' },
     { key: 'announcements_admin', label: 'Announcements',   navId: 'nav-announcements' },
     { key: 'sms_export',       label: 'SMS Export',         navId: 'nav-sms-export' },
     { key: 'my_payslips',      label: 'My Payslips',        navId: 'nav-my-payslips' },
@@ -72230,6 +72266,7 @@ ${floorCardHtml}
     inventory_admin:['Admin','Inventory Admin'],
     payroll_admin: ['Admin','Accounts Admin'],
     accounts_admin: ['Admin','Accounts Admin'],
+    hr_admin: ['Admin','HR'],
     // Admin always has access regardless (see _isModuleVisibleForRole);
     // adjust from System > Module Access if other roles need it too.
     admission_admin: ['Admission Admin'],
@@ -72391,6 +72428,7 @@ ${floorCardHtml}
   // a module here too, additively — it never takes access away.
   function _hasModuleAccess(moduleKey) {
     if (_setupGrant(moduleKey)) return true;
+    if (moduleKey === 'hr_admin' && _hrCan('recruitment', 'view')) return true;   // an HR committee member given HR Admin
     const roles = window.USER_ROLES || [window.ACTIVE_ROLE];
     if (roles.some(r => _isModuleVisibleForRole(moduleKey, r))) return true;
     const grant = _userModuleGrant(moduleKey);
@@ -72425,7 +72463,7 @@ ${floorCardHtml}
 
   function _loadModuleVisibility(then) {
     const _uid = window.APP_USER && window.APP_USER.user_id;
-    if (_uid) google.script.run.withSuccessHandler(function (r) { _hrMine = (r && r.areas) || {}; }).withFailureHandler(function () {}).getMyHrAreas(_uid);
+    if (_uid) google.script.run.withSuccessHandler(function (r) { _hrMine = (r && r.areas) || {}; if (_hrAny('view') && typeof updateSidebarForRole === 'function') updateSidebarForRole(window.ACTIVE_ROLE); }).withFailureHandler(function () {}).getMyHrAreas(_uid);
     google.script.run.withSuccessHandler(function (settings) {
       _moduleVisibility = (settings && settings.module_visibility) || null;
       _userModulePermissions = (settings && settings.user_module_permissions) || null;

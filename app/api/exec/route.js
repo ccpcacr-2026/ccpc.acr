@@ -2,6 +2,7 @@ import { handleFeed } from '../../../lib/feed-core.mjs';
 import { rolesOf as _feedRolesOf } from '../../../lib/staff-session.mjs';
 import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 import { isSuperAdmin } from '../../../lib/super-admin.mjs';
+import { cleanFields as _hrCleanFields, TEACHER_TEMPLATE as _HR_TEMPLATE } from '../../../lib/hr-form.mjs';
 import { sendSms, getSmsSettings, saveSmsSettings, normalizePhone, maskPhone, resetMessage, DEFAULT_RESET_TEXT } from '../../../lib/sms.mjs';
 import { randomInt as _randomInt, randomBytes as _randomBytes, createHash as _createHash, timingSafeEqual as _timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
@@ -733,7 +734,11 @@ const _HR_AREAS = {
   personnel: 'Personnel records and profiles',
   categories: 'Staff categories',
   committees: 'Committee management',
+  recruitment: 'HR Admin (job circulars and applicants)',
 };
+// HR Admin: job circulars with a designed form, and the applications that come in. HR role, or an HR committee member given the recruitment area.
+const _HR_ADMIN_READ = new Set(['hrListCirculars', 'hrGetCircular', 'hrListApplications', 'hrTemplate']);
+const _HR_ADMIN_WRITE = new Set(['hrSaveCircular', 'hrSetCircularStatus', 'hrDeleteCircular', 'hrSetApplication']);
 const _HR_ONLY = new Set(['getHrCommittee', 'saveHrCommitteeMember', 'removeHrCommitteeMember', 'pullHrCommitteeMembers']);
 const _hrNone = () => Object.fromEntries(Object.keys(_HR_AREAS).map(k => [k, 'none']));
 function _cleanHrAreas(a) {
@@ -2833,6 +2838,72 @@ const handlers = {
     if (result && result.error) return { success: false, message: 'The password could not be changed. Please try again.' };
     _otps.delete(user.user_id);
     return { success: true, message: 'Your password has been changed. You can sign in now.' };
+  },
+
+  // ── HR ADMIN (see _HR_ADMIN_READ / _HR_ADMIN_WRITE in _execRefusal) ──
+  async hrTemplate() { return { result: 'success', fields: _HR_TEMPLATE }; },
+
+  async hrListCirculars() {
+    const [list, apps] = await Promise.all([
+      supabaseRequest('hr_circulars?select=id,title,post_name,deadline,status,created_at&order=created_at.desc&limit=200'),
+      supabaseRequest('hr_applications?select=circular_id,status&limit=20000'),
+    ]);
+    if (!Array.isArray(list)) return { result: 'error', message: 'Could not load the circulars.' };
+    const n = {};
+    for (const a of Array.isArray(apps) ? apps : []) { n[a.circular_id] = n[a.circular_id] || { total: 0, new: 0 }; n[a.circular_id].total++; if (a.status === 'submitted') n[a.circular_id].new++; }
+    return { result: 'success', circulars: list.map(c => ({ ...c, applications: (n[c.id] || { total: 0 }).total, unreviewed: (n[c.id] || { new: 0 }).new })) };
+  },
+
+  async hrGetCircular([, id]) {
+    const rows = await supabaseRequest(`hr_circulars?id=eq.${encodeURIComponent(String(id || ''))}&select=*`);
+    return Array.isArray(rows) && rows[0] ? { result: 'success', circular: rows[0] } : { result: 'error', message: 'Circular not found.' };
+  },
+
+  async hrSaveCircular([callerId, d]) {
+    d = d || {};
+    const title = String(d.title || '').trim().slice(0, 200);
+    if (!title) return { result: 'error', message: 'Give the circular a title.' };
+    const fields = _hrCleanFields(d.fields);
+    const status = ['draft', 'open', 'closed'].includes(d.status) ? d.status : 'draft';
+    if (status === 'open' && !fields.some(f => f.type !== 'heading')) return { result: 'error', message: 'Add at least one question to the form before opening it.' };
+    const deadline = /^\d{4}-\d{2}-\d{2}$/.test(String(d.deadline || '')) ? d.deadline : null;
+    const row = { title, post_name: String(d.post_name || '').trim().slice(0, 200), description: String(d.description || '').trim().slice(0, 4000), deadline, status, fields, updated_at: new Date().toISOString() };
+    const id = String(d.id || '');
+    const res = id
+      ? await supabaseRequest(`hr_circulars?id=eq.${encodeURIComponent(id)}`, 'patch', row)
+      : await supabaseRequest('hr_circulars', 'post', { ...row, created_by: String(callerId || '') });
+    if (!Array.isArray(res) || !res[0]) return { result: 'error', message: 'Could not save the circular.' };
+    return { result: 'success', circular: res[0] };
+  },
+
+  async hrSetCircularStatus([, id, status]) {
+    if (!['draft', 'open', 'closed'].includes(status)) return { result: 'error', message: 'Unknown status.' };
+    const cur = await supabaseRequest(`hr_circulars?id=eq.${encodeURIComponent(String(id || ''))}&select=fields`);
+    if (!Array.isArray(cur) || !cur[0]) return { result: 'error', message: 'Circular not found.' };
+    if (status === 'open' && !(cur[0].fields || []).some(f => f.type !== 'heading')) return { result: 'error', message: 'Add at least one question to the form before opening it.' };
+    const res = await supabaseRequest(`hr_circulars?id=eq.${encodeURIComponent(String(id))}`, 'patch', { status, updated_at: new Date().toISOString() });
+    return Array.isArray(res) ? { result: 'success' } : { result: 'error', message: 'Could not change the status.' };
+  },
+
+  async hrDeleteCircular([, id]) {
+    const sid = encodeURIComponent(String(id || ''));
+    const apps = await supabaseRequest(`hr_applications?circular_id=eq.${sid}&select=id&limit=1`);
+    if (Array.isArray(apps) && apps.length) return { result: 'error', message: 'This circular has applications. Close it instead of deleting it.' };
+    const res = await supabaseRequest(`hr_circulars?id=eq.${sid}`, 'delete');
+    return res && res.error ? { result: 'error', message: 'Could not delete.' } : { result: 'success' };
+  },
+
+  async hrListApplications([, id]) {
+    const rows = await supabaseRequest(`hr_applications?circular_id=eq.${encodeURIComponent(String(id || ''))}&select=*&order=created_at.asc&limit=5000`);
+    return Array.isArray(rows) ? { result: 'success', applications: rows } : { result: 'error', message: 'Could not load the applications.' };
+  },
+
+  async hrSetApplication([, id, d]) {
+    const patch = { updated_at: new Date().toISOString() };
+    if (d && ['submitted', 'shortlisted', 'interview', 'selected', 'rejected'].includes(d.status)) patch.status = d.status;
+    if (d && typeof d.note === 'string') patch.note = d.note.trim().slice(0, 1000);
+    const res = await supabaseRequest(`hr_applications?id=eq.${encodeURIComponent(String(id || ''))}`, 'patch', patch);
+    return Array.isArray(res) && res[0] ? { result: 'success', application: res[0] } : { result: 'error', message: 'Could not save.' };
   },
 
   // ── HR COMMITTEE (Admin only: see _HR_ONLY / _execRefusal) ──
@@ -7864,6 +7935,10 @@ async function _execRefusal(fn, args, session) {
   if (fn === 'updateSystemSettings' && !isSuperAdmin(session.id) && Object.keys((args && args[0]) || {}).some(k => k === 'role_permissions' || k === 'custom_roles')) return 'Only the Super Admin can change role access.';
   if (session.isAdmin) return null;
   if (_HR_ONLY.has(fn)) return 'Only an Admin can manage the HR committee.';
+  if (_HR_ADMIN_READ.has(fn) || _HR_ADMIN_WRITE.has(fn)) {
+    const write = _HR_ADMIN_WRITE.has(fn);
+    return session.has(['HR']) || await _hrGrant(session, 'recruitment', write ? 'edit' : 'view') ? null : (write ? 'You can look at HR Admin but not change it.' : 'HR Admin is for the HR role and HR committee members.');
+  }
   if (_OVERSEER_BLOCKED.has(fn) && _isOverseerRoles(session.roles)) return _READ_ONLY;
   const targetIsAdmin = async id => { const r = await rolesOf(String(id || '')); return !!(r && r.includes('Admin')); };
   // Staff accounts: the HR, VP and Admin roles, or an HR committee member given this area (View = read, Edit = change).
@@ -8009,7 +8084,7 @@ function _forCaller(fn, result, session) {
 // but an Admin they are overwritten with the id from the signed token (Admin keeps theirs: View as user).
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
-  feedApi: 0, getCommitteeActivity: 0, getMyHrAreas: 0, getHrCommittee: 0, saveHrCommitteeMember: 0, removeHrCommitteeMember: 0, pullHrCommitteeMembers: 0,
+  hrSaveCircular: 0, feedApi: 0, getCommitteeActivity: 0, getMyHrAreas: 0, getHrCommittee: 0, saveHrCommitteeMember: 0, removeHrCommitteeMember: 0, pullHrCommitteeMembers: 0,
   getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, countClassesInRange: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,

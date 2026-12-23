@@ -181,7 +181,7 @@ const RESERVED = [
   '_setRoutineSection','_openArchiveModal','_loadArchiveDay','saveRoutineSettings','_setRoutineTopTab',
   'saveModuleVisibility',
   // lesson plan (My Lesson Plan) — list/form/curriculum/favorites/excel
-  'loadSyllabusView','loadMarksEntryView', '_lpMathPreviewSoon','loadDistributionView','loadLessonPlanView','_lpSetScope','_lpLoadList','_openLessonPlanForm',
+  'loadSyllabusView','loadMarksEntryView','loadHrAdminView', '_lpMathPreviewSoon','loadDistributionView','loadLessonPlanView','_lpSetScope','_lpLoadList','_openLessonPlanForm',
   '_lpOnFilterChange','_lpClearFilters',
   '_lpOnOwnerChange','_lpOnOwnerSearchInput','_lpClearOwnerFilter',
   '_lpOpenReassignOwner','_lpConfirmReassignOwner',

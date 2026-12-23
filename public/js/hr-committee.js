@@ -13,6 +13,7 @@
     personnel: 'Open anyone’s personnel record, edit profiles and photos.',
     categories: 'Change staff categories and designation groups.',
     committees: 'Create, edit, archive and delete committees, and read their chats.',
+    recruitment: 'Open HR Admin: job circulars, the application form and the applicants. Edit also creates and changes circulars.',
   };
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
