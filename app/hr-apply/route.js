@@ -30,7 +30,7 @@ function nav(){
  var items=[['apply','Apply'],['apps','My applications'+(D&&D.applications.length?' ('+D.applications.length+')':'')],['profile','My profile'],['activity','Activity'],['account','Account']];
  return '<div class="pnav">'+items.map(function(x){return '<button type="button" class="'+(panel===x[0]?'on':'')+'" data-p="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>';
 }
-function top(){
+function hdr(){
  return '<div class="bar"><div>Signed in as <b>'+esc(D.me.name)+'</b> &middot; '+esc(D.me.phone)+'</div><button class="lnk" id="so">Sign out</button></div>'+nav();
 }
 function show(p){panel=p;try{history.replaceState(null,'','#'+p)}catch(e){}draw();window.scrollTo(0,0)}
@@ -73,12 +73,13 @@ function pProfile(){
 function loadProfile(){
  call({action:'profile',token:Auth.token}).then(function(r){
   if(!r.ok){if(r.again){Auth.out();return}$('pbox').innerHTML='<div class="card err">'+esc(r.message||'Could not load.')+'</div>';return}
-  PF=r.fields;pdata=r.data||{};
+  PF=r.fields;pdata=r.data||{};Files=Object.assign(Files,r.files||{});
   if(!pdata.applicant_name)pdata.applicant_name=D.me.name;
-  $('pbox').innerHTML='<div class="prog"><div class="t"><span id="ptxt"></span><span></span></div><div class="b"><i id="pbar"></i></div></div>'+Form.html(PF,pdata,true)+'<div class="submit"><button class="btn" id="psave">Save my profile</button><div id="msg" class="msg"></div></div>';
+  $('pbox').innerHTML='<div class="prog"><div class="t"><span id="ptxt"></span><span></span></div><div class="b"><i id="pbar"></i></div>'+Form.jump(PF)+'</div>'+Form.html(PF,pdata,true)+'<div class="submit"><button class="btn" id="psave">Save my profile</button><div class="two"><button class="btn alt sm" type="button" id="pprint">Preview and print my profile</button></div><div id="msg" class="msg"></div></div>';
   $('form').addEventListener('input',function(){Form.refresh(PF,'key details done')});
   $('form').addEventListener('change',function(){Form.refresh(PF,'key details done')});
   Form.refresh(PF,'key details done');
+  $('pprint').onclick=function(){Form.print(PF,Form.collect(PF),{title:'Applicant profile',sub:D.me.name+'  |  '+D.me.phone})};
   $('psave').onclick=function(){
    var b=$('psave');b.disabled=true;say('');
    call({action:'profile_save',token:Auth.token,answers:Form.collect(PF)}).then(function(r){b.disabled=false;if(!r.ok){if(r.again){Auth.out();return}return say(r.message,1)}D.profile=r.score;if(r.name)D.me.name=r.name;say('Profile saved. Your next applications will be filled in from it.')})
@@ -86,7 +87,7 @@ function loadProfile(){
  });
 }
 function draw(){
- var h=top();
+ var h=hdr();
  h+=panel==='apply'?pApply():panel==='apps'?pApps():panel==='profile'?pProfile():panel==='activity'?pActivity():pAccount();
  $('main').innerHTML=h;wireTop();
  Array.prototype.forEach.call(document.querySelectorAll('[data-go]'),function(b){b.onclick=function(){show(b.getAttribute('data-go'))}});

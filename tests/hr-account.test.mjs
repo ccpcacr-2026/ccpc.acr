@@ -43,7 +43,7 @@ test('the profile keeps what was filled in, by field, and leaves out the declara
 });
 
 test('a circular form is filled from the profile by id, or by the same wording', () => {
-  const ctx = { esc: s => s, $: () => null }; vm.createContext(ctx); vm.runInContext(FORM_JS + ';this.Form=Form;', ctx);
+  const ctx = { esc: s => s, $: () => null, document: { addEventListener() {} } }; vm.createContext(ctx); vm.runInContext(FORM_JS + ';this.Form=Form;', ctx);
   const profile = { applicant_name: { label: "Applicant's name", type: 'text', value: 'Rahim' }, gender: { label: 'Gender', type: 'radio', value: 'Male' }, hobby: { label: 'Hobby', type: 'text', value: 'Reading' } };
   const fields = [
     { id: 'applicant_name', type: 'text', label: "Applicant's name" },

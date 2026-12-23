@@ -7,7 +7,7 @@
   'use strict';
 
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const TYPES = [['text', 'Short answer'], ['textarea', 'Long answer'], ['number', 'Number'], ['date', 'Date'], ['select', 'Dropdown'], ['radio', 'Choose one'], ['checkbox', 'Tick box'], ['table', 'Table (grid)'], ['heading', 'Section title']];
+  const TYPES = [['text', 'Short answer'], ['textarea', 'Long answer'], ['number', 'Number'], ['date', 'Date'], ['select', 'Dropdown'], ['radio', 'Choose one'], ['checkbox', 'Tick box'], ['photo', 'Photo upload'], ['signature', 'Signature upload'], ['table', 'Table (grid)'], ['heading', 'Section title']];
   const COLTYPES = [['text', 'Text'], ['number', 'Number'], ['date', 'Date']];
   const STATUS = { submitted: ['New', 'bg-slate-100 text-slate-600'], shortlisted: ['Shortlisted', 'bg-blue-50 text-blue-700'], interview: ['Interview', 'bg-amber-50 text-amber-700'], selected: ['Selected', 'bg-emerald-50 text-emerald-700'], rejected: ['Not selected', 'bg-red-50 text-red-600'] };
   const CSTATUS = { draft: ['Draft', 'bg-slate-100 text-slate-600'], open: ['Open', 'bg-emerald-50 text-emerald-700'], closed: ['Closed', 'bg-red-50 text-red-600'] };
@@ -196,11 +196,23 @@
       ${open ? detail(apps.find(a => a.id === open)) : ''}`;
   }
 
+  // photos and signatures: signed links are asked for when an application is opened or printed
+  const urls = {};
+  const isImg = f => f.type === 'photo' || f.type === 'signature';
+  async function ensureFiles(a) {
+    if (!a) return;
+    const need = (cur.fields || []).filter(isImg).map(f => a.data && a.data[f.id]).filter(p => p && !urls[p]);
+    if (!need.length) return;
+    try { const r = await call('hrFileUrls', need); Object.assign(urls, (r && r.urls) || {}); } catch (_) { /* the picture just stays missing */ }
+  }
+  const imgTag = (v, h) => (v && urls[v] ? `<img src="${esc(urls[v])}" alt="" style="max-height:${h}px;max-width:100%;object-fit:contain;border:1px solid #ddd;border-radius:6px">` : '');
+
   function detail(a) {
     if (!a) return '';
     const body = (cur.fields || []).map(f => {
       if (f.type === 'heading') return `<p class="pt-3 text-[11px] font-black text-blue-700 uppercase tracking-wide">${esc(f.label)}</p>`;
       const v = a.data[f.id];
+      if (isImg(f)) return `<div><p class="text-[11px] font-black text-slate-500 mb-1">${esc(f.label)}</p>${imgTag(v, f.type === 'photo' ? 150 : 70) || '<span class="text-slate-300">—</span>'}</div>`;
       if (f.type === 'table') {
         const rows = Array.isArray(v) ? v : [];
         return `<div><p class="text-[11px] font-black text-slate-500 mb-1">${esc(f.label)}</p><div class="overflow-x-auto"><table class="w-full text-xs border border-slate-200"><thead><tr class="bg-slate-50">${f.rowLabels ? '<th class="p-1.5 border border-slate-200"></th>' : ''}${f.columns.map(c => `<th class="p-1.5 border border-slate-200 text-left">${esc(c.label)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr>${f.rowLabels ? `<td class="p-1.5 border border-slate-200 font-black">${esc(f.rowLabels[i] || '')}</td>` : ''}${f.columns.map(c => `<td class="p-1.5 border border-slate-200">${esc(r[c.id])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
@@ -231,6 +243,7 @@
     const rows = (cur.fields || []).map(f => {
       if (f.type === 'heading') return `<tr><th colspan="2" style="text-align:left;background:#eee">${esc(f.label)}</th></tr>`;
       const v = a.data[f.id];
+      if (isImg(f)) return `<tr><td style="width:36%"><b>${esc(f.label)}</b></td><td>${imgTag(v, f.type === 'photo' ? 150 : 60)}</td></tr>`;
       if (f.type === 'table') {
         const r = Array.isArray(v) ? v : [];
         return `<tr><td colspan="2"><b>${esc(f.label)}</b><table style="width:100%;border-collapse:collapse;margin-top:4px"><tr>${f.rowLabels ? '<td style="border:1px solid #444"></td>' : ''}${f.columns.map(c => `<td style="border:1px solid #444"><b>${esc(c.label)}</b></td>`).join('')}</tr>${r.map((x, i) => `<tr>${f.rowLabels ? `<td style="border:1px solid #444"><b>${esc(f.rowLabels[i] || '')}</b></td>` : ''}${f.columns.map(c => `<td style="border:1px solid #444;padding:3px 5px">${esc(x[c.id])}</td>`).join('')}</tr>`).join('')}</table></td></tr>`;
@@ -305,14 +318,14 @@
           await loadList(); break;
         }
         case 'filter': filter = t.dataset.k; drawPeople(); break;
-        case 'view': open = id; drawPeople(); break;
+        case 'view': open = id; await ensureFiles(apps.find(x => x.id === id)); drawPeople(); break;
         case 'shut': open = null; drawPeople(); break;
         case 'note': {
           const note = box.querySelector('#ha-note').value;
           const r = await call('hrSetApplication', id, { note });
           const a = apps.find(x => x.id === id); if (a) a.note = r.application.note; ctx.toast('Note saved'); break;
         }
-        case 'print': printApp(apps.find(x => x.id === id)); break;
+        case 'print': { const a = apps.find(x => x.id === id); await ensureFiles(a); printApp(a); break; }
         case 'csv': csv(); break;
       }
     } catch (err) { busy = false; fail(err); }

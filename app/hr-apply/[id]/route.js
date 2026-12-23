@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { supabaseRequest } from '../../../lib/supabase.js';
 import { validateAnswers } from '../../../lib/hr-form.mjs';
-import { sessionOf, addEvent, mergeProfile } from '../../../lib/hr-account.mjs';
+import { sessionOf, addEvent, mergeProfile, ownsFiles, saveImage } from '../../../lib/hr-account.mjs';
+import { signedUrls, imagePaths } from '../../../lib/hr-files.mjs';
 import { HEAD, CSS, FORM_CSS, TOP, FOOT, AUTH_JS, FORM_JS } from '../../../lib/hr-apply-ui.mjs';
 
 // Public page for one HR circular: the applicant signs in to their account (made once with an SMS code), then fills the form HR designed.
@@ -48,12 +49,29 @@ export async function POST(request, { params }) {
     const phone = who.phone;
     if (b.action === 'load') {
       const rows = await supabaseRequest(`hr_applications?circular_id=eq.${c.id}&phone=eq.${phone}&select=data,status,ref_no`);
-      return reply({ ok: true, existing: (Array.isArray(rows) && rows[0]) || null, profile: who.profile || {}, name: who.name });
+      const existing = (Array.isArray(rows) && rows[0]) || null;
+      const profile = who.profile || {};
+      const pv = Object.fromEntries(Object.entries(profile).map(([k, e]) => [k, e && e.value]));
+      const files = await signedUrls([...imagePaths(c.fields, (existing && existing.data) || {}), ...imagePaths(c.fields, pv)]);
+      return reply({ ok: true, existing, profile, name: who.name, files });
+    }
+    if (b.action === 'upload') {
+      const r = await saveImage(phone, String(b.kind || ''), b.data);
+      return reply(r.ok ? { ok: true, path: r.path, files: await signedUrls([r.path]) } : r);
+    }
+    if (b.action === 'save_profile') {
+      // The answers so far go into the profile without sending the application (nothing is required here).
+      const v = validateAnswers(c.fields.map(f => ({ ...f, required: false })), b.answers);
+      if (v.error) return reply({ ok: false, message: v.error });
+      if (!ownsFiles(phone, c.fields, v.data)) return reply({ ok: false, message: 'Please upload the picture again.' });
+      await keepProfile(who, c.fields, v.data);
+      return reply({ ok: true });
     }
     if (b.action === 'submit') {
       if (!isOpen(c)) return reply({ ok: false, message: 'Applications for this circular are closed.' });
       const v = validateAnswers(c.fields, b.answers);
       if (v.error) return reply({ ok: false, message: v.error });
+      if (!ownsFiles(phone, c.fields, v.data)) return reply({ ok: false, message: 'Please upload the picture again.' });
       const rows = await supabaseRequest(`hr_applications?circular_id=eq.${c.id}&phone=eq.${phone}&select=id,status,ref_no`);
       const old = Array.isArray(rows) && rows[0];
       if (old) {
@@ -61,14 +79,14 @@ export async function POST(request, { params }) {
         const u = await supabaseRequest(`hr_applications?id=eq.${old.id}`, 'patch', { data: v.data, updated_at: new Date().toISOString() });
         if (u && u.error) return reply({ ok: false, message: 'Could not save. Please try again.' });
         await addEvent(old.id, 'edited', 'You changed your application.');
-        await keepProfile(who, c.fields, v.data);
+        if (b.keep !== false) await keepProfile(who, c.fields, v.data);
         return reply({ ok: true, ref: old.ref_no, edited: true });
       }
       const ref = 'HR-' + Math.random().toString(36).slice(2, 8).toUpperCase();
       const u = await supabaseRequest('hr_applications', 'post', { circular_id: c.id, phone, data: v.data, ref_no: ref });
       if (!u || u.error) return reply({ ok: false, message: 'Could not save. Please try again.' });
       if (Array.isArray(u) && u[0]) await addEvent(u[0].id, 'submitted', 'You sent your application. Reference ' + ref + '.');
-      await keepProfile(who, c.fields, v.data);
+      if (b.keep !== false) await keepProfile(who, c.fields, v.data);
       return reply({ ok: true, ref });
     }
   } catch (e) {
@@ -101,30 +119,39 @@ function form(ex,profile){
  var secs=Form.secs(C.fields),h=bar();
  if(ex)h+='<div class="notice">You applied before (reference <b>'+esc(ex.ref_no)+'</b>). '+(locked?'It is being processed and can no longer be changed.':'You can change your answers until the last date.')+'</div>';
  else if(note)h+='<div class="notice">'+note+'</div>';
- h+='<div class="prog"><div class="t"><span id="ptxt"></span><span>'+secs.length+' parts</span></div><div class="b"><i id="pbar"></i></div></div>'+Form.html(C.fields,d)+(locked?'':'<div class="submit"><button class="btn" id="sub">'+(ex?'Save changes':'Submit my application')+'</button><div id="msg" class="msg"></div></div><div class="draft" id="draft"></div>');
+ h+='<div class="prog"><div class="t"><span id="ptxt"></span><span>'+secs.length+' parts</span></div><div class="b"><i id="pbar"></i></div>'+Form.jump(C.fields)+'</div>'+Form.html(C.fields,d)
+  +'<div class="card" id="opts">'+(locked?'':'<label class="chk" style="margin-top:0"><input type="checkbox" id="keep" checked> Keep these details in my profile for my next application</label>')+'<div class="two">'+(locked?'':'<button class="btn alt sm" type="button" id="psv">Save to my profile</button>')+'<button class="btn alt sm" type="button" id="prv">Preview and print</button></div>'+(locked?'':'<div class="mute" style="margin-top:8px">Your answers are also saved on this device as you type.</div>')+'</div>'
+  +(locked?'':'<div class="submit"><button class="btn" id="sub">'+(ex?'Save changes':'Submit my application')+'</button><div id="msg" class="msg"></div></div><div class="draft" id="draft"></div>');
  $('main').innerHTML=h;
  $('so').onclick=function(){Auth.out()};
  if(locked){Array.prototype.forEach.call(document.querySelectorAll('#form input,#form select,#form textarea'),function(i){i.disabled=true})}
- else $('sub').onclick=submit;
+ else{$('sub').onclick=submit;$('psv').onclick=saveProfile}
+ $('prv').onclick=function(){preview(ex)};
  $('form').addEventListener('input',function(){Form.refresh(C.fields);if(locked)return;clearTimeout(saver);saver=setTimeout(function(){try{localStorage.setItem(draftKey(),JSON.stringify(Form.collect(C.fields)));$('draft').textContent='Draft saved on this device'}catch(e){}},700)});
  $('form').addEventListener('change',function(){Form.refresh(C.fields)});
  Form.refresh(C.fields);
+}
+function meta(ex){return {title:'Application for the post of '+(C.post||C.title),sub:C.title+(ex&&ex.ref_no?'  |  Reference '+ex.ref_no:'')}}
+function preview(ex){Form.print(C.fields,Form.collect(C.fields),meta(ex))}
+function saveProfile(){
+ var b=$('psv');b.disabled=true;say('');
+ call({action:'save_profile',token:Auth.token,answers:Form.collect(C.fields)},location.pathname).then(function(r){b.disabled=false;if(r.again){Auth.out();return}say(r.ok?'Saved to your profile. Your next applications will start filled in.':r.message,!r.ok)});
 }
 function submit(){
  var bad=C.fields.filter(function(f){return f.required&&f.type!=='heading'&&!Form.filled(f)});
  C.fields.forEach(function(f){var w=$('w_'+f.id);if(w)w.classList.toggle('bad',bad.indexOf(f)>-1)});
  if(bad.length){say('Please complete '+bad.length+' required '+(bad.length===1?'answer':'answers')+' marked in red.',1);var w=$('w_'+bad[0].id);if(w)w.scrollIntoView({behavior:'smooth',block:'center'});return}
- var b=$('sub');b.disabled=true;say('');
- call({action:'submit',token:Auth.token,answers:Form.collect(C.fields)},location.pathname).then(function(r){
+ var b=$('sub'),ans=Form.collect(C.fields);b.disabled=true;say('');
+ call({action:'submit',token:Auth.token,answers:ans,keep:$('keep')?$('keep').checked:true},location.pathname).then(function(r){
   b.disabled=false;
-  if(r.ok){try{localStorage.removeItem(draftKey())}catch(e){}$('main').innerHTML=bar()+'<div class="card done"><h1>'+(r.edited?'Changes saved':'Application received')+'</h1><div class="mute">Your reference number</div><div class="ref">'+esc(r.ref)+'</div><div class="mute">You can follow its progress, and change your answers until the last date, from your dashboard. What you filled in is kept in your profile for your next application.</div><a class="btn" href="/hr-apply" style="max-width:320px;margin:18px auto 0">Go to my dashboard</a></div>';$('so').onclick=function(){Auth.out()};window.scrollTo(0,0)}
+  if(r.ok){try{localStorage.removeItem(draftKey())}catch(e){}$('main').innerHTML=bar()+'<div class="card done"><h1>'+(r.edited?'Changes saved':'Application received')+'</h1><div class="mute">Your reference number</div><div class="ref">'+esc(r.ref)+'</div><div class="mute">You can follow its progress, and change your answers until the last date, from your dashboard. What you filled in is kept in your profile for your next application.</div><div class="two" style="justify-content:center"><button class="btn alt sm" type="button" id="prv2" style="max-width:240px">Preview and print</button><a class="btn sm" href="/hr-apply" style="max-width:240px">Go to my dashboard</a></div></div>';$('prv2').onclick=function(){Form.print(C.fields,ans,{title:'Application for the post of '+(C.post||C.title),sub:C.title+'  |  Reference '+r.ref})};$('so').onclick=function(){Auth.out()};window.scrollTo(0,0)}
   else{if(r.again){Auth.out();return}say(r.message,1)}
  });
 }
 function ready(){
  if(!C.open){$('main').innerHTML=bar()+'<div class="card"><b>Applications for this circular are closed.</b></div>';$('so').onclick=function(){Auth.out()};return}
  $('main').innerHTML='<div class="card mute">Opening the form...</div>';
- call({action:'load',token:Auth.token},location.pathname).then(function(r){if(!r.ok){if(r.again){Auth.out();return}$('main').innerHTML='<div class="card err">'+esc(r.message||'Could not open the form.')+'</div>';return}form(r.existing,r.profile||{})});
+ call({action:'load',token:Auth.token},location.pathname).then(function(r){if(!r.ok){if(r.again){Auth.out();return}$('main').innerHTML='<div class="card err">'+esc(r.message||'Could not open the form.')+'</div>';return}Files=Object.assign(Files,r.files||{});form(r.existing,r.profile||{})});
 }
 head();
 if(!C.open){$('main').innerHTML='<div class="card"><b>Applications for this circular are closed.</b></div>'}else{Auth.start($('main'),ready)}

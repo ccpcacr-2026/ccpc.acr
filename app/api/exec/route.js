@@ -4,6 +4,8 @@ import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailabl
 import { isSuperAdmin } from '../../../lib/super-admin.mjs';
 import { cleanFields as _hrCleanFields, TEACHER_TEMPLATE as _HR_TEMPLATE } from '../../../lib/hr-form.mjs';
 import { addEvent, statusText } from '../../../lib/hr-account.mjs';
+import { signedUrls } from '../../../lib/hr-files.mjs';
+import { FILE_PATH } from '../../../lib/hr-form.mjs';
 import { getGateway, saveGateway, cleanGatewayInput, publicView, openSession, returnUrls, HOSTS } from '../../../lib/sslcommerz.mjs';
 import { sendSms, smsHistory, getSmsSettings, saveSmsSettings, normalizePhone, maskPhone, resetMessage, DEFAULT_RESET_TEXT } from '../../../lib/sms.mjs';
 import { randomInt as _randomInt, randomBytes as _randomBytes, createHash as _createHash, timingSafeEqual as _timingSafeEqual } from 'node:crypto';
@@ -748,7 +750,7 @@ const _HR_AREAS = {
   recruitment: 'HR Admin (job circulars and applicants)',
 };
 // HR Admin: job circulars with a designed form, and the applications that come in. HR role, or an HR committee member given the recruitment area.
-const _HR_ADMIN_READ = new Set(['hrListCirculars', 'hrGetCircular', 'hrListApplications', 'hrTemplate']);
+const _HR_ADMIN_READ = new Set(['hrListCirculars', 'hrGetCircular', 'hrListApplications', 'hrTemplate', 'hrFileUrls']);
 const _HR_ADMIN_WRITE = new Set(['hrSaveCircular', 'hrSetCircularStatus', 'hrDeleteCircular', 'hrSetApplication']);
 const _HR_ONLY = new Set(['getHrCommittee', 'saveHrCommitteeMember', 'removeHrCommitteeMember', 'pullHrCommitteeMembers']);
 const _hrNone = () => Object.fromEntries(Object.keys(_HR_AREAS).map(k => [k, 'none']));
@@ -2954,6 +2956,12 @@ const handlers = {
     if (Array.isArray(apps) && apps.length) return { result: 'error', message: 'This circular has applications. Close it instead of deleting it.' };
     const res = await supabaseRequest(`hr_circulars?id=eq.${sid}`, 'delete');
     return res && res.error ? { result: 'error', message: 'Could not delete.' } : { result: 'success' };
+  },
+
+  // Short-lived links to applicants' photos and signatures (paths look like 01712345678/photo-xxxx.jpg).
+  async hrFileUrls([, paths]) {
+    const ok = (Array.isArray(paths) ? paths : []).filter(p => typeof p === 'string' && FILE_PATH.test(p)).slice(0, 40);
+    return { result: 'success', urls: await signedUrls(ok) };
   },
 
   async hrListApplications([, id]) {
