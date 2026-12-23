@@ -4,6 +4,8 @@ import { validateAnswers } from '../../../lib/hr-form.mjs';
 import { sessionOf, addEvent, mergeProfile, ownsFiles, saveImage } from '../../../lib/hr-account.mjs';
 import { signedUrls, imagePaths } from '../../../lib/hr-files.mjs';
 import { HEAD, CSS, FORM_CSS, TOP, FOOT, AUTH_JS, FORM_JS } from '../../../lib/hr-apply-ui.mjs';
+import { startPayment, checkPayment, dbStore } from '../../../lib/hr-pay.mjs';
+import { getGateway, payable } from '../../../lib/sslcommerz.mjs';
 
 // Public page for one HR circular: the applicant signs in to their account (made once with an SMS code), then fills the form HR designed.
 // Open to everyone by design (the link goes on notices); it can only read this one circular and write the number's own application.
@@ -17,7 +19,7 @@ const page = (body, status = 200) => new NextResponse(body, { status, headers: {
 
 async function circularOf(id) {
   if (!UUID.test(id)) return null;
-  const rows = await supabaseRequest(`hr_circulars?id=eq.${id}&select=id,title,post_name,description,deadline,status,fields`);
+  const rows = await supabaseRequest(`hr_circulars?id=eq.${id}&select=id,title,post_name,description,deadline,status,fields,fee`);
   const c = Array.isArray(rows) && rows[0];
   return c && c.status !== 'draft' ? c : null;
 }
@@ -27,9 +29,14 @@ export async function GET(request, { params }) {
   const { id } = await params;
   const c = await circularOf(id);
   if (!c) return page('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Not found</title><body style="font-family:system-ui;padding:3rem;text-align:center"><h2>This circular is not available.</h2>', 404);
-  const boot = JSON.stringify({ id: c.id, title: c.title, post: c.post_name, about: c.description, deadline: c.deadline, open: isOpen(c), fields: c.fields }).replace(/</g, '\\u003c');
+  const fee = Number(c.fee) || 0;
+  const g = fee > 0 ? await getGateway().catch(() => ({})) : {};
+  const boot = JSON.stringify({ id: c.id, title: c.title, post: c.post_name, about: c.description, deadline: c.deadline, open: isOpen(c), fields: c.fields, fee: fee > 0 ? payable(fee, g) : 0, payOn: fee > 0 ? !!g.enabled : true, refund: fee > 0 ? g.refundText || '' : '' }).replace(/</g, '\\u003c');
   return page(HTML.replace('__TITLE__', () => esc((c.post_name || c.title) + ' — CCPC Recruitment')).replace('__BOOT__', () => boot));
 }
+
+// What the applicant pays for this circular: the fee plus the gateway charge if the Super Admin added one.
+async function amountOf(c) { return payable(Number(c.fee) || 0, await getGateway().catch(() => ({}))); }
 
 // What was filled in is kept in the applicant's profile, so the next application starts filled (best effort).
 async function keepProfile(account, fields, data) {
@@ -48,12 +55,31 @@ export async function POST(request, { params }) {
     if (!who) return reply({ ok: false, message: 'Please sign in again.', again: true });
     const phone = who.phone;
     if (b.action === 'load') {
-      const rows = await supabaseRequest(`hr_applications?circular_id=eq.${c.id}&phone=eq.${phone}&select=data,status,ref_no`);
+      const rows = await supabaseRequest(`hr_applications?circular_id=eq.${c.id}&phone=eq.${phone}&select=id,data,status,ref_no,payment_state`);
       const existing = (Array.isArray(rows) && rows[0]) || null;
       const profile = who.profile || {};
       const pv = Object.fromEntries(Object.entries(profile).map(([k, e]) => [k, e && e.value]));
       const files = await signedUrls([...imagePaths(c.fields, (existing && existing.data) || {}), ...imagePaths(c.fields, pv)]);
-      return reply({ ok: true, existing, profile, name: who.name, files });
+      return reply({ ok: true, existing, profile, name: who.name, files, pay: existing && existing.payment_state === 'due' ? { due: true, amount: await amountOf(c) } : null });
+    }
+    if (b.action === 'pay') {
+      const rows = await supabaseRequest(`hr_applications?circular_id=eq.${c.id}&phone=eq.${phone}&select=id,status,payment_state`);
+      const app = Array.isArray(rows) && rows[0];
+      if (!app) return reply({ ok: false, message: 'Send your application first.' });
+      if (app.status !== 'submitted') return reply({ ok: false, message: 'This application is already being processed.' });
+      const r = await startPayment({ account: who, circular: c, application: app });
+      return reply(r);
+    }
+    if (b.action === 'check') {
+      // "Check my payment": ask SSLCommerz about this application's open payment attempts
+      const rows = await supabaseRequest(`hr_applications?circular_id=eq.${c.id}&phone=eq.${phone}&select=id,payment_state`);
+      const app = Array.isArray(rows) && rows[0];
+      if (!app) return reply({ ok: false, message: 'No application found.' });
+      const pays = await supabaseRequest(`hr_payments?application_id=eq.${app.id}&status=in.(created,pending,failed,cancelled)&order=created_at.desc&limit=5&select=*`);
+      for (const p of Array.isArray(pays) ? pays : []) await checkPayment(p);
+      const now = await supabaseRequest(`hr_applications?id=eq.${app.id}&select=payment_state`);
+      const st = Array.isArray(now) && now[0] ? now[0].payment_state : app.payment_state;
+      return reply({ ok: true, payment_state: st });
     }
     if (b.action === 'upload') {
       const r = await saveImage(phone, String(b.kind || ''), b.data);
@@ -72,22 +98,23 @@ export async function POST(request, { params }) {
       const v = validateAnswers(c.fields, b.answers);
       if (v.error) return reply({ ok: false, message: v.error });
       if (!ownsFiles(phone, c.fields, v.data)) return reply({ ok: false, message: 'Please upload the picture again.' });
-      const rows = await supabaseRequest(`hr_applications?circular_id=eq.${c.id}&phone=eq.${phone}&select=id,status,ref_no`);
+      const rows = await supabaseRequest(`hr_applications?circular_id=eq.${c.id}&phone=eq.${phone}&select=id,status,ref_no,payment_state`);
       const old = Array.isArray(rows) && rows[0];
+      const fee = Number(c.fee) || 0;
       if (old) {
         if (old.status !== 'submitted') return reply({ ok: false, message: 'Your application is already being processed and can no longer be changed.' });
         const u = await supabaseRequest(`hr_applications?id=eq.${old.id}`, 'patch', { data: v.data, updated_at: new Date().toISOString() });
         if (u && u.error) return reply({ ok: false, message: 'Could not save. Please try again.' });
         await addEvent(old.id, 'edited', 'You changed your application.');
         if (b.keep !== false) await keepProfile(who, c.fields, v.data);
-        return reply({ ok: true, ref: old.ref_no, edited: true });
+        return reply({ ok: true, ref: old.ref_no, edited: true, pay: old.payment_state === 'due' ? { due: true, amount: await amountOf(c) } : null });
       }
       const ref = 'HR-' + Math.random().toString(36).slice(2, 8).toUpperCase();
-      const u = await supabaseRequest('hr_applications', 'post', { circular_id: c.id, phone, data: v.data, ref_no: ref });
+      const u = await supabaseRequest('hr_applications', 'post', { circular_id: c.id, phone, data: v.data, ref_no: ref, payment_state: fee > 0 ? 'due' : 'none' });
       if (!u || u.error) return reply({ ok: false, message: 'Could not save. Please try again.' });
       if (Array.isArray(u) && u[0]) await addEvent(u[0].id, 'submitted', 'You sent your application. Reference ' + ref + '.');
       if (b.keep !== false) await keepProfile(who, c.fields, v.data);
-      return reply({ ok: true, ref });
+      return reply({ ok: true, ref, pay: fee > 0 ? { due: true, amount: await amountOf(c) } : null });
     }
   } catch (e) {
     console.error('[hr-apply]', e);
@@ -100,14 +127,23 @@ export async function POST(request, { params }) {
 const SCRIPT = `
 var C=__BOOT__,NL=String.fromCharCode(10);
 function head(){
- $('head').innerHTML='<div class="card job"><h1>'+esc(C.post||C.title)+'</h1>'+(C.post?'<div class="mute">'+esc(C.title)+'</div>':'')+(C.about?'<p>'+esc(C.about).split(NL).join('<br>')+'</p>':'')+(C.deadline?'<div class="mute"><b>Last date:</b> '+esc(C.deadline)+'</div>':'')+'</div>';
+ $('head').innerHTML='<div class="card job"><h1>'+esc(C.post||C.title)+'</h1>'+(C.post?'<div class="mute">'+esc(C.title)+'</div>':'')+(C.about?'<p>'+esc(C.about).split(NL).join('<br>')+'</p>':'')+(C.deadline?'<div class="mute"><b>Last date:</b> '+esc(C.deadline)+'</div>':'')+(C.fee?'<div class="mute"><b>Application fee:</b> BDT '+C.fee.toFixed(2)+(C.refund?' &middot; '+esc(C.refund):'')+'</div>':'')+'</div>';
 }
 var draftKey=function(){return 'hrDraft:'+C.id+':'+Auth.phone};
 var saver=null;
 function bar(){
  return '<div class="bar"><div>Signed in as <b>'+esc(Auth.name)+'</b> &middot; '+esc(Auth.phone)+'</div><div><a class="lnk" href="/hr-apply">My profile and applications</a> &nbsp; <button class="lnk" id="so">Sign out</button></div></div>';
 }
-function form(ex,profile){
+function payCard(pay,ref){
+ var h='<div class="card"><h3>One more step: pay the application fee</h3><p class="mute">Your application is saved'+(ref?' (reference <b>'+esc(ref)+'</b>)':'')+'. It is sent to the college when the fee of <b>BDT '+Number(pay.amount).toFixed(2)+'</b> is paid. You can pay now by card, bKash, Nagad, Rocket or internet banking.</p><button class="btn green" id="paynow">Pay BDT '+Number(pay.amount).toFixed(2)+' now</button><button class="lnk" type="button" id="chkpay">I already paid. Check my payment</button><div id="msg" class="msg"></div></div>';
+ return h;
+}
+function wirePay(){
+ var p=$('paynow'),c=$('chkpay');
+ if(p)p.onclick=function(){p.disabled=true;say('Opening the payment page...');call({action:'pay',token:Auth.token},location.pathname).then(function(r){if(r.again){Auth.out();return}if(r.ok&&r.url){location.href=r.url}else{p.disabled=false;say(r.message||'Could not open the payment page.',1)}})};
+ if(c)c.onclick=function(){c.disabled=true;say('Checking...');call({action:'check',token:Auth.token},location.pathname).then(function(r){c.disabled=false;if(r.again){Auth.out();return}if(r.ok&&r.payment_state==='paid'){say('Payment received. Thank you.');setTimeout(function(){location.href='/hr-apply?pay=ok#apps'},900)}else say(r.ok?'We have not received this payment yet. If you just paid, wait a minute and check again.':r.message,!r.ok)})};
+}
+function form(ex,profile,pay){
  var locked=!!ex&&ex.status!=='submitted',d=(ex&&ex.data)||{},note='';
  if(!ex){
   d=Form.fromProfile(C.fields,profile);
@@ -117,6 +153,7 @@ function form(ex,profile){
   if(!note&&filledN)note='We filled in what we could from <a href="/hr-apply#profile"><b>your profile</b></a>. Please check it, change anything that is different for this post, and send.';
  }
  var secs=Form.secs(C.fields),h=bar();
+ if(pay&&pay.due)h+=payCard(pay,ex&&ex.ref_no);
  if(ex)h+='<div class="notice">You applied before (reference <b>'+esc(ex.ref_no)+'</b>). '+(locked?'It is being processed and can no longer be changed.':'You can change your answers until the last date.')+'</div>';
  else if(note)h+='<div class="notice">'+note+'</div>';
  h+='<div class="prog"><div class="t"><span id="ptxt"></span><span>'+secs.length+' parts</span></div><div class="b"><i id="pbar"></i></div>'+Form.jump(C.fields)+'</div>'+Form.html(C.fields,d)
@@ -124,6 +161,7 @@ function form(ex,profile){
   +(locked?'':'<div class="submit"><button class="btn" id="sub">'+(ex?'Save changes':'Submit my application')+'</button><div id="msg" class="msg"></div></div><div class="draft" id="draft"></div>');
  $('main').innerHTML=h;
  $('so').onclick=function(){Auth.out()};
+ wirePay();
  if(locked){Array.prototype.forEach.call(document.querySelectorAll('#form input,#form select,#form textarea'),function(i){i.disabled=true})}
  else{$('sub').onclick=submit;$('psv').onclick=saveProfile}
  $('prv').onclick=function(){preview(ex)};
@@ -144,6 +182,7 @@ function submit(){
  var b=$('sub'),ans=Form.collect(C.fields);b.disabled=true;say('');
  call({action:'submit',token:Auth.token,answers:ans,keep:$('keep')?$('keep').checked:true},location.pathname).then(function(r){
   b.disabled=false;
+  if(r.ok&&r.pay&&r.pay.due){try{localStorage.removeItem(draftKey())}catch(e){}$('main').innerHTML=bar()+payCard(r.pay,r.ref)+'<div class="two"><button class="btn alt sm" type="button" id="prv3">Preview and print</button><a class="btn alt sm" href="/hr-apply">Pay later from my dashboard</a></div>';$('so').onclick=function(){Auth.out()};wirePay();$('prv3').onclick=function(){Form.print(C.fields,ans,{title:'Application for the post of '+(C.post||C.title),sub:C.title+'  |  Reference '+r.ref})};window.scrollTo(0,0);return}
   if(r.ok){try{localStorage.removeItem(draftKey())}catch(e){}$('main').innerHTML=bar()+'<div class="card done"><h1>'+(r.edited?'Changes saved':'Application received')+'</h1><div class="mute">Your reference number</div><div class="ref">'+esc(r.ref)+'</div><div class="mute">You can follow its progress, and change your answers until the last date, from your dashboard. What you filled in is kept in your profile for your next application.</div><div class="two" style="justify-content:center"><button class="btn alt sm" type="button" id="prv2" style="max-width:240px">Preview and print</button><a class="btn sm" href="/hr-apply" style="max-width:240px">Go to my dashboard</a></div></div>';$('prv2').onclick=function(){Form.print(C.fields,ans,{title:'Application for the post of '+(C.post||C.title),sub:C.title+'  |  Reference '+r.ref})};$('so').onclick=function(){Auth.out()};window.scrollTo(0,0)}
   else{if(r.again){Auth.out();return}say(r.message,1)}
  });
@@ -151,7 +190,7 @@ function submit(){
 function ready(){
  if(!C.open){$('main').innerHTML=bar()+'<div class="card"><b>Applications for this circular are closed.</b></div>';$('so').onclick=function(){Auth.out()};return}
  $('main').innerHTML='<div class="card mute">Opening the form...</div>';
- call({action:'load',token:Auth.token},location.pathname).then(function(r){if(!r.ok){if(r.again){Auth.out();return}$('main').innerHTML='<div class="card err">'+esc(r.message||'Could not open the form.')+'</div>';return}Files=Object.assign(Files,r.files||{});form(r.existing,r.profile||{})});
+ call({action:'load',token:Auth.token},location.pathname).then(function(r){if(!r.ok){if(r.again){Auth.out();return}$('main').innerHTML='<div class="card err">'+esc(r.message||'Could not open the form.')+'</div>';return}Files=Object.assign(Files,r.files||{});form(r.existing,r.profile||{},r.pay)});
 }
 head();
 if(!C.open){$('main').innerHTML='<div class="card"><b>Applications for this circular are closed.</b></div>'}else{Auth.start($('main'),ready)}

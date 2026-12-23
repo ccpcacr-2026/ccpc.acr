@@ -47,19 +47,34 @@ function pApply(){
   var a=c.applied,can=a&&a.status==='submitted';
   h+='<div class="card app"><div class="h"><div><b>'+esc(c.post||c.title)+'</b>'+(c.post?'<div class="mute">'+esc(c.title)+'</div>':'')+'</div>'+(a?pill(a.status,a.text):'')+'</div>'
    +(c.about?'<div class="mute">'+esc(c.about)+'</div>':'')+'<div class="mute">'+(c.deadline?'Last date '+esc(c.deadline):'Open')+(a?' &middot; Reference <b>'+esc(a.ref)+'</b>':'')+'</div>'
-   +'<div><a class="btn sm'+(a&&!can?' alt':'')+'" href="/hr-apply/'+esc(c.id)+'">'+(a?(can?'Edit my application':'View my application'):'Apply now')+'</a></div></div>';
+   +(c.fee?'<div class="mute"><b>Application fee:</b> BDT '+Number(c.fee).toFixed(2)+'</div>':'')+'<div><a class="btn sm'+(a&&!can?' alt':'')+'" href="/hr-apply/'+esc(c.id)+'">'+(a?(can?'Edit my application':'View my application'):'Apply now')+'</a></div></div>';
  });
  return h;
 }
 function pApps(){
- var h='<h2>My applications</h2>';
+ var h=payBanner()+'<h2>My applications</h2>';
  if(!D.applications.length)return h+'<div class="card mute">You have not applied for anything yet. <button class="lnk" type="button" data-go="apply">Choose a post</button></div>';
  D.applications.forEach(function(a){
   h+='<div class="card app"><div class="h"><div><b>'+esc(a.title)+'</b><div class="mute">'+esc(a.circular)+'</div></div>'+pill(a.status,a.status_text)+'</div>'
    +'<div class="mute">Reference <b>'+esc(a.ref)+'</b> &middot; Applied '+esc(day(a.applied))+(a.updated&&a.updated!==a.applied?' &middot; Updated '+esc(day(a.updated)):'')+(a.deadline?' &middot; Last date '+esc(a.deadline):'')+'</div>'
-   +'<div><a class="btn sm'+(a.can_edit?'':' alt')+'" href="/hr-apply/'+esc(a.circular_id)+'">'+(a.can_edit?'Edit my application':'View my application')+'</a></div></div>';
+   +payLine(a)
+   +'<div class="two"><a class="btn sm'+(a.can_edit?'':' alt')+'" href="/hr-apply/'+esc(a.circular_id)+'">'+(a.can_edit?'Edit my application':'View my application')+'</a></div></div>';
  });
  return h;
+}
+function payLine(a){
+ if(a.payment_state==='due')return '<div class="notice"><b>Fee not paid yet.</b> Your application is sent to the college when the fee of BDT '+Number(a.amount).toFixed(2)+' is paid.<div class="two"><button class="btn green sm" type="button" data-pay="'+esc(a.circular_id)+'">Pay BDT '+Number(a.amount).toFixed(2)+' now</button><button class="btn alt sm" type="button" data-chk="'+esc(a.circular_id)+'">Check my payment</button></div></div>';
+ if(a.payment_state==='paid'&&a.payment)return '<div class="mute"><span class="pill selected">Fee paid</span> BDT '+Number(a.amount).toFixed(2)+' &middot; Transaction '+esc(a.payment.tran_id)+(a.payment.paid_at?' &middot; '+esc(day(a.payment.paid_at)):'')+'</div>';
+ return '';
+}
+function wirePay(){
+ Array.prototype.forEach.call(document.querySelectorAll('[data-pay]'),function(b){b.onclick=function(){b.disabled=true;call({action:'pay',token:Auth.token},'/hr-apply/'+b.getAttribute('data-pay')).then(function(r){if(r.again){Auth.out();return}if(r.ok&&r.url){location.href=r.url}else{b.disabled=false;alert(r.message||'Could not open the payment page.')}})}});
+ Array.prototype.forEach.call(document.querySelectorAll('[data-chk]'),function(b){b.onclick=function(){b.disabled=true;call({action:'check',token:Auth.token},'/hr-apply/'+b.getAttribute('data-chk')).then(function(r){b.disabled=false;if(r.again){Auth.out();return}if(r.ok&&r.payment_state==='paid'){ready()}else alert(r.ok?'We have not received this payment yet. If you just paid, wait a minute and check again.':(r.message||'Could not check.'))})}});
+}
+function payBanner(){
+ var m=(location.search.match(/[?&]pay=([a-z]+)/)||[])[1];
+ var t={ok:['ok','Payment received. Thank you. Your application has been sent to the college.'],check:['','We are confirming your payment with the bank. It will show here shortly. If it does not, press Check my payment.'],failed:['err','The payment was not completed. You can try again.'],cancelled:['err','The payment was cancelled. You can pay again whenever you are ready.']}[m];
+ return t?'<div class="notice"'+(t[0]==='err'?' style="background:#fde8e8;border-color:#f3b4b4;color:#8c1d24"':'')+'>'+esc(t[1])+'</div>':'';
 }
 function pActivity(){
  return '<h2>Activity</h2><div class="card"><ul class="tl">'+D.activity.map(function(e){return '<li><b>'+esc(e.text)+'</b><div class="mute">'+(e.title?esc(e.title)+' &middot; ':'')+esc(when(e.at))+'</div></li>'}).join('')+'</ul></div>';
@@ -89,7 +104,7 @@ function loadProfile(){
 function draw(){
  var h=hdr();
  h+=panel==='apply'?pApply():panel==='apps'?pApps():panel==='profile'?pProfile():panel==='activity'?pActivity():pAccount();
- $('main').innerHTML=h;wireTop();
+ $('main').innerHTML=h;wireTop();wirePay();
  Array.prototype.forEach.call(document.querySelectorAll('[data-go]'),function(b){b.onclick=function(){show(b.getAttribute('data-go'))}});
  if(panel==='profile')loadProfile();
  if(panel==='account')$('pwf').onsubmit=function(e){e.preventDefault();var b=$('pwb');b.disabled=true;say('');call({action:'change_password',token:Auth.token,current:$('cp').value,password:$('np').value,remember:!!localStorage.getItem('hrA')}).then(function(r){b.disabled=false;if(!r.ok)return say(r.message,1);Auth.save(r.token,!!localStorage.getItem('hrA'));$('cp').value='';$('np').value='';say('Password changed.')})};
@@ -99,7 +114,7 @@ function ready(){
  call({action:'dashboard',token:Auth.token}).then(function(d){
   if(!d.ok){if(d.again){Auth.out();return}$('main').innerHTML='<div class="card err">'+esc(d.message||'Could not load.')+'</div>';return}
   D=d;var hs=(location.hash||'').replace('#','');
-  panel=['apply','apps','profile','activity','account'].indexOf(hs)>-1?hs:'apply';
+  panel=['apply','apps','profile','activity','account'].indexOf(hs)>-1?hs:(/[?&]pay=/.test(location.search)?'apps':'apply');
   draw();
  });
 }

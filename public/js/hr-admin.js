@@ -55,7 +55,7 @@
   }
 
   /* ───────── form designer ───────── */
-  const blank = () => ({ id: '', title: '', post_name: '', description: '', deadline: '', status: 'draft', fields: [] });
+  const blank = () => ({ id: '', title: '', post_name: '', description: '', deadline: '', fee: '', status: 'draft', fields: [] });
   const newId = () => 'q' + Math.random().toString(36).slice(2, 7);
 
   function colEditor(f, fi) {
@@ -115,6 +115,7 @@
             <div><label class="text-[11px] font-black text-slate-600 block mb-1" for="ha-post">Name of the post</label><input id="ha-post" class="${inp}" value="${esc(cur.post_name)}" placeholder="e.g. Assistant Teacher (English)"></div>
             <div><label class="text-[11px] font-black text-slate-600 block mb-1" for="ha-title">Circular title</label><input id="ha-title" class="${inp}" value="${esc(cur.title)}" placeholder="e.g. Teacher recruitment 2027"></div>
             <div><label class="text-[11px] font-black text-slate-600 block mb-1" for="ha-dead">Last date to apply</label><input id="ha-dead" type="date" class="${inp}" value="${esc(cur.deadline || '')}"></div>
+            <div><label class="text-[11px] font-black text-slate-600 block mb-1" for="ha-fee">Application fee (BDT)</label><input id="ha-fee" type="number" min="0" max="100000" step="1" inputmode="decimal" class="${inp}" value="${esc(Number(cur.fee) > 0 ? cur.fee : '')}" placeholder="0 = free"><p class="text-[10px] text-slate-400 mt-1">Paid online by SSLCommerz after the applicant sends the form. Needs Administration → Payment Gateway to be on.</p></div>
           </div>
           <div><label class="text-[11px] font-black text-slate-600 block mb-1" for="ha-desc">Notice for applicants (optional)</label><textarea id="ha-desc" rows="3" class="${inp}" placeholder="Requirements, how to apply, documents to bring to the interview">${esc(cur.description)}</textarea></div>
         </div>
@@ -140,7 +141,7 @@
 
   function syncHead() {
     const g = id => { const e = box.querySelector('#' + id); return e ? e.value : null; };
-    if (g('ha-title') !== null) { cur.title = g('ha-title'); cur.post_name = g('ha-post'); cur.deadline = g('ha-dead'); cur.description = g('ha-desc'); }
+    if (g('ha-title') !== null) { cur.title = g('ha-title'); cur.post_name = g('ha-post'); cur.deadline = g('ha-dead'); cur.description = g('ha-desc'); cur.fee = g('ha-fee'); }
   }
 
   /* ───────── applicants ───────── */
@@ -223,7 +224,7 @@
       <div class="fixed inset-0 z-[80] bg-black/50 flex items-end sm:items-center justify-center" data-act="shut">
         <div class="bg-white w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 space-y-3" role="dialog" aria-label="Application">
           <div class="flex items-start justify-between gap-3">
-            <div><h4 class="text-base font-black text-slate-800">${esc(nameOf(a))}</h4><p class="text-xs font-bold text-slate-500">${esc(a.phone)} · ${esc(a.ref_no || '')} · ${esc(fmt(a.created_at))}</p></div>
+            <div><h4 class="text-base font-black text-slate-800">${esc(nameOf(a))}</h4><p class="text-xs font-bold text-slate-500">${esc(a.phone)} · ${esc(a.ref_no || '')} · ${esc(fmt(a.created_at))}</p>${a.payment && a.payment.status === 'paid' ? `<p class="text-[11px] font-black text-emerald-700">Fee paid: BDT ${esc(a.payment.amount)} · ${esc(a.payment.tran_id)}${a.payment.bank_tran_id ? ' · bank ' + esc(a.payment.bank_tran_id) : ''}</p>` : ''}</div>
             <button type="button" data-act="shut" class="text-slate-400 font-black text-lg px-2" aria-label="Close">✕</button>
           </div>
           <div class="space-y-3">${body}</div>

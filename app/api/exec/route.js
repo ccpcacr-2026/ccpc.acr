@@ -6,6 +6,7 @@ import { cleanFields as _hrCleanFields, TEACHER_TEMPLATE as _HR_TEMPLATE } from 
 import { addEvent, statusText } from '../../../lib/hr-account.mjs';
 import { signedUrls } from '../../../lib/hr-files.mjs';
 import { FILE_PATH } from '../../../lib/hr-form.mjs';
+import { paymentsFor } from '../../../lib/hr-pay.mjs';
 import { getGateway, saveGateway, cleanGatewayInput, publicView, openSession, returnUrls, HOSTS } from '../../../lib/sslcommerz.mjs';
 import { sendSms, smsHistory, getSmsSettings, saveSmsSettings, normalizePhone, maskPhone, resetMessage, DEFAULT_RESET_TEXT } from '../../../lib/sms.mjs';
 import { randomInt as _randomInt, randomBytes as _randomBytes, createHash as _createHash, timingSafeEqual as _timingSafeEqual } from 'node:crypto';
@@ -2932,7 +2933,9 @@ const handlers = {
     const status = ['draft', 'open', 'closed'].includes(d.status) ? d.status : 'draft';
     if (status === 'open' && !fields.some(f => f.type !== 'heading')) return { result: 'error', message: 'Add at least one question to the form before opening it.' };
     const deadline = /^\d{4}-\d{2}-\d{2}$/.test(String(d.deadline || '')) ? d.deadline : null;
-    const row = { title, post_name: String(d.post_name || '').trim().slice(0, 200), description: String(d.description || '').trim().slice(0, 4000), deadline, status, fields, updated_at: new Date().toISOString() };
+    const fee = Math.min(100000, Math.max(0, Math.round((Number(d.fee) || 0) * 100) / 100));
+    if (status === 'open' && fee > 0 && !(await getGateway()).enabled) return { result: 'error', message: 'This circular has a fee. Switch payments on in Administration → Payment Gateway first.' };
+    const row = { title, post_name: String(d.post_name || '').trim().slice(0, 200), description: String(d.description || '').trim().slice(0, 4000), deadline, fee, status, fields, updated_at: new Date().toISOString() };
     const id = String(d.id || '');
     const res = id
       ? await supabaseRequest(`hr_circulars?id=eq.${encodeURIComponent(id)}`, 'patch', row)
@@ -2943,8 +2946,9 @@ const handlers = {
 
   async hrSetCircularStatus([, id, status]) {
     if (!['draft', 'open', 'closed'].includes(status)) return { result: 'error', message: 'Unknown status.' };
-    const cur = await supabaseRequest(`hr_circulars?id=eq.${encodeURIComponent(String(id || ''))}&select=fields`);
+    const cur = await supabaseRequest(`hr_circulars?id=eq.${encodeURIComponent(String(id || ''))}&select=fields,fee`);
     if (!Array.isArray(cur) || !cur[0]) return { result: 'error', message: 'Circular not found.' };
+    if (status === 'open' && Number(cur[0].fee) > 0 && !(await getGateway()).enabled) return { result: 'error', message: 'This circular has a fee. Switch payments on in Administration → Payment Gateway first.' };
     if (status === 'open' && !(cur[0].fields || []).some(f => f.type !== 'heading')) return { result: 'error', message: 'Add at least one question to the form before opening it.' };
     const res = await supabaseRequest(`hr_circulars?id=eq.${encodeURIComponent(String(id))}`, 'patch', { status, updated_at: new Date().toISOString() });
     return Array.isArray(res) ? { result: 'success' } : { result: 'error', message: 'Could not change the status.' };
@@ -2965,13 +2969,14 @@ const handlers = {
   },
 
   async hrListApplications([, id]) {
-    const rows = await supabaseRequest(`hr_applications?circular_id=eq.${encodeURIComponent(String(id || ''))}&select=*&order=created_at.asc&limit=5000`);
+    const rows = await supabaseRequest(`hr_applications?circular_id=eq.${encodeURIComponent(String(id || ''))}&payment_state=neq.due&select=*&order=created_at.asc&limit=5000`);
     if (!Array.isArray(rows)) return { result: 'error', message: 'Could not load the applications.' };
     // the name the applicant gave when making their account
     const phones = [...new Set(rows.map(r => r.phone))];
     const accts = phones.length ? await supabaseRequest(`hr_applicants?phone=in.(${phones.map(encodeURIComponent).join(',')})&select=phone,name`) : [];
     const nameBy = Object.fromEntries((Array.isArray(accts) ? accts : []).map(a => [a.phone, a.name]));
-    return { result: 'success', applications: rows.map(r => ({ ...r, applicant_name: nameBy[r.phone] || '' })) };
+    const pays = await paymentsFor(rows.map(r => r.id)).catch(() => ({}));
+    return { result: 'success', applications: rows.map(r => ({ ...r, applicant_name: nameBy[r.phone] || '', payment: pays[r.id] || null })) };
   },
 
   async hrSetApplication([, id, d]) {
