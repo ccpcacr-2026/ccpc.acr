@@ -19,6 +19,10 @@
         <p class="text-xs text-slate-500 mt-1 leading-relaxed">Set up your SMS provider once. Password reset codes and applicant codes are sent through it, and Admission uses the same setting. Write <b>{phone}</b>, <b>{message}</b> and <b>{otp}</b> where the provider needs them. Your provider’s API page shows the exact form.</p>
       </div>
       <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
+        <div class="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-blue-50 border border-blue-100">
+          <button type="button" data-sg="preset-bulksmsbd" class="px-4 py-2 rounded-lg bg-white border border-blue-200 text-blue-700 text-[11px] font-black">Fill in for BulkSMSBD</button>
+          <p class="text-[10px] text-blue-800 leading-snug flex-1 min-w-[200px]">Fills the form for bulksmsbd.net. Then replace <b>YOUR_API_KEY</b> and <b>YOUR_SENDER_ID</b> in the address with the two values from your BulkSMSBD “Developers” page, and press Save.</p>
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <div class="sm:col-span-1"><label class="${label}" for="sg-method">Method</label>
             <select id="sg-method" class="${field}"><option value="GET" ${s.method === 'GET' ? 'selected' : ''}>GET</option><option value="POST" ${s.method === 'POST' ? 'selected' : ''}>POST</option></select></div>
@@ -33,6 +37,9 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div><label class="${label}" for="sg-format">Number format sent to the provider</label>
             <select id="sg-format" class="${field}"><option value="local" ${s.phoneFormat === 'local' ? 'selected' : ''}>01XXXXXXXXX</option><option value="intl" ${s.phoneFormat === 'intl' ? 'selected' : ''}>8801XXXXXXXXX</option></select></div>
+          <div><label class="${label}" for="sg-ok">Success text in the provider’s reply (optional)</label>
+            <input id="sg-ok" class="${field}" value="${esc(s.successMatch)}" placeholder="202" autocomplete="off" spellcheck="false">
+            <p class="${hint}">Some providers answer “OK” even when they refuse a message. If set, a message counts as sent only when the reply contains this text. BulkSMSBD: 202.</p></div>
         </div>
         <div><label class="${label}" for="sg-reset">Password reset message</label>
           <textarea id="sg-reset" rows="2" maxlength="300" class="${field}">${esc(s.resetTemplate)}</textarea>
@@ -68,15 +75,25 @@
   async function onClick(e) {
     const b = e.target.closest('[data-sg]');
     if (!b || busy) return;
+    if (b.dataset.sg === 'preset-bulksmsbd') {
+      // Only the shape of the provider's API. The key and sender ID are typed in by the Super Admin.
+      const keep = /YOUR_API_KEY|YOUR_SENDER_ID/.test(val('sg-url')) || !val('sg-url').trim();
+      if (!keep && !confirm('Replace the current address with the BulkSMSBD form?')) return;
+      s = { ...s, method: 'GET', url: 'https://bulksmsbd.net/api/smsapi?api_key=YOUR_API_KEY&type=text&senderid=YOUR_SENDER_ID&number={phone}&message={message}',
+        headers: {}, bodyTemplate: '', phoneFormat: 'intl', successMatch: '202', resetTemplate: 'Your CCPC OTP is {otp}. It works for 10 minutes. Do not share it with anyone.', limits: readLimits() };
+      draw();
+      ctx.toast('Now put your API key and sender ID in the address, then Save');
+      return;
+    }
     busy = true;
     try {
       if (b.dataset.sg === 'save') {
         const r = await ctx.call('saveSmsGateway', ctx.me(), {
           url: val('sg-url'), method: val('sg-method'), headers: val('sg-headers'), bodyTemplate: val('sg-body'),
-          phoneFormat: val('sg-format'), resetTemplate: val('sg-reset'), limits: readLimits(),
+          phoneFormat: val('sg-format'), successMatch: val('sg-ok'), resetTemplate: val('sg-reset'), limits: readLimits(),
         });
         if (!r || r.result !== 'success') throw new Error((r && r.message) || 'Could not save.');
-        s = { ...s, url: val('sg-url').trim(), method: val('sg-method'), bodyTemplate: val('sg-body'), phoneFormat: val('sg-format'), resetTemplate: val('sg-reset'), limits: readLimits() };
+        s = { ...s, url: val('sg-url').trim(), method: val('sg-method'), bodyTemplate: val('sg-body'), phoneFormat: val('sg-format'), successMatch: val('sg-ok').trim(), resetTemplate: val('sg-reset'), limits: readLimits() };
         try { s.headers = val('sg-headers').trim() ? JSON.parse(val('sg-headers')) : {}; } catch (_) { /* the server already refused it */ }
         ctx.toast('SMS gateway saved');
       } else {

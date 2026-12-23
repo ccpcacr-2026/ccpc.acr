@@ -2755,7 +2755,7 @@ const handlers = {
   // ── SMS GATEWAY (Super Admin only) ──
   async getSmsGateway() {
     const s = await getSmsSettings();
-    return { result: 'success', settings: { url: s.url || '', method: String(s.method || 'GET').toUpperCase(), headers: s.headers || {}, bodyTemplate: s.bodyTemplate || '', messageTemplate: s.messageTemplate || '', resetTemplate: s.resetTemplate || DEFAULT_RESET_TEXT, phoneFormat: s.phoneFormat === 'intl' ? 'intl' : 'local', limits: _cleanLimits(s.limits) } };
+    return { result: 'success', settings: { url: s.url || '', method: String(s.method || 'GET').toUpperCase(), headers: s.headers || {}, bodyTemplate: s.bodyTemplate || '', messageTemplate: s.messageTemplate || '', resetTemplate: s.resetTemplate || DEFAULT_RESET_TEXT, phoneFormat: s.phoneFormat === 'intl' ? 'intl' : 'local', successMatch: s.successMatch || '', limits: _cleanLimits(s.limits) } };
   },
 
   async saveSmsGateway([, d]) {
@@ -2777,6 +2777,7 @@ const handlers = {
       messageTemplate: String(d.messageTemplate || '').slice(0, 300),
       resetTemplate: String(d.resetTemplate || '').slice(0, 300) || DEFAULT_RESET_TEXT,
       phoneFormat: d.phoneFormat === 'intl' ? 'intl' : 'local',
+      successMatch: String(d.successMatch || '').trim().slice(0, 100),
       limits: _cleanLimits(d.limits),
     };
     await saveSmsSettings(value);
