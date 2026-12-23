@@ -752,7 +752,7 @@ const _HR_AREAS = {
 };
 // HR Admin: job circulars with a designed form, and the applications that come in. HR role, or an HR committee member given the recruitment area.
 const _HR_ADMIN_READ = new Set(['hrListCirculars', 'hrGetCircular', 'hrListApplications', 'hrTemplate', 'hrFileUrls']);
-const _HR_ADMIN_WRITE = new Set(['hrSaveCircular', 'hrSetCircularStatus', 'hrDeleteCircular', 'hrSetApplication']);
+const _HR_ADMIN_WRITE = new Set(['hrSaveCircular', 'hrSetCircularStatus', 'hrDeleteCircular', 'hrSetApplication', 'hrSetPayment']);
 const _HR_ONLY = new Set(['getHrCommittee', 'saveHrCommitteeMember', 'removeHrCommitteeMember', 'pullHrCommitteeMembers']);
 const _hrNone = () => Object.fromEntries(Object.keys(_HR_AREAS).map(k => [k, 'none']));
 function _cleanHrAreas(a) {
@@ -2988,7 +2988,7 @@ const handlers = {
   },
 
   async hrListApplications([, id]) {
-    const rows = await supabaseRequest(`hr_applications?circular_id=eq.${encodeURIComponent(String(id || ''))}&payment_state=neq.due&select=*&order=created_at.asc&limit=5000`);
+    const rows = await supabaseRequest(`hr_applications?circular_id=eq.${encodeURIComponent(String(id || ''))}&select=*&order=created_at.asc&limit=5000`);
     if (!Array.isArray(rows)) return { result: 'error', message: 'Could not load the applications.' };
     // the name the applicant gave when making their account
     const phones = [...new Set(rows.map(r => r.phone))];
@@ -3007,6 +3007,38 @@ const handlers = {
     const res = await supabaseRequest(`hr_applications?id=eq.${encodeURIComponent(String(id || ''))}`, 'patch', patch);
     if (Array.isArray(res) && res[0] && patch.status && Array.isArray(before) && before[0] && before[0].status !== patch.status) await addEvent(res[0].id, 'status', 'Your application status is now: ' + statusText(patch.status) + '.');
     return Array.isArray(res) && res[0] ? { result: 'success', application: res[0] } : { result: 'error', message: 'Could not save.' };
+  },
+
+  // HR asks an applicant who sent the form before the fee existed (or whose fee was waived) to pay, or takes the request back.
+  // 'request' needs a fee on the circular and the gateway switched on; 'cancel' is refused once any payment has gone through.
+  async hrSetPayment([, id, action]) {
+    const appId = encodeURIComponent(String(id || ''));
+    const apps = await supabaseRequest(`hr_applications?id=eq.${appId}&select=id,circular_id,payment_state`);
+    const a = Array.isArray(apps) && apps[0];
+    if (!a) return { result: 'error', message: 'Application not found.' };
+    if (a.payment_state === 'paid') return { result: 'error', message: 'The fee is already paid.' };
+    if (action === 'request') {
+      if (a.payment_state === 'due') return { result: 'success', payment_state: 'due' };
+      const c = await supabaseRequest(`hr_circulars?id=eq.${encodeURIComponent(a.circular_id)}&select=fee`);
+      const fee = Number(Array.isArray(c) && c[0] && c[0].fee) || 0;
+      if (!(fee > 0)) return { result: 'error', message: 'This circular has no application fee. Set one in Edit first.' };
+      const g = await getGateway();
+      if (!g || !g.enabled || !g.storeId || !g.storePasswd) return { result: 'error', message: 'Switch the payment gateway on in Administration first.' };
+      const res = await supabaseRequest(`hr_applications?id=eq.${appId}&payment_state=eq.none`, 'patch', { payment_state: 'due', updated_at: new Date().toISOString() });
+      if (!(Array.isArray(res) && res[0])) return { result: 'error', message: 'Could not save.' };
+      await addEvent(a.id, 'payment', 'Please pay the application fee of Tk ' + fee + '. Open My applications and press Pay.');
+      return { result: 'success', payment_state: 'due' };
+    }
+    if (action === 'cancel') {
+      if (a.payment_state !== 'due') return { result: 'success', payment_state: a.payment_state };
+      const open = await supabaseRequest(`hr_payments?application_id=eq.${appId}&status=in.(created,pending)&select=id&limit=1`);
+      if (Array.isArray(open) && open.length) return { result: 'error', message: 'A payment is in progress. Wait for it to finish, or use Check now in the payment report.' };
+      const res = await supabaseRequest(`hr_applications?id=eq.${appId}&payment_state=eq.due`, 'patch', { payment_state: 'none', updated_at: new Date().toISOString() });
+      if (!(Array.isArray(res) && res[0])) return { result: 'error', message: 'Could not save.' };
+      await addEvent(a.id, 'payment', 'The application fee is no longer needed for this application.');
+      return { result: 'success', payment_state: 'none' };
+    }
+    return { result: 'error', message: 'Unknown action.' };
   },
 
   // ── HR COMMITTEE (Admin only: see _HR_ONLY / _execRefusal) ──

@@ -163,6 +163,13 @@
     return apps.filter(a => (!filter || a.status === filter) && (!t || (nameOf(a) + ' ' + a.phone + ' ' + (a.ref_no || '')).toLowerCase().includes(t)));
   }
 
+  const unpaid = a => (a.payment_state === 'due' ? ' <span class="ml-1 px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-50 text-amber-700">Fee unpaid</span>' : '');
+  function payBox(a) {
+    if (a.payment_state === 'paid' || !(Number(cur.fee) > 0 || a.payment_state === 'due')) return '';
+    if (a.payment_state === 'due') return `<div class="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2"><p class="text-xs font-bold text-amber-800">Waiting for the applicant to pay the fee (Tk ${esc(cur.fee)}).</p>${ctx.canEdit ? `<button type="button" data-act="paycancel" data-id="${esc(a.id)}" class="${btn('bg-white text-slate-700 border border-slate-200')}">Cancel request</button>` : ''}</div>`;
+    return ctx.canEdit ? `<div class="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2"><p class="text-xs font-bold text-slate-600">No fee has been asked from this applicant.</p><button type="button" data-act="payask" data-id="${esc(a.id)}" class="${btn('bg-amber-500 text-white')}">Ask for fee (Tk ${esc(cur.fee)})</button></div>` : '';
+  }
+
   function drawPeople() {
     const rows = shownApps();
     const counts = apps.reduce((m, a) => (m[a.status] = (m[a.status] || 0) + 1, m), {});
@@ -171,12 +178,12 @@
       : chip(STATUS, a.status);
     const table = rows.map(a => `
       <tr class="border-t border-slate-100"><td class="py-2 px-3 text-xs font-black text-slate-500">${esc(a.ref_no || '')}</td>
-        <td class="py-2 px-3 text-sm font-black text-slate-800">${esc(nameOf(a))}</td><td class="py-2 px-3 text-xs font-bold text-slate-600">${esc(a.phone)}</td>
+        <td class="py-2 px-3 text-sm font-black text-slate-800">${esc(nameOf(a))}${unpaid(a)}</td><td class="py-2 px-3 text-xs font-bold text-slate-600">${esc(a.phone)}</td>
         <td class="py-2 px-3 text-xs text-slate-500">${esc(fmt(a.created_at))}</td><td class="py-2 px-3">${sel(a)}</td>
         <td class="py-2 px-3 text-right"><button type="button" data-act="view" data-id="${esc(a.id)}" class="${btn('bg-blue-50 text-blue-700')}">Open</button></td></tr>`).join('');
     const cards = rows.map(a => `
       <div class="bg-white rounded-xl border border-slate-200 p-3">
-        <div class="flex items-start justify-between gap-2"><div class="min-w-0"><p class="font-black text-slate-800 text-sm truncate">${esc(nameOf(a))}</p><p class="text-[11px] text-slate-500 font-bold">${esc(a.phone)} · ${esc(a.ref_no || '')}</p><p class="text-[10px] text-slate-400">${esc(fmt(a.created_at))}</p></div>${sel(a)}</div>
+        <div class="flex items-start justify-between gap-2"><div class="min-w-0"><p class="font-black text-slate-800 text-sm truncate">${esc(nameOf(a))}</p>${unpaid(a)}<p class="text-[11px] text-slate-500 font-bold">${esc(a.phone)} · ${esc(a.ref_no || '')}</p><p class="text-[10px] text-slate-400">${esc(fmt(a.created_at))}</p></div>${sel(a)}</div>
         <button type="button" data-act="view" data-id="${esc(a.id)}" class="${btn('bg-blue-50 text-blue-700')} mt-2 w-full">Open application</button>
       </div>`).join('');
     box.innerHTML = `
@@ -227,6 +234,7 @@
             <div><h4 class="text-base font-black text-slate-800">${esc(nameOf(a))}</h4><p class="text-xs font-bold text-slate-500">${esc(a.phone)} · ${esc(a.ref_no || '')} · ${esc(fmt(a.created_at))}</p>${a.payment && a.payment.status === 'paid' ? `<p class="text-[11px] font-black text-emerald-700">Fee paid: BDT ${esc(a.payment.amount)} · ${esc(a.payment.tran_id)}${a.payment.bank_tran_id ? ' · bank ' + esc(a.payment.bank_tran_id) : ''}</p>` : ''}</div>
             <button type="button" data-act="shut" class="text-slate-400 font-black text-lg px-2" aria-label="Close">✕</button>
           </div>
+          ${payBox(a)}
           <div class="space-y-3">${body}</div>
           <div class="pt-3 border-t border-slate-100">
             <label class="text-[11px] font-black text-slate-600 block mb-1" for="ha-note">Note (only HR sees this)</label>
@@ -325,6 +333,11 @@
           const note = box.querySelector('#ha-note').value;
           const r = await call('hrSetApplication', id, { note });
           const a = apps.find(x => x.id === id); if (a) a.note = r.application.note; ctx.toast('Note saved'); break;
+        }
+        case 'payask': case 'paycancel': {
+          const r = await call('hrSetPayment', id, t.dataset.act === 'payask' ? 'request' : 'cancel');
+          const a = apps.find(x => x.id === id); if (a) a.payment_state = r.payment_state;
+          ctx.toast(t.dataset.act === 'payask' ? 'The applicant has been asked to pay.' : 'Fee request cancelled.'); drawPeople(); break;
         }
         case 'print': { const a = apps.find(x => x.id === id); await ensureFiles(a); printApp(a); break; }
         case 'csv': csv(); break;
