@@ -191,7 +191,7 @@
           ${[['', 'All'], ...Object.entries(STATUS).map(([k, [l]]) => [k, l])].map(([k, l]) => `<button type="button" data-act="filter" data-k="${k}" class="px-3 py-1.5 rounded-full text-[11px] font-black ${filter === k ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}">${l}${k ? ' ' + (counts[k] || 0) : ''}</button>`).join('')}
         </div>
         ${rows.length ? `
-        <div class="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-x-auto"><table class="w-full text-left"><thead><tr class="text-[10px] font-black text-slate-400 uppercase tracking-wide"><th class="py-2 px-3">Ref</th><th class="py-2 px-3">Name</th><th class="py-2 px-3">Mobile</th><th class="py-2 px-3">Applied</th><th class="py-2 px-3">Status</th><th></th></tr></thead><tbody>${table}</tbody></table></div>
+        <div class="max-md:hidden bg-white rounded-2xl border border-slate-200 overflow-x-auto"><table class="w-full text-left"><thead><tr class="text-[10px] font-black text-slate-400 uppercase tracking-wide"><th class="py-2 px-3">Ref</th><th class="py-2 px-3">Name</th><th class="py-2 px-3">Mobile</th><th class="py-2 px-3">Applied</th><th class="py-2 px-3">Status</th><th></th></tr></thead><tbody>${table}</tbody></table></div>
         <div class="md:hidden space-y-2">${cards}</div>` : '<p class="py-16 text-center text-sm font-bold text-slate-400">No applications to show.</p>'}
       </div>
       ${open ? detail(apps.find(a => a.id === open)) : ''}`;

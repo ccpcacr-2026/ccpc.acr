@@ -73,7 +73,7 @@
           <p class="mt-0.5 flex items-center gap-1.5">${badge}${eff.isDefault && !edited ? '<span class="text-[9px] font-bold uppercase tracking-wider text-slate-400">default</span>' : ''}</p>
           ${people(mod)}
         </div>
-        <div class="hidden md:flex">${seg}</div>
+        <div class="flex max-md:hidden">${seg}</div>
         <div class="md:hidden w-36">${sel}</div>
       </div></div>`;
   }
