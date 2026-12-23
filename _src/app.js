@@ -5471,6 +5471,15 @@ let allStaffCache = [];
     }).withFailureHandler(() => showToast('Network error', 'error')).saveAiProviderKey(myId, providerId, '');
   }
 
+  // Tiny names under a module in the Module Access table: the people whose role is ticked for it (first few, then a count).
+  function _modulePeopleLine(moduleKey, allowedRoles) {
+    if (!(allUsersCache || []).length) return '';
+    const list = _peopleWithAccess(moduleKey, r => (r === 'Admin' || allowedRoles.includes(r)) ? 'view' : 'none');
+    const names = list.slice(0, 6).map(p => _escHtml(String(p.name))).join(', ');
+    const more = list.length > 6 ? ` +${list.length - 6} more` : '';
+    return `<div class="mt-0.5 font-bold text-slate-400" style="font-size:9.5px;line-height:1.3;max-width:260px;white-space:normal">${list.length ? names + more : 'Nobody has access.'}</div>`;
+  }
+
   function loadModuleAccessPanel() {
     const render = () => {
       const tbody = document.getElementById('moduleAccessBody');
@@ -5478,15 +5487,20 @@ let allStaffCache = [];
       tbody.innerHTML = MODULE_REGISTRY.map(m => {
         const allowed = (_moduleVisibility && _moduleVisibility[m.key]) || MODULE_DEFAULTS[m.key] || ALL_ROLES;
         return `<tr>
-          <td class="px-4 py-3 font-black text-slate-800 text-sm" style="position:sticky;left:0;z-index:1;background:#fff;box-shadow:1px 0 0 #e2e8f0;min-width:150px">${m.label}</td>
+          <td class="px-4 py-3 font-black text-slate-800 text-sm" style="position:sticky;left:0;z-index:1;background:#fff;box-shadow:1px 0 0 #e2e8f0;min-width:150px">${m.label}${_modulePeopleLine(m.key, allowed)}</td>
           ${ALL_ROLES.map(r => `<td class="px-3 py-3 text-center">
             <input type="checkbox" class="module-access-cb w-4 h-4 rounded accent-blue-600" data-module="${m.key}" data-role="${r}" ${r === 'Admin' ? 'checked disabled title="Admin always has access"' : (allowed.includes(r) ? 'checked' : '')}>
           </td>`).join('')}
         </tr>`;
       }).join('');
     };
-    if (_moduleVisibility !== null) render();
-    else _loadModuleVisibility(render);
+    // the names under each module need the user list and the staff names
+    const withPeople = () => _ensureStaffCache(() => {
+      if (allUsersCache.length) render();
+      else google.script.run.withSuccessHandler(d => { allUsersCache = Array.isArray(d) ? d : []; render(); }).withFailureHandler(() => render()).getAppUsers();
+    });
+    if (_moduleVisibility !== null) { render(); withPeople(); }
+    else _loadModuleVisibility(() => { render(); withPeople(); });
   }
 
   function saveModuleVisibility() {
@@ -5695,11 +5709,17 @@ let allStaffCache = [];
         document.head.appendChild(sc);
       });
     }
-    _roleAccessScript
+    // the names under each module need the user list and the staff names
+    const people = new Promise(res => _ensureStaffCache(() => {
+      if (allUsersCache.length) res();
+      else google.script.run.withSuccessHandler(d => { allUsersCache = Array.isArray(d) ? d : []; res(); }).withFailureHandler(() => res()).getAppUsers();
+    }));
+    Promise.all([_roleAccessScript, people])
       .then(() => window.CCPCRoleAccess.mount(el, {
         registry: MODULE_REGISTRY,
         roles: () => ALL_ROLES.filter(r => !_customRoles.includes(r)),
         legacyVisible: (mod, r) => _legacyVisibleForRole(mod, r),
+        people: (mod, levelOf) => _peopleWithAccess(mod, levelOf),
         me: () => window.APP_USER && window.APP_USER.user_id,
         call: (fn, ...args) => new Promise((resolve, reject) => { google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args); }),
         toast: (m, t) => showToast(m, t),
@@ -72174,6 +72194,23 @@ ${floorCardHtml}
       if (l in _LEVEL_RANK && (best === null || _LEVEL_RANK[l] > _LEVEL_RANK[best])) best = l;
     });
     return best;
+  }
+  // Who can open a module right now: [{name, level 1-5}], highest level first. levelOf(role) gives the level a role has
+  // on it (the caller decides: saved settings, or the levels on screen before saving). Per-person grants add on top.
+  function _peopleWithAccess(moduleKey, levelOf) {
+    const grants = _userModulePermissions || {};
+    const out = [];
+    (allUsersCache || []).forEach(u => {
+      let best = 0;
+      String(u.role || '').split(',').map(s => s.trim()).filter(Boolean).forEach(r => { best = Math.max(best, _LEVEL_RANK[levelOf(r)] || 0); });
+      const g = grants[u.user_id] && grants[u.user_id][moduleKey];
+      if (g) best = Math.max(best, g.delete ? 5 : g.edit ? 4 : g.view ? 1 : 0);
+      if (typeof SUPER_ADMIN_IDS !== 'undefined' && SUPER_ADMIN_IDS.includes(String(u.user_id))) best = 5;
+      if (best < 1) return;
+      const s = (allStaffCache || []).find(x => x.teacher_id === u.user_id);
+      out.push({ name: (s && s.full_name) || u.email || u.user_id, level: best });
+    });
+    return out.sort((a, b) => b.level - a.level || String(a.name).localeCompare(String(b.name)));
   }
   function _legacyVisibleForRole(moduleKey, role) {
     if (role === 'Admin') return true;

@@ -23,6 +23,9 @@
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   let ctx = null, box = null, perms = {}, custom = [], role = 'Teacher', drafts = {}, creating = false, busy = false;
+  const opened = new Set();   // modules whose full list of names is expanded
+  const LABEL = { 1: 'View', 2: 'Act', 3: 'Edit own', 4: 'Edit', 5: 'Delete' };
+  const SHOW = 8;
 
   const allRoles = () => [...ctx.roles(), ...custom.filter(n => !ctx.roles().includes(n))];
   function effective(r, mod) {
@@ -40,6 +43,20 @@
     }).join('');
   }
 
+  // Tiny line under a module: who can open it right now, grouped by level, using the levels as they are on screen
+  // (unsaved changes included), so the effect of a change shows before saving.
+  function people(mod) {
+    if (!ctx.people) return '';
+    const list = ctx.people(mod.key, r => shown(r, mod.key));
+    if (!list.length) return '<p class="mt-1 text-[9.5px] leading-snug text-slate-400">Nobody has access.</p>';
+    const all = opened.has(mod.key), cut = all ? list : list.slice(0, SHOW);
+    const groups = {};
+    cut.forEach(p => { (groups[p.level] = groups[p.level] || []).push(p.name); });
+    const txt = [5, 4, 3, 2, 1].filter(l => groups[l]).map(l => `<b class="font-black text-slate-500">${LABEL[l]}</b> ${groups[l].map(esc).join(', ')}`).join(' \u00b7 ');
+    const more = list.length > SHOW ? ` <button type="button" data-ra-more="${esc(mod.key)}" class="font-black text-blue-600">${all ? 'show less' : `+${list.length - SHOW} more`}</button>` : '';
+    return `<p class="mt-1 text-[9.5px] leading-snug text-slate-400 break-words">${txt}${more}</p>`;
+  }
+
   function row(mod) {
     const eff = effective(role, mod.key);
     const cur = shown(role, mod.key);
@@ -54,6 +71,7 @@
         <div class="min-w-0 flex-1 basis-40">
           <p class="font-black text-slate-800 text-[13px] leading-tight">${esc(mod.label)}</p>
           <p class="mt-0.5 flex items-center gap-1.5">${badge}${eff.isDefault && !edited ? '<span class="text-[9px] font-bold uppercase tracking-wider text-slate-400">default</span>' : ''}</p>
+          ${people(mod)}
         </div>
         <div class="hidden md:flex">${seg}</div>
         <div class="md:hidden w-36">${sel}</div>
@@ -105,6 +123,8 @@
     const t = e.target;
     const pick = t.closest('[data-ra-role]');
     if (pick) { role = pick.dataset.raRole; render(); return; }
+    const more = t.closest('[data-ra-more]');
+    if (more) { const k = more.dataset.raMore; if (opened.has(k)) opened.delete(k); else opened.add(k); render(); return; }
     const set = t.closest('[data-ra-set]');
     if (set) { setDraft(set.dataset.raSet, set.dataset.lvl); render(); return; }
     if (t.closest('[data-ra-new]')) { creating = !creating; render(); return; }
