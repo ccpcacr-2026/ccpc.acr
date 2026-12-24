@@ -53544,8 +53544,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // full re-fetch -- important once a roster grows into the 10k+ range,
   // where re-pulling every column of every row every 20s regardless of
   // whether anything changed stops being free.
-  let _admAppsFingerprint = null;
+  let _admAppsFingerprint = null; let _admAppsLoadedFor = null;
   function _admComputeAppsFingerprint() {
+    _admAppsLoadedFor = _admCandActiveCircularId;   // which circular the loaded roster belongs to (the marks sheet reuses it)
     let latest = null;
     _admAllApps.forEach(a => { if (a.updated_at && (!latest || a.updated_at > latest)) latest = a.updated_at; });
     return { count: _admAllApps.length, latest };
@@ -68477,18 +68478,29 @@ ${floorCardHtml}
       document.head.appendChild(sc);
     });
   }
+  // The column list built from the loaded roster. Building it walks every row's keys
+  // (about 6,000 rows with ~100 imported fields each), and the sheet needs it once per column
+  // it reads, so it is built once per roster / form-field set / custom-column set.
+  let _admMarksColsCache = null;
+  function _admMarksCsvColumns() {
+    const c = _admMarksColsCache;
+    if (c && c.apps === _admAllApps && c.count === _admAllApps.length && c.defs === _admCandFormFieldDefs && c.merged === _admCustomMergedCols) return c.cols;
+    const cols = _ccpcCsvColumnsFromRows(_admAllApps || [], _admCandFormFieldDefs);
+    _admMarksColsCache = { apps: _admAllApps, count: _admAllApps.length, defs: _admCandFormFieldDefs, merged: _admCustomMergedCols, cols };
+    return cols;
+  }
   // A candidate's value for one column, as plain text (what the Applications table shows, without the markup).
   function _admMarksReader(key) {
     if (key.startsWith('custom_merge:')) {
       const def = (_admCustomMergedCols || []).find(c => 'custom_merge:' + c.id === key);
       if (!def) return () => '';
       const byHeader = {};
-      _ccpcCsvColumnsFromRows(_admAllApps || [], _admCandFormFieldDefs).filter(c => !c.isCustomMerged).forEach(c => { byHeader[c.header] = c; });
+      _admMarksCsvColumns().filter(c => !c.isCustomMerged).forEach(c => { byHeader[c.header] = c; });
       return a => _ccpcEvalCustomCol(def, a, byHeader);
     }
     if (key.startsWith('raw:')) {
       const header = key.slice(4);
-      const col = _ccpcCsvColumnsFromRows(_admAllApps || [], _admCandFormFieldDefs).find(c => !c.isCustomMerged && c.header === header);
+      const col = _admMarksCsvColumns().find(c => !c.isCustomMerged && c.header === header);
       if (!col) return () => '';
       return a => { const v = col.get(a); return v !== null && typeof v === 'object' ? '' : _ccpcPlainCell(v, col.isPhone); };
     }
@@ -68543,7 +68555,7 @@ ${floorCardHtml}
   const ADM_MARKS_RAW_SKIP = /photo|password|^id$|circular_id|created_at|updated_at|room_id|allocation_run_id|^academic_records$|^siblings$|submission_|attendance_/i;
   function _admMarksIdColumns() {
     const base = _admAppFieldCatalog().filter(f => !/^(scanval|scantime):/.test(f.key) && f.key !== 'scan_values').map(f => ({ key: f.key, label: f.label, group: 'Panel columns' }));
-    const raw = _ccpcCsvColumnsFromRows(_admAllApps || [], _admCandFormFieldDefs)
+    const raw = _admMarksCsvColumns()
       .filter(c => !c.isCustomMerged && !ADM_MARKS_RAW_SKIP.test(c.header))
       .map(c => ({ key: 'raw:' + c.header, label: ADM_MARKS_RAW_LABELS[c.header] || (/^[a-z0-9_]+$/.test(c.header) ? _admHumanizeFieldKey(c.header) : c.header), group: 'Single fields' }))
       .sort((x, y) => x.label.localeCompare(y.label));
@@ -68560,7 +68572,16 @@ ${floorCardHtml}
   function _admMarksBridge() {
     const cid = _admCandActiveCircularId;
     const storeKey = 'admMarksSheet:' + cid;
-    const loadApps = async () => {
+    // The whole roster is large (about 22 MB for this circular), so when the Applications tab has
+    // already loaded it for this circular the sheet only asks the server for the count and the latest
+    // change time (a few bytes) and reuses it if nothing changed. The refresh button forces a reload.
+    const loadApps = async force => {
+      if (!force && _admAllApps.length && _admAppsLoadedFor === cid && _admAppsFingerprint) {
+        try {
+          const fp = await _admAdminFetch('getApplicationsFingerprint', { circular_id: cid });
+          if (fp && !fp.error && fp.count === _admAppsFingerprint.count && fp.latest === _admAppsFingerprint.latest) return;
+        } catch (e) { /* fall through to a full load */ }
+      }
       const res = await _admAdminFetch('listApplications', { circular_id: cid });
       if (res.error) throw new Error(res.error);
       _admAllApps = res.applications || [];
@@ -68572,12 +68593,12 @@ ${floorCardHtml}
           _admCandFetch('listScanOptions', { circular_id: cid }),
           loadApps(),
           _admAdminFetch('getSettings', {}).catch(() => null),
+          _admCandFormFieldDefs.length ? null : _admCandLoadFormFieldsForMapping().catch(() => {}),
         ]);
         const saved = (settings && settings.settings) || {};
         // the filters below read the same scan options the Scan tab keeps
         _admCandScanOptions = opts.options || [];
         if (Array.isArray(saved.custom_merged_columns)) _admCustomMergedCols = saved.custom_merged_columns;
-        if (!_admCandFormFieldDefs.length) await _admCandLoadFormFieldsForMapping().catch(() => {});
         const layouts = saved.marks_sheet_layouts && saved.marks_sheet_layouts[cid];
         return {
           options: (opts.options || []).filter(o => o.behavior === 'form').map(o => ({ key: o.key, label: o.label, fields: (o.config && o.config.fields) || [] })),
@@ -68585,7 +68606,7 @@ ${floorCardHtml}
           layouts: Array.isArray(layouts) ? layouts : [],
         };
       },
-      reload: loadApps,
+      reload: () => loadApps(true),
       apps: () => _admAllApps,
       // The Applications panel's own filters (class / category / version / status /
       // source / every scan option / scanned-between dates / marks-field min-max),
