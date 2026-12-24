@@ -85,8 +85,10 @@
     const j = data ? judge(data) : null;
     const c = failed || !data ? 'off' : j.all;
     const disk = data && data.disk ? pct(data.disk.used, data.disk.total) + '%' : '--';
-    const ram = data ? pct(data.memory.used, data.memory.total) + '%' : '--';
-    const full = failed ? 'Server offline?' : `Server · RAM ${ram} · Disk ${disk}`;
+    const g1 = n => (n / GB).toFixed(1);
+    const ram = data ? `${g1(data.memory.used)}/${g1(data.memory.total)}G` : '--';
+    const diskFree = data && data.disk ? `${g1(data.disk.free)}G free` : '--';
+    const full = failed ? 'Server offline?' : `RAM ${ram} <span style="opacity:.45;font-weight:600">&nbsp;&bull;&nbsp;</span> Disk ${diskFree}`;
     const mini = failed ? '!' : disk;
     return { cls: 'vps-chip ' + (phone ? 'phone ' : '') + c, html: `<span class="vps-dot" style="background:${COLORS[c]}"></span><span class="vps-full">${full}</span><span class="vps-mini">${mini}</span>`, title: failed || (j ? 'Server status: ' + (c === 'ok' ? 'healthy' : c === 'warn' ? 'watch' : 'critical') : 'Server status') };
   }
