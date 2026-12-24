@@ -66,7 +66,9 @@ export async function POST(request, { params }) {
       const rows = await supabaseRequest(`hr_applications?circular_id=eq.${c.id}&phone=eq.${phone}&select=id,status,payment_state`);
       const app = Array.isArray(rows) && rows[0];
       if (!app) return reply({ ok: false, message: 'Send your application first.' });
-      if (app.status !== 'submitted') return reply({ ok: false, message: 'This application is already being processed.' });
+      // The fee can be paid whenever it is due, whatever stage HR has moved the application to (HR may ask for it later).
+      if (app.payment_state === 'paid') return reply({ ok: false, message: 'The fee for this application is already paid.' });
+      if (app.payment_state !== 'due') return reply({ ok: false, message: 'No fee is due for this application.' });
       const r = await startPayment({ account: who, circular: c, application: app });
       return reply(r);
     }
