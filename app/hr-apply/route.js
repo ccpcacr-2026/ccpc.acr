@@ -26,16 +26,29 @@ export async function POST(request) {
 const SCRIPT = `
 var D=null,panel='apply',PF=null,pdata={};
 function pill(s,t){return '<span class="pill '+esc(s)+'">'+esc(t)+'</span>'}
+var IC={
+ apply:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+ apps:'<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+ profile:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+ activity:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ account:'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>'
+};
+function ico(k){return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+IC[k]+'</svg>'}
+// The side menu (a bottom bar on a phone). The badge on My applications counts fees still to pay, or else the applications.
 function nav(){
- var items=[['apply','Apply'],['apps','My applications'+(D&&D.applications.length?' ('+D.applications.length+')':'')],['profile','My profile'],['activity','Activity'],['account','Account']];
- return '<div class="pnav">'+items.map(function(x){return '<button type="button" class="'+(panel===x[0]?'on':'')+'" data-p="'+x[0]+'">'+x[1]+'</button>'}).join('')+'</div>';
+ var due=D.applications.filter(function(a){return a.payment_state==='due'}).length;
+ var items=[['apply','Open circulars','Posts',D.circulars.length||0,''],['apps','My applications','Applied',due||D.applications.length||0,due?'due':''],['profile','My profile','Profile',0,''],['activity','Activity','Activity',0,''],['account','Account','Account',0,'']];
+ return '<nav class="sn" aria-label="Applicant menu">'+items.map(function(x){return '<button type="button" class="'+(panel===x[0]?'on':'')+'" data-p="'+x[0]+'"'+(panel===x[0]?' aria-current="page"':'')+'>'+ico(x[0])+'<span class="nl">'+x[1]+'</span><span class="ns">'+x[2]+'</span>'+(x[3]?'<i class="bd'+(x[4]?' due':'')+'">'+x[3]+'</i>':'')+'</button>'}).join('')+'</nav>';
 }
-function hdr(){
- return '<div class="bar"><div>Signed in as <b>'+esc(D.me.name)+'</b> &middot; '+esc(D.me.phone)+'</div><button class="lnk" id="so">Sign out</button></div>'+nav();
+function side(){
+ return '<aside class="side"><div class="who"><b>'+esc(D.me.name)+'</b><span>'+esc(D.me.phone)+'</span></div>'+nav()+'<button class="lnk so" id="so" type="button">Sign out</button></aside>';
+}
+function phoneBar(){
+ return '<div class="pbar"><div>Signed in as <b>'+esc(D.me.name)+'</b> &middot; '+esc(D.me.phone)+'</div><button class="lnk" id="so2" type="button">Sign out</button></div>';
 }
 function show(p){panel=p;try{history.replaceState(null,'','#'+p)}catch(e){}draw();window.scrollTo(0,0)}
 function wireTop(){
- $('so').onclick=function(){Auth.out()};
+ $('so').onclick=function(){Auth.out()};$('so2').onclick=function(){Auth.out()};
  Array.prototype.forEach.call(document.querySelectorAll('.pnav button'),function(b){b.onclick=function(){show(b.getAttribute('data-p'))}});
 }
 function pApply(){
@@ -102,9 +115,9 @@ function loadProfile(){
  });
 }
 function draw(){
- var h=hdr();
- h+=panel==='apply'?pApply():panel==='apps'?pApps():panel==='profile'?pProfile():panel==='activity'?pActivity():pAccount();
- $('main').innerHTML=h;wireTop();wirePay();
+ var h=panel==='apply'?pApply():panel==='apps'?pApps():panel==='profile'?pProfile():panel==='activity'?pActivity():pAccount();
+ $('dw').className='dw wide';
+ $('main').innerHTML='<div class="shell">'+side()+'<section class="pane">'+phoneBar()+h+'</section></div>';wireTop();wirePay();
  Array.prototype.forEach.call(document.querySelectorAll('[data-go]'),function(b){b.onclick=function(){show(b.getAttribute('data-go'))}});
  if(panel==='profile')loadProfile();
  if(panel==='account')$('pwf').onsubmit=function(e){e.preventDefault();var b=$('pwb');b.disabled=true;say('');call({action:'change_password',token:Auth.token,current:$('cp').value,password:$('np').value,remember:!!localStorage.getItem('hrA')}).then(function(r){b.disabled=false;if(!r.ok)return say(r.message,1);Auth.save(r.token,!!localStorage.getItem('hrA'));$('cp').value='';$('np').value='';say('Password changed.')})};
@@ -121,4 +134,29 @@ function ready(){
 Auth.start($('main'),ready);
 `;
 
-const HTML = `<!doctype html><html lang="en"><head>${HEAD('My applications — CCPC Recruitment')}${CSS}${FORM_CSS}</head><body>${TOP('Recruitment &middot; My applications')}<div class="w"><div id="main"></div></div>${FOOT}<script>${AUTH_JS}${FORM_JS}${SCRIPT}</script></body></html>`;
+// The signed-in view: a menu down the left side on a computer, a bar along the bottom on a phone. The sign-in box stays narrow.
+const DASH_CSS = `<style>
+.dw{max-width:760px;margin:0 auto;padding:6px 16px 50px}.dw.wide{max-width:1080px}
+.shell{display:grid;grid-template-columns:240px minmax(0,1fr);gap:22px;align-items:start;margin-top:14px}
+.side{position:sticky;top:14px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:0 1px 2px rgba(0,0,0,.04);display:flex;flex-direction:column;gap:10px}
+.side .who{padding:6px 8px 12px;border-bottom:1px solid var(--line)}.side .who b{display:block;font-size:15px;line-height:1.25;word-break:break-word}.side .who span{color:var(--mute);font-size:12.5px}
+.sn{display:flex;flex-direction:column;gap:4px}
+.sn button{position:relative;display:flex;align-items:center;gap:11px;width:100%;border:0;background:transparent;color:var(--mute);border-radius:11px;padding:11px 12px;font:inherit;font-weight:800;font-size:14px;cursor:pointer;text-align:left}
+.sn button:hover{background:var(--soft);color:var(--ink)}.sn button.on{background:var(--brand);color:#fff}
+.sn svg{flex:none}.sn .ns{display:none}.sn .bd{margin-left:auto;font-style:normal;font-size:11px;font-weight:900;min-width:20px;text-align:center;padding:2px 6px;border-radius:99px;background:var(--line);color:var(--ink)}
+.sn button.on .bd{background:rgba(255,255,255,.25);color:#fff}.sn .bd.due{background:var(--gold);color:#4a3a00}
+.side .so{margin:4px 0 0;padding:10px 12px;text-align:left}
+.pane{min-width:0}.pane>h2:first-of-type{margin-top:0}.pbar{display:none}
+@media(max-width:759px){
+ .dw.wide{padding-bottom:84px}.shell{display:block;margin-top:0}
+ .side{position:static;background:none;border:0;box-shadow:none;padding:0;gap:0}.side .who,.side .so{display:none}
+ .sn{position:fixed;left:0;right:0;bottom:0;z-index:20;flex-direction:row;gap:0;background:var(--card);border-top:1px solid var(--line);box-shadow:0 -4px 14px rgba(0,0,0,.08);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+ .sn button{flex:1 1 0;min-width:0;flex-direction:column;gap:3px;padding:7px 2px;font-size:10.5px;text-align:center;border-radius:10px;line-height:1.2}
+ .sn .nl{display:none}.sn .ns{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+ .sn .bd{position:absolute;top:2px;left:calc(50% + 6px);margin:0;min-width:17px;font-size:10px;padding:1px 5px}
+ .pbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:14px 0 2px;font-size:13px}
+ .foot{padding-bottom:70px}
+}
+</style>`;
+
+const HTML = `<!doctype html><html lang="en"><head>${HEAD('My applications — CCPC Recruitment')}${CSS}${FORM_CSS}${DASH_CSS}</head><body>${TOP('Recruitment &middot; My applications')}<div class="dw" id="dw"><div id="main"></div></div>${FOOT}<script>${AUTH_JS}${FORM_JS}${SCRIPT}</script></body></html>`;

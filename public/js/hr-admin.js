@@ -18,7 +18,7 @@
   let view = 'list';              // list | edit | people
   let list = [], cur = null, apps = [], filter = '', q = '', open = null, busy = false;
 
-  const link = id => `${ctx.origin}/hr-apply/${id}`;
+  const LINK = () => `${ctx.origin}/hr-apply`; // one address for everyone: it lists every open circular, plus the applicant's profile and applications
   const chip = (map, k) => { const [t, c] = map[k] || [k, 'bg-slate-100 text-slate-600']; return `<span class="px-2 py-0.5 rounded-md text-[10px] font-black ${c}">${esc(t)}</span>`; };
   const call = async (fn, ...a) => { const r = await ctx.call(fn, ctx.me(), ...a); if (!r || r.result !== 'success') throw new Error((r && r.message) || 'Something went wrong.'); return r; };
   const fail = e => ctx.toast((e && e.message) || 'Something went wrong.', 'error');
@@ -38,7 +38,6 @@
         <div class="mt-3 flex flex-wrap items-center gap-2">
           <button type="button" data-act="people" data-id="${esc(c.id)}" class="${btn('bg-blue-600 text-white')}">Applicants (${c.applications}${c.unreviewed ? ', ' + c.unreviewed + ' new' : ''})</button>
           ${ctx.canEdit ? `<button type="button" data-act="edit" data-id="${esc(c.id)}" class="${btn('bg-slate-100 text-slate-700')}">Edit</button>` : ''}
-          ${c.status !== 'draft' ? `<button type="button" data-act="copy" data-id="${esc(c.id)}" class="${btn('bg-slate-100 text-slate-700')}">Copy link</button>` : ''}
           ${ctx.canEdit && c.status === 'open' ? `<button type="button" data-act="status" data-to="closed" data-id="${esc(c.id)}" class="${btn('bg-amber-50 text-amber-700')}">Close</button>` : ''}
           ${ctx.canEdit && c.status !== 'open' ? `<button type="button" data-act="status" data-to="open" data-id="${esc(c.id)}" class="${btn('bg-emerald-50 text-emerald-700')}">${c.status === 'closed' ? 'Reopen' : 'Open'}</button>` : ''}
           ${ctx.canEdit ? `<button type="button" data-act="del" data-id="${esc(c.id)}" class="text-[11px] font-black text-red-500 px-2">Delete</button>` : ''}
@@ -47,8 +46,12 @@
     box.innerHTML = `
       <div class="max-w-4xl space-y-4">
         <div class="flex items-center justify-between gap-3">
-          <div><h3 class="text-base font-black text-slate-800">Job circulars</h3><p class="text-xs text-slate-500">Share the link of an open circular. People apply with their mobile number and an SMS code.</p></div>
+          <div><h3 class="text-base font-black text-slate-800">Job circulars</h3><p class="text-xs text-slate-500">Every open circular appears on one applicant page. People sign in with their mobile number to choose a post, fill their profile and apply.</p></div>
           ${ctx.canEdit ? `<button type="button" data-act="new" class="${btn('bg-emerald-600 text-white')} shrink-0">New circular</button>` : ''}
+        </div>
+        <div class="rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0"><p class="text-[11px] font-black text-blue-700 uppercase tracking-wide">Applicant link (always the same)</p><p class="text-sm font-black text-slate-800 break-all">${esc(LINK())}</p></div>
+          <button type="button" data-act="copy" class="${btn('bg-blue-600 text-white')} shrink-0">Copy link</button>
         </div>
         ${rows || '<p class="py-16 text-center text-sm font-bold text-slate-400">No circulars yet.</p>'}
       </div>`;
@@ -300,7 +303,7 @@
         case 'edit': { const r = await call('hrGetCircular', id); cur = r.circular; cur.deadline = cur.deadline || ''; view = 'edit'; drawEdit(); break; }
         case 'people': await openPeople(id); break;
         case 'copy': {
-          const url = link(id);
+          const url = LINK();
           try { await navigator.clipboard.writeText(url); ctx.toast('Link copied'); } catch (_) { window.prompt('Copy this link', url); }
           break;
         }

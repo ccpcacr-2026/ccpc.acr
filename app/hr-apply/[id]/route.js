@@ -134,7 +134,7 @@ function head(){
 var draftKey=function(){return 'hrDraft:'+C.id+':'+Auth.phone};
 var saver=null;
 function bar(){
- return '<div class="bar"><div>Signed in as <b>'+esc(Auth.name)+'</b> &middot; '+esc(Auth.phone)+'</div><div><a class="lnk" href="/hr-apply">My profile and applications</a> &nbsp; <button class="lnk" id="so">Sign out</button></div></div>';
+ return '<div class="bar"><div>Signed in as <b>'+esc(Auth.name)+'</b> &middot; '+esc(Auth.phone)+'</div><div><a class="lnk" href="/hr-apply">&larr; All circulars, my profile and applications</a> &nbsp; <button class="lnk" id="so">Sign out</button></div></div>';
 }
 function payCard(pay,ref){
  var h='<div class="card"><h3>One more step: pay the application fee</h3><p class="mute">Your application is saved'+(ref?' (reference <b>'+esc(ref)+'</b>)':'')+'. It is sent to the college when the fee of <b>BDT '+Number(pay.amount).toFixed(2)+'</b> is paid. You can pay now by card, bKash, Nagad, Rocket or internet banking.</p><button class="btn green" id="paynow">Pay BDT '+Number(pay.amount).toFixed(2)+' now</button><button class="lnk" type="button" id="chkpay">I already paid. Check my payment</button><div id="msg" class="msg"></div></div>';
