@@ -3,7 +3,7 @@ import { supabaseRequest } from '../../../lib/supabase.js';
 import { validateAnswers } from '../../../lib/hr-form.mjs';
 import { sessionOf, addEvent, mergeProfile, ownsFiles, saveImage } from '../../../lib/hr-account.mjs';
 import { signedUrls, imagePaths } from '../../../lib/hr-files.mjs';
-import { HEAD, CSS, FORM_CSS, TOP, FOOT, AUTH_JS, FORM_JS } from '../../../lib/hr-apply-ui.mjs';
+import { HEAD, CSS, FORM_CSS, LAND_CSS, TOP, FOOT, AUTH_JS, FORM_JS } from '../../../lib/hr-apply-ui.mjs';
 import { startPayment, checkPayment, dbStore } from '../../../lib/hr-pay.mjs';
 import { getGateway, payable } from '../../../lib/sslcommerz.mjs';
 
@@ -129,12 +129,14 @@ export async function POST(request, { params }) {
 const SCRIPT = `
 var C=__BOOT__,NL=String.fromCharCode(10);
 function head(){
- $('head').innerHTML='<div class="card job"><h1>'+esc(C.post||C.title)+'</h1>'+(C.post?'<div class="mute">'+esc(C.title)+'</div>':'')+(C.about?'<p>'+esc(C.about).split(NL).join('<br>')+'</p>':'')+(C.deadline?'<div class="mute"><b>Last date:</b> '+esc(C.deadline)+'</div>':'')+(C.fee?'<div class="mute"><b>Application fee:</b> BDT '+C.fee.toFixed(2)+(C.refund?' &middot; '+esc(C.refund):'')+'</div>':'')+'</div>';
+ var prep='<details class="prep"'+(C.open?' open':'')+'><summary>Before you start</summary><ul><li>It takes about 10 to 15 minutes. Your answers are saved on this device as you type, so you can leave and come back.</li><li>Keep ready: a passport-size photo and a picture of your signature (JPEG or PNG), and your education and experience details.</li><li>You can change your application until the last date.</li>'+(C.fee?'<li>After you send the form you pay <b>BDT '+C.fee.toFixed(2)+'</b> online (card, bKash, Nagad, Rocket or internet banking). Your application reaches the college once the fee is paid.</li>':'')+'</ul></details>';
+ var flow='<div class="flow"><span>1. Fill the form</span><em>&rsaquo;</em><span>2. Submit</span>'+(C.fee?'<em>&rsaquo;</em><span>3. Pay the fee</span>':'')+'<em>&rsaquo;</em><span>Done</span></div>';
+ $('head').innerHTML='<div class="card job"><span class="eyebrow">Job circular</span><h1 style="margin-top:8px">'+esc(C.post||C.title)+'</h1>'+(C.post?'<div class="mute">'+esc(C.title)+'</div>':'')+'<div class="chips">'+(C.open?dl(C.deadline):'<span class="chip urgent">Closed</span>')+feeChip(C.fee)+'</div>'+(C.about?'<p>'+esc(C.about).split(NL).join('<br>')+'</p>':'')+(C.deadline?'<div class="mute"><b>Last date:</b> '+esc(C.deadline)+'</div>':'')+(C.fee&&C.refund?'<div class="mute">'+esc(C.refund)+'</div>':'')+flow+(C.open?prep:'')+'</div>';
 }
 var draftKey=function(){return 'hrDraft:'+C.id+':'+Auth.phone};
 var saver=null;
 function bar(){
- return '<div class="bar"><div>Signed in as <b>'+esc(Auth.name)+'</b> &middot; '+esc(Auth.phone)+'</div><div><a class="lnk" href="/hr-apply">&larr; All circulars, my profile and applications</a> &nbsp; <button class="lnk" id="so">Sign out</button></div></div>';
+ return '<div class="bar"><div>Signed in as <b>'+esc(Auth.name)+'</b> &middot; '+esc(Auth.phone)+'</div><div><a class="lnk" href="/hr-apply">&larr; My dashboard and other posts</a> &nbsp; <button class="lnk" id="so">Sign out</button></div></div>';
 }
 function payCard(pay,ref){
  var h='<div class="card"><h3>One more step: pay the application fee</h3><p class="mute">Your application is saved'+(ref?' (reference <b>'+esc(ref)+'</b>)':'')+'. It is sent to the college when the fee of <b>BDT '+Number(pay.amount).toFixed(2)+'</b> is paid. You can pay now by card, bKash, Nagad, Rocket or internet banking.</p><button class="btn green" id="paynow">Pay BDT '+Number(pay.amount).toFixed(2)+' now</button><button class="lnk" type="button" id="chkpay">I already paid. Check my payment</button><div id="msg" class="msg"></div></div>';
@@ -158,7 +160,7 @@ function form(ex,profile,pay){
  if(pay&&pay.due)h+=payCard(pay,ex&&ex.ref_no);
  if(ex)h+='<div class="notice">You applied before (reference <b>'+esc(ex.ref_no)+'</b>). '+(locked?'It is being processed and can no longer be changed.':'You can change your answers until the last date.')+'</div>';
  else if(note)h+='<div class="notice">'+note+'</div>';
- h+='<div class="prog"><div class="t"><span id="ptxt"></span><span>'+secs.length+' parts</span></div><div class="b"><i id="pbar"></i></div>'+Form.jump(C.fields)+'</div>'+Form.html(C.fields,d)
+ h+='<div class="prog"><div class="t"><span id="ptxt"></span><span>'+secs.length+(secs.length===1?' part':' parts')+'</span></div><div class="b"><i id="pbar"></i></div>'+Form.jump(C.fields)+'</div>'+Form.html(C.fields,d)
   +'<div class="card" id="opts">'+(locked?'':'<label class="chk" style="margin-top:0"><input type="checkbox" id="keep" checked> Keep these details in my profile for my next application</label>')+'<div class="two">'+(locked?'':'<button class="btn alt sm" type="button" id="psv">Save to my profile</button>')+'<button class="btn alt sm" type="button" id="prv">Preview and print</button></div>'+(locked?'':'<div class="mute" style="margin-top:8px">Your answers are also saved on this device as you type.</div>')+'</div>'
   +(locked?'':'<div class="submit"><button class="btn" id="sub">'+(ex?'Save changes':'Submit my application')+'</button><div id="msg" class="msg"></div></div><div class="draft" id="draft"></div>');
  $('main').innerHTML=h;
@@ -185,7 +187,7 @@ function submit(){
  call({action:'submit',token:Auth.token,answers:ans,keep:$('keep')?$('keep').checked:true},location.pathname).then(function(r){
   b.disabled=false;
   if(r.ok&&r.pay&&r.pay.due){try{localStorage.removeItem(draftKey())}catch(e){}$('main').innerHTML=bar()+payCard(r.pay,r.ref)+'<div class="two"><button class="btn alt sm" type="button" id="prv3">Preview and print</button><a class="btn alt sm" href="/hr-apply">Pay later from my dashboard</a></div>';$('so').onclick=function(){Auth.out()};wirePay();$('prv3').onclick=function(){Form.print(C.fields,ans,{title:'Application for the post of '+(C.post||C.title),sub:C.title+'  |  Reference '+r.ref})};window.scrollTo(0,0);return}
-  if(r.ok){try{localStorage.removeItem(draftKey())}catch(e){}$('main').innerHTML=bar()+'<div class="card done"><h1>'+(r.edited?'Changes saved':'Application received')+'</h1><div class="mute">Your reference number</div><div class="ref">'+esc(r.ref)+'</div><div class="mute">You can follow its progress, and change your answers until the last date, from your dashboard. What you filled in is kept in your profile for your next application.</div><div class="two" style="justify-content:center"><button class="btn alt sm" type="button" id="prv2" style="max-width:240px">Preview and print</button><a class="btn sm" href="/hr-apply" style="max-width:240px">Go to my dashboard</a></div></div>';$('prv2').onclick=function(){Form.print(C.fields,ans,{title:'Application for the post of '+(C.post||C.title),sub:C.title+'  |  Reference '+r.ref})};$('so').onclick=function(){Auth.out()};window.scrollTo(0,0)}
+  if(r.ok){try{localStorage.removeItem(draftKey())}catch(e){}$('main').innerHTML=bar()+'<div class="card done"><div class="ok-ic"><svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></div><h1>'+(r.edited?'Changes saved':'Application received')+'</h1><div class="mute">Your reference number</div><div class="ref">'+esc(r.ref)+'</div><div class="mute">Please keep this number. It is also on your dashboard.</div><ul class="nexts"><li>The college reviews applications after the last date.</li><li>Every update appears on your dashboard, step by step.</li><li>You can change your answers there until the last date.</li><li>What you filled in is kept in your profile for your next application.</li></ul><div class="two" style="justify-content:center"><button class="btn alt sm" type="button" id="prv2" style="max-width:240px">Preview and print</button><a class="btn sm" href="/hr-apply" style="max-width:240px">Go to my dashboard</a></div></div>';$('prv2').onclick=function(){Form.print(C.fields,ans,{title:'Application for the post of '+(C.post||C.title),sub:C.title+'  |  Reference '+r.ref})};$('so').onclick=function(){Auth.out()};window.scrollTo(0,0)}
   else{if(r.again){Auth.out();return}say(r.message,1)}
  });
 }
@@ -198,4 +200,4 @@ head();
 if(!C.open){$('main').innerHTML='<div class="card"><b>Applications for this circular are closed.</b></div>'}else{Auth.start($('main'),ready)}
 `;
 
-const HTML = `<!doctype html><html lang="en"><head>${HEAD('__TITLE__')}${CSS}${FORM_CSS}</head><body>${TOP('Recruitment')}<div class="w"><div id="head"></div><div id="main"></div></div>${FOOT}<script>${AUTH_JS}${FORM_JS}${SCRIPT}</script></body></html>`;
+const HTML = `<!doctype html><html lang="en"><head>${HEAD('__TITLE__')}${CSS}${FORM_CSS}${LAND_CSS}</head><body>${TOP('Recruitment')}<div class="w"><div id="head"></div><div id="main"></div></div>${FOOT}<script>${AUTH_JS}${FORM_JS}${SCRIPT}</script></body></html>`;

@@ -2930,13 +2930,17 @@ const handlers = {
 
   async hrListCirculars() {
     const [list, apps] = await Promise.all([
-      supabaseRequest('hr_circulars?select=id,title,post_name,deadline,status,created_at&order=created_at.desc&limit=200'),
-      supabaseRequest('hr_applications?select=circular_id,status&limit=20000'),
+      supabaseRequest('hr_circulars?select=id,title,post_name,deadline,status,fee,created_at&order=created_at.desc&limit=200'),
+      supabaseRequest('hr_applications?select=circular_id,status,payment_state&limit=20000'),
     ]);
     if (!Array.isArray(list)) return { result: 'error', message: 'Could not load the circulars.' };
     const n = {};
-    for (const a of Array.isArray(apps) ? apps : []) { n[a.circular_id] = n[a.circular_id] || { total: 0, new: 0 }; n[a.circular_id].total++; if (a.status === 'submitted') n[a.circular_id].new++; }
-    return { result: 'success', circulars: list.map(c => ({ ...c, applications: (n[c.id] || { total: 0 }).total, unreviewed: (n[c.id] || { new: 0 }).new })) };
+    for (const a of Array.isArray(apps) ? apps : []) {
+      const o = n[a.circular_id] = n[a.circular_id] || { total: 0, new: 0, due: 0, by: {} };
+      o.total++; if (a.status === 'submitted') o.new++; if (a.payment_state === 'due') o.due++;
+      o.by[a.status] = (o.by[a.status] || 0) + 1;
+    }
+    return { result: 'success', circulars: list.map(c => ({ ...c, applications: (n[c.id] || { total: 0 }).total, unreviewed: (n[c.id] || { new: 0 }).new, fees_due: (n[c.id] || { due: 0 }).due, by_status: (n[c.id] || { by: {} }).by })) };
   },
 
   async hrGetCircular([, id]) {

@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  const LEVELS = [['none', 'None'], ['view', 'View'], ['edit', 'Edit']];
+  const LEVELS = [['none', 'No access'], ['view', 'Can view'], ['edit', 'Can view and edit']];
   const HINT = {
     accounts: 'Open Users and Register, create accounts, change roles and passwords (never an Admin’s).',
     registry: 'Open the staff registry and the ACR records.',
@@ -26,8 +26,8 @@
     const d = dirty(m);
     const sel = Object.keys(data.areas).map(k => `
       <label class="flex flex-col gap-1 min-w-0">
-        <span class="text-[11px] font-black text-slate-700 leading-tight">${esc(data.areas[k])}</span>
-        <span class="text-[10px] text-slate-400 leading-snug">${esc(HINT[k] || '')}</span>
+        <span class="text-sm font-black text-slate-700 leading-tight">${esc(data.areas[k])}</span>
+        <span class="text-xs text-slate-400 leading-snug">${esc(HINT[k] || '')}</span>
         <select data-hr-area="${esc(k)}" data-hr-user="${esc(m.user_id)}" class="mt-1 px-2.5 py-2 rounded-lg border text-xs font-black bg-white ${shown(m, k) === 'none' ? 'border-slate-200 text-slate-400' : shown(m, k) === 'edit' ? 'border-emerald-300 text-emerald-700' : 'border-blue-300 text-blue-700'}">
           ${LEVELS.map(([v, l]) => `<option value="${v}" ${shown(m, k) === v ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
@@ -37,15 +37,15 @@
       <div class="flex items-start justify-between gap-3 mb-3">
         <div class="min-w-0">
           <p class="font-black text-slate-800 text-sm truncate">${esc(m.name)}</p>
-          <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wide truncate">${esc(m.designation || '')} ${m.designation ? '· ' : ''}${esc(m.user_id)}</p>
-          ${none ? '<p class="mt-1 text-[10px] font-bold text-amber-600">No permission yet. Choose below, then Save.</p>' : ''}
+          <p class="text-xs text-slate-400 font-bold uppercase tracking-wide truncate">${esc(m.designation || '')} ${m.designation ? '· ' : ''}${esc(m.user_id)}</p>
+          ${none ? '<p class="mt-1 text-xs font-bold text-amber-600">No permission yet. Choose below, then Save.</p>' : ''}
         </div>
-        <button type="button" data-hr-remove="${esc(m.user_id)}" class="shrink-0 text-red-500 text-[11px] font-black">Remove</button>
+        <button type="button" data-hr-remove="${esc(m.user_id)}" class="shrink-0 text-red-500 text-sm font-black">Remove</button>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-4 gap-y-3">${sel}</div>
       <div class="mt-3 flex items-center gap-3">
-        <button type="button" data-hr-save="${esc(m.user_id)}" ${d ? '' : 'disabled'} class="px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest ${d ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-400'}">Save permissions</button>
-        ${d ? '<span class="text-[10px] font-bold text-amber-600">Not saved yet</span>' : ''}
+        <button type="button" data-hr-save="${esc(m.user_id)}" ${d ? '' : 'disabled'} class="px-4 py-2 rounded-lg text-xs font-black uppercase tracking-widest ${d ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-400'}">Save permissions</button>
+        ${d ? '<span class="text-xs font-bold text-amber-600">Not saved yet</span>' : ''}
       </div>
     </div>`;
   }
@@ -67,28 +67,28 @@
         </div>
         <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-4">
           <div>
-            <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Add the members of a committee</p>
+            <p class="text-xs font-black uppercase tracking-widest text-slate-400 mb-1.5">Add the members of a committee</p>
             <div class="flex flex-col sm:flex-row gap-2">
               <select data-hr-committee class="flex-1 min-w-0 px-3 py-2.5 rounded-lg border border-slate-200 text-xs font-bold bg-white">
                 <option value="">Pick a committee…</option>
                 ${committees.map(c => `<option value="${c.id}">${esc(c.name)}${c.sub ? ' — ' + esc(c.sub) : ''} (${c.count} member${c.count === 1 ? '' : 's'})</option>`).join('')}
               </select>
-              <button type="button" data-hr-pull class="px-4 py-2.5 rounded-lg bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest whitespace-nowrap">Add its members</button>
+              <button type="button" data-hr-pull class="px-4 py-2.5 rounded-lg bg-blue-600 text-white text-xs font-black uppercase tracking-widest whitespace-nowrap">Add its members</button>
             </div>
           </div>
           <div class="relative">
-            <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1.5">Or add one person</p>
+            <p class="text-xs font-black uppercase tracking-widest text-slate-400 mb-1.5">Or add one person</p>
             <div class="flex flex-col sm:flex-row gap-2">
               <div class="relative flex-1 min-w-0">
                 <input type="text" data-hr-search placeholder="Search staff by name or ID…" autocomplete="off" class="w-full px-3 py-2.5 rounded-lg border border-slate-200 text-xs font-bold bg-white outline-none focus:ring-2 focus:ring-blue-600" value="${pick ? esc(pick.full_name) : ''}">
                 <div data-hr-drop class="hidden absolute z-30 top-full left-0 right-0 mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-56 overflow-y-auto"></div>
               </div>
-              <button type="button" data-hr-add class="px-4 py-2.5 rounded-lg bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest whitespace-nowrap">Add to HR committee</button>
+              <button type="button" data-hr-add class="px-4 py-2.5 rounded-lg bg-blue-600 text-white text-xs font-black uppercase tracking-widest whitespace-nowrap">Add to HR committee</button>
             </div>
           </div>
         </div>
         <div class="space-y-3">
-          <p class="text-[10px] font-black uppercase tracking-widest text-slate-400">${data.members.length} member${data.members.length === 1 ? '' : 's'}</p>
+          <p class="text-xs font-black uppercase tracking-widest text-slate-400">${data.members.length} member${data.members.length === 1 ? '' : 's'}</p>
           ${data.members.length ? data.members.map(memberCard).join('') : '<div class="bg-white rounded-2xl border border-dashed border-slate-300 text-center py-10 text-xs font-bold text-slate-400">Nobody yet. Add a committee or a person above.</div>'}
         </div>
       </div>`;
