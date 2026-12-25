@@ -69,22 +69,51 @@ function uptime() {
   return Number.isFinite(s) ? s : os.uptime();
 }
 
-// How many people were active in the last 5 minutes: staff (each open portal writes
-// app_users.last_active every 2 minutes) and students (each signed-in student portal
-// checks in to student.portal_presence every 2 minutes). Counts only: no names or ids
-// leave the server. A missing table or a hiccup gives null, never an error.
-async function countSince(table, column, profile) {
+// Who was active in the last 5 minutes: staff (each open portal writes app_users.last_active
+// every 2 minutes) and students (each signed-in student portal checks in to
+// student.portal_presence every 2 minutes). Names are looked up only when the Admin has
+// the details box open. A missing table or a hiccup gives null, never an error.
+async function read(path, profile) {
   if (!SB_URL || !SB_KEY) return null;
   try {
-    const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    const res = await fetch(`${SB_URL}/rest/v1/${table}?${column}=gte.${encodeURIComponent(since)}&select=${column}`, {
-      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Accept-Profile': profile, Prefer: 'count=exact', Range: '0-0' },
+    const res = await fetch(`${SB_URL}/rest/v1/${path}`, {
+      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Accept-Profile': profile },
       cache: 'no-store',
     });
     if (!res.ok) return null;
-    const m = /\/(\d+)$/.exec(res.headers.get('content-range') || '');
-    return m ? Number(m[1]) : null;
+    const rows = await res.json();
+    return Array.isArray(rows) ? rows : null;
   } catch { return null; }
+}
+
+const inList = ids => ids.map(id => encodeURIComponent(`"${String(id).replace(/["\\]/g, '')}"`)).join(',');
+
+async function onlineNow(withNames) {
+  const since = encodeURIComponent(new Date(Date.now() - 5 * 60 * 1000).toISOString());
+  const [staffRows, studentRows] = await Promise.all([
+    read(`app_users?last_active=gte.${since}&select=user_id&order=last_active.desc&limit=1000`, 'teacher_staff'),
+    read(`portal_presence?last_seen_at=gte.${since}&select=student_id&order=last_seen_at.desc&limit=1000`, 'student'),
+  ]);
+  const out = { staff: staffRows && staffRows.length, students: studentRows && studentRows.length };
+  if (!withNames) return out;
+
+  const staffIds = (staffRows || []).map(r => r.user_id).slice(0, 100);
+  const studentIds = (studentRows || []).map(r => r.student_id).slice(0, 100);
+  const [profiles, pupils] = await Promise.all([
+    staffIds.length ? read(`users_profile?teacher_id=in.(${inList(staffIds)})&select=teacher_id,full_name,designation`, 'teacher_staff') : [],
+    studentIds.length ? read(`students_data?student_id=in.(${inList(studentIds)})&select=student_id,student_name,class,section,roll`, 'student') : [],
+  ]);
+  const byStaff = new Map((profiles || []).map(p => [String(p.teacher_id), p]));
+  const byPupil = new Map((pupils || []).map(p => [String(p.student_id), p]));
+  out.staff_list = staffIds.map(id => {
+    const p = byStaff.get(String(id)) || {};
+    return { name: p.full_name || String(id), info: p.designation || '' };
+  });
+  out.student_list = studentIds.map(id => {
+    const p = byPupil.get(String(id)) || {};
+    return { name: p.student_name || String(id), info: [p.class, p.section, p.roll && `Roll ${p.roll}`].filter(Boolean).join(' · ') };
+  });
+  return out;
 }
 
 async function _POST(req) {
@@ -100,10 +129,7 @@ async function _POST(req) {
     disk: disk(),
     load: load(),
     uptime: uptime(),
-    online: await Promise.all([
-      countSince('app_users', 'last_active', 'teacher_staff'),
-      countSince('portal_presence', 'last_seen_at', 'student'),
-    ]).then(([staff, students]) => ({ staff, students })),
+    online: await onlineNow(body.names === true),
   }, { headers: { 'Cache-Control': 'no-store' } });
 }
 

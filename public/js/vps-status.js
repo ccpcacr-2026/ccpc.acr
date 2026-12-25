@@ -65,6 +65,10 @@
     .vps-pop .vps-x{border:0;background:#f1f5f9;border-radius:8px;width:26px;height:26px;cursor:pointer;color:#475569;font-size:14px;line-height:1}
     .vps-row{display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;align-items:center;margin:7px 0}
     .vps-row b{font-weight:800;color:#334155}.vps-row span{color:#475569;text-align:right;font-variant-numeric:tabular-nums}
+    .vps-who{list-style:none;margin:0 0 4px;padding:4px 8px;max-height:150px;overflow-y:auto;background:#f8fafc;border-radius:10px}
+    .vps-who li{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
+    .vps-who li b{font-weight:700;color:#0f172a;min-width:0;overflow-wrap:anywhere}.vps-who li small{color:#64748b;text-align:right;font-size:11px}
+    .vps-who-more{margin:0 0 4px;color:#64748b;font-size:11px}
     .vps-bar{grid-column:1 / -1;height:7px;border-radius:99px;background:#e2e8f0;overflow:hidden}
     .vps-bar i{display:block;height:100%;border-radius:99px}
     .vps-note{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:#fef3c7;color:#78350f;font-weight:700}
@@ -138,7 +142,7 @@
     try {
       const res = await fetch('/api/vps-status', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user_id: String(window.APP_USER.user_id) }), cache: 'no-store',
+        body: JSON.stringify({ user_id: String(window.APP_USER.user_id), names: !!pop }), cache: 'no-store',
       });
       const j = await res.json().catch(() => ({}));
       if (j && j.result === 'success') { data = j; failed = ''; }
@@ -152,6 +156,16 @@
     return `<div class="vps-row"><b>${label}</b><span></span><span>${text}</span>${total ? `<div class="vps-bar"><i style="width:${Math.min(100, pct(used, total))}%;background:${COLORS[lvl]}"></i></div>` : ''}</div>`;
   }
 
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // One "online" block: the count, then a line per person (names arrive only while the box is open).
+  function who(label, count, list) {
+    if (count == null) return '';
+    const names = !count ? '' : !list ? '<p class="vps-who-more">Loading names…</p>'
+      : `<ul class="vps-who">${list.map(p => `<li><b>${esc(p.name)}</b><small>${esc(p.info)}</small></li>`).join('')}</ul>${count > list.length ? `<p class="vps-who-more">and ${count - list.length} more</p>` : ''}`;
+    return `<div class="vps-row"><b>${label}</b><span></span><span>${count}</span></div>${names}`;
+  }
+
   function drawPop() {
     if (!pop) return;
     if (!data) { pop.innerHTML = `<h4>Server status<button class="vps-x" aria-label="Close">✕</button></h4><p style="margin:6px 0">${failed || 'Loading…'}</p>`; wire(); return; }
@@ -163,8 +177,8 @@
       ${row('Memory', m.used, m.total, `${size(m.used)} of ${size(m.total)} used`, j.ram)}
       ${m.swap_total ? row('Swap', m.swap_used, m.swap_total, `${size(m.swap_used)} of ${size(m.swap_total)}`, j.swap) : ''}
       ${d ? row('Disk', d.used, d.total, `${size(d.used)} of ${size(d.total)} · ${size(d.free)} free`, j.disk) : ''}
-      ${data.online && data.online.staff != null ? `<div class="vps-row"><b>Staff online</b><span></span><span>${data.online.staff} (active in the last 5 min)</span></div>` : ''}
-      ${data.online && data.online.students != null ? `<div class="vps-row"><b>Students online</b><span></span><span>${data.online.students} (active in the last 5 min)</span></div>` : ''}
+      ${who('Staff online', data.online && data.online.staff, data.online && data.online.staff_list)}
+      ${who('Students online', data.online && data.online.students, data.online && data.online.student_list)}
       <div class="vps-row"><b>Load</b><span></span><span>${l.one.toFixed(2)} · ${l.five.toFixed(2)} · ${l.fifteen.toFixed(2)} (${l.cpus} CPUs)</span></div>
       <div class="vps-row"><b>Up for</b><span></span><span>${up} days ${uh} h</span></div>
       ${note}
