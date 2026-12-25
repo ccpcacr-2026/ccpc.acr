@@ -88,8 +88,10 @@
     const g1 = n => (n / GB).toFixed(1);
     const ram = data ? `${g1(data.memory.used)}/${g1(data.memory.total)}G` : '--';
     const diskFree = data && data.disk ? `${g1(data.disk.free)}G free` : '--';
-    const full = failed ? 'Server offline?' : `RAM ${ram} <span style="opacity:.45;font-weight:600">&nbsp;&bull;&nbsp;</span> Disk ${diskFree}`;
-    const mini = failed ? '!' : disk;
+    const on = data && data.online != null ? data.online : null;
+    const onTxt = on == null ? '' : `<b style="color:#16a34a">${on} online</b> <span style="opacity:.45;font-weight:600">&nbsp;&bull;&nbsp;</span> `;
+    const full = failed ? 'Server offline?' : `${onTxt}RAM ${ram} <span style="opacity:.45;font-weight:600">&nbsp;&bull;&nbsp;</span> Disk ${diskFree}`;
+    const mini = failed ? '!' : (on == null ? disk : `${on} on · ${disk}`);
     return { cls: 'vps-chip ' + (phone ? 'phone ' : '') + c, html: `<span class="vps-dot" style="background:${COLORS[c]}"></span><span class="vps-full">${full}</span><span class="vps-mini">${mini}</span>`, title: failed || (j ? 'Server status: ' + (c === 'ok' ? 'healthy' : c === 'warn' ? 'watch' : 'critical') : 'Server status') };
   }
 
@@ -160,6 +162,7 @@
       ${row('Memory', m.used, m.total, `${size(m.used)} of ${size(m.total)} used`, j.ram)}
       ${m.swap_total ? row('Swap', m.swap_used, m.swap_total, `${size(m.swap_used)} of ${size(m.swap_total)}`, j.swap) : ''}
       ${d ? row('Disk', d.used, d.total, `${size(d.used)} of ${size(d.total)} · ${size(d.free)} free`, j.disk) : ''}
+      ${data.online != null ? `<div class="vps-row"><b>Online now</b><span></span><span>${data.online} signed-in ${data.online === 1 ? 'person' : 'people'} (active in the last 5 min)</span></div>` : ''}
       <div class="vps-row"><b>Load</b><span></span><span>${l.one.toFixed(2)} · ${l.five.toFixed(2)} · ${l.fifteen.toFixed(2)} (${l.cpus} CPUs)</span></div>
       <div class="vps-row"><b>Up for</b><span></span><span>${up} days ${uh} h</span></div>
       ${note}
