@@ -69,15 +69,16 @@ function uptime() {
   return Number.isFinite(s) ? s : os.uptime();
 }
 
-// How many signed-in staff were active in the last 5 minutes. Each open portal
-// writes app_users.last_active every 2 minutes, so 5 minutes means "online now".
-// A count only: no names or ids leave the server.
-async function onlineNow() {
+// How many people were active in the last 5 minutes: staff (each open portal writes
+// app_users.last_active every 2 minutes) and students (each signed-in student portal
+// checks in to student.portal_presence every 2 minutes). Counts only: no names or ids
+// leave the server. A missing table or a hiccup gives null, never an error.
+async function countSince(table, column, profile) {
   if (!SB_URL || !SB_KEY) return null;
   try {
     const since = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    const res = await fetch(`${SB_URL}/rest/v1/app_users?last_active=gte.${encodeURIComponent(since)}&select=user_id`, {
-      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Accept-Profile': 'teacher_staff', Prefer: 'count=exact', Range: '0-0' },
+    const res = await fetch(`${SB_URL}/rest/v1/${table}?${column}=gte.${encodeURIComponent(since)}&select=${column}`, {
+      headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Accept-Profile': profile, Prefer: 'count=exact', Range: '0-0' },
       cache: 'no-store',
     });
     if (!res.ok) return null;
@@ -99,7 +100,10 @@ async function _POST(req) {
     disk: disk(),
     load: load(),
     uptime: uptime(),
-    online: await onlineNow(),
+    online: await Promise.all([
+      countSince('app_users', 'last_active', 'teacher_staff'),
+      countSince('portal_presence', 'last_seen_at', 'student'),
+    ]).then(([staff, students]) => ({ staff, students })),
   }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
