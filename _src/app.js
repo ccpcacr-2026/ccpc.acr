@@ -77636,7 +77636,7 @@ ${floorCardHtml}
 
   function updateLastActiveHeartbeat() {
     const myId = window.APP_USER && window.APP_USER.user_id;
-    if (!myId) return;
+    if (!myId || document.hidden) return; // a background tab is not "using the portal"
     google.script.run.withSuccessHandler(() => {}).withFailureHandler(() => {}).updateLastActive(myId);
   }
 

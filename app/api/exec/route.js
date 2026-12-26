@@ -8252,6 +8252,8 @@ const CALLER_ARG = {
 };
 
 async function _asCaller(fn, args, session) {
+  // Being online is only ever one's own: an Admin using View-as must not mark the other person online.
+  if (fn === 'updateLastActive') { args[0] = session.id; return; }
   if (Object.prototype.hasOwnProperty.call(CALLER_ARG, fn)) {
     const i = CALLER_ARG[fn];
     if (!session.isAdmin || args[i] == null || args[i] === '') args[i] = session.id;
