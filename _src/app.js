@@ -2952,11 +2952,13 @@ let allStaffCache = [];
   // there's no way to derive "which section a teacher belongs to" from their
   // account today, so this starts as a plain manual choice.
   let _routineSection = localStorage.getItem('ccpc_routine_section') || 'school';
+  if (_routineSection === 'honours') _routineSection = 'college'; // one routine for both
   const ROUTINE_SECTIONS = [
     { key: 'school', label: 'School' },
-    { key: 'college', label: 'College' },
-    { key: 'honours', label: 'Honours' },
+    { key: 'college', label: 'College & Honours' },
   ];
+  // As stored, for importing and editing the routine itself.
+  const ROUTINE_STORED = [{ key: 'school', label: 'School' }, { key: 'college', label: 'College' }, { key: 'honours', label: 'Honours' }];
 
   // The sections this person may run (their 'School Cord' / 'College Cord' / 'Honours Cord' roles in Users & Access; none = all). null = not loaded yet / all.
   let _routineScope = null;
@@ -4713,7 +4715,7 @@ let allStaffCache = [];
       <p class="text-[10px] font-bold text-slate-400 mb-2">Pull the currently published routine as a CSV, upload/paste a CSV in the same format to replace it, or just print.</p>
       <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Section</label>
       <select id="rbSectionSelect" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs mb-2">
-        ${ROUTINE_SECTIONS.map(s => `<option value="${s.key}" ${s.key === _routineSection ? 'selected' : ''}>${_escHtml(s.label)}</option>`).join('')}
+        ${ROUTINE_STORED.map(s => `<option value="${s.key}" ${s.key === _routineSection ? 'selected' : ''}>${_escHtml(s.label)}</option>`).join('')}
       </select>
       <div class="flex gap-2 mb-2">
         <button onclick="_rbPullCsvClick()" class="flex-1 px-4 py-2.5 rounded-xl font-black text-xs uppercase tracking-widest bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 transition-all">Pull Current Routine (CSV)</button>
@@ -71522,7 +71524,7 @@ ${floorCardHtml}
     google.script.run.withSuccessHandler(r => { _reScope = r && Array.isArray(r.sections) ? r : null; startEditor(); })
       .withFailureHandler(() => { _reScope = null; startEditor(); }).getMyRoutineSections(window.APP_USER && window.APP_USER.user_id);
   }
-  function _reAllowedSections() { return ROUTINE_SECTIONS.filter(x => !_reScope || _reScope.all || _reScope.sections.includes(x.key)); }
+  function _reAllowedSections() { return ROUTINE_STORED.filter(x => !_reScope || _reScope.all || (_reScope.stored || _reScope.sections).includes(x.key)); }
   function _reRenderSections() {
     const h = document.getElementById('reSections'); if (!h) return;
     h.innerHTML = _reAllowedSections().map(s => `<button type="button" onclick="_reSetSection('${s.key}')" class="px-4 h-8 rounded-md text-xs font-black ${_reSection === s.key ? 'bg-slate-800 text-white' : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-50'}">${_escHtml(s.label)}</button>`).join('');
@@ -71916,7 +71918,7 @@ ${floorCardHtml}
     if (!teacherRows.length) { showToast('The sheet is empty — nothing to save', 'error'); return; }
     const n = _reDirtyCount();
     if (!n) { showToast('Nothing has changed', 'info'); return; }
-    const label = (ROUTINE_SECTIONS.find(s => s.key === _reSection) || {}).label || _reSection;
+    const label = (ROUTINE_STORED.find(s => s.key === _reSection) || {}).label || _reSection;
     if (!confirm(`Save the ${label} routine with ${n} changed cell${n > 1 ? 's' : ''}? Teachers and students see the new routine from the next class they open.`)) return;
     _reBusy = true;
     const btn = document.getElementById('reSave'); if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }

@@ -14,6 +14,7 @@ import { NextResponse } from 'next/server';
 import { rankSubstitutes } from '../../../lib/substitute-rank.mjs';
 import { isOverseer as _isOverseerRoles, READ_ONLY_MESSAGE as _READ_ONLY } from '../../../lib/overseer.mjs';
 import * as _duty from '../../../lib/duty-core.mjs';
+import * as _rs from '../../../lib/routine-sections.mjs';
 import * as _exam from '../../../lib/exam-core.mjs';
 import * as _distCore from '../../../lib/distribute-core.mjs';
 import { makeApi as _makeDistributeApi } from '../../../lib/distribute-db.mjs';
@@ -684,7 +685,8 @@ async function _canRunSection(callerId, section, opts) {
   const sc = await _routineScope(callerId);
   if (!sc.ok) return false;
   if (opts && opts.cordOnly && !sc.cord) return false;
-  return sc.all || sc.sections.has(section);
+  // Importing and editing the stored routine stays with that section's own Cord; the shared day board is open to either.
+  return sc.all || (opts && opts.cordOnly ? [section] : _rs.slotSections(section)).some(k => sc.sections.has(k));
 }
 
 // ID Card Process is deliberately NOT a role (no "ID Card Admin" role
@@ -1517,7 +1519,7 @@ async function _routineTeachersFast(sectionKey) {
   const hit = _teachCache[sectionKey];
   if (hit && Date.now() - hit.t < 20000) return hit.v;
   const [slots, profs] = await Promise.all([
-    supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&select=teacher_shortnames,teacher_ids&limit=10000`),
+    supabaseRequest(`routine_slots?${_rs.sectionFilter(sectionKey)}&select=teacher_shortnames,teacher_ids&limit=10000`),
     supabaseRequest('users_profile?select=teacher_id,full_name,shortname,designation'),
   ]);
   const byId = {}, byShort = {};
@@ -1552,7 +1554,7 @@ async function _resolveShortnamesForSection(sectionKey, shortnames, fast) {
   const [directory, profiles, cur] = await Promise.all([
     fast ? _routineTeachersFast(sectionKey) : handlers.getRoutineDirectory([sectionKey]),
     supabaseRequest('users_profile?select=teacher_id,full_name,shortname'),
-    supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&select=teacher_shortnames,teacher_ids&limit=10000`).catch(() => null),
+    supabaseRequest(`routine_slots?${_rs.sectionFilter(sectionKey)}&select=teacher_shortnames,teacher_ids&limit=10000`).catch(() => null),
   ]);
   const profileByName = {};
   (Array.isArray(profiles) ? profiles : []).forEach(p => {
@@ -1591,7 +1593,7 @@ async function _examCheck(section, parsed) {
       const bad = [...new Set(parsed.duties.map(d => d.teacher_shortname).filter(n => !known.has(n.toLowerCase())))];
       if (bad.length) parsed.errors.push(`Unknown teacher${bad.length > 1 ? 's' : ''} in the invigilation sheet: ${bad.slice(0, 10).join(', ')}. Use the shortname of the routine.`);
     }
-    const slots = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(section)}&select=class_name&limit=5000`);
+    const slots = await supabaseRequest(`routine_slots?${_rs.sectionFilter(section)}&select=class_name&limit=5000`);
     const classes = [...new Set((Array.isArray(slots) ? slots : []).map(x => x.class_name))];
     if (classes.length) {
       const bad = [...new Set(parsed.papers.map(x => x.class_name).filter(c => !classes.some(k => _exam.classCovers(c, k))))];
@@ -1615,6 +1617,7 @@ async function _examCheck(section, parsed) {
 // exist for that one day (routine_adjustments) — no physical snapshot is
 // ever kept, which is also what makes a past date "the archive" for free.
 async function _buildRoutineBoard(sectionKey, dateStr) {
+  sectionKey = _rs.boardKey(sectionKey);
   let dayRow;
   if (dateStr) {
     const rows = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&adjustment_date=eq.${encodeURIComponent(dateStr)}&select=*`);
@@ -1628,11 +1631,22 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
 
   const dayIdx = WEEKDAYS.indexOf(dayRow.weekday);
   const [slotsRes, adjRes, absRes] = await Promise.all([
-    supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&day_of_week=eq.${encodeURIComponent(dayIdx)}&select=*`),
+    supabaseRequest(`routine_slots?${_rs.sectionFilter(sectionKey)}&day_of_week=eq.${encodeURIComponent(dayIdx)}&select=*`),
     supabaseRequest(`routine_adjustments?day_id=eq.${encodeURIComponent(dayRow.id)}&select=*`),
     supabaseRequest(`routine_absences?day_id=eq.${encodeURIComponent(dayRow.id)}&select=*&order=id.asc`),
   ]);
-  const slots = Array.isArray(slotsRes) ? slotsRes : [];
+  let slots = Array.isArray(slotsRes) ? slotsRes : [];
+  // College and Honours have their own calendars: the one that is off that day has no classes on the shared board.
+  if (_rs.slotSections(sectionKey).length > 1) {
+    const d = dayRow.adjustment_date;
+    const [events, overrides] = await Promise.all([
+      supabaseRequest(`calendar_events?event_type=eq.holiday&or=(and(event_date.gte.${d},event_date.lte.${d}),and(end_date.gte.${d},event_date.lte.${d}))&select=title,event_date,end_date,event_type,is_observance,audience`),
+      supabaseRequest(`working_day_overrides?${_rs.sectionFilter(sectionKey)}&work_date=eq.${d}&select=section,work_date`),
+    ]);
+    if (!(Array.isArray(overrides) && overrides.length)) slots = slots.filter(x => !_duty.dayOffReason(x.section, d, Array.isArray(events) ? events : [], []));
+  }
+  const classSection = {};
+  slots.forEach(x => { classSection[x.class_name] = x.section; });
   const adjustments = Array.isArray(adjRes) ? adjRes : [];
   const absences = (Array.isArray(absRes) ? absRes : []).map(a => ({
     id: a.id, shortname: a.teacher_shortname, cause: a.cause, description: a.description || '', periods: a.periods || [],
@@ -1661,7 +1675,7 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
     })(),
     (async () => {
       try {
-        const pp = await supabaseRequest(`postponed_periods?section=eq.${encodeURIComponent(sectionKey)}&class_date=eq.${encodeURIComponent(dayRow.adjustment_date)}&select=period_label,class_name`);
+        const pp = await supabaseRequest(`postponed_periods?${_rs.sectionFilter(sectionKey)}&class_date=eq.${encodeURIComponent(dayRow.adjustment_date)}&select=period_label,class_name`);
         if (Array.isArray(pp)) postponed = pp;
       } catch { /* none */ }
     })(),
@@ -1669,7 +1683,7 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
       try {
         const pol = await supabaseRequest('system_settings?key=eq.adjust_policy&select=value');
         if (_duty.normalizePolicy(Array.isArray(pol) && pol[0] ? pol[0].value : null).pause_on_exam) {
-          const sets = await supabaseRequest(`exam_routine_sets?section=eq.${encodeURIComponent(sectionKey)}&active=eq.true&select=id`);
+          const sets = await supabaseRequest(`exam_routine_sets?${_rs.sectionFilter(sectionKey)}&active=eq.true&select=id`);
           if (Array.isArray(sets) && sets.length) {
             const pp = await supabaseRequest(`exam_routine_papers?set_id=in.(${sets.map(x => x.id).join(',')})&exam_date=eq.${encodeURIComponent(dayRow.adjustment_date)}&select=class_name,periods`);
             if (Array.isArray(pp)) examPapers = pp;
@@ -1756,8 +1770,20 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
 
   return {
     dateLabel: dayRow.adjustment_date, isoDate: dayRow.adjustment_date, weekday: dayRow.weekday,
-    periods: PERIOD_LABELS, rows, adjustments: adjustmentsList, absences, postponed,
+    periods: PERIOD_LABELS, rows, adjustments: adjustmentsList, absences, postponed, classSection,
   };
+}
+
+// On the shared College & Honours board: which side the class in this cell belongs to, and who the Honours teachers are.
+async function _coverSide(sectionKey, board, cell) {
+  if (_rs.slotSections(sectionKey).length < 2 || !String(cell || '').includes(';')) return null;
+  const section = (board.classSection || {})[String(cell).split(';')[0].trim()];
+  if (!section) return null;
+  const [set, profs] = await Promise.all([
+    supabaseRequest('system_settings?key=eq.honours_teachers&select=value'),
+    supabaseRequest('users_profile?select=shortname,department&limit=2000'),
+  ]);
+  return { section, honours: _rs.honoursShortnames(Array.isArray(set) && set[0] ? set[0].value : null, Array.isArray(profs) ? profs : []) };
 }
 
 // Best-effort — an adjustment having gone through is the important part, so a
@@ -4955,7 +4981,7 @@ const handlers = {
       // named from their profile when the shortname belongs to exactly one profile or the routine already knows the id.
       if (!ROUTINE_SECTIONS.includes(sectionKey)) return [];
       const [slots, profs] = await Promise.all([
-        supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&select=teacher_shortnames,teacher_ids&limit=10000`),
+        supabaseRequest(`routine_slots?${_rs.sectionFilter(sectionKey)}&select=teacher_shortnames,teacher_ids&limit=10000`),
         supabaseRequest('users_profile?select=teacher_id,full_name,shortname,designation'),
       ]);
       const byId = {}, byShort = {};
@@ -5007,7 +5033,7 @@ const handlers = {
     // A teacher the routine could not link to an account yet (many college teachers) is still found by the shortname in the cell.
     const safeSn = target.replace(/[(),{}"]/g, '');
     const cond = (teacherId ? `teacher_ids.cs.{${encodeURIComponent(teacherId)}},` : '') + `teacher_shortnames.cs.{${encodeURIComponent(safeSn)}}`;
-    const rows = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&or=(${cond})&select=*`);
+    const rows = await supabaseRequest(`routine_slots?${_rs.sectionFilter(sectionKey)}&or=(${cond})&select=*`);
     const days = {};
     (Array.isArray(rows) ? rows : []).forEach(r => {
       const dayName = WEEKDAYS[r.day_of_week];
@@ -5133,7 +5159,8 @@ const handlers = {
     const season = (Array.isArray(sea) && sea[0] && sea[0].value && sea[0].value.school) || null;
     // my_shortname comes from the server by account id: the profile sent at sign-in exists only for Teacher / Staff
     // logins, so a Cord, VP or Admin account (for example MA) would otherwise never find its own routine.
-    return { all: !!(sc.ok && sc.all), sections: mine, teaching, visible, season: season === 'summer' || season === 'winter' ? season : null, my_shortname: mySn };
+    const one = list => [...new Set(list.map(_rs.boardKey))];
+    return { all: !!(sc.ok && sc.all), sections: one(mine), stored: mine, teaching: one(teaching), visible: one(visible), season: season === 'summer' || season === 'winter' ? season : null, my_shortname: mySn };
   },
   // School period times follow a summer or a winter timetable; the Cord / VP / Admin of the school picks which one.
   async setRoutineSeason([callerId, season]) {
@@ -5187,6 +5214,7 @@ const handlers = {
   // further to parse per entry since getArchivedAdjustmentDay resolves the
   // actual board live from routine_slots + routine_adjustments.
   async getArchivedAdjustmentDaysIndex([sectionKey]) {
+    sectionKey = _rs.boardKey(sectionKey);
     const rows = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&select=adjustment_date,weekday&order=adjustment_date.desc`);
     return (Array.isArray(rows) ? rows : []).map(r => ({ date: r.adjustment_date, dateLabel: r.adjustment_date, weekday: r.weekday }));
   },
@@ -5194,6 +5222,7 @@ const handlers = {
   // For the printed adjustment list: has each covering teacher opened the "You have a new adjustment" notice?
   // Returns { "<absent shortname>|<period>": "seen" | "unseen" | "none" } ("none" = no notice was sent, e.g. a post with no person).
   async getAdjustmentSeen([callerId, sectionKey, isoDate]) {
+    sectionKey = _rs.boardKey(sectionKey);
     if (!(await _canRunSection(callerId, sectionKey))) return { result: 'error', message: _SECTION_DENIED };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate || ''))) return { result: 'error', message: 'Bad date.' };
     const board = await _buildRoutineBoard(sectionKey, isoDate);
@@ -5226,6 +5255,7 @@ const handlers = {
   // section's directory that has no class (and isn't already covering
   // someone else's) at that exact period in today's board.
   async getSubstituteOptions([sectionKey, periodLabel, absentShortname]) {
+    sectionKey = _rs.boardKey(sectionKey);
     const board = await _buildRoutineBoard(sectionKey, null);
     if (board.error) return { options: [], lesson: null };
     // everything each teacher has already covered, today and on earlier days
@@ -5239,7 +5269,7 @@ const handlers = {
     let lesson = null;
     if (cell.includes(';')) {
       const [cls, subj] = cell.split(';').map(x => x.trim());
-      const slots = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&class_name=eq.${encodeURIComponent(cls)}&select=subject,teacher_shortnames&limit=200`);
+      const slots = await supabaseRequest(`routine_slots?${_rs.sectionFilter(sectionKey)}&class_name=eq.${encodeURIComponent(cls)}&select=subject,teacher_shortnames&limit=200`);
       const want = String(subj).toLowerCase().replace(/\s+/g, '');
       (Array.isArray(slots) ? slots : []).forEach(sl => { if (String(sl.subject || '').toLowerCase().replace(/\s+/g, '') === want) (sl.teacher_shortnames || []).forEach(n => partners.add(String(n).trim().toLowerCase())); });
       const adj = { original_class_name: cls, original_subject: subj, period_label: periodLabel };
@@ -5256,7 +5286,7 @@ const handlers = {
     }
     // only teachers who are in the present routine of this section (a name that is in the directory but in no routine row is left out)
     const inRoutine = new Set();
-    const routineRows = await supabaseRequest(`routine_slots?section=eq.${encodeURIComponent(sectionKey)}&select=teacher_shortnames&limit=10000`);
+    const routineRows = await supabaseRequest(`routine_slots?${_rs.sectionFilter(sectionKey)}&select=teacher_shortnames&limit=10000`);
     (Array.isArray(routineRows) ? routineRows : []).forEach(r => (r.teacher_shortnames || []).forEach(n => inRoutine.add(String(n).trim().toLowerCase())));
     const directory = (await _routineTeachersFast(sectionKey) || []).filter(d => !inRoutine.size || inRoutine.has(String(d.shortname).trim().toLowerCase()));
     const known = new Set((Array.isArray(directory) ? directory : []).map(d => String(d.shortname).trim().toLowerCase()));
@@ -5265,7 +5295,8 @@ const handlers = {
     rows.push(...(Array.isArray(directory) ? directory : []).filter(d => !rows.some(r => r.shortname.toLowerCase() === String(d.shortname).trim().toLowerCase())).map(d => ({ shortname: d.shortname, periods: {} })));
     // a teacher who is himself away in this period (leave, short leave, a duty) cannot cover it
     const away = new Set((board.absences || []).filter(a => (a.periods || []).includes(periodLabel)).map(a => a.shortname.toLowerCase()));
-    const options = rankSubstitutes({ rows: rows.filter(r => !away.has(r.shortname.toLowerCase())), period: periodLabel, absent: absentShortname, given, partners, periods: board.periods });
+    const side = await _coverSide(sectionKey, board, cell);
+    const options = rankSubstitutes({ rows: rows.filter(r => !away.has(r.shortname.toLowerCase()) && (!side || _rs.mayCover(r.shortname, side.section, side.honours))), period: periodLabel, absent: absentShortname, given, partners, periods: board.periods });
     return { options, lesson };
   },
 
@@ -5273,6 +5304,7 @@ const handlers = {
   // one INSERT into routine_adjustments for today's set-up day, instead of
   // writing a Sheet cell through the (now-retired) Apps Script web app.
   async submitClassAdjustment([sectionKey, callerId, teacherShortname, periodLabel, substituteValue]) {
+    sectionKey = _rs.boardKey(sectionKey);
     if (!(await _canRunSection(callerId, sectionKey))) return { success: false, message: _SECTION_DENIED };
     const board = await _buildRoutineBoard(sectionKey, null);
     if (board.error) return { success: false, message: board.error };
@@ -5286,6 +5318,10 @@ const handlers = {
     // down to the bare shortname, matching the Dropdown-era behavior.
     const sto = String(substituteValue || '').split(' (')[0].trim();
     if (!sto) return { success: false, message: 'No substitute selected.' };
+    const side = await _coverSide(sectionKey, board, current);
+    if (side && (await _routineTeachersFast(sectionKey)).some(d => String(d.shortname).trim().toLowerCase() === sto.toLowerCase()) && !_rs.mayCover(sto, side.section, side.honours)) {
+      return { success: false, message: `${side.section === 'honours' ? 'An Honours' : 'A College'} class can only be covered by ${side.section === 'honours' ? 'an Honours' : 'a College'} teacher.` };
+    }
 
     const dayRows = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&adjustment_date=eq.${encodeURIComponent(board.isoDate)}&select=id`);
     const dayId = Array.isArray(dayRows) && dayRows[0] && dayRows[0].id;
@@ -5315,15 +5351,15 @@ const handlers = {
     if (span > 62) return { result: 'error', message: 'At most 62 days at a time.' };
     const [events, overrides, slots] = await Promise.all([
       supabaseRequest(`calendar_events?event_type=eq.holiday&or=(and(event_date.gte.${from_date},event_date.lte.${to_date}),and(end_date.gte.${from_date},event_date.lte.${to_date}))&select=title,event_date,end_date,event_type,is_observance,audience`),
-      supabaseRequest(`working_day_overrides?section=eq.${section}&work_date=gte.${from_date}&work_date=lte.${to_date}&select=section,work_date,follow_dow`),
-      supabaseRequest(`routine_slots?section=eq.${section}&select=class_name&limit=5000`),
+      supabaseRequest(`working_day_overrides?${_rs.sectionFilter(section)}&work_date=gte.${from_date}&work_date=lte.${to_date}&select=section,work_date,follow_dow`),
+      supabaseRequest(`routine_slots?${_rs.sectionFilter(section)}&select=class_name&limit=5000`),
     ]);
     const ev = Array.isArray(events) ? events : [], ov = Array.isArray(overrides) ? overrides : [];
     const days = [];
     for (let i = 0; i <= span; i++) {
       const d = new Date(new Date(from_date + 'T00:00:00Z').getTime() + i * 86400000).toISOString().slice(0, 10);
       const o = ov.find(x => String(x.work_date).slice(0, 10) === d);
-      days.push({ date: d, weekday: WEEKDAYS[new Date(d + 'T00:00:00Z').getUTCDay()], off: _duty.dayOffReason(section, d, ev, ov), makeup: !!o, follow_dow: o ? o.follow_dow : null });
+      days.push({ date: d, weekday: WEEKDAYS[new Date(d + 'T00:00:00Z').getUTCDay()], off: _rs.slotSections(section).map(k => _duty.dayOffReason(k, d, ev, ov)).reduce((all, r) => all && r), makeup: !!o, follow_dow: o ? o.follow_dow : null });
     }
     const classes = [...new Set((Array.isArray(slots) ? slots : []).map(x => x.class_name))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     return { result: 'success', days, classes, periods: PERIOD_LABELS };
@@ -5341,16 +5377,20 @@ const handlers = {
     const wk = await handlers.getWeeklyRoutine([section, String(shortname).trim()]);
     if (!wk || !wk.days) return { result: 'error', message: 'Could not read the routine.' };
     const q = encodeURIComponent;
+    // on the shared College & Honours routine each class follows its own section's calendar
+    const secRows = _rs.slotSections(section).length > 1 ? await supabaseRequest(`routine_slots?${_rs.sectionFilter(section)}&select=section,class_name&limit=10000`) : [];
+    const secOfClass = {};
+    (Array.isArray(secRows) ? secRows : []).forEach(x => { secOfClass[x.class_name] = x.section; });
     const [events, overrides, postponed, pol] = await Promise.all([
       supabaseRequest(`calendar_events?event_type=eq.holiday&or=(and(event_date.gte.${from_date},event_date.lte.${to_date}),and(end_date.gte.${from_date},event_date.lte.${to_date}))&select=title,event_date,end_date,event_type,is_observance,audience&limit=2000`),
-      supabaseRequest(`working_day_overrides?section=eq.${section}&work_date=gte.${from_date}&work_date=lte.${to_date}&select=section,work_date,follow_dow`),
-      supabaseRequest(`postponed_periods?section=eq.${section}&class_date=gte.${from_date}&class_date=lte.${to_date}&select=class_date,period_label,class_name&limit=5000`).catch(() => []),
+      supabaseRequest(`working_day_overrides?${_rs.sectionFilter(section)}&work_date=gte.${from_date}&work_date=lte.${to_date}&select=section,work_date,follow_dow`),
+      supabaseRequest(`postponed_periods?${_rs.sectionFilter(section)}&class_date=gte.${from_date}&class_date=lte.${to_date}&select=class_date,period_label,class_name&limit=5000`).catch(() => []),
       supabaseRequest('system_settings?key=eq.adjust_policy&select=value').catch(() => []),
     ]);
     let papers = [];
     try {
       if (_duty.normalizePolicy(Array.isArray(pol) && pol[0] ? pol[0].value : null).pause_on_exam) {
-        const sets = await supabaseRequest(`exam_routine_sets?section=eq.${q(section)}&active=eq.true&select=id`);
+        const sets = await supabaseRequest(`exam_routine_sets?${_rs.sectionFilter(section)}&active=eq.true&select=id`);
         if (Array.isArray(sets) && sets.length) {
           const pp = await supabaseRequest(`exam_routine_papers?set_id=in.(${sets.map(x => x.id).join(',')})&exam_date=gte.${from_date}&exam_date=lte.${to_date}&select=class_name,periods,exam_date&limit=5000`);
           if (Array.isArray(pp)) papers = pp;
@@ -5366,7 +5406,7 @@ const handlers = {
       const d = new Date(Date.parse(from_date + 'T00:00:00Z') + i * 86400000).toISOString().slice(0, 10);
       const natural = new Date(d + 'T00:00:00Z').getUTCDay();
       const o = ov.find(x => String(x.work_date).slice(0, 10) === d);
-      const off = _duty.dayOffReason(section, d, ev, ov);
+      const offOf = cls => _duty.dayOffReason(secOfClass[cls] || section, d, ev, ov);
       const dayCells = wk.days[WEEKDAYS[o && o.follow_dow != null ? o.follow_dow : natural]] || {};
       const lostHere = [];
       for (const per of PERIOD_LABELS) {
@@ -5376,13 +5416,14 @@ const handlers = {
         for (const subj of Object.keys(bySubj)) {
           const clsList = [...new Set(bySubj[subj])];
           const r = row(clsList.join(', '), subj);
+          const off = offOf(clsList[0]);
           if (off) { r.holiday++; lostHere.push(r.cls + '|' + subj); continue; }
           if (clsList.every(cl => post.some(x => String(x.class_date).slice(0, 10) === d && x.period_label === per && (!x.class_name || String(x.class_name).trim() === cl)))) { r.postponed++; continue; }
           if (clsList.every(cl => papers.some(x => String(x.exam_date).slice(0, 10) === d && _exam.classCovers(x.class_name, cl) && (!(x.periods || []).length || x.periods.includes(per))))) { r.exam++; continue; }
           r.held++; r.dates.push(d);
         }
       }
-      if (off && lostHere.length) lostDays.push({ date: d, reason: off, items: lostHere });
+      if (lostHere.length) lostDays.push({ date: d, reason: offOf(lostHere[0].split('|')[0].split(', ')[0]), items: lostHere });
     }
     const list = Object.values(rows).sort((a, b) => a.cls.localeCompare(b.cls, undefined, { numeric: true }) || a.subj.localeCompare(b.subj));
     return { result: 'success', rows: list, lost_days: lostDays, from_date, to_date };
@@ -5392,7 +5433,7 @@ const handlers = {
   // adjustment already made for them is removed, and the lesson planned for each goes on to the next class (lesson plan "hold").
   async savePostponement([callerId, p]) {
     if (!(await _canRunSection(callerId, (p || {}).section))) return { result: 'error', message: _SECTION_DENIED };
-    const { section } = p || {};
+    const section = _rs.boardKey((p || {}).section);
     if (!['school', 'college', 'honours'].includes(section)) return { result: 'error', message: 'Pick a section.' };
     const today = new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 10);
     const dates = [...new Set((Array.isArray(p.dates) ? p.dates : []).map(String))].filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
@@ -5407,7 +5448,7 @@ const handlers = {
     if (wd.result !== 'success') return wd;
     const off = dates.filter(d => { const x = wd.days.find(y => y.date === d); return !x || x.off; });
     if (off.length) return { result: 'error', message: `${off.join(', ')} ${off.length > 1 ? 'are' : 'is'} not a working day.` };
-    const existing = await supabaseRequest(`postponed_periods?section=eq.${section}&class_date=in.(${dates.join(',')})&select=class_date,period_label,class_name`);
+    const existing = await supabaseRequest(`postponed_periods?${_rs.sectionFilter(section)}&class_date=in.(${dates.join(',')})&select=class_date,period_label,class_name`);
     const have = new Set((Array.isArray(existing) ? existing : []).map(x => `${String(x.class_date).slice(0, 10)}|${x.period_label}|${x.class_name || ''}`));
     const rows = [];
     for (const d of dates) for (const per of periods) for (const c of (classes.length ? classes : [null])) {
@@ -5449,7 +5490,7 @@ const handlers = {
     if (!(await _canRunSection(callerId, section))) return { result: 'error', message: _SECTION_DENIED };
     if (!['school', 'college', 'honours'].includes(section)) return { result: 'error', message: 'Pick a section.' };
     const from = /^\d{4}-\d{2}-\d{2}$/.test(String(from_date || '')) ? from_date : new Date().toISOString().slice(0, 10);
-    const rows = await supabaseRequest(`postponed_periods?section=eq.${section}&class_date=gte.${from}&order=class_date.asc,period_label.asc&limit=1000`);
+    const rows = await supabaseRequest(`postponed_periods?${_rs.sectionFilter(section)}&class_date=gte.${from}&order=class_date.asc,period_label.asc&limit=1000`);
     return { result: 'success', rows: (Array.isArray(rows) ? rows : []).map(r => ({ id: r.id, date: String(r.class_date).slice(0, 10), period: r.period_label, class_name: r.class_name, reason: r.reason })) };
   },
 
@@ -5494,12 +5535,12 @@ const handlers = {
       }
     }
     // the invigilators already picked per room stay with the new routine
-    const oldSets = await supabaseRequest(`exam_routine_sets?section=eq.${section}&active=eq.true&select=id`);
+    const oldSets = await supabaseRequest(`exam_routine_sets?${_rs.sectionFilter(section)}&active=eq.true&select=id`);
     if (Array.isArray(oldSets) && oldSets.length) {
       const keep = await supabaseRequest(`exam_invigilation?set_id=in.(${oldSets.map(x => x.id).join(',')})&select=exam_date,periods,time_text,room,class_name,teacher_shortname,note&limit=5000`);
       if (Array.isArray(keep) && keep.length) await supabaseRequest('exam_invigilation', 'POST', keep.map(r => ({ ...r, set_id: setId })), 20000);
     }
-    await supabaseRequest(`exam_routine_sets?section=eq.${section}&active=eq.true`, 'PATCH', { active: false });
+    await supabaseRequest(`exam_routine_sets?${_rs.sectionFilter(section)}&active=eq.true`, 'PATCH', { active: false });
     await supabaseRequest(`exam_routine_sets?id=eq.${setId}`, 'PATCH', { active: true });
     try {
       const names = [...new Set(parsed.duties.map(d => d.teacher_shortname))];
@@ -5527,7 +5568,7 @@ const handlers = {
     const periods = (Array.isArray(p.periods) ? p.periods : []).filter(x => PERIOD_LABELS.includes(x));
     if (!periods.length) return { result: 'error', message: 'Pick the periods.' };
     const teachers = [...new Set((Array.isArray(p.teachers) ? p.teachers : []).map(x => String(x).trim()).filter(Boolean))].slice(0, 12);
-    const sets = await supabaseRequest(`exam_routine_sets?section=eq.${section}&active=eq.true&select=id&limit=1`);
+    const sets = await supabaseRequest(`exam_routine_sets?${_rs.sectionFilter(section)}&active=eq.true&select=id&limit=1`);
     const setId = Array.isArray(sets) && sets[0] && sets[0].id;
     if (!setId) return { result: 'error', message: 'Publish the exam routine of this section first.' };
     const dir = await handlers.getRoutineDirectory([section]);
@@ -5558,7 +5599,7 @@ const handlers = {
 
   async getExamRoutine([callerId, { section }]) {
     if (!(await _isExamCommittee(callerId))) return { result: 'error', message: 'Not authorized.' };
-    const sets = await supabaseRequest(`exam_routine_sets?section=eq.${encodeURIComponent(section)}&active=eq.true&select=id,name,published_at&limit=1`);
+    const sets = await supabaseRequest(`exam_routine_sets?${_rs.sectionFilter(section)}&active=eq.true&select=id,name,published_at&limit=1`);
     const set = Array.isArray(sets) && sets[0];
     if (!set) return { result: 'success', set: null, papers: [], duties: [] };
     const [papers, duties, seatCount] = await Promise.all([
@@ -5571,7 +5612,7 @@ const handlers = {
 
   async removeExamRoutine([callerId, { section }]) {
     if (!(await _isExamCommittee(callerId))) return { result: 'error', message: 'Not authorized.' };
-    await supabaseRequest(`exam_routine_sets?section=eq.${encodeURIComponent(section)}&active=eq.true`, 'PATCH', { active: false });
+    await supabaseRequest(`exam_routine_sets?${_rs.sectionFilter(section)}&active=eq.true`, 'PATCH', { active: false });
     return { result: 'success' };
   },
 
@@ -5594,7 +5635,8 @@ const handlers = {
   // drives class XP. One cause per teacher per day; saving again changes it.
   async saveAbsence([callerId, p]) {
     if (!(await _canRunSection(callerId, (p || {}).section))) return { success: false, message: _SECTION_DENIED };
-    const { section, shortname, cause } = p || {};
+    const { shortname, cause } = p || {};
+    const section = _rs.boardKey((p || {}).section);
     if (!_duty.CAUSES[cause]) return { success: false, message: 'Pick a cause.' };
     const dutyErr = _duty.checkDuty(cause, p.description);
     if (dutyErr) return { success: false, message: dutyErr };
@@ -5658,6 +5700,7 @@ const handlers = {
   // Idempotent: re-running it for an already-set-up date is a no-op that
   // still reports success, never wiping that day's existing adjustments.
   async runDailyRoutineSetup([sectionKey, callerId, dateStr, makeupDow]) {
+    sectionKey = _rs.boardKey(sectionKey);
     if (!(await _canRunSection(callerId, sectionKey))) return { success: false, message: _SECTION_DENIED };
     const date = dateStr || new Date().toISOString().slice(0, 10);
     const d = new Date(date + 'T00:00:00');
@@ -5687,7 +5730,7 @@ const handlers = {
     let examDuties = 0;
     try {
       const dayId = Array.isArray(res) && res[0] && res[0].id;
-      const sets = await supabaseRequest(`exam_routine_sets?section=eq.${encodeURIComponent(sectionKey)}&active=eq.true&select=id`);
+      const sets = await supabaseRequest(`exam_routine_sets?${_rs.sectionFilter(sectionKey)}&active=eq.true&select=id`);
       if (dayId && Array.isArray(sets) && sets.length) {
         const duties = await supabaseRequest(`exam_invigilation?set_id=in.(${sets.map(x => x.id).join(',')})&exam_date=eq.${encodeURIComponent(date)}&select=*`);
         const by = {};
