@@ -72,7 +72,7 @@
             <b class="text-sm text-slate-800">${esc(r.name)}</b><span class="block text-xs text-slate-400">${esc(r.info)} · ${esc(r.user_id)}</span>
             <span class="block text-xs text-slate-600 mt-1">${r.sessions} sessions · ${total(r)} · last ${last(r)}</span>
           </button><div data-uh-detail="${esc(r.user_id)}" class="hidden mt-2"></div></div>`).join('')}</div>
-      <div class="hidden sm:block bg-white border border-slate-200 rounded-2xl overflow-x-auto"><table class="w-full text-sm">
+      <div class="max-sm:hidden bg-white border border-slate-200 rounded-2xl overflow-x-auto"><table class="w-full text-sm">
         <thead><tr class="text-left text-xs text-slate-500 bg-slate-50"><th class="px-3 py-2">Name</th><th class="px-3 py-2">${state.kind === 'staff' ? 'Designation' : 'Class'}</th><th class="px-3 py-2">ID</th><th class="px-3 py-2 text-right">Sessions</th><th class="px-3 py-2 text-right">Time used</th><th class="px-3 py-2">Last used</th></tr></thead>
         <tbody>${shown.map(r => `<tr data-uh-person="${esc(r.user_id)}" tabindex="0" class="border-t border-slate-100 cursor-pointer hover:bg-slate-50">
           <td class="px-3 py-2 font-bold text-slate-800">${esc(r.name)}</td><td class="px-3 py-2 text-slate-500">${esc(r.info)}</td><td class="px-3 py-2 text-slate-500">${esc(r.user_id)}</td>
