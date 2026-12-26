@@ -12,6 +12,20 @@
   const length = r => r.ended_at ? span((new Date(r.ended_at) - new Date(r.started_at)) / 1000) : '';
   const until = r => r.ended_at ? time(r.ended_at) : 'not recorded';
 
+  // Puts each opened page under the session it happened in (newest session first in `sessions`).
+  function withPages(sessions, pages) {
+    const out = sessions.map(s => Object.assign({ pages: [] }, s));
+    const byUser = new Map();
+    out.forEach(s => { if (s.ended_at) (byUser.get(s.user_id) || byUser.set(s.user_id, []).get(s.user_id)).push(s); });
+    pages.forEach(p => {
+      const at = new Date(p.at);
+      const s = (byUser.get(p.user_id) || []).find(x => at - new Date(x.started_at) >= -90000 && at - new Date(x.ended_at) <= 300000);
+      if (s) s.pages.push(p);
+    });
+    return out;
+  }
+  const pageList = s => s.pages.map(p => `${time(p.at)} ${p.page}`);
+
   const state = { kind: 'staff', from: day(Date.now() - 6 * 86400000), to: day(Date.now()), find: '' };
   let rows = [], asked = 0;
 
@@ -37,7 +51,7 @@
         <input id="uhFind" value="${esc(state.find)}" placeholder="Search name, class or ID" class="col-span-2 sm:flex-1 px-3 py-2 rounded-xl border border-slate-200 text-sm">
         <button type="button" id="uhCsv" class="col-span-2 px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-sm font-bold">Download CSV</button>
       </div>
-      <p class="text-xs text-slate-500 mb-3">A session ends after 5 minutes of no activity, and times are accurate to about 2 minutes. Sign-ins from before session recording started have no end time.</p>
+      <p class="text-xs text-slate-500 mb-3">A session ends after 5 minutes of no activity, and times are accurate to about 2 minutes. Sign-ins from before session recording started have no end time or pages.</p>
       <div id="uhList"></div>`;
     box().querySelectorAll('[data-uh-kind]').forEach(b => { b.onclick = () => { state.kind = b.dataset.uhKind; open(); }; });
     document.getElementById('uhFrom').onchange = e => { state.from = e.target.value; load(); };
@@ -93,8 +107,9 @@
       try {
         const r = await api({ action: 'person', person: el.dataset.uhPerson });
         cell.dataset.done = '1';
-        cell.innerHTML = r.rows.map(s => `<div class="flex flex-wrap gap-x-4 py-1.5 border-t border-slate-100 text-xs">
-          <b class="text-slate-700">${date(s.started_at)}</b><span class="text-slate-600">${time(s.started_at)} – ${until(s)}</span><span class="text-slate-400">${length(s)}</span></div>`).join('');
+        cell.innerHTML = withPages(r.rows, r.pages).map(s => `<div class="py-1.5 border-t border-slate-100 text-xs">
+          <div class="flex flex-wrap gap-x-4"><b class="text-slate-700">${date(s.started_at)}</b><span class="text-slate-600">${time(s.started_at)} – ${until(s)}</span><span class="text-slate-400">${length(s)}</span></div>
+          ${s.pages.length ? `<div class="flex flex-wrap gap-1 mt-1">${pageList(s).map(t => `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${esc(t)}</span>`).join('')}</div>` : ''}</div>`).join('');
       } catch (e) { cell.innerHTML = `<p class="text-xs text-red-600 py-2">${esc(e.message)}</p>`; }
     }
   }
@@ -106,8 +121,8 @@
       const r = await api({ action: 'all' });
       // A leading = + - @ would be run as a formula by spreadsheet programs.
       const q = v => { const t = String(v == null ? '' : v); return `"${(/^[=+\-@]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`; };
-      const lines = [['Name', state.kind === 'staff' ? 'Designation' : 'Class', 'ID', 'Date', 'From', 'To', 'Minutes']].concat(r.rows.map(s =>
-        [s.name, s.info, s.user_id, date(s.started_at), time(s.started_at), until(s), s.ended_at ? Math.round((new Date(s.ended_at) - new Date(s.started_at)) / 60000) : '']));
+      const lines = [['Name', state.kind === 'staff' ? 'Designation' : 'Class', 'ID', 'Date', 'From', 'To', 'Minutes', 'Pages']].concat(withPages(r.rows, r.pages).map(s =>
+        [s.name, s.info, s.user_id, date(s.started_at), time(s.started_at), until(s), s.ended_at ? Math.round((new Date(s.ended_at) - new Date(s.started_at)) / 60000) : '', pageList(s).join('; ')]));
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob(['﻿' + lines.map(l => l.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
       a.download = `usage-${state.kind}-${state.from}-to-${state.to}.csv`;
@@ -119,6 +134,17 @@
   }
 
   window.CCPCUsage = { open };
+
+  // Tells the server which page is on screen (its title), when it changes.
+  let seen = '';
+  setInterval(() => {
+    const t = document.getElementById('content-header-title');
+    const page = t && t.offsetParent !== null ? t.textContent.trim() : '';
+    if (!uid()) { seen = ''; return; }
+    if (document.hidden || !page || seen === `${uid()}|${page}|${Math.floor(Date.now() / 120000)}`) return;
+    seen = `${uid()}|${page}|${Math.floor(Date.now() / 120000)}`; // repeated every 2 minutes so a new session gets its page
+    api({ action: 'page', page }).catch(() => {});
+  }, 3000);
   setInterval(() => {
     const link = document.getElementById('nav-usage-history');
     if (link) link.style.display = uid() === '12019183' ? '' : 'none';
