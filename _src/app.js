@@ -3619,6 +3619,17 @@ let allStaffCache = [];
     const sum = k => rows.reduce((s, r) => s + r[k], 0);
     return { rows, lost, held: sum('held'), holiday: sum('holiday'), postponed: sum('postponed'), exam: sum('exam') };
   }
+  // The same subjects with the partners' classes added: you, each partner, and the class's total.
+  function _wkTogetherHtml(res, subj, forPrint) {
+    if (!res.together) return '<div class="wk-lost">Partners’ classes could not be counted just now.</div>';
+    const list = res.together.filter(g => !subj || g.subj === subj);
+    if (!list.length) return '<div class="wk-lost">No partner teaches these subjects in your classes.</div>';
+    const chip = (t, n, bg, fg) => `<span style="display:inline-block;background:${bg};color:${fg};border-radius:8px;padding:2px 8px;margin:2px 4px 2px 0;font-weight:800;font-size:11px">${_escHtml(t)} ${n}</span>`;
+    const who = g => chip('You', g.mine, '#ccfbf1', '#115e59') + g.partners.map(p => chip(p.short, p.held, '#dbeafe', '#1e40af')).join('');
+    const table = `<table class="wk-ct" style="max-width:640px"><thead><tr><th>Class</th><th>Subject</th><th>Classes held by</th><th style="text-align:center">Total</th></tr></thead><tbody>${list.map(g => { const pal = _wkPal(g.subj); return `<tr><td style="background:#f1f5f9">${_escHtml(g.cls)}</td><td style="background:${pal[0]};color:${pal[1]}">${_escHtml(g.subj)}</td><td>${who(g)}</td><td class="n">${g.total}</td></tr>`; }).join('')}</tbody></table>`;
+    const cards = list.map(g => { const pal = _wkPal(g.subj); return `<div class="wk-mc" style="background:${pal[0]};color:${pal[1]}"><div class="t">${_escHtml(g.cls)} · ${_escHtml(g.subj)} — total ${g.total}</div><div style="margin-top:4px">${who(g)}</div></div>`; }).join('');
+    return '<div class="wk-ch">With your partners</div>' + (forPrint ? table : `<div class="wk-desk">${table}</div><div class="wk-mob">${cards}</div>`);
+  }
   function _wkCountResultHtml(res, subj, forPrint) {
     const v = _wkCountRows(res, subj);
     if (!v.rows.length) return '<div style="font-size:12px;font-weight:700;color:#64748b">No classes of this subject in the routine.</div>';
@@ -3627,7 +3638,8 @@ let allStaffCache = [];
     const cards = v.rows.map(r => { const pal = _wkPal(r.subj); return `<div class="wk-mc" style="background:${pal[0]};color:${pal[1]}"><div class="t">${_escHtml(r.cls)} · ${_escHtml(r.subj)}</div><div class="s"><span style="background:#0f766e;color:#fff;border-radius:8px;padding:2px 8px">Held ${r.held}</span>${r.holiday ? `<span style="background:#fee2e2;color:#991b1b;border-radius:8px;padding:2px 8px">Holiday ${r.holiday}</span>` : ''}${r.postponed ? `<span style="background:#ffedd5;color:#9a3412;border-radius:8px;padding:2px 8px">Postponed ${r.postponed}</span>` : ''}${r.exam ? `<span style="background:#ede9fe;color:#5b21b6;border-radius:8px;padding:2px 8px">Exam ${r.exam}</span>` : ''}</div></div>`; }).join('')
       + `<div class="wk-mc" style="background:#0f766e;color:#fff"><div class="t">Total held: ${v.held}</div><div class="s" style="color:#d1fae5">Holiday ${v.holiday} · Postponed ${v.postponed} · Exam ${v.exam}</div></div>`;
     const lost = v.lost.length ? `<div class="wk-lost"><b>Days with no class (calendar):</b> ${v.lost.map(x => `${_escHtml(_shortRoutineDate(x.date))} ${_escHtml(x.reason)} (${x.n})`).join(' · ')}</div>` : '';
-    return forPrint ? table + lost : `<div class="wk-desk">${table}</div><div class="wk-mob">${cards}</div>${lost}<div style="margin-top:10px"><button type="button" class="wk-btn alt" onclick="_wkCountPrint()">Print this count</button></div>`;
+    const both = _wkTogetherHtml(res, subj, forPrint);
+    return forPrint ? table + lost + both : `<div class="wk-desk">${table}</div><div class="wk-mob">${cards}</div>${lost}${both}<div style="margin-top:10px"><button type="button" class="wk-btn alt" onclick="_wkCountPrint()">Print this count</button></div>`;
   }
   function _wkCountRun() {
     const out = document.getElementById('wkCountOut'); if (!out) return;

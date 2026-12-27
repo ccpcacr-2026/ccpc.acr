@@ -16,6 +16,7 @@ import { isOverseer as _isOverseerRoles, READ_ONLY_MESSAGE as _READ_ONLY } from 
 import * as _duty from '../../../lib/duty-core.mjs';
 import * as _rs from '../../../lib/routine-sections.mjs';
 import * as _exam from '../../../lib/exam-core.mjs';
+import * as _classCount from '../../../lib/class-count.mjs';
 import * as _distCore from '../../../lib/distribute-core.mjs';
 import { makeApi as _makeDistributeApi } from '../../../lib/distribute-db.mjs';
 import { decide, runGranted, setupGranted } from '../../../lib/setup-access.mjs';
@@ -5400,14 +5401,19 @@ const handlers = {
     const ev = Array.isArray(events) ? events : [], ov = Array.isArray(overrides) ? overrides : [];
     const post = Array.isArray(postponed) ? postponed : [];
     const parse = cell => String(cell || '').split(' + ').map(s => s.trim()).filter(Boolean).map(s => { const i = s.indexOf(' — '); return i < 0 ? null : { cls: s.slice(0, i).trim(), subj: s.slice(i + 3).trim() }; }).filter(Boolean);
-    const rows = {}, lostDays = [];
+    const offOn = (d, cls) => _duty.dayOffReason(secOfClass[cls] || section, d, ev, ov);
+    const isPostponed = (d, per, cl) => post.some(x => String(x.class_date).slice(0, 10) === d && x.period_label === per && (!x.class_name || String(x.class_name).trim() === cl));
+    const inExam = (d, per, cl) => papers.some(x => String(x.exam_date).slice(0, 10) === d && _exam.classCovers(x.class_name, cl) && (!(x.periods || []).length || x.periods.includes(per)));
+    const rows = {}, lostDays = [], routineDays = [];
     const row = (cls, subj) => rows[cls + '|' + subj] || (rows[cls + '|' + subj] = { cls, subj, held: 0, holiday: 0, postponed: 0, exam: 0, dates: [] });
     for (let i = 0; i <= span; i++) {
       const d = new Date(Date.parse(from_date + 'T00:00:00Z') + i * 86400000).toISOString().slice(0, 10);
       const natural = new Date(d + 'T00:00:00Z').getUTCDay();
       const o = ov.find(x => String(x.work_date).slice(0, 10) === d);
-      const offOf = cls => _duty.dayOffReason(secOfClass[cls] || section, d, ev, ov);
-      const dayCells = wk.days[WEEKDAYS[o && o.follow_dow != null ? o.follow_dow : natural]] || {};
+      const offOf = cls => offOn(d, cls);
+      const dow = o && o.follow_dow != null ? o.follow_dow : natural;
+      routineDays.push({ date: d, dow });
+      const dayCells = wk.days[WEEKDAYS[dow]] || {};
       const lostHere = [];
       for (const per of PERIOD_LABELS) {
         // sections taught together in one period (same subject) are one class, not one per section
@@ -5418,15 +5424,24 @@ const handlers = {
           const r = row(clsList.join(', '), subj);
           const off = offOf(clsList[0]);
           if (off) { r.holiday++; lostHere.push(r.cls + '|' + subj); continue; }
-          if (clsList.every(cl => post.some(x => String(x.class_date).slice(0, 10) === d && x.period_label === per && (!x.class_name || String(x.class_name).trim() === cl)))) { r.postponed++; continue; }
-          if (clsList.every(cl => papers.some(x => String(x.exam_date).slice(0, 10) === d && _exam.classCovers(x.class_name, cl) && (!(x.periods || []).length || x.periods.includes(per))))) { r.exam++; continue; }
+          if (clsList.every(cl => isPostponed(d, per, cl))) { r.postponed++; continue; }
+          if (clsList.every(cl => inExam(d, per, cl))) { r.exam++; continue; }
           r.held++; r.dates.push(d);
         }
       }
       if (lostHere.length) lostDays.push({ date: d, reason: offOf(lostHere[0].split('|')[0].split(', ')[0]), items: lostHere });
     }
     const list = Object.values(rows).sort((a, b) => a.cls.localeCompare(b.cls, undefined, { numeric: true }) || a.subj.localeCompare(b.subj));
-    return { result: 'success', rows: list, lost_days: lostDays, from_date, to_date };
+    // the same subject's total with the partners who also teach it in that class
+    const myClasses = [...new Set(list.flatMap(r => r.cls.split(', ')))].map(c => `"${c.replace(/["\\]/g, '')}"`).join(',');
+    const allSlots = !myClasses ? [] : await supabaseRequest(`routine_slots?${_rs.sectionFilter(section)}&class_name=in.(${q(myClasses)})&select=day_of_week,period_label,class_name,subject,teacher_shortnames,teacher_ids&limit=10000`).catch(() => null);
+    const name = String(shortname).trim();
+    const meId = (await _resolveShortnamesForSection(section, [name], true))[name];
+    const together = Array.isArray(allSlots) ? _classCount.partnerTotals({
+      rows: list, slots: allSlots, me: name, meId, days: routineDays,
+      held: (d, per, cl) => !offOn(d, cl) && !isPostponed(d, per, cl) && !inExam(d, per, cl),
+    }) : null;
+    return { result: 'success', rows: list, lost_days: lostDays, together, from_date, to_date };
   },
 
   // Cord / VP / Admin: the selected periods of the selected working days are not held. Nobody earns class XP for them, an
