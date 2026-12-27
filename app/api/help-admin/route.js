@@ -172,7 +172,7 @@ const ACTIONS = {
     ]);
     const by = new Map();
     const row = a => { if (!by.has(a)) by.set(a, { asker: a, chat_questions: 0, chat_ai: 0, lesson: 0, rule: null }); return by.get(a); };
-    chat.forEach(r => { const u = row(r.asker); u.chat_questions++; if (r.source === 'ai') u.chat_ai++; });
+    chat.forEach(r => { const u = row(r.asker); u.chat_questions++; if (r.source === 'ai' || r.source === 'general') u.chat_ai++; });
     lesson.forEach(r => { row(r.asker).lesson++; });
     rules.forEach(r => { row(r.asker).rule = r; });
     const all = [...by.values()];
@@ -210,7 +210,7 @@ const ACTIONS = {
     ]);
     return {
       person: who(names, asker), rule: rule || null,
-      usage: { chat_questions: chat.length, chat_ai: chat.filter(r => r.source === 'ai').length, lesson: lesson.length },
+      usage: { chat_questions: chat.length, chat_ai: chat.filter(r => r.source === 'ai' || r.source === 'general').length, lesson: lesson.length },
       defaults: { lesson_per_day: Number(def && def.value && def.value.lesson_per_day) || 20, chat_per_hour: Number(hl && hl.value && hl.value.per_person_hour) || 20 },
     };
   },
@@ -238,7 +238,7 @@ const ACTIONS = {
   async user_chat(p) {
     const asker = clip(p.asker, 60);
     if (!/^[ts]:[\w.-]+$/.test(asker)) throw new Refusal('Unknown person.');
-    const items = await E.sb(`help_log?asker=eq.${enc(asker)}&select=id,at,question,answer,source,ai_model,rating,resolved,user_cleared,faq_id&order=id.desc&limit=3000`);
+    const items = await E.sb(`help_log?asker=eq.${enc(asker)}&select=id,at,question,answer,source,ai_model,rating,feedback,resolved,user_cleared,faq_id&order=id.desc&limit=3000`);
     items.reverse();
     const names = await namesFor([asker]);
     return { person: who(names, asker), items };
@@ -252,7 +252,7 @@ const ACTIONS = {
     const [st] = await E.sb('ai_settings?key=eq.help_chat_status&select=value');
     return {
       ai_status: (Array.isArray((await E.loadRules()).ai_order) && !(await E.loadRules()).ai_order.length) ? { off: true } : ((st && st.value) || null),
-      days: 30, questions: rows.length, from_saved: c('faq'), from_topic: c('topic'), from_ai: c('ai'),
+      days: 30, questions: rows.length, from_saved: c('faq'), from_topic: c('topic'), from_ai: c('ai') + c('general'),
       suggestions: rows.filter(r => r.suggestion_status === 'new').length,
       unknown: rows.filter(r => r.source === 'unknown' && !r.resolved).length, refused: c('refused'), limited: c('limit'),
       helpful: rows.filter(r => r.rating === 1).length, not_helpful: rows.filter(r => r.rating === -1).length,
@@ -269,11 +269,11 @@ const ACTIONS = {
     if (p.filter === 'unknown') f.push('source=eq.unknown', 'resolved=eq.false');
     else if (p.filter === 'unhelpful') f.push('rating=eq.-1');
     else if (p.filter === 'helpful') f.push('rating=eq.1');
-    else if (['ai', 'faq', 'topic', 'refused', 'limit'].includes(p.filter)) f.push(`source=eq.${p.filter}`);
+    else if (['ai', 'general', 'faq', 'topic', 'refused', 'limit'].includes(p.filter)) f.push(`source=eq.${p.filter}`);
     if (['teachers', 'students'].includes(p.portal)) f.push(`portal=eq.${p.portal}`);
     const s = safeLike(p.search);
     if (s) f.push(`question=ilike.*${enc(s)}*`);
-    const items = await E.sb(`help_log?${f.concat(['select=id,at,portal,asker,role_label,question,answer,source,ai_model,faq_id,rating,resolved', 'order=id.desc', `limit=${limit + 1}`, `offset=${offset}`]).join('&')}`);
+    const items = await E.sb(`help_log?${f.concat(['select=id,at,portal,asker,role_label,question,answer,source,ai_model,faq_id,rating,feedback,resolved', 'order=id.desc', `limit=${limit + 1}`, `offset=${offset}`]).join('&')}`);
     const page = items.slice(0, limit);
     const names = await namesFor([...new Set(page.map(r => r.asker))]);
     return { items: page.map(r => ({ ...r, ...who(names, r.asker) })), more: items.length > limit };
@@ -413,6 +413,8 @@ const ACTIONS = {
     const value = {
       enabled: r.enabled !== false,
       screen_aware: r.screen_aware !== false,
+      general_staff: r.general_staff !== false,
+      general_students: r.general_students === true,
       per_person_hour: Math.min(Math.max(Number(r.per_person_hour) || 20, 3), 200),
       ai_daily_cap: Math.min(Math.max(Number(r.ai_daily_cap) || 400, 0), 5000),
       reuse_after: Math.min(Math.max(Number(r.reuse_after) || 2, 1), 20),

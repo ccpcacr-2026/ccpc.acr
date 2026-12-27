@@ -7,7 +7,7 @@
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = (m, t) => (typeof showToast === 'function' ? showToast(esc(m), t || 'success') : console.log(m));
   const SOURCE = {
-    suggestion: ['Idea', 'bg-violet-50 text-violet-700'], faq: ['Saved answer', 'bg-emerald-50 text-emerald-700'], ai: ['AI', 'bg-indigo-50 text-indigo-700'], topic: ['Help topic', 'bg-sky-50 text-sky-700'],
+    suggestion: ['Idea', 'bg-violet-50 text-violet-700'], faq: ['Saved answer', 'bg-emerald-50 text-emerald-700'], ai: ['AI', 'bg-indigo-50 text-indigo-700'], general: ['Web answer', 'bg-cyan-50 text-cyan-800'], topic: ['Help topic', 'bg-sky-50 text-sky-700'],
     chat: ['Small talk', 'bg-slate-100 text-slate-600'], unknown: ['Not answered', 'bg-amber-50 text-amber-800'], refused: ['Not allowed', 'bg-rose-50 text-rose-700'], limit: ['Too many', 'bg-slate-100 text-slate-600'], error: ['Error', 'bg-slate-100 text-slate-600'],
   };
   const STATUS = { auto: ['Learned', 'bg-sky-50 text-sky-700'], approved: ['Approved', 'bg-emerald-50 text-emerald-700'], blocked: ['Blocked', 'bg-rose-50 text-rose-700'] };
@@ -16,6 +16,8 @@
   const badge = ([label, cls]) => `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${cls}">${esc(label)}</span>`;
   const when = iso => { try { return new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
   const rate = r => (r === 1 ? '<span title="Helpful">👍</span>' : r === -1 ? '<span title="Not helpful">👎</span>' : '');
+  const FB = { solved: 'Solved', unclear: 'Still not clear', mismatch: 'Screen looks different', steps: 'Needs more steps', wrong: 'Did not answer' };
+  const ticked = r => String(r.feedback || '').split(',').filter(k => FB[k] && k !== 'solved').map(k => `<span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-rose-700 normal-case mr-1 mt-1">${FB[k]}</span>`).join('');
   const BTN = 'px-3 py-1.5 rounded-xl text-xs font-black border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 min-h-[36px]';
   const BTN_P = 'px-3 py-1.5 rounded-xl text-xs font-black bg-indigo-600 text-white hover:bg-indigo-700 min-h-[36px]';
   const INPUT = 'w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-800 bg-white';
@@ -262,7 +264,7 @@
       const p = r.person;
       const m = modal(`${p.name || 'Unknown name'} · ID ${p.user_id}`, `<p class="text-[11px] font-bold text-slate-400 mb-3">${esc(p.detail || '')}${p.detail ? ' · ' : ''}${r.items.length} questions. Lines marked "cleared" were removed from the person's own screen only.</p>
         <div class="space-y-3">${r.items.map(h => `<div data-line="${esc(h.id)}" class="rounded-2xl ${at && String(h.id) === String(at) ? 'ring-2 ring-amber-400 ring-offset-2' : ''}">
-          <div class="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1"><span>${when(h.at)}</span>${badge(srcOf(h))}${rate(h.rating)}${h.user_cleared ? '<span class="text-slate-400">cleared by person</span>' : ''}</div>
+          <div class="flex items-center gap-2 text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1"><span>${when(h.at)}</span>${badge(srcOf(h))}${rate(h.rating)}${ticked(h)}${h.user_cleared ? '<span class="text-slate-400">cleared by person</span>' : ''}</div>
           <div class="rounded-2xl rounded-tl-md bg-blue-600 text-white px-3 py-2 text-sm font-semibold whitespace-pre-wrap break-words">${esc(h.question)}</div>
           <div class="rounded-2xl rounded-tl-md bg-slate-100 text-slate-700 px-3 py-2 text-sm mt-1 whitespace-pre-wrap break-words">${esc(h.answer || '')}</div></div>`).join('') || '<p class="text-sm font-bold text-slate-400">No questions.</p>'}</div>`, true);
       // open on the message that was clicked, otherwise on the newest one
@@ -277,7 +279,7 @@
     S.log = reset ? r.items : S.log.concat(r.items); S.logMore = r.more; drawLog();
   }
   function drawLog() {
-    const F = [['unknown', 'Waiting for an answer'], ['all', 'All'], ['helpful', 'Thumbs up'], ['unhelpful', 'Thumbs down'], ['ai', 'AI answers'], ['faq', 'Saved answers'], ['refused', 'Not allowed']];
+    const F = [['unknown', 'Waiting for an answer'], ['all', 'All'], ['helpful', 'Thumbs up'], ['unhelpful', 'Thumbs down'], ['ai', 'AI answers'], ['general', 'Web answers'], ['faq', 'Saved answers'], ['refused', 'Not allowed']];
     const who = r => `<b class="text-slate-800">${esc(r.name || 'Unknown name')}</b> <span class="text-[11px] font-bold text-slate-400">${esc(r.role_label || '')} · ID ${esc(r.user_id)}</span>`;
     const act = r => `<span class="flex flex-wrap gap-1.5 md:flex-col md:items-end">${readBtn(r)}${r.source === 'unknown' && !r.resolved ? `<button type="button" class="${BTN_P}" data-answer="${r.id}">Write answer</button>` : ''}</span>`;
     const rows = S.log;
@@ -289,8 +291,8 @@
       ${rows.length ? `<div class="max-md:hidden rounded-2xl border border-slate-200 bg-white overflow-hidden"><table class="w-full text-sm"><thead class="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400"><tr><th class="text-left px-4 py-2.5 w-32">When</th><th class="text-left px-3">Person</th><th class="text-left px-3">Question and answer</th><th class="text-left px-3">How</th><th></th></tr></thead><tbody class="divide-y divide-slate-100">
       ${rows.map(r => `<tr class="align-top"><td class="px-4 py-2.5 text-xs font-bold text-slate-500">${when(r.at)}</td><td class="px-3 py-2.5">${who(r)}</td>
       <td class="px-3 py-2.5 max-w-md"><div class="font-bold text-slate-800 break-words">${esc(r.question)}</div><div class="text-xs text-slate-500 mt-1 line-clamp-3 break-words">${esc(r.answer || '')}</div></td>
-      <td class="px-3 py-2.5 whitespace-nowrap">${badge(srcOf(r))} ${rate(r.rating)}${r.resolved ? '<div class="text-[10px] font-black text-emerald-600 mt-1">ANSWERED</div>' : ''}</td><td class="px-3 py-2.5 text-right">${act(r)}</td></tr>`).join('')}</tbody></table></div>
-      <div class="md:hidden space-y-2">${rows.map(r => `<div class="rounded-2xl border border-slate-200 bg-white p-3"><div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-400"><span>${when(r.at)}</span><span>${badge(srcOf(r))} ${rate(r.rating)}</span></div>
+      <td class="px-3 py-2.5 whitespace-nowrap">${badge(srcOf(r))} ${rate(r.rating)}<div class="whitespace-normal">${ticked(r)}</div>${r.resolved ? '<div class="text-[10px] font-black text-emerald-600 mt-1">ANSWERED</div>' : ''}</td><td class="px-3 py-2.5 text-right">${act(r)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="md:hidden space-y-2">${rows.map(r => `<div class="rounded-2xl border border-slate-200 bg-white p-3"><div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-400"><span>${when(r.at)}</span><span>${badge(srcOf(r))} ${rate(r.rating)}</span></div>${ticked(r) ? `<div>${ticked(r)}</div>` : ''}
       <div class="mt-1 text-xs">${who(r)}</div><div class="font-bold text-slate-800 text-sm mt-1.5 break-words">${esc(r.question)}</div><div class="text-xs text-slate-500 mt-1 line-clamp-3 break-words">${esc(r.answer || '')}</div>${act(r) ? `<div class="mt-2">${act(r)}</div>` : ''}</div>`).join('')}</div>`
       : '<div class="py-12 text-center text-sm font-bold text-slate-400">Nothing here.</div>'}
       ${S.logMore ? `<div class="text-center mt-3"><button type="button" class="${BTN}" data-more>Show more</button></div>` : ''}`;
@@ -415,6 +417,10 @@
       <p class="text-[11px] font-semibold text-slate-500">Which AI answers, and the keys, are under "AI settings".</p>
       <div><label class="flex items-start gap-2 text-sm font-black text-slate-800"><input type="checkbox" id="gs-screen" class="mt-1" ${r.screen_aware !== false ? 'checked' : ''}> Gyany may see the screen the person is on</label>
         <p class="text-[11px] font-semibold text-slate-400 mt-1 ml-6">Only the names of the menus, tabs and buttons (never records, table rows, numbers or typed text). This lets Gyany say "press Save at the top" and show people where to tap. Switch it off if you prefer Gyany to use only the written help topics.</p></div>
+      <div><b class="text-sm font-black text-slate-800">General questions (not about the portal)</b><p class="text-[11px] font-semibold text-slate-400 mt-1">Gyany gives a one-sentence answer from a Google search, at most 3 per person every 3 hours, and asks the person to keep to portal questions. Uses the Gemini key.</p>
+        <label class="flex items-center gap-2 mt-2 text-sm font-bold text-slate-700"><input type="checkbox" id="gs-gen-t" ${r.general_staff !== false ? 'checked' : ''}> Answer them for staff</label>
+        <label class="flex items-center gap-2 mt-2 text-sm font-bold text-slate-700"><input type="checkbox" id="gs-gen-s" ${r.general_students === true ? 'checked' : ''}> Answer them for students</label>
+        <p class="text-[11px] font-semibold text-rose-600 mt-1 ml-6">Google's Gemini terms do not allow it in a service that under-18s are likely to use. Leave this off unless you have checked that.</p></div>
       ${num('gs-hour', 'Questions each person may ask per hour', 'Stops one person from using the chat too much.', r.per_person_hour, 3, 200)}
       ${num('gs-cap', 'AI answers allowed per day (all people)', 'A cost limit. After this, Gyany only uses saved answers and help topics.', r.ai_daily_cap, 0, 5000)}
       ${num('gs-reuse', 'Use a learned answer after it was asked this many times', 'Learned answers with no thumbs down are shown instead of asking AI again. Approved answers are always used.', r.reuse_after, 1, 20)}
@@ -423,7 +429,7 @@
     page().querySelector('[data-save]').addEventListener('click', async () => {
       const v = id => page().querySelector('#' + id).value;
       try {
-        S.rules = (await api('settings_save', { rules: { enabled: page().querySelector('#gs-on').checked, per_person_hour: v('gs-hour'), ai_daily_cap: v('gs-cap'), reuse_after: v('gs-reuse'), match_min: v('gs-match'), screen_aware: page().querySelector('#gs-screen').checked, ai_choice: aiChoice } })).rules;
+        S.rules = (await api('settings_save', { rules: { enabled: page().querySelector('#gs-on').checked, per_person_hour: v('gs-hour'), ai_daily_cap: v('gs-cap'), reuse_after: v('gs-reuse'), match_min: v('gs-match'), screen_aware: page().querySelector('#gs-screen').checked, general_staff: page().querySelector('#gs-gen-t').checked, general_students: page().querySelector('#gs-gen-s').checked, ai_choice: aiChoice } })).rules;
         toast('Settings saved.'); drawSettings();
       } catch (e) { fail(e); }
     });
