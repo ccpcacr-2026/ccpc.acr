@@ -415,6 +415,8 @@ const ACTIONS = {
       screen_aware: r.screen_aware !== false,
       general_staff: r.general_staff !== false,
       general_students: r.general_students === true,
+      general_limit: Number.isFinite(parseInt(r.general_limit, 10)) ? Math.min(Math.max(parseInt(r.general_limit, 10), 0), 50) : 3,
+      general_hours: Math.min(Math.max(parseInt(r.general_hours, 10) || 3, 1), 72),
       per_person_hour: Math.min(Math.max(Number(r.per_person_hour) || 20, 3), 200),
       ai_daily_cap: Math.min(Math.max(Number(r.ai_daily_cap) || 400, 0), 5000),
       reuse_after: Math.min(Math.max(Number(r.reuse_after) || 2, 1), 20),

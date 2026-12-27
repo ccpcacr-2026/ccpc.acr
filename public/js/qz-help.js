@@ -417,10 +417,11 @@
       <p class="text-[11px] font-semibold text-slate-500">Which AI answers, and the keys, are under "AI settings".</p>
       <div><label class="flex items-start gap-2 text-sm font-black text-slate-800"><input type="checkbox" id="gs-screen" class="mt-1" ${r.screen_aware !== false ? 'checked' : ''}> Gyany may see the screen the person is on</label>
         <p class="text-[11px] font-semibold text-slate-400 mt-1 ml-6">Only the names of the menus, tabs and buttons (never records, table rows, numbers or typed text). This lets Gyany say "press Save at the top" and show people where to tap. Switch it off if you prefer Gyany to use only the written help topics.</p></div>
-      <div><b class="text-sm font-black text-slate-800">General questions (not about the portal)</b><p class="text-[11px] font-semibold text-slate-400 mt-1">Gyany gives a one-sentence answer from a Google search, at most 3 per person every 3 hours, and asks the person to keep to portal questions. Uses the Gemini key.</p>
+      <div><b class="text-sm font-black text-slate-800">General questions (not about the portal)</b><p class="text-[11px] font-semibold text-slate-400 mt-1">Gyany gives a one-sentence answer from a Google search, within the limit below, and asks the person to keep to portal questions. Uses the Gemini key.</p>
         <label class="flex items-center gap-2 mt-2 text-sm font-bold text-slate-700"><input type="checkbox" id="gs-gen-t" ${r.general_staff !== false ? 'checked' : ''}> Answer them for staff</label>
         <label class="flex items-center gap-2 mt-2 text-sm font-bold text-slate-700"><input type="checkbox" id="gs-gen-s" ${r.general_students === true ? 'checked' : ''}> Answer them for students</label>
-        <p class="text-[11px] font-semibold text-rose-600 mt-1 ml-6">Google's Gemini terms do not allow it in a service that under-18s are likely to use. Leave this off unless you have checked that.</p></div>
+        <p class="text-[11px] font-semibold text-rose-600 mt-1 ml-6">Google's Gemini terms do not allow it in a service that under-18s are likely to use. Leave this off unless you have checked that.</p>
+        <div class="grid grid-cols-2 gap-3 mt-3">${num('gs-gen-n', 'General questions per person', '0 turns them off. Default 3.', r.general_limit ?? 3, 0, 50)}${num('gs-gen-h', 'In how many hours', 'Default 3.', r.general_hours ?? 3, 1, 72)}</div></div>
       ${num('gs-hour', 'Questions each person may ask per hour', 'Stops one person from using the chat too much.', r.per_person_hour, 3, 200)}
       ${num('gs-cap', 'AI answers allowed per day (all people)', 'A cost limit. After this, Gyany only uses saved answers and help topics.', r.ai_daily_cap, 0, 5000)}
       ${num('gs-reuse', 'Use a learned answer after it was asked this many times', 'Learned answers with no thumbs down are shown instead of asking AI again. Approved answers are always used.', r.reuse_after, 1, 20)}
@@ -429,7 +430,7 @@
     page().querySelector('[data-save]').addEventListener('click', async () => {
       const v = id => page().querySelector('#' + id).value;
       try {
-        S.rules = (await api('settings_save', { rules: { enabled: page().querySelector('#gs-on').checked, per_person_hour: v('gs-hour'), ai_daily_cap: v('gs-cap'), reuse_after: v('gs-reuse'), match_min: v('gs-match'), screen_aware: page().querySelector('#gs-screen').checked, general_staff: page().querySelector('#gs-gen-t').checked, general_students: page().querySelector('#gs-gen-s').checked, ai_choice: aiChoice } })).rules;
+        S.rules = (await api('settings_save', { rules: { enabled: page().querySelector('#gs-on').checked, per_person_hour: v('gs-hour'), ai_daily_cap: v('gs-cap'), reuse_after: v('gs-reuse'), match_min: v('gs-match'), screen_aware: page().querySelector('#gs-screen').checked, general_staff: page().querySelector('#gs-gen-t').checked, general_students: page().querySelector('#gs-gen-s').checked, general_limit: v('gs-gen-n'), general_hours: v('gs-gen-h'), ai_choice: aiChoice } })).rules;
         toast('Settings saved.'); drawSettings();
       } catch (e) { fail(e); }
     });
