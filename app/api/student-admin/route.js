@@ -1,6 +1,7 @@
 import { guarded } from '../../../lib/staff-session.mjs';
 import { setupGranted } from '../../../lib/setup-access.mjs';
 import { computeResultGroups } from '../../../lib/result-groups.mjs';
+import { parseTabulation } from '../../../lib/tabulation.mjs';
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { parseTimetableCsv, buildClassRoutine, buildPersonalRoutine, buildPersonalRoutineInline, buildAllInlineRoutines } from '@/lib/timetable-parser';
@@ -873,7 +874,7 @@ const ADMIN_TAB_ACTIONS = {
   history: new Set(['search_edit_history', 'list_portal_visits', 'list_student_portal_visits']),
   photo: new Set(['get_student_basic', 'upload_photo']),
   notices: new Set(['get_notices_admin', 'save_notice', 'delete_notice', 'reorder_notices']),
-  import: new Set(['get_student_data_headers', 'preview_bulk_import', 'bulk_import_new_students']),
+  import: new Set(['get_student_data_headers', 'preview_bulk_import', 'bulk_import_new_students', 'preview_class_records', 'save_class_records', 'list_class_records', 'delete_class_records', 'find_class_records']),
 };
 
 // Columns get_class_sections' dynamic (Assign Class Teacher) mode will never
@@ -7206,6 +7207,70 @@ async function _POST(req) {
   }
 
   // ── Bulk import students ─────────────────────────────────────────────────
+  // ── Previous class records, from the yearly tabulation sheets ──
+  if (action === 'preview_class_records' || action === 'save_class_records') {
+    const session = String(payload.session || '').trim(), klass = String(payload.class || '').trim(), version = String(payload.version || '').trim();
+    if (!/^20\d\d(-20\d\d)?$/.test(session)) return NextResponse.json({ result: 'error', message: 'Enter the session year, for example 2026.' });
+    if (!klass) return NextResponse.json({ result: 'error', message: 'Choose the class of this sheet.' });
+    if (!Array.isArray(payload.rows) || payload.rows.length > 3000) return NextResponse.json({ result: 'error', message: 'The sheet is empty or too large.' });
+    const { students, problems, error } = parseTabulation(payload.rows);
+    if (error) return NextResponse.json({ result: 'error', message: error });
+    if (!students.length) return NextResponse.json({ result: 'error', message: 'No students in this sheet.' });
+    if (action === 'preview_class_records') {
+      const now = new Map(), saved = new Map();
+      for (let i = 0; i < students.length; i += 200) {
+        const ids = students.slice(i, i + 200).map(s => encodeURIComponent(s.student_id)).join(',');
+        const [a, b] = await Promise.all([
+          sb(`students_data?student_id=in.(${ids})&select=student_id,student_name,class,section,roll`),
+          sb(`class_records?session=eq.${encodeURIComponent(session)}&student_id=in.(${ids})&select=student_id,class`),
+        ]);
+        if (a?.error || b?.error) return NextResponse.json({ result: 'error', message: a?.error || b?.error });
+        a.forEach(r => now.set(String(r.student_id), r)); b.forEach(r => saved.set(String(r.student_id), r));
+      }
+      const brief = s => ({ student_id: s.student_id, name: s.name, section: s.section, roll: s.roll });
+      const otherClass = students.filter(s => saved.has(s.student_id) && saved.get(s.student_id).class !== klass);
+      return NextResponse.json({
+        result: 'success', total: students.length, problems,
+        sections: [...new Set(students.map(s => s.section))].sort().map(x => ({ section: x, count: students.filter(s => s.section === x).length })),
+        unknown: students.filter(s => !now.has(s.student_id)).map(brief),
+        noMarks: students.filter(s => !s.total).map(brief),
+        replaces: students.filter(s => saved.has(s.student_id)).length,
+        otherClass: otherClass.map(s => ({ ...brief(s), saved_class: saved.get(s.student_id).class })),
+        sample: students.slice(0, 5).map(s => ({ ...brief(s), total: s.total, gpa: s.gpa, grade: s.grade, subjects: s.subjects.length })),
+      });
+    }
+    const at = new Date().toISOString();
+    const rows = students.map(s => ({ ...s, session, class: klass, version, source_file: String(payload.file || '').slice(0, 200), uploaded_by: String(user_id), uploaded_at: at }));
+    for (let i = 0; i < rows.length; i += 200) {
+      const r = await sb('class_records?on_conflict=session,student_id', 'POST', rows.slice(i, i + 200), { Prefer: 'resolution=merge-duplicates,return=minimal' });
+      if (r?.error) return NextResponse.json({ result: 'error', message: `Saved ${i} of ${rows.length}, then: ${r.error}` });
+    }
+    return NextResponse.json({ result: 'success', saved: rows.length });
+  }
+  if (action === 'list_class_records') {
+    const sets = new Map();
+    for (let from = 0; ; from += 1000) {
+      const page = await sb(`class_records?select=session,class,version,source_file,uploaded_at&order=id.asc&limit=1000&offset=${from}`);
+      if (page?.error) return NextResponse.json({ result: 'error', message: page.error });
+      page.forEach(r => { const k = [r.session, r.class, r.version].join('|'), x = sets.get(k) || { session: r.session, class: r.class, version: r.version, count: 0, file: r.source_file, at: r.uploaded_at }; x.count++; sets.set(k, x); });
+      if (page.length < 1000) break;
+    }
+    return NextResponse.json({ result: 'success', sets: [...sets.values()].sort((a, b) => b.session.localeCompare(a.session) || String(b.at).localeCompare(String(a.at))) });
+  }
+  if (action === 'delete_class_records') {
+    const { session, class: klass, version } = payload;
+    if (!session || !klass) return NextResponse.json({ result: 'error', message: 'Session and class are required.' });
+    const r = await sb(`class_records?session=eq.${encodeURIComponent(session)}&class=eq.${encodeURIComponent(klass)}&version=eq.${encodeURIComponent(version || '')}`, 'DELETE');
+    if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
+    return NextResponse.json({ result: 'success' });
+  }
+  if (action === 'find_class_records') {
+    const id = String(payload.student_id || '').trim();
+    if (!id) return NextResponse.json({ result: 'error', message: 'Enter a student ID.' });
+    const rows = await sb(`class_records?student_id=eq.${encodeURIComponent(id)}&order=session.desc`);
+    if (rows?.error) return NextResponse.json({ result: 'error', message: rows.error });
+    return NextResponse.json({ result: 'success', records: rows });
+  }
   if (action === 'preview_bulk_import') {
     const ids = Array.isArray(payload.student_ids) ? [...new Set(payload.student_ids.map(String).filter(Boolean))] : [];
     if (ids.length === 0) return NextResponse.json({ result: 'error', message: 'No Student IDs found in the mapped file.' });

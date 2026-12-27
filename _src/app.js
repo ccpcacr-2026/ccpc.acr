@@ -14159,7 +14159,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
                 </div>
               </details>`).join('')}
 
-            <div class="text-center py-5 bg-slate-50 border border-slate-100 rounded-2xl text-slate-400 text-[10px] font-black uppercase tracking-widest">Results not available yet</div>
+            ${(res.classRecords || []).length ? _classRecordsHtml(res.classRecords) : '<div class="text-center py-5 bg-slate-50 border border-slate-100 rounded-2xl text-slate-400 text-[10px] font-black uppercase tracking-widest">Results not available yet</div>'}
           </div>`;
         lucide.createIcons();
       })
@@ -14168,6 +14168,98 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         if (body) body.innerHTML = `<div class="text-center py-12 text-red-400 text-xs font-black uppercase tracking-widest">Failed to load</div>`;
       })
       .getStudentDetail(myId, studentId);
+  }
+
+  // Previous classes, from the yearly tabulation sheets.
+  function _classRecordsHtml(records) {
+    const v = x => _escHtml(x === null || x === undefined || x === '' ? '—' : x);
+    return records.map((r, i) => `<details class="bg-white border border-slate-200 rounded-2xl overflow-hidden"${i ? '' : ' open'}>
+      <summary class="px-3.5 py-2.5 text-[10px] font-black text-indigo-600 uppercase tracking-widest cursor-pointer" style="min-height:40px">${v(r.session)} · Class ${v(r.class)} ${v(r.section)} · Roll ${v(r.roll)}</summary>
+      <div class="border-t border-slate-100 p-3.5">
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px" class="text-xs mb-3">${[['GPA', r.gpa], ['Grade', r.grade], ['Total', r.total], ['Merit in class', r.merit_class], ['Merit in section', r.merit_section], ['Present', r.working_days ? r.present_days + ' of ' + r.working_days : null]]
+          .map(([l, x]) => `<div><p class="text-slate-400 font-bold text-[9px] uppercase tracking-wide">${l}</p><p class="font-black text-slate-800 mt-0.5">${v(x)}</p></div>`).join('')}</div>
+        ${(r.subjects || []).map(s => `<div class="border-t border-slate-100 py-1.5 text-xs">
+          <div class="flex justify-between gap-2"><span class="font-black text-slate-700">${v(s.subject)}</span><span class="font-black text-slate-800">${v(s.grade)}</span></div>
+          <p class="text-[10px] font-bold text-slate-400">${Object.entries(s.marks || {}).map(([k, m]) => _escHtml(k) + ' ' + _escHtml(m)).join(' · ')}</p></div>`).join('')}
+      </div></details>`).join('');
+  }
+
+  // Import page: save each year's tabulation sheet as the students' previous class record.
+  function _initClassRecords() {
+    const root = document.getElementById('classRecords');
+    if (!root) return;
+    const q = s => root.querySelector(s);
+    const classes = ['Nursery', 'KG', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
+    const field = 'px-3 rounded-xl border border-slate-200 text-xs font-bold bg-white';
+    const red = m => `<p class="text-xs font-bold text-red-600 mt-2">${_escHtml(m)}</p>`;
+    const list = () => _adminFetch('list_class_records', {}).then(res => {
+      if (res.result !== 'success') { q('#crSets').innerHTML = red(res.message || 'Could not load.'); return; }
+      q('#crSets').innerHTML = res.sets.length ? res.sets.map((s, i) => `<div class="flex items-center justify-between gap-2 border-t border-slate-100 py-2">
+          <div class="min-w-0"><p class="text-xs font-black text-slate-800">${_escHtml(s.session)} · Class ${_escHtml(s.class)} ${_escHtml(s.version)}</p><p class="text-[10px] font-bold text-slate-400 truncate">${s.count} students · ${_escHtml(s.file || '')}</p></div>
+          <button type="button" data-del="${i}" class="shrink-0 px-3 rounded-lg border border-red-200 text-red-600 text-[10px] font-black uppercase" style="min-height:36px">Delete</button></div>`).join('') : '<p class="text-xs font-bold text-slate-400">Nothing saved yet.</p>';
+      root.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+        const s = res.sets[Number(b.dataset.del)];
+        if (!window.confirm(`Delete the saved ${s.session} record of Class ${s.class} ${s.version} (${s.count} students)?`)) return;
+        _adminFetch('delete_class_records', { session: s.session, class: s.class, version: s.version }).then(r => { if (r.result !== 'success') showToast(r.message || 'Failed', 'error'); list(); });
+      });
+    });
+    // the class, year and version of a sheet are only in its file name
+    const fromName = name => {
+      const parts = name.replace(/\.(xlsx|xls|csv)$/i, '').split(/[\s_()]+/);
+      const has = w => parts.some(p => p.toLowerCase() === w.toLowerCase());
+      return { class: classes.find(has) || '', session: parts.find(p => /^20\d\d(-20\d\d)?$/.test(p)) || '', version: ['Bangla', 'English'].find(has) || '' };
+    };
+    const card = file => {
+      const box = document.createElement('div');
+      box.className = 'border border-slate-200 rounded-2xl p-3.5 mb-3';
+      const n = fromName(file.name);
+      box.innerHTML = `<p class="text-xs font-black text-slate-800 break-all mb-2">${_escHtml(file.name)}</p>
+        <div class="flex flex-wrap gap-2">
+          <input data-k="session" value="${_escHtml(n.session)}" placeholder="Year" aria-label="Session year" class="${field}" style="min-height:40px;width:110px">
+          <select data-k="class" aria-label="Class" class="${field}" style="min-height:40px"><option value="">Class…</option>${classes.map(c => `<option ${c === n.class ? 'selected' : ''}>${c}</option>`).join('')}</select>
+          <select data-k="version" aria-label="Version" class="${field}" style="min-height:40px">${['', 'Bangla', 'English'].map(x => `<option value="${x}" ${x === n.version ? 'selected' : ''}>${x || 'No version'}</option>`).join('')}</select>
+          <button type="button" data-preview class="px-4 rounded-xl bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Check</button>
+        </div><div data-out></div>`;
+      const out = box.querySelector('[data-out]');
+      let rows = null;
+      const body = () => ({ rows, file: file.name, session: box.querySelector('[data-k=session]').value.trim(), class: box.querySelector('[data-k=class]').value, version: box.querySelector('[data-k=version]').value });
+      box.querySelectorAll('[data-k]').forEach(x => x.onchange = () => { out.innerHTML = ''; });
+      const people = (title, l, colour) => l.length ? `<details class="mt-2"><summary class="text-xs font-black cursor-pointer" style="color:${colour}">${title}: ${l.length}</summary><p class="text-[11px] font-bold text-slate-500 mt-1">${l.map(s => _escHtml(`${s.student_id} ${s.name} (${s.section}-${s.roll})${s.saved_class ? ', saved under Class ' + s.saved_class : ''}`)).join('<br>')}</p></details>` : '';
+      box.querySelector('[data-preview]').onclick = () => {
+        out.innerHTML = '<p class="text-xs font-bold text-slate-400 mt-2">Reading…</p>';
+        ensureXLSX().then(() => file.arrayBuffer()).then(buf => {
+          const wb = XLSX.read(buf, { type: 'array' });
+          rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+          const sent = body();
+          return _adminFetch('preview_class_records', sent).then(res => {
+            if (res.result !== 'success') { out.innerHTML = red(res.message || 'Could not read this sheet.'); return; }
+            out.innerHTML = `<p class="text-xs font-black text-slate-700 mt-3">${res.total} students · ${res.sections.map(s => 'Section ' + _escHtml(s.section) + ': ' + s.count).join(' · ')}</p>
+              <p class="text-[11px] font-bold text-slate-500 mt-1">${res.sample.map(s => _escHtml(`${s.student_id} · ${s.section}-${s.roll} · ${s.name} · GPA ${s.gpa} · ${s.subjects} subjects`)).join('<br>')}${res.total > res.sample.length ? '<br>…' : ''}</p>
+              ${res.replaces ? `<p class="text-xs font-black text-amber-700 mt-2">${res.replaces} already have a ${_escHtml(sent.session)} record. Saving replaces it.</p>` : ''}
+              ${people('Saved under another class', res.otherClass, '#b91c1c')}${people('ID not found among the students', res.unknown, '#b91c1c')}${people('No marks (total 0)', res.noMarks, '#b45309')}
+              ${res.problems.map(red).join('')}
+              <button type="button" data-save class="mt-3 px-4 rounded-xl bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Save ${res.total} records</button>`;
+            const save = out.querySelector('[data-save]');
+            save.onclick = () => {
+              save.disabled = true; save.textContent = 'Saving…';
+              _adminFetch('save_class_records', sent).then(r => {
+                if (r.result !== 'success') { save.disabled = false; save.textContent = 'Try again'; out.insertAdjacentHTML('beforeend', red(r.message || 'Could not save.')); return; }
+                out.innerHTML = `<p class="text-xs font-black text-emerald-700 mt-3">Saved ${r.saved} records.</p>`; list();
+              });
+            };
+          });
+        }).catch(() => { out.innerHTML = red('Could not read this file.'); });
+      };
+      return box;
+    };
+    q('#crFiles').onchange = e => { q('#crCards').innerHTML = ''; [...e.target.files].forEach(f => q('#crCards').appendChild(card(f))); };
+    q('#crFind').onsubmit = e => {
+      e.preventDefault();
+      _adminFetch('find_class_records', { student_id: q('#crId').value.trim() }).then(res => {
+        q('#crFound').innerHTML = res.result !== 'success' ? red(res.message || 'Failed') : res.records.length ? `<p class="text-xs font-black text-slate-700 mb-2">${_escHtml(res.records[0].name || '')}</p>` + _classRecordsHtml(res.records) : '<p class="text-xs font-bold text-slate-400">No saved record for this ID.</p>';
+      });
+    };
+    list();
   }
 
   function closeStudentProfile() {
@@ -47348,9 +47440,19 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <button id="importConfirmBtn" onclick="confirmBulkImport()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Import New Students</button>
       </div>
       <div id="importResultSection" class="hidden bg-white rounded-3xl border border-slate-200 shadow-sm p-5"></div>
+      <div id="classRecords" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mt-4">
+        <h3 class="text-base font-black text-slate-800">Previous class results</h3>
+        <p class="text-xs text-slate-400 font-bold mt-1 mb-3">Upload each class's yearly tabulation sheet to keep the students' class, section, roll and result. The student list itself is not changed. Keep the class, year and version in the file name.</p>
+        <input type="file" id="crFiles" multiple accept=".xlsx,.xls,.csv" class="text-xs font-bold mb-3" style="max-width:100%;min-height:36px">
+        <div id="crCards"></div>
+        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-2 mb-1">Saved</p><div id="crSets"></div>
+        <form id="crFind" class="flex gap-2 mt-4 mb-2"><input id="crId" placeholder="Student ID" aria-label="Student ID" class="flex-1 min-w-0 px-3 rounded-xl border border-slate-200 text-xs font-bold" style="min-height:40px"><button class="px-4 rounded-xl border border-slate-200 text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Look up</button></form>
+        <div id="crFound" class="flex flex-col gap-2"></div>
+      </div>
     `;
     lucide.createIcons();
     initBulkImport();
+    _initClassRecords();
   }
   function initBulkImport() {
     _adminFetch('get_student_data_headers', {}).then(cols => {

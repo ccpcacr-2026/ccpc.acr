@@ -6825,12 +6825,13 @@ const handlers = {
 
     const { pin, nfc_uid, ...profile } = student;
 
-    const [attendance, orders, recharges, tabs, submissions] = await Promise.all([
+    const [attendance, orders, recharges, tabs, submissions, history] = await Promise.all([
       _sbStudent(`attendance_records?student_id=eq.${encodeURIComponent(studentId)}&select=date,entry_time,exit_time&order=date.desc&limit=30`),
       _sbStudent(`canteen_orders?student_id=eq.${encodeURIComponent(studentId)}&select=orders,price,is_delivered,invoice_number,created_at&order=created_at.desc&limit=20`),
       _sbStudent(`recharge_history?student_id=eq.${encodeURIComponent(studentId)}&select=amount,gateway,confirmation,created_at&order=created_at.desc&limit=10`),
       _sbStudent(`portal_tabs?is_enabled=eq.true&select=tab_name,fields_json,icon_class&order=sort_order.asc`),
       _sbStudent(`portal_submissions?student_id=eq.${encodeURIComponent(studentId)}&select=tab_name,data,updated_at`),
+      _sbStudent(`class_records?student_id=eq.${encodeURIComponent(studentId)}&order=session.desc`),
     ]);
 
     const submissionByTab = {};
@@ -6852,7 +6853,8 @@ const handlers = {
         recharges: Array.isArray(recharges) ? recharges : [],
       },
       customTabs,
-      resultsAvailable: false,
+      classRecords: Array.isArray(history) ? history : [],
+      resultsAvailable: Array.isArray(history) && history.length > 0,
     };
   },
 
