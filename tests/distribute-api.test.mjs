@@ -542,3 +542,12 @@ test('a lesson picked by both partners must be given up by one before sending', 
   const prev = await t.run('preview', t.body({ scope: 'split', owners: { ...owners, '1:1': '11' } }), T10);
   assert.deepEqual(prev.tracks.map(x => [x.teacher_id, x.lessons]), [['10', 6], ['11', 4]]);
 });
+
+test('exam search joins Starts and Ends of the school exams in the chosen year', async () => {
+  const t = setup();
+  const ev = (id, title, event_date, sections) => ({ id, event_type: 'exam', title, event_date, end_date: null, audience: sections ? { sections } : null, is_observance: false });
+  t.db.tables.calendar_events.push(ev(91, 'Half Yearly Examination Starts', '2027-06-22'), ev(92, 'Half Yearly Examination Ends', '2027-07-05'), ev(93, 'Half Yearly Result Publication', '2027-07-30'), ev(94, 'College Test Exam', '2027-08-01', ['college']), ev(95, 'CT-1 Starts', '2026-03-30'));
+  const r = await t.run('exam_search', { session: '2027' }, CORD);
+  assert.deepEqual(r.exams.map(x => [x.title, x.start, x.end]), [['Half Yearly Examination', '2027-06-22', '2027-07-05']]);
+  assert.ok((await t.run('exam_search', { session: '2027' }, T10)).error);
+});

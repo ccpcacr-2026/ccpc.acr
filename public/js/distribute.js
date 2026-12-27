@@ -705,7 +705,9 @@
       <div class="ds-f"><label>Name<input data-n="name" value="${esc(c.name)}" placeholder="Class Six to Eight 2027"></label><label>Session (year)<input data-n="session" value="${esc(c.session)}" placeholder="2027"></label>
       <label>For a student group instead of classes<select data-n="group"><option value="">No, for whole classes</option>${boot.groups.map(g => `<option value="${g.id}" ${c.group_id === g.id ? 'selected' : ''}>${esc(g.name)} · ${esc(g.session)}</option>`).join('')}</select></label></div>
       <div data-classes><div class="ds-note" style="margin-bottom:.4rem">Classes that follow this calendar</div><div class="ds-pick">${boot.grades.map(g => `<label><input type="checkbox" value="${esc(g)}" ${(c.classes || []).includes(g) ? 'checked' : ''}>${esc(g)}</label>`).join('')}</div></div>
-      <div class="ds-h">Terms</div><div data-terms>${(c.terms || []).map(termHtml).join('')}</div>
+      <div class="ds-h">Terms</div>
+      <div class="ds-f" style="grid-template-columns:1fr"><label>Find exam in calendar<input type="search" data-find placeholder="Half yearly, CT-1, pre-test, class X…" autocomplete="off"></label></div><div data-found></div>
+      <div data-terms>${(c.terms || []).map(termHtml).join('')}</div>
       <button type="button" class="ds-btn sm" data-addterm>Add a term</button>
       <div class="ds-foot"><span class="n">Holidays are never typed here. They come from the academic calendar.</span><button type="button" class="ds-btn" data-cancel>Cancel</button><button type="button" class="ds-btn pri" data-save>Save</button></div></div>`);
     const read = () => {
@@ -717,6 +719,28 @@
         return { id: (old[i] || {}).id, name: g('name'), start_date: g('start_date'), end_date: g('end_date'), exam_name: g('exam_name'), exam_start: g('exam_start'), exam_end: g('exam_end'), off_dates: g('off').split(/[,\s]+/).filter(Boolean) };
       });
     };
+    // search the academic calendar and add an exam as a term
+    let exams = null;
+    const find = el.querySelector('[data-find]'), found = el.querySelector('[data-found]');
+    const day = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+    const show = async () => {
+      const year = el.querySelector('[data-n=session]').value;
+      try { if (!exams || exams.year !== year) exams = { year, list: (await call('exam_search', { session: year })).exams }; }
+      catch (e) { found.innerHTML = `<div class="ds-err">${esc(e.message)}</div>`; return; }
+      const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const list = exams.list.filter(x => words.every(w => (x.title + ' ' + x.name).toLowerCase().replace(/-/g, '').includes(w.replace(/-/g, ''))));
+      found.innerHTML = list.length ? list.map((x, i) => `<div class="ds-card" style="margin-bottom:.4rem"><div><h4>${esc(x.title)}</h4><div class="ds-sub">${dtl(x.start)} to ${dtl(x.end)}</div></div><button type="button" class="ds-btn sm" data-take="${i}">Add as term</button></div>`).join('') : `<p class="ds-note">No exam in the ${esc(year)} calendar matches.</p>`;
+      on(found, '[data-take]', 'click', b => {
+        const x = list[Number(b.dataset.take)];
+        read(); c.terms = c.terms.filter(t => t.id || t.name || t.start_date);
+        const before = c.terms.filter(t => t.exam_end && t.exam_end < x.start).map(t => t.exam_end).sort().pop();
+        const from = before ? day(before, 1) : x.start.slice(0, 4) + '-01-01', to = day(x.start, -1);
+        c.terms.push({ name: x.name, start_date: from <= to ? from : x.start, end_date: from <= to ? to : x.start, exam_name: x.name, exam_start: x.start, exam_end: x.end, off_dates: [] });
+        c.terms.sort((a, b2) => String(a.start_date).localeCompare(String(b2.start_date)));
+        calForm2(c, cal); toast('Added. Check the dates, then press Save.', 'success');
+      });
+    };
+    find.addEventListener('focus', show); find.addEventListener('input', show);
     on(el, '[data-addterm]', 'click', () => { read(); c.terms.push(blankTerm()); calForm2(c, cal); });
     on(el, '[data-rmterm]', 'click', b => guard(b, async () => {
       read(); const i = Number(b.dataset.rmterm), t = c.terms[i];

@@ -70231,13 +70231,36 @@ ${floorCardHtml}
     }).withFailureHandler(() => showToast('Failed to delete', 'error')).deleteCalendarEvent(myId, id);
   }
 
+  let _calFind = '', _calExamsOnly = false;
   function _calRenderListTab() {
-    const today = _calToday();
-    const to = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
-    _calFetchEvents(today, to).then(events => {
-      _calEvents = events;
-      const host = document.getElementById('calBody');
-      if (!host) return;
+    const body = document.getElementById('calBody');
+    if (!body) return;
+    _calFillList.cache = null; // events may have been added or removed since last time
+    body.innerHTML = `<div class="flex flex-wrap gap-2 mb-2">
+        <input id="calFind" type="search" autocomplete="off" placeholder="Search exams and events" aria-label="Search exams and events" class="flex-1 min-w-0 px-3 rounded-xl border border-slate-200 text-sm font-bold bg-white" style="min-height:42px">
+        <label class="flex items-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs font-black text-slate-700" style="min-height:42px"><input type="checkbox" id="calExams"> Exams only</label>
+      </div><div id="calList"><div class="text-center py-12 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div></div>`;
+    const find = body.querySelector('#calFind'), only = body.querySelector('#calExams');
+    find.value = _calFind; only.checked = _calExamsOnly;
+    let timer = null;
+    find.oninput = () => { _calFind = find.value; clearTimeout(timer); timer = setTimeout(_calFillList, 300); };
+    only.onchange = () => { _calExamsOnly = only.checked; _calFillList(); };
+    _calFillList();
+  }
+  let _calListAsk = 0;
+  function _calFillList() {
+    const today = _calToday(), searching = !!_calFind.trim() || _calExamsOnly, ask = ++_calListAsk;
+    const from = searching ? new Date(Date.now() - 180 * 86400000).toISOString().slice(0, 10) : today;
+    const to = new Date(Date.now() + (searching ? 400 : 90) * 86400000).toISOString().slice(0, 10);
+    const cached = _calFillList.cache;
+    const load = cached && cached.key === from + to && Date.now() - cached.at < 60000 ? Promise.resolve(cached.events) : _calFetchEvents(from, to).then(ev => { _calFillList.cache = { key: from + to, at: Date.now(), events: ev }; return ev; });
+    load.then(all => {
+      const host = document.getElementById('calList');
+      if (!host || ask !== _calListAsk) return;
+      const words = _calFind.toLowerCase().split(/\s+/).filter(Boolean).map(w => w.replace(/-/g, ''));
+      const events = all.filter(e => (!_calExamsOnly || e.type === 'exam') && words.every(w => (e.title + ' ' + (e.description || '') + ' ' + e.type).toLowerCase().replace(/-/g, '').includes(w)));
+      _calEvents = all;
+      if (!events.length && searching) { host.innerHTML = '<div class="text-center py-12 text-slate-400 text-xs font-black uppercase tracking-widest">Nothing found</div>'; return; }
       if (!events.length) { host.innerHTML = `<div class="text-center py-12 text-slate-400 text-xs font-black uppercase tracking-widest">No upcoming events</div>`; return; }
       const now = events.filter(e => e.end_date && e.end_date > e.date && e.date <= today && e.end_date >= today);
       const rest = events.filter(e => !now.includes(e));
