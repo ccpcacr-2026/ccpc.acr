@@ -14231,12 +14231,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         _adminFetch('delete_class_records', { session: s.session, exam: s.exam, class: s.class, version: s.version }).then(r => { if (r.result !== 'success') showToast(r.message || 'Failed', 'error'); list(); });
       });
     });
-    // the class, year and version of a sheet are only in its file name
+    // the class and year of a sheet are only in its file name; each student's version comes from the ID
     const fromName = name => {
       const parts = name.replace(/\.(xlsx|xls|csv)$/i, '').split(/[\s_()]+/);
       const has = w => parts.some(p => p.toLowerCase() === w.toLowerCase());
       const exam = /half[\s_-]*yearly/i.test(name) ? 'Half Yearly' : /yearly|annual/i.test(name) ? 'Yearly' : 'Aggregated';
-      return { exam, class: classes.find(has) || '', session: parts.find(p => /^20\d\d(-20\d\d)?$/.test(p)) || '', version: ['Bangla', 'English'].find(has) || '' };
+      return { exam, class: classes.find(has) || '', session: parts.find(p => /^20\d\d(-20\d\d)?$/.test(p)) || '' };
     };
     const card = file => {
       const box = document.createElement('div');
@@ -14246,13 +14246,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="flex flex-wrap gap-2">
           <input data-k="session" value="${_escHtml(n.session)}" placeholder="Year" aria-label="Session year" class="${field}" style="min-height:40px;width:110px">
           <select data-k="class" aria-label="Class" class="${field}" style="min-height:40px"><option value="">Class…</option>${classes.map(c => `<option ${c === n.class ? 'selected' : ''}>${c}</option>`).join('')}</select>
-          <select data-k="version" aria-label="Version" class="${field}" style="min-height:40px">${['', 'Bangla', 'English'].map(x => `<option value="${x}" ${x === n.version ? 'selected' : ''}>${x || 'No version'}</option>`).join('')}</select>
           <select data-k="exam" aria-label="Exam" class="${field}" style="min-height:40px">${['Half Yearly', 'Yearly', 'Aggregated'].map(x => `<option ${x === n.exam ? 'selected' : ''}>${x}</option>`).join('')}</select>
           <button type="button" data-preview class="px-4 rounded-xl bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Check</button>
         </div><div data-out></div>`;
       const out = box.querySelector('[data-out]');
       let rows = null;
-      const body = () => ({ rows, file: file.name, session: box.querySelector('[data-k=session]').value.trim(), class: box.querySelector('[data-k=class]').value, version: box.querySelector('[data-k=version]').value, exam: box.querySelector('[data-k=exam]').value });
+      const body = () => ({ rows, file: file.name, session: box.querySelector('[data-k=session]').value.trim(), class: box.querySelector('[data-k=class]').value, exam: box.querySelector('[data-k=exam]').value });
       box.querySelectorAll('[data-k]').forEach(x => x.onchange = () => { out.innerHTML = ''; });
       const people = (title, l, colour) => l.length ? `<details class="mt-2"><summary class="text-xs font-black cursor-pointer" style="color:${colour}">${title}: ${l.length}</summary><p class="text-[11px] font-bold text-slate-500 mt-1">${l.map(s => _escHtml(`${s.student_id} ${s.name} (${s.section}-${s.roll})${s.saved_class ? ', saved under Class ' + s.saved_class : ''}`)).join('<br>')}</p></details>` : '';
       box.querySelector('[data-preview]').onclick = () => {
@@ -14264,9 +14263,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           return _adminFetch('preview_class_records', sent).then(res => {
             if (res.result !== 'success') { out.innerHTML = red(res.message || 'Could not read this sheet.'); return; }
             out.innerHTML = `<p class="text-xs font-black text-slate-700 mt-3">${res.total} students · ${res.sections.map(s => 'Section ' + _escHtml(s.section) + ': ' + s.count).join(' · ')}</p>
+              <p class="text-[11px] font-bold text-slate-500 mt-1">Version from student ID: ${res.versions.map(v => _escHtml(v.version || 'unknown') + ' ' + v.count).join(' · ')}</p>
               <p class="text-[11px] font-bold text-slate-500 mt-1">${res.sample.map(s => _escHtml(`${s.student_id} · ${s.section}-${s.roll} · ${s.name} · GPA ${s.gpa} · ${s.subjects} subjects`)).join('<br>')}${res.total > res.sample.length ? '<br>…' : ''}</p>
               ${res.replaces ? `<p class="text-xs font-black text-amber-700 mt-2">${res.replaces} already have a ${_escHtml(sent.session)} ${_escHtml(sent.exam)} record. Saving replaces it.</p>` : ''}
-              ${people('Saved under another class', res.otherClass, '#b91c1c')}${people('ID not found among the students', res.unknown, '#b91c1c')}${people('No marks (total 0)', res.noMarks, '#b45309')}
+              ${people('Saved under another class', res.otherClass, '#b91c1c')}${people('ID not found among the students', res.unknown, '#b91c1c')}${people('No marks (total 0)', res.noMarks, '#b45309')}${people('Student list shows another version than the ID', res.versionDiffers, '#b45309')}
               ${res.problems.map(red).join('')}
               <button type="button" data-save class="mt-3 px-4 rounded-xl bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Save ${res.total} records</button>`;
             const save = out.querySelector('[data-save]');

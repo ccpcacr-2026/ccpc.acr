@@ -1,11 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseTabulation, sheetName, tabulationSheet, studentsFromResult } from '../lib/tabulation.mjs';
+import { parseTabulation, sheetName, tabulationSheet, studentsFromResult, versionFromId } from '../lib/tabulation.mjs';
 
-test('class, year and version come from the file name', () => {
-  assert.deepEqual(sheetName('TabulationSheet_Seven_2026_Bangla_--.xlsx'), { class: 'Seven', session: '2026', version: 'Bangla', exam: 'Aggregated' });
+test('class and year come from the file name', () => {
+  assert.deepEqual(sheetName('TabulationSheet_Seven_2026_Bangla_--.xlsx'), { class: 'Seven', session: '2026', exam: 'Aggregated' });
   assert.equal(sheetName('TabulationSheet_Six_2027_HalfYearly.xlsx').exam, 'Half Yearly');
-  assert.deepEqual(sheetName('marks.xlsx'), { class: '', session: '', version: '', exam: 'Aggregated' });
+  assert.deepEqual(sheetName('marks.xlsx'), { class: '', session: '', exam: 'Aggregated' });
+});
+
+test('the version comes from the student ID', () => {
+  assert.equal(versionFromId('2030111064'), 'Bangla');
+  assert.equal(versionFromId('2030124089', 'Bangla'), 'English');
+  assert.equal(versionFromId('20281234567', 'English'), 'English');
+  assert.equal(versionFromId('101'), '');
 });
 
 const rows = [

@@ -1,7 +1,7 @@
 import { guarded } from '../../../lib/staff-session.mjs';
 import { setupGranted } from '../../../lib/setup-access.mjs';
 import { computeResultGroups } from '../../../lib/result-groups.mjs';
-import { parseTabulation, tabulationSheet, studentsFromResult } from '../../../lib/tabulation.mjs';
+import { parseTabulation, tabulationSheet, studentsFromResult, versionFromId } from '../../../lib/tabulation.mjs';
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { parseTimetableCsv, buildClassRoutine, buildPersonalRoutine, buildPersonalRoutineInline, buildAllInlineRoutines } from '@/lib/timetable-parser';
@@ -7218,7 +7218,7 @@ async function _POST(req) {
   // ── Bulk import students ─────────────────────────────────────────────────
   // ── Previous class records, from the yearly tabulation sheets ──
   if (action === 'preview_class_records' || action === 'save_class_records') {
-    const session = String(payload.session || '').trim(), klass = String(payload.class || '').trim(), version = String(payload.version || '').trim();
+    const session = String(payload.session || '').trim(), klass = String(payload.class || '').trim();
     if (!/^20\d\d(-20\d\d)?$/.test(session)) return NextResponse.json({ result: 'error', message: 'Enter the session year, for example 2026.' });
     if (!klass) return NextResponse.json({ result: 'error', message: 'Choose the class of this sheet.' });
     const exam = ['Half Yearly', 'Yearly', 'Aggregated'].includes(payload.exam) ? payload.exam : '';
@@ -7227,21 +7227,24 @@ async function _POST(req) {
     const { students, problems, error } = parseTabulation(payload.rows);
     if (error) return NextResponse.json({ result: 'error', message: error });
     if (!students.length) return NextResponse.json({ result: 'error', message: 'No students in this sheet.' });
+    const now = new Map(), saved = new Map();
+    for (let i = 0; i < students.length; i += 200) {
+      const ids = students.slice(i, i + 200).map(s => encodeURIComponent(s.student_id)).join(',');
+      const [a, b] = await Promise.all([
+        sb(`students_data?student_id=in.(${ids})&select=student_id,student_name,class,section,roll,version`),
+        sb(`class_records?session=eq.${encodeURIComponent(session)}&exam=eq.${encodeURIComponent(exam)}&student_id=in.(${ids})&select=student_id,class`),
+      ]);
+      if (a?.error || b?.error) return NextResponse.json({ result: 'error', message: a?.error || b?.error });
+      a.forEach(r => now.set(String(r.student_id), r)); b.forEach(r => saved.set(String(r.student_id), r));
+    }
+    const versionOfStudent = s => versionFromId(s.student_id, now.get(s.student_id)?.version);
     if (action === 'preview_class_records') {
-      const now = new Map(), saved = new Map();
-      for (let i = 0; i < students.length; i += 200) {
-        const ids = students.slice(i, i + 200).map(s => encodeURIComponent(s.student_id)).join(',');
-        const [a, b] = await Promise.all([
-          sb(`students_data?student_id=in.(${ids})&select=student_id,student_name,class,section,roll`),
-          sb(`class_records?session=eq.${encodeURIComponent(session)}&exam=eq.${encodeURIComponent(exam)}&student_id=in.(${ids})&select=student_id,class`),
-        ]);
-        if (a?.error || b?.error) return NextResponse.json({ result: 'error', message: a?.error || b?.error });
-        a.forEach(r => now.set(String(r.student_id), r)); b.forEach(r => saved.set(String(r.student_id), r));
-      }
       const brief = s => ({ student_id: s.student_id, name: s.name, section: s.section, roll: s.roll });
       const otherClass = students.filter(s => saved.has(s.student_id) && saved.get(s.student_id).class !== klass);
       return NextResponse.json({
         result: 'success', total: students.length, problems,
+        versions: ['Bangla', 'English', ''].map(v => ({ version: v, count: students.filter(s => versionOfStudent(s) === v).length })).filter(v => v.count),
+        versionDiffers: students.filter(s => now.get(s.student_id)?.version && now.get(s.student_id).version !== versionOfStudent(s)).map(brief),
         sections: [...new Set(students.map(s => s.section))].sort().map(x => ({ section: x, count: students.filter(s => s.section === x).length })),
         unknown: students.filter(s => !now.has(s.student_id)).map(brief),
         noMarks: students.filter(s => !s.total).map(brief),
@@ -7251,7 +7254,7 @@ async function _POST(req) {
       });
     }
     const at = new Date().toISOString();
-    const rows = students.map(s => ({ ...s, session, exam, class: klass, version, source_file: String(payload.file || '').slice(0, 200), uploaded_by: String(user_id), uploaded_at: at }));
+    const rows = students.map(s => ({ ...s, session, exam, class: klass, version: versionOfStudent(s), source_file: String(payload.file || '').slice(0, 200), uploaded_by: String(user_id), uploaded_at: at }));
     for (let i = 0; i < rows.length; i += 200) {
       const r = await sb('class_records?on_conflict=session,exam,student_id', 'POST', rows.slice(i, i + 200), { Prefer: 'resolution=merge-duplicates,return=minimal' });
       if (r?.error) return NextResponse.json({ result: 'error', message: `Saved ${i} of ${rows.length}, then: ${r.error}` });
