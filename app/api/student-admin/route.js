@@ -2,6 +2,7 @@ import { guarded } from '../../../lib/staff-session.mjs';
 import { setupGranted } from '../../../lib/setup-access.mjs';
 import { computeResultGroups } from '../../../lib/result-groups.mjs';
 import { parseTabulation, tabulationSheet, studentsFromResult, versionFromId } from '../../../lib/tabulation.mjs';
+import { assignIds, idPrefix } from '../../../lib/student-id.mjs';
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { parseTimetableCsv, buildClassRoutine, buildPersonalRoutine, buildPersonalRoutineInline, buildAllInlineRoutines } from '@/lib/timetable-parser';
@@ -874,7 +875,7 @@ const ADMIN_TAB_ACTIONS = {
   history: new Set(['search_edit_history', 'list_portal_visits', 'list_student_portal_visits']),
   photo: new Set(['get_student_basic', 'upload_photo']),
   notices: new Set(['get_notices_admin', 'save_notice', 'delete_notice', 'reorder_notices']),
-  import: new Set(['get_student_data_headers', 'preview_bulk_import', 'bulk_import_new_students', 'preview_class_records', 'save_class_records', 'list_class_records', 'delete_class_records', 'find_class_records', 'export_class_records']),
+  import: new Set(['get_student_data_headers', 'preview_bulk_import', 'preview_new_ids', 'bulk_import_new_students', 'preview_class_records', 'save_class_records', 'list_class_records', 'delete_class_records', 'find_class_records', 'export_class_records']),
 };
 
 // Columns get_class_sections' dynamic (Assign Class Teacher) mode will never
@@ -1049,6 +1050,32 @@ function _studentMatchesGrant(student, grant) {
 
 // Shared chunked-PATCH used by both the full-admin bulk_update_students and
 // the field-restricted viewer_bulk_update_students below.
+// Import rows that have no Student ID; "line" is the row number in the file.
+function _rowsWithoutId(rows, session) {
+  return rows.map((r, i) => ({ ...r, line: i + 2, session: String(r.session || session || '').trim() })).filter(r => !String(r.student_id || '').trim());
+}
+
+// IDs for newly admitted students: next serials after every ID already used, and no child added twice.
+async function _newStudentIds(rows) {
+  const ok = rows.map(idPrefix).filter(p => p.prefix);
+  const used = [], existing = [];
+  for (const prefix of new Set(ok.map(p => p.prefix))) {
+    const [a, b] = await Promise.all(['students_data', 'class_records'].map(t => sb(`${t}?student_id=like.${prefix}*&select=student_id&order=student_id.desc&limit=1000`)));
+    if (a?.error || b?.error) return { error: 'Could not read the existing IDs.' };
+    used.push(...a.map(x => x.student_id), ...b.map(x => x.student_id));
+  }
+  for (const pair of new Set(ok.map(p => `${p.class}|${p.session}`))) {
+    const [klass, session] = pair.split('|');
+    for (let from = 0; ; from += 1000) {
+      const page = await sb(`students_data?class=eq.${encodeURIComponent(klass)}&session=eq.${encodeURIComponent(session)}&select=student_id,student_name,class,session,fathers_name&order=student_id.asc&limit=1000&offset=${from}`);
+      if (page?.error) return { error: 'Could not check for students already added.' };
+      existing.push(...page);
+      if (page.length < 1000) break;
+    }
+  }
+  return assignIds(rows, used, existing);
+}
+
 async function _bulkPatchStudents(ids, updates) {
   let updated = 0;
   const errors = [];
@@ -7078,16 +7105,24 @@ async function _POST(req) {
   }
   if (action === 'create_student') {
     const { student_id, ...fields } = payload || {};
-    const cleanId = String(student_id || '').trim();
-    if (!cleanId) return NextResponse.json({ result: 'error', message: 'Student ID is required.' });
+    let cleanId = String(student_id || '').trim();
     const cleanFields = Object.fromEntries(Object.entries(fields).filter(([k, v]) => k !== 'id' && v !== '' && v !== null && v !== undefined));
+    if (!cleanId) {
+      // a newly admitted student: make the ID from class, version, category and admitted session
+      const made = await _newStudentIds([{ line: 1, ...cleanFields }]);
+      if (made.error) return NextResponse.json({ result: 'error', message: made.error });
+      if (!made.assigned.length) return NextResponse.json({ result: 'error', message: made.problems[0].replace(/^Row 1/, 'No ID made') });
+      const { line, student_id: newId, ...filled } = made.assigned[0];
+      cleanId = newId;
+      Object.assign(cleanFields, filled);
+    }
     const r = await sb('students_data', 'POST', { student_id: cleanId, ...cleanFields });
     if (r?.error) {
       let msg = 'Could not create student.';
       try { const e = JSON.parse(r.error); msg = e.code === '23505' ? `Student ID "${cleanId}" already exists.` : (e.message || msg); } catch {}
       return NextResponse.json({ result: 'error', message: msg });
     }
-    return NextResponse.json({ result: 'success' });
+    return NextResponse.json({ result: 'success', student_id: cleanId });
   }
   if (action === 'download_students_by_category') {
     const { category_name, student_id, class: cls, section, roll, group, extra_columns, extra_filter } = payload || {};
@@ -7313,14 +7348,30 @@ async function _POST(req) {
       newCount: ids.length - existing.size,
     });
   }
-  if (action === 'bulk_import_new_students') {
+  if (action === 'preview_new_ids') {
     const rows = Array.isArray(payload.rows) ? payload.rows : [];
+    if (rows.length > 3000) return NextResponse.json({ result: 'error', message: 'Too many rows at once.' });
+    const made = await _newStudentIds(_rowsWithoutId(rows, payload.session));
+    if (made.error) return NextResponse.json({ result: 'error', message: made.error });
+    return NextResponse.json({ result: 'success', problems: made.problems, assigned: made.assigned.map(s => ({ line: s.line, student_id: s.student_id, name: s.student_name, class: s.class })) });
+  }
+  if (action === 'bulk_import_new_students') {
+    let rows = Array.isArray(payload.rows) ? payload.rows : [];
     const updateExisting = !!payload.update_existing;
     if (rows.length === 0) return NextResponse.json({ result: 'error', message: 'No rows to import.' });
 
     const schemaRows = await sb('students_data?limit=1');
     if (schemaRows?.error || !schemaRows.length) return NextResponse.json({ result: 'error', message: 'Could not read student schema.' });
     const allowedCols = new Set(Object.keys(schemaRows[0]).filter(c => c !== 'id'));
+
+    let generated = [], idProblems = [];
+    if (payload.generate_ids) {
+      const made = await _newStudentIds(_rowsWithoutId(rows, payload.session));
+      if (made.error) return NextResponse.json({ result: 'error', message: made.error });
+      generated = made.assigned; idProblems = made.problems;
+      const byLine = new Map(made.assigned.map(({ line, ...s }) => [line, s]));
+      rows = rows.map((r, i) => byLine.get(i + 2) || r);
+    }
 
     let skippedMissingId = 0;
     const seenInFile = new Set();
@@ -7351,8 +7402,11 @@ async function _POST(req) {
 
     let inserted = 0;
     const insertErrors = [];
-    for (let i = 0; i < toInsert.length; i += 200) {
-      const chunk = toInsert.slice(i, i + 200);
+    // PostgREST wants every row of one insert to have the same columns
+    const shapes = new Map();
+    toInsert.forEach(r => { const k = Object.keys(r).sort().join(); (shapes.get(k) || shapes.set(k, []).get(k)).push(r); });
+    const chunks = [...shapes.values()].flatMap(g => Array.from({ length: Math.ceil(g.length / 200) }, (_, i) => g.slice(i * 200, i * 200 + 200)));
+    for (const chunk of chunks) {
       const res = await sb('students_data', 'POST', chunk);
       if (res?.error) insertErrors.push(res.error);
       else inserted += chunk.length;
@@ -7375,6 +7429,8 @@ async function _POST(req) {
       inserted, updated,
       skipped_existing: updateExisting ? 0 : existing.size,
       skipped_missing_id: skippedMissingId,
+      generated: generated.filter(g => toInsert.some(r => r.student_id === g.student_id)).map(g => ({ student_id: g.student_id, name: g.student_name, class: g.class })),
+      id_problems: idProblems,
       skipped_duplicate_in_file: skippedDuplicateInFile,
       errors: [...insertErrors, ...updateErrors],
     });

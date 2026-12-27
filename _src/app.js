@@ -16033,7 +16033,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
               <button onclick="document.getElementById('studentFormOverlay').remove()" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="h-4 w-4"></i></button>
             </div>
             <div class="p-5 overflow-y-auto grid md:grid-cols-2 gap-4" style="flex:1">
-              ${fields.map(h => `<div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 block">${h.replace(/_/g, ' ')}${h === 'student_id' ? ' <span class=\"text-red-500\">*</span>' : ''}</label><input type="text" class="stu-form-field w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm" data-field="${h}" value="${String(row?.[h] ?? '').replace(/"/g, '&quot;')}"></div>`).join('')}
+              ${fields.map(h => `<div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1 block">${h.replace(/_/g, ' ')}${h === 'student_id' && !studentId ? ' (leave blank to create one)' : ''}</label><input type="text" class="stu-form-field w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm" data-field="${h}" value="${String(row?.[h] ?? '').replace(/"/g, '&quot;')}"></div>`).join('')}
             </div>
             <div class="p-5 border-t border-slate-100 flex justify-end">
               <button onclick="submitStudentForm()" class="px-5 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">${studentId ? 'Save Changes' : 'Create Student'}</button>
@@ -16058,13 +16058,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const data = {};
     document.querySelectorAll('.stu-form-field').forEach(inp => { data[inp.dataset.field] = inp.value.trim(); });
     const newStudentId = data.student_id;
-    if (!newStudentId) { showToast('Student ID is required', 'error'); return; }
+    if (!newStudentId && _studentFormOriginalId) { showToast('Student ID is required', 'error'); return; }
 
     if (!_studentFormOriginalId) {
       _adminFetch('create_student', data).then(res => {
         if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not create student', 'error'); return; }
         document.getElementById('studentFormOverlay')?.remove();
-        showToast('Student created');
+        if (newStudentId) showToast('Student created');
+        else window.alert(`Student created. New ID: ${res.student_id}`);
         _stuAdvRefreshRoster();
       });
       return;
@@ -47462,6 +47463,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         </div>
         <p class="text-xs text-slate-400 font-bold mb-3">For each database column, pick the matching column from your file. Leave as "— Skip —" to leave it blank. <strong>Student ID</strong> is required.</p>
         <div id="importMappingList" class="flex flex-col gap-2"></div>
+        <label class="block mt-4 text-xs font-bold text-slate-600">Admitted session for new students without a Student ID<input id="importSession" placeholder="2027, or 2027-2028 for college" class="block mt-1 w-full px-3 rounded-xl border border-slate-200 text-xs font-bold" style="min-height:40px;max-width:320px"></label>
+        <p class="text-[10px] font-bold text-slate-400 mt-1">Their ID is created from class, version, category and session. A session column in the file is used first.</p>
         <label class="flex items-center gap-2 mt-4 mb-2 text-xs font-bold text-slate-600"><input type="checkbox" id="importUpdateExisting">Also update students whose Student ID already exists (fills in the mapped columns for them instead of skipping)</label>
         <button onclick="previewBulkImport()" class="px-4 py-2.5 bg-slate-800 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all mt-2">Preview Import</button>
       </div>
@@ -47572,8 +47575,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     rowCount.textContent = `${IMPORT_EXCEL_ROWS.length} rows detected`;
     list.innerHTML = IMPORT_DB_COLUMNS.map(col => {
       const label = IMPORT_LABELS[col] || col.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-      const guessIdx = IMPORT_EXCEL_HEADERS.findIndex(h => normImportKey(h) === normImportKey(col) || normImportKey(h) === normImportKey(label));
-      const required = col === 'student_id';
+      const guessIdx = IMPORT_EXCEL_HEADERS.findIndex(h => normImportKey(h) === normImportKey(col) || normImportKey(h) === normImportKey(label) || (col === 'student_category' && normImportKey(h) === 'category'));
+      const required = false;
       const options = ['<option value="-1">— Skip —</option>'].concat(IMPORT_EXCEL_HEADERS.map((h, i) => `<option value="${i}" ${i === guessIdx ? 'selected' : ''}>${h || '(blank header)'}</option>`));
       const sample = guessIdx >= 0 && IMPORT_EXCEL_ROWS[0] ? String(IMPORT_EXCEL_ROWS[0][guessIdx] ?? '') : '';
       return `<div class="grid grid-cols-12 gap-2 items-center py-1 import-map-row" data-col="${col}">
@@ -47611,25 +47614,32 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
   function previewBulkImport() {
     const mapping = getImportMapping();
-    if (!('student_id' in mapping)) { showToast('Map a column to Student ID first', 'error'); return; }
     const rows = buildMappedImportRows();
     const ids = rows.map(r => r.student_id).filter(Boolean);
-    _adminFetch('preview_bulk_import', { student_ids: ids }).then(res => {
-      if (!res || res.result !== 'success') { showToast((res && res.message) || 'Preview failed', 'error'); return; }
-      const noIdCount = rows.length - ids.length;
+    const session = document.getElementById('importSession').value.trim();
+    Promise.all([
+      ids.length ? _adminFetch('preview_bulk_import', { student_ids: ids }) : { result: 'success', newCount: 0, existingCount: 0 },
+      ids.length < rows.length ? _adminFetch('preview_new_ids', { rows, session }) : { result: 'success', assigned: [], problems: [] },
+    ]).then(([res, made]) => {
+      const bad = [res, made].find(x => !x || x.result !== 'success');
+      if (bad !== undefined) { showToast((bad && bad.message) || 'Preview failed', 'error'); return; }
+      const noIdCount = rows.length - ids.length - made.assigned.length;
       const updateExisting = document.getElementById('importUpdateExisting').checked;
       const summary = document.getElementById('importPreviewSummary');
       const existingLabel = updateExisting ? 'Already Exists (will update)' : 'Already Exists (skip)';
       const existingColor = updateExisting ? 'text-blue-600' : 'text-amber-600';
       summary.innerHTML = `
         <div class="p-3 border border-slate-200 rounded-xl"><div class="text-[10px] font-black text-slate-400 uppercase">Total Rows</div><div class="text-xl font-black text-slate-800">${rows.length}</div></div>
-        <div class="p-3 border border-slate-200 rounded-xl"><div class="text-[10px] font-black text-slate-400 uppercase">New (will import)</div><div class="text-xl font-black text-emerald-600">${res.newCount}</div></div>
+        <div class="p-3 border border-slate-200 rounded-xl"><div class="text-[10px] font-black text-slate-400 uppercase">New (will import)</div><div class="text-xl font-black text-emerald-600">${res.newCount + made.assigned.length}</div></div>
         <div class="p-3 border border-slate-200 rounded-xl"><div class="text-[10px] font-black text-slate-400 uppercase">${existingLabel}</div><div class="text-xl font-black ${existingColor}">${res.existingCount}</div></div>
-        <div class="p-3 border border-slate-200 rounded-xl"><div class="text-[10px] font-black text-slate-400 uppercase">Missing Student ID</div><div class="text-xl font-black text-red-500">${noIdCount}</div></div>`;
+        <div class="p-3 border border-slate-200 rounded-xl"><div class="text-[10px] font-black text-slate-400 uppercase">Cannot import</div><div class="text-xl font-black text-red-500">${noIdCount}</div></div>`
+        + (made.assigned.length ? `<details open style="grid-column:1/-1" class="p-3 border border-emerald-200 bg-emerald-50 rounded-xl"><summary class="text-xs font-black text-emerald-800 cursor-pointer">New IDs to be created: ${made.assigned.length}</summary><div style="max-height:220px;overflow:auto" class="mt-2 text-[11px] font-bold text-slate-600">${made.assigned.map(s => _escHtml(`${s.student_id} · ${s.name} · ${s.class}`)).join('<br>')}</div></details>` : '')
+        + (made.problems.length ? `<details open style="grid-column:1/-1" class="p-3 border border-red-200 bg-red-50 rounded-xl"><summary class="text-xs font-black text-red-700 cursor-pointer">Left out: ${made.problems.length}</summary><div style="max-height:220px;overflow:auto" class="mt-2 text-[11px] font-bold text-slate-600">${made.problems.map(p => _escHtml(p)).join('<br>')}</div></details>` : '');
       const confirmBtn = document.getElementById('importConfirmBtn');
-      const totalAction = res.newCount + (updateExisting ? res.existingCount : 0);
+      const newCount = res.newCount + made.assigned.length;
+      const totalAction = newCount + (updateExisting ? res.existingCount : 0);
       confirmBtn.disabled = totalAction === 0;
-      confirmBtn.textContent = totalAction === 0 ? 'Nothing to import' : updateExisting ? `Import ${res.newCount} New + Update ${res.existingCount} Existing` : `Import ${res.newCount} New Student${res.newCount === 1 ? '' : 's'}`;
+      confirmBtn.textContent = totalAction === 0 ? 'Nothing to import' : updateExisting ? `Import ${newCount} New + Update ${res.existingCount} Existing` : `Import ${newCount} New Student${newCount === 1 ? '' : 's'}`;
       document.getElementById('importPreviewSection').classList.remove('hidden');
       document.getElementById('importResultSection').classList.add('hidden');
     }).catch(err => showToast((err && err.message) || 'Network error during preview', 'error'));
@@ -47643,7 +47653,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       : 'Import new students now? Existing Student IDs will be left untouched.';
     if (!confirm(confirmMsg)) return;
     if (btn) { btn.disabled = true; btn.textContent = 'Importing…'; }
-    _adminFetch('bulk_import_new_students', { rows, update_existing: updateExisting }).then(res => {
+    const session = document.getElementById('importSession').value.trim();
+    _adminFetch('bulk_import_new_students', { rows, update_existing: updateExisting, generate_ids: true, session }).then(res => {
       if (!res || (res.result !== 'success' && res.result !== 'partial')) {
         if (btn) { btn.disabled = false; btn.textContent = 'Retry Import'; }
         showToast((res && res.message) || 'Import failed', 'error');
@@ -47658,8 +47669,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <li>${res.skipped_missing_id} skipped — missing Student ID</li>
           <li>${res.skipped_duplicate_in_file} skipped — duplicate Student ID within the file</li>
         </ul>
+        ${res.generated && res.generated.length ? `<button type="button" id="importIdList" class="mt-3 px-4 rounded-xl border border-slate-200 text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Download ${res.generated.length} new IDs</button>` : ''}
         ${res.errors && res.errors.length ? `<div class="mt-3 p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-700">Some batches failed: ${res.errors.join('; ')}</div>` : ''}`;
       resultSection.classList.remove('hidden');
+      const idList = document.getElementById('importIdList');
+      if (idList) idList.onclick = () => {
+        const csv = [['Student ID', 'Name', 'Class'], ...res.generated.map(g => [g.student_id, g.name, g.class])]
+          .map(row => row.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+        _ccpcShareOrDownload('new_student_ids.csv', 'text/csv;charset=utf-8', '﻿' + csv);
+      };
       if (btn) { btn.disabled = true; btn.textContent = 'Done'; }
       showToast(updateExisting ? `Imported ${res.inserted} new, updated ${res.updated} existing` : `Imported ${res.inserted} new student(s)`);
     }).catch(err => {
