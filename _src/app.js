@@ -7029,7 +7029,9 @@ let allStaffCache = [];
     const version = (appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now();
     const sc = document.createElement('script');
     sc.src = '/js/gyany.js?v=' + version;
-    sc.onload = () => window.GYANY.start({ endpoint: '/api/help-chat', portal: 'teachers', screen: { page: '#content-header-title', menu: '#main-sidebar .nav-link .nav-text', tabs: '#view-container [role=tab]', area: '#view-container' }, auth: () => (window.APP_USER && window.APP_USER.user_id ? { user_id: String(window.APP_USER.user_id) } : null) });
+    // a menu is theirs when their role has it, or when it is shown for them anyway (a personal grant, a class teacher)
+    const lacking = () => MODULE_REGISTRY.filter(m => { const el = document.getElementById(m.navId); return !_hasModuleAccess(m.key) && (!el || el.style.display === 'none' || el.classList.contains('hidden')); }).map(m => m.key);
+    sc.onload = () => window.GYANY.start({ endpoint: '/api/help-chat', portal: 'teachers', lacking, screen: { page: '#content-header-title', menu: '#main-sidebar .nav-link .nav-text', tabs: '#view-container [role=tab]', area: '#view-container' }, auth: () => (window.APP_USER && window.APP_USER.user_id ? { user_id: String(window.APP_USER.user_id) } : null) });
     sc.onerror = () => { sc.remove(); _gyanyStarted = false; };
     document.head.appendChild(sc);
   }
