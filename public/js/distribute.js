@@ -117,7 +117,8 @@
   // ── frame: the tabs ───────────────────────────────────────────────────────
   function frame(inner) {
     const mgr = boot && boot.me.manager;
-    const tabs = [['mine', 'My classes'], ...(mgr ? [['calendars', 'Term calendars'], ['groups', 'Student groups']] : []), ['links', 'Subject links'], ['print', 'Print plan']];
+    const roles = (boot && boot.me.roles) || [], admin = roles.includes('Admin'), approver = admin || roles.includes('Cord') || roles.includes('Class Cord');
+    const tabs = [['mine', 'My classes'], ['syllabus', 'Syllabus'], ...(approver ? [['approvals', 'Approvals']] : []), ...(admin ? [['approvers', 'Approvers']] : []), ...(mgr ? [['calendars', 'Term calendars'], ['groups', 'Student groups']] : []), ['links', 'Subject links'], ['print', 'Print plan']];
     const el = page(`<div class="ds-bar"><div class="ds-seg" role="tablist">${tabs.map(([k, n]) => `<button type="button" role="tab" class="${tab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div></div>${inner}`);
     on(el, '[data-tab]', 'click', b => go(b.dataset.tab));
     return el;
@@ -125,11 +126,120 @@
   function go(t, arg) {
     tab = t;
     if (t === 'mine') return drawMine();
+    if (t === 'syllabus') return arg ? openSyllabus(arg) : drawSyllabusPick();
+    if (t === 'approvals') return drawApprovals();
+    if (t === 'approvers') return drawApprovers();
     if (t === 'calendars') return drawCalendars(arg);
     if (t === 'groups') return drawGroups(arg);
     if (t === 'links') return drawLinks();
     if (t === 'print') return drawPrint();
     if (t === 'plan') return openPlanner(arg);
+  }
+
+  // ── Syllabus: what is taught, in which order and term; approved by the class's Cord ──
+  let sy = null;
+  const SY = { new: ['Not saved yet', 'mute'], draft: ['Draft', 'mute'], submitted: ['Waiting for approval', 'warn'], approved: ['Approved', 'ok'], returned: ['Returned', 'bad'] };
+  async function drawSyllabusPick() {
+    loading();
+    let list;
+    try {
+      const roles = boot.me.roles || [], wide = boot.me.manager || roles.includes('Class Cord');
+      list = wide ? (await call('link_list')).links.map(l => ({ grade: l.routine_class, subject_part: l.subject_part }))
+        : (await call('my_classes')).classes.map(c => ({ grade: c.grade, subject_part: c.subject_part }));
+    } catch (e) { return fail(e); }
+    const byGrade = new Map();
+    list.forEach(x => { const s = byGrade.get(x.grade) || new Set(); s.add(x.subject_part); byGrade.set(x.grade, s); });
+    const el = frame(`<p class="ds-note">Pick a class and subject to set which lessons are taught, their order and their term.</p>
+      ${byGrade.size ? [...byGrade].map(([g, subs]) => `<div class="ds-h">Class ${esc(g)}</div><div style="display:flex;gap:.5rem;flex-wrap:wrap">${[...subs].map(s => `<button type="button" class="ds-btn" data-open="${esc(g)}|${esc(s)}">${esc(s)}</button>`).join('')}</div>`).join('') : '<p class="ds-note">No class and subject to show yet.</p>'}`);
+    on(el, '[data-open]', 'click', b => { const [grade, subject_part] = b.dataset.open.split('|'); openSyllabus({ grade, subject_part }); });
+  }
+  async function openSyllabus(a) {
+    tab = 'syllabus'; loading();
+    try { const r = await call('syllabus_get', a); sy = Object.assign(r, { dirty: false }); } catch (e) { return fail(e); }
+    drawSyllabus();
+  }
+  const chaptersOfItems = () => { const m = new Map(); sy.items.forEach(i => (m.get(i.c) || m.set(i.c, []).get(i.c)).push(i)); return [...m.values()]; };
+  function drawSyllabus() {
+    const open = new Set([...root.querySelectorAll('[data-sc][open]')].map(d => d.dataset.sc));
+    const edit = sy.may_edit, [label, tone] = SY[sy.status] || SY.new, dis = edit ? '' : 'disabled';
+    const termOptions = v => `<option value="" ${v === null ? 'selected' : ''}>No term yet</option>${sy.terms.map(t => `<option value="${t.id}" ${v === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}<option value="0" ${v === 0 ? 'selected' : ''}>Leave out</option>`;
+    const head = `<div class="ds-bar"><button type="button" class="ds-btn sm" data-back>&larr; All syllabi</button><b style="font-size:15px;color:#0f172a">Class ${esc(sy.grade)} · ${esc(sy.subject_part)}</b><span class="ds-chip ${tone}">${label}</span>
+      ${sy.calendars.length > 1 ? `<select aria-label="Term calendar" data-cal>${sy.calendars.map(c => `<option value="${c.id}" ${c.id === sy.calendar_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}</div>`;
+    let body;
+    if (!sy.linked) body = '<div class="ds-warn">Link this subject to its book first (Subject links).</div>';
+    else if (!sy.calendar_id) body = `<div class="ds-warn">There is no term calendar for class ${esc(sy.grade)} in session ${esc(sy.session)} yet. Cord, VP or Admin make it in Term calendars.</div>`;
+    else if (!sy.items.length) body = '<div class="ds-warn">This book has no lesson plans or syllabus chapters yet.</div>';
+    else {
+      const chapters = chaptersOfItems();
+      const arrows = (kind, key, i, len) => edit ? `<span style="display:inline-flex;gap:.25rem;flex:none"><button type="button" class="ds-btn sm" data-${kind}="${key}|-1" ${i ? '' : 'disabled'} aria-label="Move up">&uarr;</button><button type="button" class="ds-btn sm" data-${kind}="${key}|1" ${i < len - 1 ? '' : 'disabled'} aria-label="Move down">&darr;</button></span>` : '';
+      body = `${sy.note ? `<div class="ds-err">Returned by ${esc(sy.decided_by)}: ${esc(sy.note)}</div>` : ''}
+        ${sy.status === 'approved' ? `<div class="ds-good">Approved by ${esc(sy.decided_by)}. A change needs a new approval; until then this version stays in use.</div>` : ''}
+        <div class="ds-stats">${sy.terms.map(t => { const n = sy.items.filter(i => i.t === t.id).length; return `<div class="ds-stat"><b>${n}</b><span>${esc(t.name)} · ${plural(t.classes, 'class', 'classes')}${n > t.classes ? ' · too many' : ''}</span></div>`; }).join('')}</div>
+        <div class="ds-note" style="margin:.5rem 0">Lessons are taught from top to bottom. Approver: ${sy.approvers.length ? esc(sy.approvers.join(', ')) : 'any Cord'}, or Admin.</div>
+        ${chapters.map((list, ci) => { const terms = new Set(list.map(i => i.t)); return `<details class="ds-ch" data-sc="${list[0].c}"><summary>
+            <span class="nm">${ci + 1}. ${esc(list[0].chapter)}<br><span class="ds-note">${plural(list.length, 'lesson')}${list.some(i => i.options && !i.by) ? ' · <b style="color:#991b1b">choose a plan</b>' : ''}</span></span>
+            <select data-cterm="${list[0].c}" aria-label="Term for the chapter" ${dis}>${terms.size > 1 ? '<option selected disabled>Several terms</option>' : ''}${termOptions(terms.size > 1 ? undefined : list[0].t)}</select>${arrows('cmove', list[0].c, ci, chapters.length)}
+          </summary><div class="ls">${list.map((i, li) => `<div class="ds-ls" style="flex-wrap:wrap"><span style="flex:1;min-width:180px">${li + 1}. ${esc(i.topic)}</span>
+            ${i.options ? `<select data-by="${i.c}:${i.n}" aria-label="Whose lesson plan" ${dis}><option value="" ${i.by ? '' : 'selected'} disabled>Two plans: choose</option>${i.options.map(o => `<option value="${esc(o.by)}" ${i.by === o.by ? 'selected' : ''}>${esc(o.name)}: ${esc(o.topic)}</option>`).join('')}</select>` : ''}
+            <select data-lterm="${i.c}:${i.n}" aria-label="Term for the lesson" ${dis}>${termOptions(i.t)}</select>${arrows('lmove', i.c + ':' + i.n, li, list.length)}</div>`).join('')}</div></details>`; }).join('')}
+        <div class="ds-foot">
+          ${edit ? `<button type="button" class="ds-btn sm" data-split>Divide over the terms</button><button type="button" class="ds-btn sm" data-draft>Save draft</button><button type="button" class="ds-btn pri" data-send>Send for approval</button>` : ''}
+          ${sy.may_approve ? '<button type="button" class="ds-btn pri" data-approve>Approve</button><button type="button" class="ds-btn" data-return>Return</button>' : ''}</div>`;
+    }
+    const el = page(head + body);
+    open.forEach(id => { const d = el.querySelector(`[data-sc="${id}"]`); if (d) d.open = true; });
+    const again = () => { sy.dirty = true; drawSyllabus(); };
+    const here = () => ({ grade: sy.grade, subject_part: sy.subject_part, session: sy.session, calendar_id: sy.calendar_id });
+    on(el, '[data-back]', 'click', () => go('syllabus'));
+    on(el, '[data-cal]', 'change', s => openSyllabus(Object.assign(here(), { calendar_id: Number(s.value) })));
+    el.querySelectorAll('summary select, summary button').forEach(n => n.addEventListener('click', e => e.stopPropagation()));
+    const item = key => sy.items.find(i => i.c + ':' + i.n === key), term = v => (v === '' ? null : Number(v));
+    on(el, '[data-cterm]', 'change', s => { sy.items.forEach(i => { if (i.c === Number(s.dataset.cterm)) i.t = term(s.value); }); again(); });
+    on(el, '[data-lterm]', 'change', s => { item(s.dataset.lterm).t = term(s.value); again(); });
+    on(el, '[data-by]', 'change', s => { const i = item(s.dataset.by); i.by = s.value; i.topic = i.options.find(o => o.by === s.value).topic; again(); });
+    on(el, '[data-cmove]', 'click', (b, e) => {
+      e.preventDefault();
+      const [id, d] = b.dataset.cmove.split('|').map(Number), ch = chaptersOfItems(), at = ch.findIndex(l => l[0].c === id), to = at + d;
+      if (to < 0 || to >= ch.length) return; [ch[at], ch[to]] = [ch[to], ch[at]]; sy.items = ch.flat(); again();
+    });
+    on(el, '[data-lmove]', 'click', b => {
+      const [key, d] = b.dataset.lmove.split('|'), at = sy.items.findIndex(i => i.c + ':' + i.n === key), to = at + Number(d);
+      if (to < 0 || to >= sy.items.length || sy.items[to].c !== sy.items[at].c) return; [sy.items[at], sy.items[to]] = [sy.items[to], sy.items[at]]; again();
+    });
+    const act = (sel, fn) => on(el, sel, 'click', b => guard(b, fn));
+    act('[data-split]', async () => { sy.items = (await call('syllabus_split', Object.assign(here(), { items: sy.items }))).items.map(i => i); again(); });
+    const save = async submit => {
+      await call('syllabus_save', Object.assign(here(), { items: sy.items, submit }));
+      toast(submit ? 'Sent for approval.' : 'Draft saved.', 'success'); await openSyllabus(here());
+    };
+    act('[data-draft]', () => save(false));
+    act('[data-send]', () => save(true));
+    const decide = async approve => {
+      if (sy.dirty) return toast('Save or reload your changes first.', 'error');
+      const note = approve ? '' : window.prompt('What needs to change?', ''); if (note === null) return;
+      await call('syllabus_decide', { id: sy.id, approve, note }); toast(approve ? 'Approved.' : 'Returned.', 'success'); await openSyllabus(here());
+    };
+    act('[data-approve]', () => decide(true));
+    act('[data-return]', () => decide(false));
+  }
+  async function drawApprovals() {
+    loading();
+    let r; try { r = await call('approvals_list'); } catch (e) { return fail(e); }
+    const el = frame(`<div class="ds-h">Waiting for your approval</div>${r.waiting.length ? `<div class="ds-grid">${r.waiting.map((w, i) => `<div class="ds-card"><div><h4>Class ${esc(w.grade)} · ${esc(w.subject_part)}</h4><div class="ds-sub">Session ${esc(w.session)} · sent by ${esc(w.by_name)}</div></div><button type="button" class="ds-btn pri" data-look="${i}">Look and decide</button></div>`).join('')}</div>` : '<p class="ds-note">Nothing is waiting.</p>'}`);
+    on(el, '[data-look]', 'click', b => { const w = r.waiting[Number(b.dataset.look)]; openSyllabus({ grade: w.grade, subject_part: w.subject_part, session: w.session, calendar_id: w.calendar_id }); });
+  }
+  async function drawApprovers() {
+    loading();
+    let r; try { r = await call('approvers_get'); } catch (e) { return fail(e); }
+    const el = frame(`<p class="ds-note">Choose who approves each class's syllabus. A class with nobody chosen can be approved by any Cord. Admin can always approve.</p>
+      ${r.people.length ? '' : '<div class="ds-warn">Give someone the Cord or Class Cord role in Users &amp; Access first.</div>'}
+      ${r.grades.map(g => `<details class="ds-ch"><summary><span class="nm">Class ${esc(g)}<br><span class="ds-note">${esc(r.chosen.filter(c => c.grade === g).map(c => (r.people.find(p => p.id === c.user_id) || {}).name || c.user_id).join(', ') || 'Any Cord')}</span></span></summary>
+        <div class="ls">${r.people.map(p => `<label class="ds-ls"><input type="checkbox" data-who="${esc(g)}" value="${esc(p.id)}" ${r.chosen.some(c => c.grade === g && c.user_id === p.id) ? 'checked' : ''}><span>${esc(p.name)} <span class="ds-chip mute">${esc(p.roles.join(', '))}</span></span></label>`).join('')}
+        <button type="button" class="ds-btn pri sm" data-keep="${esc(g)}">Save class ${esc(g)}</button></div></details>`).join('')}`);
+    on(el, '[data-keep]', 'click', b => guard(b, async () => {
+      const g = b.dataset.keep, ids = [...el.querySelectorAll('[data-who]:checked')].filter(i => i.dataset.who === g).map(i => i.value);
+      await call('approvers_save', { grade: g, user_ids: ids }); toast('Saved.', 'success'); await drawApprovers();
+    }));
   }
 
   // ── My classes ────────────────────────────────────────────────────────────
@@ -165,8 +275,9 @@
   function termOf() { return pl.ctx.terms.find(t => t.id === pl.term); }
   function initSel() {
     pl.sel = {}; pl.owners = {}; pl.ai = {}; pl.preview = null;
-    pl.ctx.chapters.forEach(c => { pl.sel[c.id] = 'all'; });
-    const t = termOf(); pl.reserve = t ? Math.max(0, Math.ceil(t.classes * 0.1)) : 0;
+    const t = termOf();
+    pl.ctx.chapters = (t && t.chapters) || [];
+    pl.ctx.chapters.forEach(c => { pl.sel[c.id] = 'all'; }); pl.reserve = t ? Math.max(0, Math.ceil(t.classes * 0.1)) : 0;
     if (t && t.schedule) { pl.reserve = t.schedule.reserve_count; pl.mode = t.schedule.mode || 'even'; pl.scope = t.schedule.scope || 'shared'; }
     // a saved plan opens with the chapters, lessons and owners it was saved with
     if (t && t.schedule && (t.schedule.tracks || []).some(x => (x.lesson_keys || []).length)) {
@@ -175,11 +286,7 @@
         (seen.get(k.curriculum_id) || seen.set(k.curriculum_id, new Set()).get(k.curriculum_id)).add(k.lecture_number);
         if (tr.teacher_id) (who.get(k.curriculum_id) || who.set(k.curriculum_id, new Set()).get(k.curriculum_id)).add(tr.teacher_id);
       }));
-      pl.ctx.chapters.forEach(c => {
-        const set = seen.get(c.id), o = who.get(c.id);
-        pl.sel[c.id] = !set ? null : c.lessons.every(l => set.has(l.n)) ? 'all' : [...set].sort((a, b) => a - b);
-        if (o) pl.owners[c.id] = o.size > 1 ? 'both' : [...o][0];
-      });
+      pl.ctx.chapters.forEach(c => { const o = who.get(c.id); if (o && seen.get(c.id)) pl.owners[c.id] = o.size > 1 ? 'both' : [...o][0]; });
     }
     if (pl.scope === 'mine' && pl.ctx.partners.length > 1) pl.scope = 'shared';
     autoOwners();
@@ -211,7 +318,7 @@
     });
   }
   const payload = () => ({ class_name: pl.ctx.class_name, subject_part: pl.ctx.subject_part, term_id: pl.term, scope: pl.scope, reserve: pl.reserve, mode: pl.mode,
-    selection: selection(), owners: divided() ? pl.owners : undefined, carried_from: pl.carried || undefined });
+    selection: selection(), owners: divided() ? ownersWithClaims() : undefined, carried_from: pl.carried || undefined });
 
   const divided = () => pl.scope === 'split' || pl.scope === 'partial';
   const others = () => pl.ctx.partners.filter(p => p.id !== pl.ctx.me);
@@ -225,12 +332,14 @@
     if (!c.may) body = '<div class="ds-warn">You can read this plan, but only a teacher of this subject, Cord, VP or Admin can change it.</div>';
     if (!c.link) body = `${body || ''}${linkForm()}`;
     else if (!c.terms.length) body = `${body || ''}<div class="ds-warn">There is no term calendar for class ${esc(c.grade)} in session ${esc(c.session)} yet. ${c.manager ? 'Make one in Term calendars.' : 'Ask Cord, VP or Admin to make one.'}</div>${c.manager ? '<button type="button" class="ds-btn pri" data-go-cal>Open Term calendars</button>' : ''}`;
-    else body = `${body || ''}${termBar()}<div data-agree></div><div class="ds-split"><div class="ds-side" data-side></div><div data-main></div></div>`;
+    else if (!pl.ctx.chapters.length) body = `${body || ''}${termBar()}<div data-agree></div>${sylNotice()}`;
+    else body = `${body || ''}${termBar()}${sylNotice()}<div data-agree></div><div class="ds-split"><div class="ds-side" data-side></div><div data-main></div></div>`;
     const el = page(head + body);
     on(el, '[data-back]', 'click', () => go('mine'));
     on(el, '[data-session]', 'change', s => openPlanner({ class_name: c.class_name, subject_part: c.subject_part }, s.value));
     on(el, '[data-go-cal]', 'click', () => go('calendars'));
     wireLink(el);
+    on(el, '[data-syl]', 'click', () => go('syllabus', { grade: c.grade, subject_part: c.subject_part, session: c.session, calendar_id: termOf().syllabus.calendar_id }));
     if (c.link && c.terms.length) { drawSide(); drawMain(); drawAgree(); const tb = el.querySelector('[data-term]'); if (tb) tb.addEventListener('change', e => { pl.term = Number(e.target.value); initSel(); const x = termOf(); pl.plan = null; drawPlanner(); if (x && x.schedule) loadPlan(x.schedule.id); }); }
   }
   function termBar() {
@@ -239,6 +348,36 @@
       <div><div class="ds-sub">${dtl(t.start_date)} to ${dtl(t.end_date)}${t.exam_name ? `<br>${esc(t.exam_name)}: ${dtl(t.exam_start)} to ${dtl(t.exam_end)}` : ''}</div></div></div>
       <div class="ds-stats"><div class="ds-stat"><b>${t.classes}</b><span>real classes</span></div><div class="ds-stat"><b>${lost.holiday || 0}</b><span>lost to holidays</span></div><div class="ds-stat"><b>${lost.exam || 0}</b><span>lost to exams</span></div><div class="ds-stat"><b>${lost.off || 0}</b><span>other days off</span></div></div>
       <div class="ds-note">Holidays come from the academic calendar and are the same for the whole institution. Only classes that fall in the routine for ${esc(c.class_name)} are counted.</div></div>`;
+  }
+
+  // where the syllabus of the chosen term stands
+  function sylNotice() {
+    const t = termOf(), s = t.syllabus, open = '<button type="button" class="ds-btn sm" data-syl>Open syllabus</button>';
+    if (!s.approved) return `<div class="ds-warn">${s.status === 'submitted' ? 'The syllabus is waiting for approval. Planning opens once it is approved.' : s.status === 'returned' ? 'The syllabus was returned. Change it and send it again.' : 'There is no approved syllabus yet. Prepare it and send it for approval first.'} ${open}</div>`;
+    if (!pl.ctx.chapters.length) return `<div class="ds-warn">The approved syllabus has no lessons in this term. ${open}</div>`;
+    return `<div class="ds-note" style="margin:.5rem 0">Lessons and their order come from the approved syllabus.${s.status === 'approved' ? '' : ' A newer version is not approved yet.'} ${open}</div>`;
+  }
+
+  // ── lessons partners pick for themselves ──
+  const claimsNow = () => termOf().claims || [];
+  const claimers = key => claimsNow().filter(c => c.lesson === key && pl.ctx.partners.some(p => p.id === c.teacher_id)).map(c => c.teacher_id);
+  const short = id => { const p = pl.ctx.partners.find(x => x.id === id); return p ? p.short || p.name || id : id; };
+  const clashList = () => [...new Set(claimsNow().map(c => c.lesson))].filter(k => claimers(k).length > 1);
+  function ownersWithClaims() {
+    const o = Object.assign({}, pl.owners);
+    pl.ctx.chapters.forEach(c => c.lessons.forEach(l => { const who = claimers(c.id + ':' + l.n); if (who.length === 1) o[c.id + ':' + l.n] = who[0]; }));
+    return o;
+  }
+  async function claim(action, body) {
+    const r = await call(action, Object.assign({ class_name: pl.ctx.class_name, subject_part: pl.ctx.subject_part, term_id: pl.term }, body));
+    const open = [...root.querySelectorAll('[data-ch][open]')].map(d => d.dataset.ch);
+    termOf().claims = r.claims; pl.preview = null; drawSide(); drawMain();
+    open.forEach(id => { const d = root.querySelector(`[data-ch="${id}"]`); if (d) d.open = true; });
+  }
+  function clashHtml() {
+    const list = clashList(); if (!list.length || !divided()) return '';
+    const name = key => { const [c, n] = key.split(':').map(Number), ch = pl.ctx.chapters.find(x => x.id === c), l = ch && ch.lessons.find(x => x.n === n); return l ? ch.chapter + ' · ' + n + '. ' + l.topic : null; };
+    return `<div class="ds-err"><b>Picked by two partners.</b> One of you has to take each lesson.${list.map(k => name(k) ? `<div style="margin-top:.5rem">${esc(name(k))}<div style="display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.3rem">${claimers(k).includes(pl.ctx.me) ? claimers(k).map(id => `<button type="button" class="ds-btn sm" data-give="${k}|${esc(id)}">${id === pl.ctx.me ? 'I take it' : esc(short(id)) + ' takes it'}</button>`).join('') : '<span class="ds-note">' + claimers(k).map(id => esc(short(id))).join(' and ') + ' decide this.</span>'}</div></div>` : '').join('')}</div>`;
   }
 
   // the plan waiting for the partners' OK
@@ -320,7 +459,7 @@
         ${c.partners.length > 1 ? `<label>Who teaches which lessons<select data-scope ${mayEdit ? '' : 'disabled'}>${scopes.map(([k, n]) => `<option value="${k}" ${pl.scope === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
         <label>Reserve classes (kept free for revision and delays)<input type="number" min="0" max="${t.classes}" inputmode="numeric" value="${pl.reserve}" data-reserve ${mayEdit ? '' : 'disabled'}></label>
         <label>Spread<select data-mode ${mayEdit ? '' : 'disabled'}><option value="even" ${pl.mode === 'even' ? 'selected' : ''}>Evenly through the term</option><option value="front" ${pl.mode === 'front' ? 'selected' : ''}>Early, spare classes at the end</option></select></label>
-        ${c.carry.length ? `<label>Carry from an earlier year<select data-carry ${mayEdit ? '' : 'disabled'}><option value="">Start fresh</option>${c.carry.map(x => `<option value="${x.id}" ${pl.carried === x.id ? 'selected' : ''}>${esc(x.session)} · ${esc(x.class_name)} · ${esc(x.term)}</option>`).join('')}</select></label>` : ''}
+        ${c.carry.length && c.partners.length > 1 ? `<label>Copy the division of an earlier year<select data-carry ${mayEdit ? '' : 'disabled'}><option value="">Start fresh</option>${c.carry.map(x => `<option value="${x.id}" ${pl.carried === x.id ? 'selected' : ''}>${esc(x.session)} · ${esc(x.class_name)} · ${esc(x.term)}</option>`).join('')}</select></label>` : ''}
       </div>
       <div class="ds-note" data-count>${plural(total, 'lesson')} chosen for ${plural(t.classes, 'class', 'classes')}.</div>
       ${divided() ? partnerBar() : ''}
@@ -349,10 +488,8 @@
     try {
       const r = await call('carry_source', { schedule_id: id });
       pl.scope = r.scope || 'shared'; pl.mode = r.mode || 'even'; if (r.reserve != null) pl.reserve = r.reserve;
-      pl.sel = {}; (r.selection || []).forEach(s => { pl.sel[s.chapter_id] = s.lectures; });
-      // chapters of this book that the old plan did not use stay unticked; keep the picked chapters and lessons
       pl.owners = r.owners || {}; if (pl.scope === 'mine' && pl.ctx.partners.length > 1) pl.scope = 'shared'; autoOwners();
-      toast('Picked the chapters and settings of that plan. Check them, then press Distribute.', 'success');
+      toast('Copied the settings of that plan. Check them, then press Distribute.', 'success');
     } catch (e) { toast(e.message, 'error'); pl.carried = null; }
     drawSide(); drawMain();
   }
@@ -363,50 +500,31 @@
     const c = pl.ctx, mayEdit = c.may;
     main.innerHTML = `${pl.error ? `<div class="ds-err">${esc(pl.error)}</div>` : ''}
       <div data-result></div>
-      <div class="ds-h" style="margin-top:0">Chapters and lessons</div>
-      ${c.chapters.length ? c.chapters.map(ch => chapterHtml(ch, mayEdit)).join('') : '<div class="ds-warn">This book has no lesson plans or syllabus chapters yet.</div>'}`;
+      ${clashHtml()}
+      <div class="ds-h" style="margin-top:0">Chapters and lessons of this term</div>
+      ${divided() ? '<div class="ds-note" style="margin-bottom:.5rem">Choose a partner for each chapter, or open it and tick the lessons you will take yourself.</div>' : ''}
+      ${c.chapters.map(ch => chapterHtml(ch, mayEdit)).join('')}`;
     const m = main;
-    m.querySelectorAll('[data-chk]').forEach(i => i.addEventListener('click', e => e.stopPropagation()));
-    m.querySelectorAll('[data-chk]').forEach(i => i.addEventListener('change', () => {
-      const id = Number(i.dataset.chk), ch = c.chapters.find(x => x.id === id);
-      pl.sel[id] = i.checked ? 'all' : null; pl.preview = null; autoOwners();
-      drawSide(); drawMain(); void ch;
-    }));
-    m.querySelectorAll('[data-ls]').forEach(i => i.addEventListener('change', () => {
-      const [id, n] = i.dataset.ls.split(':').map(Number), ch = c.chapters.find(x => x.id === id), all = ch.lessons.map(l => l.n);
-      let cur = pl.sel[id] === 'all' ? all.slice() : (pl.sel[id] || []).slice();
-      cur = i.checked ? [...new Set([...cur, n])] : cur.filter(x => x !== n);
-      pl.sel[id] = !cur.length ? null : cur.length === all.length ? 'all' : cur.sort((a, b) => a - b);
-      pl.preview = null; autoOwners(); drawSide(); drawMain();
-      const d = root.querySelector(`[data-ch="${id}"]`); if (d) d.open = true;
-    }));
+    m.querySelectorAll('[data-mine]').forEach(i => i.addEventListener('change', () => guard(i, () => claim('claim_set', { lessons: [i.dataset.mine], mine: i.checked }))));
+    m.querySelectorAll('[data-give]').forEach(b => b.addEventListener('click', () => guard(b, () => { const [k, id] = b.dataset.give.split('|'); return claim('claim_resolve', { lessons: [k], teacher_id: id }); })));
     m.querySelectorAll('[data-owner]').forEach(s => { s.addEventListener('click', e => e.stopPropagation()); s.addEventListener('change', () => { pl.owners[Number(s.dataset.owner)] = s.value; pl.preview = null; drawSide(); }); });
-    m.querySelectorAll('[data-gemini]').forEach(b => b.addEventListener('click', () => guard(b, async () => {
-      const id = Number(b.dataset.gemini), ch = c.chapters.find(x => x.id === id);
-      const r = await call('suggest_lessons', { class_name: c.class_name, subject_part: c.subject_part, chapter: ch.chapter });
-      pl.ai[id] = r.lessons; pl.sel[id] = 'all'; pl.preview = null; toast(r.note || 'Draft ready.', 'success');
-      autoOwners(); drawSide(); drawMain(); const d = root.querySelector(`[data-ch="${id}"]`); if (d) d.open = true;
-    })));
     const re = root.querySelector('[data-reown]'); if (re) re.addEventListener('click', () => { pl.owners = {}; autoOwners(); pl.preview = null; drawSide(); drawMain(); });
     drawResult();
   }
   function chapterHtml(ch, mayEdit) {
-    const sel = pl.sel[ch.id], n = lessonCount(ch), ai = !ch.lessons.length && pl.ai[ch.id];
-    const lessons = ch.lessons.length ? ch.lessons : (ai || []);
-    const set = sel === 'all' ? null : new Set(sel || []);
+    const partner = pl.ctx.partners.some(p => p.id === pl.ctx.me);
+    const n = ch.lessons.length;
     return `<details class="ds-ch" data-ch="${ch.id}"><summary>
-      <input type="checkbox" data-chk="${ch.id}" ${sel ? 'checked' : ''} ${mayEdit ? '' : 'disabled'} aria-label="Use ${esc(ch.chapter)}">
-      <span class="nm">${esc(ch.chapter)}<br><span class="ds-note">${plural(n, 'lesson')}${sel && sel !== 'all' ? ' · ' + sel.length + ' chosen' : ''}${ai ? ' · draft from Gemini' : ''}</span></span>
-      ${divided() && sel && pl.ctx.partners.length ? `<select data-owner="${ch.id}" aria-label="Partner for ${esc(ch.chapter)}">${pl.scope === 'partial' ? `<option value="both" ${pl.owners[ch.id] === 'both' ? 'selected' : ''}>Shared</option>` : ''}${pl.ctx.partners.map(p => `<option value="${esc(p.id)}" ${String(pl.owners[ch.id]) === String(p.id) ? 'selected' : ''}>${esc(p.short || p.name || p.id)}</option>`).join('')}</select>` : ''}
+      <span class="nm">${esc(ch.chapter)}<br><span class="ds-note">${plural(n, 'lesson')}</span></span>
+      ${divided() && pl.ctx.partners.length ? `<select data-owner="${ch.id}" aria-label="Partner for ${esc(ch.chapter)}">${pl.scope === 'partial' ? `<option value="both" ${pl.owners[ch.id] === 'both' ? 'selected' : ''}>Shared</option>` : ''}${pl.ctx.partners.map(p => `<option value="${esc(p.id)}" ${String(pl.owners[ch.id]) === String(p.id) ? 'selected' : ''}>${esc(p.short || p.name || p.id)}</option>`).join('')}</select>` : ''}
     </summary><div class="ls">
-      ${lessons.length ? lessons.map(l => `<label class="ds-ls">${ch.lessons.length ? `<input type="checkbox" data-ls="${ch.id}:${l.n}" ${sel && (!set || set.has(l.n)) ? 'checked' : ''} ${mayEdit ? '' : 'disabled'}>` : '<span style="width:20px"></span>'}<span>${l.n}. ${esc(l.topic)}${ch.lessons.length && !l.has_plan ? ' <span class="ds-chip mute">no written plan</span>' : ''}</span></label>`).join('')
-        : `<div class="ds-note" style="padding:.4rem 0">This chapter has no lessons listed in the Syllabus.</div>${mayEdit ? `<button type="button" class="ds-btn sm" data-gemini="${ch.id}">Suggest lessons with Gemini</button><div class="ds-note" style="margin-top:.35rem">Gemini writes a draft from the NCTB book. Check it against the book before you rely on it.</div>` : ''}`}
+      ${ch.lessons.map(l => { const key = ch.id + ':' + l.n, who = claimers(key); return `<label class="ds-ls">${divided() && partner ? `<input type="checkbox" data-mine="${key}" ${who.includes(pl.ctx.me) ? 'checked' : ''} aria-label="I take lesson ${l.n}">` : '<span style="width:20px"></span>'}<span>${l.n}. ${esc(l.topic)}${divided() ? who.map(id => ` <span class="ds-chip ${who.length > 1 ? 'bad' : 'info'}">${esc(short(id))}</span>`).join('') : ''}</span></label>`; }).join('')}
     </div></details>`;
   }
 
   async function runPreview() {
     pl.error = '';
-    const sel = selection(); if (!sel.length) { pl.error = 'Tick at least one chapter first.'; drawMain(); return; }
+    if (divided() && clashList().length) { pl.error = 'Some lessons are picked by two partners. Decide them first.'; drawMain(); return; }
     try { pl.preview = await call('preview', payload()); } catch (e) { pl.error = e.message; pl.preview = null; }
     drawMain();
     const r = root.querySelector('[data-result]'); if (r && r.scrollIntoView) r.scrollIntoView({ behavior: 'smooth', block: 'start' });

@@ -704,7 +704,7 @@ async function _canRunSection(callerId, section, opts) {
 // the modules below that check access on the server read it too; a role or module it says nothing about works as
 // it always did. system_settings.custom_roles = [{ name, created_at, created_by }]: roles made by the Super Admin.
 const _RANK = { none: 0, view: 1, act: 2, edit_own: 3, edit: 4, delete: 5 };
-const _BUILTIN_ROLES = ['Teacher', 'Staff', 'HR', 'Principal', 'VP', 'Admin', 'Cord', 'Admission Admin', 'Student Portal Admin', 'Canteen Admin', 'Inventory Admin', 'Accounts Admin', 'Class Teacher', 'Registration Admin', 'Study Zone Admin', 'School Cord', 'College Cord', 'Honours Cord'];
+const _BUILTIN_ROLES = ['Teacher', 'Staff', 'HR', 'Principal', 'VP', 'Admin', 'Cord', 'Admission Admin', 'Student Portal Admin', 'Canteen Admin', 'Inventory Admin', 'Accounts Admin', 'Class Teacher', 'Registration Admin', 'Study Zone Admin', 'School Cord', 'College Cord', 'Honours Cord', 'Class Cord'];
 const _ROLE_NAME = /^[A-Za-z0-9][A-Za-z0-9 .&'()-]{0,38}[A-Za-z0-9.)]$/;
 const _SUPER_ONLY = new Set(['getRoleAccess', 'saveRoleAccess', 'createCustomRole', 'deleteCustomRole', 'getSmsGateway', 'saveSmsGateway', 'testSmsGateway', 'getSmsLog', 'getPaymentGateway', 'savePaymentGateway', 'testPaymentGateway', 'getPaymentReport', 'runPaymentCheck']);
 

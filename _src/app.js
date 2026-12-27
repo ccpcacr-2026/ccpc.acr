@@ -2967,7 +2967,7 @@ let allStaffCache = [];
   // refuses the writes; this only hides the buttons that would be refused.
   function _isOverseer() {
     const roles = window.USER_ROLES || [window.ACTIVE_ROLE];
-    return roles.includes('Principal') && !roles.some(r => ['Admin','Teacher','Cord','VP','Class Teacher','Study Zone Admin','School Cord','College Cord','Honours Cord'].includes(r));
+    return roles.includes('Principal') && !roles.some(r => ['Admin','Teacher','Cord','VP','Class Teacher','Study Zone Admin','School Cord','College Cord','Honours Cord','Class Cord'].includes(r));
   }
   function _isRoutineCoordinator() {
     const byRole = (window.USER_ROLES || [window.ACTIVE_ROLE]).some(r => ['Cord', 'VP', 'Admin'].includes(r));
@@ -72247,9 +72247,9 @@ ${floorCardHtml}
   // purpose is granting access elsewhere. 'Admission Admin' USED to be in that
   // same bucket (ccpc-admission was a separate app/login) but is now a real
   // native module here too — see loadAdmissionAdminView() below.
-  const ALL_ROLES = ['Teacher','Staff','HR','Principal','VP','Admin','Cord','Admission Admin','Student Portal Admin','Canteen Admin','Inventory Admin','Accounts Admin','Class Teacher','Registration Admin','Study Zone Admin','School Cord','College Cord','Honours Cord'];
+  const ALL_ROLES = ['Teacher','Staff','HR','Principal','VP','Admin','Cord','Admission Admin','Student Portal Admin','Canteen Admin','Inventory Admin','Accounts Admin','Class Teacher','Registration Admin','Study Zone Admin','School Cord','College Cord','Honours Cord','Class Cord'];
   // Two-letter chips would collide with Admin ('AD') / each other — explicit abbreviations
-  const ROLE_ABBR = { 'Admission Admin':'AA', 'Student Portal Admin':'SP', 'Canteen Admin':'CA', 'Inventory Admin':'IA', 'Accounts Admin':'AC', 'Registration Admin':'RA', 'Study Zone Admin':'SZ', 'School Cord':'SC', 'College Cord':'CC', 'Honours Cord':'HC' };
+  const ROLE_ABBR = { 'Admission Admin':'AA', 'Student Portal Admin':'SP', 'Canteen Admin':'CA', 'Inventory Admin':'IA', 'Accounts Admin':'AC', 'Registration Admin':'RA', 'Study Zone Admin':'SZ', 'School Cord':'SC', 'College Cord':'CC', 'Honours Cord':'HC', 'Class Cord':'CL' };
   function roleAbbr(r){ return ROLE_ABBR[r] || r.slice(0,2).toUpperCase(); }
 
   // ── SUPER ADMIN (single hardcoded account, not a role) ───────────────────────
@@ -72602,7 +72602,7 @@ ${floorCardHtml}
     }
     const roleStyle = {
       Teacher:'#4f46e5', Staff:'#64748b', HR:'#9333ea',
-      Principal:'#2563eb', VP:'#0891b2', Admin:'#e11d48', 'Admission Admin':'#0d9488', 'Student Portal Admin':'#7c3aed', 'Canteen Admin':'#ea580c', 'Inventory Admin':'#0284c7', 'Study Zone Admin':'#db2777', 'Accounts Admin':'#65a30d', 'School Cord':'#0369a1', 'College Cord':'#6d28d9', 'Honours Cord':'#b45309'
+      Principal:'#2563eb', VP:'#0891b2', Admin:'#e11d48', 'Admission Admin':'#0d9488', 'Student Portal Admin':'#7c3aed', 'Canteen Admin':'#ea580c', 'Inventory Admin':'#0284c7', 'Study Zone Admin':'#db2777', 'Accounts Admin':'#65a30d', 'School Cord':'#0369a1', 'College Cord':'#6d28d9', 'Honours Cord':'#b45309', 'Class Cord':'#0f766e'
     };
     tbody.innerHTML = users.map(u => {
       const current = (u.role || '').split(',').map(r => r.trim()).filter(Boolean);

@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApi } from '../lib/distribute-api.mjs';
 import { makeDb } from './fake-db.mjs';
+import { splitByTerm } from '../lib/distribute-syllabus.mjs';
 
 const who = (id, roles) => ({ id, roles, isAdmin: roles.includes('Admin'), has: list => roles.some(r => list.includes(r)) });
 const T10 = who('10', ['Teacher']), T11 = who('11', ['Teacher']), T12 = who('12', ['Teacher']), CORD = who('1', ['Cord', 'Teacher']);
@@ -31,9 +32,17 @@ function setup(todayStr = '2027-01-01', opts = {}) {
   const api = createApi(db.sb, { now: () => clock.d, askAi: opts.askAi });
   return { db, api, clock, run: (a, p, w) => api.run(a, p, w) };
 }
-async function planned(t, reserve = 4, extra = {}) {
+async function approve(t, keep = () => true, grade = 'VI', part = 'Math', session = '2027') {
+  const s = await t.run('syllabus_get', { grade, subject_part: part, session }, CORD);
+  const items = s.items.map(i => ({ ...i, t: keep(i) ? s.terms[0].id : 0 }));
+  const r = await t.run('syllabus_save', { grade, subject_part: part, session, calendar_id: s.calendar_id, items, submit: true }, CORD);
+  assert.equal(r.status, 'submitted', r.error);
+  assert.equal((await t.run('syllabus_decide', { id: r.id, approve: true }, CORD)).status, 'approved');
+}
+async function planned(t, reserve = 4, { keep, ...extra } = {}) {
   await t.run('calendar_save', { name: 'Regular', session: '2027', classes: ['VI'], terms: [{ name: '1st Term', start_date: '2027-01-03', end_date: '2027-02-04', exam_name: 'Half Yearly' }] }, CORD);
   await t.run('link_save', { routine_class: 'VI', subject_part: 'Math', syllabus_class: 'Six', book: 'Mathematics', version: 'English Version' }, T10);
+  await approve(t, keep);
   const ctx = await t.run('plan_context', { class_name: 'VI-A', subject_part: 'Math' }, T10);
   const term = ctx.terms[0];
   const saved = await t.run('save', { class_name: 'VI-A', subject_part: 'Math', term_id: term.id, scope: 'shared', reserve, ...extra }, T10);
@@ -70,7 +79,7 @@ test('planner context counts the real classes: holiday removed, observance kept,
   assert.equal(term.classes, 24);                    // 25 weekdays Sun-Thu in the term, minus the 10 Jan holiday
   assert.equal(term.lost.holiday, 1);
   assert.deepEqual(ctx.partners.map(p => p.id), ['10']);
-  assert.equal(ctx.chapters.length, 3); assert.equal(ctx.link.book, 'Mathematics');
+  assert.equal(term.chapters.length, 3); assert.equal(ctx.link.book, 'Mathematics');
   assert.equal(ctx.may, true);
   const other = await t.run('plan_context', { class_name: 'VI-A', subject_part: 'Math' }, T12);
   assert.equal(other.may, false);
@@ -169,8 +178,9 @@ test('load warning: one message per worse level, Cord and VP only when over', as
 
 test('carry last year plan forward by picking one; sessions stay separate', async () => {
   const t = setup('2027-01-01');
-  const first = await planned(t, 4, { selection: [{ chapter_id: 1, lectures: 'all' }, { chapter_id: 2, lectures: [1, 2] }] });
+  const first = await planned(t, 4, { keep: i => i.c === 1 || (i.c === 2 && i.n <= 2) });
   await t.run('calendar_save', { name: 'Regular', session: '2028', classes: ['VI'], terms: [{ name: '1st Term', start_date: '2028-01-02', end_date: '2028-02-03' }] }, CORD);
+  await approve(t, i => i.c === 1 || (i.c === 2 && i.n <= 2), 'VI', 'Math', '2028');
   const ctx = await t.run('plan_context', { class_name: 'VI-A', subject_part: 'Math', session: '2028' }, T10);
   assert.equal(ctx.terms.length, 1); assert.equal(ctx.terms[0].start_date, '2028-01-02');
   assert.equal(ctx.carry.length, 1); assert.equal(ctx.carry[0].session, '2027');
@@ -191,6 +201,7 @@ test('split among partners: every chapter owned once, tracks per partner', async
   for (const d of [1, 2, 3]) t.db.get('routine_slots').push(slot('VI-A', 'VI', 'A', d, '3rd', ['11'], ['CD'], 'Math'));
   await t.run('calendar_save', { name: 'Regular', session: '2027', classes: ['VI'], terms: [{ name: '1st Term', start_date: '2027-01-03', end_date: '2027-02-04' }] }, CORD);
   await t.run('link_save', { routine_class: 'VI', subject_part: 'Math', syllabus_class: 'Six', book: 'Mathematics', version: 'English Version' }, T10);
+  await approve(t);
   const ctx = await t.run('plan_context', { class_name: 'VI-A', subject_part: 'Math' }, T10);
   assert.deepEqual(ctx.terms[0].partners.map(p => [p.id, p.classes]), [['10', 24], ['11', 15]]);
   assert.match((await t.run('preview', { class_name: 'VI-A', subject_part: 'Math', term_id: ctx.terms[0].id, scope: 'split', owners: { 1: '10' } }, T10)).error, /no owner/);
@@ -254,19 +265,6 @@ test('Gemini drafts the lessons of a chapter: needs a key, the per-person limit 
   const down = setup('2027-01-01', { askAi: async () => { throw new Error('503'); } });
   await planned(down, 4);
   assert.match((await down.run('suggest_lessons', { class_name: 'VI-A', subject_part: 'Math', chapter: 'Chapter 4' }, T10)).error, /try again in a minute/);
-});
-
-test('a chapter with no lessons can be planned from the Gemini draft', async () => {
-  const t = setup('2027-01-01');
-  t.db.get('lesson_curricula').push({ id: 4, class_name: 'Six', subject: 'Mathematics', version: 'English Version', chapter: 'Chapter 4', lectures: [] });
-  const { term } = await planned(t, 2, { selection: [{ chapter_id: 1, lectures: 'all' }] });
-  const ai = [{ n: 1, topic: 'What a fraction is' }, { n: 2, topic: 'Adding like fractions' }];
-  const prev = await t.run('preview', { class_name: 'VI-A', subject_part: 'Math', term_id: term.id, scope: 'shared', reserve: 2, selection: [{ chapter_id: 1, lectures: 'all' }, { chapter_id: 4, lectures: 'all', ai_lessons: ai }] }, T10);
-  assert.equal(prev.tracks[0].lessons, 5);
-  const topics = prev.tracks[0].cells.flatMap(c => c.lessons.map(l => l.topic));
-  assert.ok(topics.includes('What a fraction is') && topics.includes('Adding like fractions'));
-  const without = await t.run('preview', { class_name: 'VI-A', subject_part: 'Math', term_id: term.id, scope: 'shared', reserve: 2, selection: [{ chapter_id: 4, lectures: 'all' }] }, T10);
-  assert.equal(without.tracks[0].lessons, 0);
 });
 
 test('adjusted teacher: sees the lesson on the day, marks it taught once, subject teacher can reject', async () => {
@@ -425,6 +423,7 @@ async function twoTeachers() {
   for (const d of [1, 2, 3]) t.db.get('routine_slots').push(slot('VI-A', 'VI', 'A', d, '3rd', ['11'], ['CD'], 'Math'));
   await t.run('calendar_save', { name: 'Regular', session: '2027', classes: ['VI'], terms: [{ name: '1st Term', start_date: '2027-01-03', end_date: '2027-02-04' }] }, CORD);
   await t.run('link_save', { routine_class: 'VI', subject_part: 'Math', syllabus_class: 'Six', book: 'Mathematics', version: 'English Version' }, T10);
+  await approve(t);
   const ctx = await t.run('plan_context', { class_name: 'VI-A', subject_part: 'Math' }, T10);
   const body = extra => ({ class_name: 'VI-A', subject_part: 'Math', term_id: ctx.terms[0].id, scope: 'shared', reserve: 2, ...extra });
   const look = async w => (await t.run('plan_context', { class_name: 'VI-A', subject_part: 'Math' }, w)).terms[0];
@@ -482,8 +481,64 @@ test('chapters and topics come from the lesson plans; private plans of other tea
   const row = (id, chapter, n, topic, created_by, is_shared) => ({ id, class_name: 'Six', subject: 'Mathematics', version: 'English Version', chapter, lesson_number: n, topic, created_by, is_shared });
   t.db.get('lesson_plans').push(row(1, 'Chapter 10: Later', 1, 'Ten', '99', true), row(2, 'Chapter 2: First', 1, 'Shared topic', '99', true),
     row(3, 'Chapter 2: First', 1, 'Our topic', '11', false), row(4, 'Chapter 2: First', 2, 'Secret', '99', false));
-  const ctx = await t.run('plan_context', { class_name: 'VI-A', subject_part: 'Math' }, T10);
-  assert.deepEqual(ctx.chapters.map(c => [c.chapter, c.lessons.map(l => l.topic)]), [['Chapter 2: First', ['Our topic']], ['Chapter 10: Later', ['Ten']]]);
+  t.db.get('lesson_syllabi').length = 0;
+  const syl = await t.run('syllabus_get', { grade: 'VI', subject_part: 'Math', session: '2027' }, T10);
+  assert.deepEqual(syl.items.map(i => [i.chapter, i.topic]), [['Chapter 2: First', 'Our topic'], ['Chapter 10: Later', 'Ten']]);
   const books = (await t.run('link_options', {}, T10)).books;
   assert.equal(books.filter(b => b.book === 'Mathematics').length, 1);
+});
+
+test('nothing can be planned before the syllabus is approved', async () => {
+  const t = await twoTeachers();
+  t.db.get('lesson_syllabi').length = 0;
+  assert.match((await t.run('save', t.body(), T10)).error, /not approved yet/);
+});
+
+test('lessons are divided over the terms in order, by the classes each term has', async () => {
+  const items = Array.from({ length: 10 }, (_, i) => ({ c: 1, n: i + 1, t: null }));
+  items[9].t = 0;
+  const out = splitByTerm(items, [{ id: 7, classes: 20 }, { id: 8, classes: 10 }]);
+  assert.deepEqual(out.map(i => i.t), [7, 7, 7, 7, 7, 7, 8, 8, 8, 0]);
+});
+
+test('the approver the Admin chose decides; a returned syllabus keeps the approved one', async () => {
+  const t = await twoTeachers();
+  const ADMIN = who('2', ['Admin']), CLASS_CORD = who('12', ['Teacher', 'Class Cord']);
+  assert.match((await t.run('approvers_save', { grade: 'VI', user_ids: ['12'] }, CORD)).error, /Only Admin/);
+  await t.run('approvers_save', { grade: 'VI', user_ids: ['12'] }, ADMIN);
+  const s = await t.run('syllabus_get', { grade: 'VI', subject_part: 'Math', session: '2027' }, T10);
+  const sent = await t.run('syllabus_save', { grade: 'VI', subject_part: 'Math', session: '2027', items: s.items.slice().reverse(), submit: true }, T10);
+  assert.equal(sent.status, 'submitted');
+  assert.match((await t.run('syllabus_decide', { id: sent.id, approve: true }, CORD)).error, /not the approver/);
+  assert.equal((await t.run('approvals_list', {}, CLASS_CORD)).waiting.length, 1);
+  assert.match((await t.run('syllabus_decide', { id: sent.id, approve: false }, CLASS_CORD)).error, /Write what/);
+  await t.run('syllabus_decide', { id: sent.id, approve: false, note: 'Order' }, CLASS_CORD);
+  const [row] = t.db.get('lesson_syllabi');
+  assert.deepEqual([row.status, row.approved[0].c, row.items[0].c], ['returned', 1, 3]);
+});
+
+test('two teachers wrote a plan for one lesson: one has to be chosen before sending', async () => {
+  const t = await twoTeachers();
+  const row = (id, n, topic, created_by) => ({ id, class_name: 'Six', subject: 'Mathematics', version: 'English Version', chapter: 'Chapter 1', lesson_number: n, topic, created_by, is_shared: false });
+  t.db.get('lesson_plans').push(row(1, 1, 'By ten', '10'), row(2, 1, 'By eleven', '11'));
+  t.db.get('lesson_syllabi').length = 0;
+  const s = await t.run('syllabus_get', { grade: 'VI', subject_part: 'Math', session: '2027' }, T10);
+  assert.deepEqual(s.items[0].options.map(o => o.topic), ['By ten', 'By eleven']);
+  const send = items => t.run('syllabus_save', { grade: 'VI', subject_part: 'Math', session: '2027', items, submit: true }, T10);
+  assert.match((await send(s.items)).error, /two teachers/);
+  assert.equal((await send(s.items.map(i => ({ ...i, by: '11' })))).status, 'submitted');
+  assert.equal(t.db.get('lesson_syllabi')[0].items[0].topic, 'By eleven');
+});
+
+test('a lesson picked by both partners must be given up by one before sending', async () => {
+  const t = await twoTeachers();
+  const pick = (w, lessons) => t.run('claim_set', { class_name: 'VI-A', subject_part: 'Math', term_id: t.ctx.terms[0].id, lessons, mine: true }, w);
+  await pick(T10, ['1:1', '1:2']); await pick(T11, ['1:1']);
+  const owners = { 1: '10', 2: '10', 3: '11' };
+  assert.match((await t.run('preview', t.body({ scope: 'split', owners }), T10)).error, /picked by two/);
+  const resolve = (w, teacher_id) => t.run('claim_resolve', { class_name: 'VI-A', subject_part: 'Math', term_id: t.ctx.terms[0].id, lessons: ['1:1'], teacher_id }, w);
+  assert.match((await resolve(T12, '11')).error, /Only the partners/);
+  assert.deepEqual((await resolve(T10, '11')).claims.map(c => c.teacher_id + ' ' + c.lesson).sort(), ['10 1:2', '11 1:1']);
+  const prev = await t.run('preview', t.body({ scope: 'split', owners: { ...owners, '1:1': '11' } }), T10);
+  assert.deepEqual(prev.tracks.map(x => [x.teacher_id, x.lessons]), [['10', 6], ['11', 4]]);
 });
