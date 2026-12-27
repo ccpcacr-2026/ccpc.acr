@@ -196,10 +196,12 @@ test('split among partners: every chapter owned once, tracks per partner', async
   assert.match((await t.run('preview', { class_name: 'VI-A', subject_part: 'Math', term_id: ctx.terms[0].id, scope: 'split', owners: { 1: '10' } }, T10)).error, /no owner/);
   const prev = await t.run('preview', { class_name: 'VI-A', subject_part: 'Math', term_id: ctx.terms[0].id, scope: 'split', owners: { 1: '10', 2: '10', 3: '11' }, reserve: 2 }, T10);
   assert.deepEqual(prev.tracks.map(x => [x.teacher_id, x.lessons]), [['10', 7], ['11', 3]]);
-  const saved = await t.run('save', { class_name: 'VI-A', subject_part: 'Math', term_id: ctx.terms[0].id, scope: 'split', owners: { 1: '10', 2: '10', 3: '11' }, reserve: 2 }, T10);
+  const asked = await t.run('save', { class_name: 'VI-A', subject_part: 'Math', term_id: ctx.terms[0].id, scope: 'split', owners: { 1: '10', 2: '10', 3: '11' }, reserve: 2 }, T10);
+  const saved = await t.run('proposal_answer', { proposal_id: asked.proposal_id, accept: true }, T11);
   assert.equal(t.db.get('lesson_schedule_tracks').filter(x => x.schedule_id === saved.schedule_id).length, 2);
   // "my chapters" later does not delete the partner's track
-  await t.run('save', { class_name: 'VI-A', subject_part: 'Math', term_id: ctx.terms[0].id, scope: 'mine', selection: [{ chapter_id: 1, lectures: 'all' }] }, T10);
+  const mine = await t.run('save', { class_name: 'VI-A', subject_part: 'Math', term_id: ctx.terms[0].id, scope: 'mine', selection: [{ chapter_id: 1, lectures: 'all' }] }, T10);
+  await t.run('proposal_answer', { proposal_id: mine.proposal_id, accept: true }, T11);
   assert.equal(t.db.get('lesson_schedule_tracks').filter(x => x.schedule_id === saved.schedule_id).length, 2);
 });
 
@@ -416,4 +418,72 @@ test('Library/PS with two teachers: only the teacher whose subject runs that hal
   const mine = async (w, d) => Object.values((await t.run('day', { date: d }, w)).rows).map(r => r.subject_part).filter(p => /lib|ps/i.test(p));
   assert.deepEqual(await mine(T12, '2027-01-03'), ['Library']); assert.deepEqual(await mine(T11, '2027-01-03'), []);
   assert.deepEqual(await mine(T12, '2027-01-17'), []);          assert.deepEqual(await mine(T11, '2027-01-17'), ['PS']);
+});
+
+async function twoTeachers() {
+  const t = setup('2027-01-01');
+  for (const d of [1, 2, 3]) t.db.get('routine_slots').push(slot('VI-A', 'VI', 'A', d, '3rd', ['11'], ['CD'], 'Math'));
+  await t.run('calendar_save', { name: 'Regular', session: '2027', classes: ['VI'], terms: [{ name: '1st Term', start_date: '2027-01-03', end_date: '2027-02-04' }] }, CORD);
+  await t.run('link_save', { routine_class: 'VI', subject_part: 'Math', syllabus_class: 'Six', book: 'Mathematics', version: 'English Version' }, T10);
+  const ctx = await t.run('plan_context', { class_name: 'VI-A', subject_part: 'Math' }, T10);
+  const body = extra => ({ class_name: 'VI-A', subject_part: 'Math', term_id: ctx.terms[0].id, scope: 'shared', reserve: 2, ...extra });
+  const look = async w => (await t.run('plan_context', { class_name: 'VI-A', subject_part: 'Math' }, w)).terms[0];
+  return { ...t, ctx, body, look };
+}
+
+test('nothing reaches the routine until the partner accepts', async () => {
+  const t = await twoTeachers();
+  const a = await t.run('save', t.body(), T10);
+  assert.deepEqual([a.pending, a.waiting], [true, ['Teacher Eleven']]);
+  assert.equal(t.db.get('lesson_schedules').length, 0);
+  assert.equal((await t.look(T11)).proposal.mine, true);
+  assert.equal((await t.look(T10)).proposal.mine, false);
+  assert.equal((await t.run('my_classes', {}, T11)).classes.find(c => c.class_name === 'VI-A').proposal, 'answer');
+  assert.match((await t.run('proposal_answer', { proposal_id: a.proposal_id, accept: true }, T12)).error, /Only the partners/);
+  const done = await t.run('proposal_answer', { proposal_id: a.proposal_id, accept: true }, T11);
+  assert.ok(done.schedule_id);
+  assert.equal((await t.look(T11)).proposal, undefined);
+  assert.match((await t.run('proposal_answer', { proposal_id: a.proposal_id, accept: true }, T11)).error, /no longer waiting/);
+});
+
+test('a declined plan is not saved; a new proposal replaces the waiting one; the proposer may withdraw', async () => {
+  const t = await twoTeachers();
+  const a = await t.run('save', t.body(), T10);
+  await t.run('proposal_answer', { proposal_id: a.proposal_id, accept: false, note: 'Too fast' }, T11);
+  assert.equal(t.db.get('lesson_schedules').length, 0);
+  assert.deepEqual((await t.look(T10)).declined, { by_name: 'Teacher Eleven', note: 'Too fast' });
+  const b = await t.run('save', t.body(), T10), c = await t.run('save', t.body({ reserve: 3 }), T11);
+  assert.match((await t.run('proposal_answer', { proposal_id: b.proposal_id, accept: true }, T11)).error, /no longer waiting/);
+  assert.match((await t.run('proposal_withdraw', { proposal_id: c.proposal_id }, T10)).error, /Only the person/);
+  assert.equal((await t.run('proposal_withdraw', { proposal_id: c.proposal_id }, T11)).withdrawn, true);
+});
+
+test('Cord can approve for a silent partner, with a note', async () => {
+  const t = await twoTeachers();
+  const a = await t.run('save', t.body(), T10);
+  assert.match((await t.run('proposal_override', { proposal_id: a.proposal_id, note: 'x' }, T11)).error, /Only Cord/);
+  assert.match((await t.run('proposal_override', { proposal_id: a.proposal_id }, CORD)).error, /Write a note/);
+  assert.ok((await t.run('proposal_override', { proposal_id: a.proposal_id, note: 'On leave' }, CORD)).schedule_id);
+  const [x] = t.db.get('lesson_plan_proposals');
+  assert.deepEqual([x.status, x.approvals['11'].by, x.approvals['11'].note], ['accepted', '1', 'On leave']);
+});
+
+test('partly shared: own chapters stay whole, shared lessons go in turn', async () => {
+  const t = await twoTeachers();
+  assert.match((await t.run('preview', t.body({ scope: 'partial', owners: { 1: '10' } }), T10)).error, /no owner/);
+  const prev = await t.run('preview', t.body({ scope: 'partial', owners: { 1: '10', 2: 'both', 3: '11' } }), T10);
+  const got = Object.fromEntries(prev.tracks.map(x => [x.teacher_id, x.cells.flatMap(c => c.lessons.map(l => l.key))]));
+  assert.deepEqual(got['10'], ['1:1', '1:2', '1:3', '2:1', '2:3']);
+  assert.deepEqual(got['11'], ['2:2', '2:4', '3:1', '3:2', '3:3']);
+});
+
+test('chapters and topics come from the lesson plans; private plans of other teachers stay out', async () => {
+  const t = await twoTeachers();
+  const row = (id, chapter, n, topic, created_by, is_shared) => ({ id, class_name: 'Six', subject: 'Mathematics', version: 'English Version', chapter, lesson_number: n, topic, created_by, is_shared });
+  t.db.get('lesson_plans').push(row(1, 'Chapter 10: Later', 1, 'Ten', '99', true), row(2, 'Chapter 2: First', 1, 'Shared topic', '99', true),
+    row(3, 'Chapter 2: First', 1, 'Our topic', '11', false), row(4, 'Chapter 2: First', 2, 'Secret', '99', false));
+  const ctx = await t.run('plan_context', { class_name: 'VI-A', subject_part: 'Math' }, T10);
+  assert.deepEqual(ctx.chapters.map(c => [c.chapter, c.lessons.map(l => l.topic)]), [['Chapter 2: First', ['Our topic']], ['Chapter 10: Later', ['Ten']]]);
+  const books = (await t.run('link_options', {}, T10)).books;
+  assert.equal(books.filter(b => b.book === 'Mathematics').length, 1);
 });
