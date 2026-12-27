@@ -3210,9 +3210,14 @@ const handlers = {
       }).then(r => r.ok ? r.json() : []).catch(() => []),
       supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(callerId)}&select=role`),
     ]);
+    const roles = String((Array.isArray(caller) && caller[0] && caller[0].role) || '').split(',').map(r => r.trim());
+    // by account id only: the same shortname can be two different people in school and college
+    const taught = await supabaseRequest(`routine_slots?teacher_ids=cs.{${encodeURIComponent(String(callerId).replace(/[(),{}"]/g, ''))}}&select=section&limit=1000`).catch(() => []);
+    const mySections = _rs.calendarSections(roles, (Array.isArray(taught) ? taught : []).map(r => r.section));
+    const forMe = e => !mySections || !(e.audience && Array.isArray(e.audience.sections)) || e.audience.sections.some(k => mySections.has(k));
 
     const events = [];
-    (Array.isArray(manual) ? manual : []).forEach(e => events.push({
+    (Array.isArray(manual) ? manual : []).filter(forMe).forEach(e => events.push({
       id: `manual:${e.id}`, title: e.title, description: e.description, date: e.event_date, end_date: e.end_date,
       type: e.event_type, source: 'manual', color: e.color, ref: e.id, is_observance: !!e.is_observance,
       sections: e.audience && Array.isArray(e.audience.sections) ? e.audience.sections : null,
@@ -3229,7 +3234,6 @@ const handlers = {
     // Birthdays: never stored, computed live, and only ever shown to the
     // student's own class teacher or Admin/VP/Cord -- a schoolwide broadcast
     // of every student's birthdate would be a real privacy regression.
-    const roles = String((Array.isArray(caller) && caller[0] && caller[0].role) || '').split(',').map(r => r.trim());
     const isBroad = roles.some(r => ['Admin', 'Cord', 'VP', 'Principal'].includes(r));
     let myClassKeys = null;
     if (!isBroad) {
