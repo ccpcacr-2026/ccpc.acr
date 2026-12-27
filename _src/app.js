@@ -14174,14 +14174,34 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _classRecordsHtml(records) {
     const v = x => _escHtml(x === null || x === undefined || x === '' ? '—' : x);
     return records.map((r, i) => `<details class="bg-white border border-slate-200 rounded-2xl overflow-hidden"${i ? '' : ' open'}>
-      <summary class="px-3.5 py-2.5 text-[10px] font-black text-indigo-600 uppercase tracking-widest cursor-pointer" style="min-height:40px">${v(r.session)} · Class ${v(r.class)} ${v(r.section)} · Roll ${v(r.roll)}</summary>
+      <summary class="px-3.5 py-2.5 text-[10px] font-black text-indigo-600 uppercase tracking-widest cursor-pointer" style="min-height:40px">${v(r.session)} ${v(r.exam)} · Class ${v(r.class)} ${v(r.section)} · Roll ${v(r.roll)}</summary>
       <div class="border-t border-slate-100 p-3.5">
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px" class="text-xs mb-3">${[['GPA', r.gpa], ['Grade', r.grade], ['Total', r.total], ['Merit in class', r.merit_class], ['Merit in section', r.merit_section], ['Present', r.working_days ? r.present_days + ' of ' + r.working_days : null]]
           .map(([l, x]) => `<div><p class="text-slate-400 font-bold text-[9px] uppercase tracking-wide">${l}</p><p class="font-black text-slate-800 mt-0.5">${v(x)}</p></div>`).join('')}</div>
-        ${(r.subjects || []).map(s => `<div class="border-t border-slate-100 py-1.5 text-xs">
+        ${(r.subjects || []).filter(s => s.grade || Object.keys(s.marks || {}).length).map(s => `<div class="border-t border-slate-100 py-1.5 text-xs">
           <div class="flex justify-between gap-2"><span class="font-black text-slate-700">${v(s.subject)}</span><span class="font-black text-slate-800">${v(s.grade)}</span></div>
           <p class="text-[10px] font-bold text-slate-400">${Object.entries(s.marks || {}).map(([k, m]) => _escHtml(k) + ' ' + _escHtml(m)).join(' · ')}</p></div>`).join('')}
       </div></details>`).join('');
+  }
+
+  function _saveTabulation(sheets, nameParts) {
+    ensureXLSX().then(() => {
+      const wb = XLSX.utils.book_new();
+      sheets.forEach((s, i) => {
+        const ws = XLSX.utils.aoa_to_sheet(s.rows);
+        ws['!merges'] = s.merges.map(([a, b]) => ({ s: { r: 0, c: a }, e: { r: 0, c: b } }));
+        XLSX.utils.book_append_sheet(wb, ws, String(s.name || 'Sheet' + (i + 1)).replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31));
+      });
+      XLSX.writeFile(wb, nameParts.filter(Boolean).join('_').replace(/[^A-Za-z0-9_-]+/g, '-') + '.xlsx');
+    }).catch(err => showToast(err.message || 'Export failed', 'error'));
+  }
+  function rbTabulation() {
+    if (!_rbLast) { showToast('Prepare a result first', 'error'); return; }
+    const d = _rbLast;
+    _adminFetch('export_tabulation', { pattern_id: document.getElementById('rbClass').value, config: d.config }).then(res => {
+      if (res.result !== 'success') { showToast(res.message || 'Export failed', 'error'); return; }
+      _saveTabulation(res.sheets, ['TabulationSheet', d.className]);
+    });
   }
 
   // Import page: save each year's tabulation sheet as the students' previous class record.
@@ -14195,19 +14215,28 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const list = () => _adminFetch('list_class_records', {}).then(res => {
       if (res.result !== 'success') { q('#crSets').innerHTML = red(res.message || 'Could not load.'); return; }
       q('#crSets').innerHTML = res.sets.length ? res.sets.map((s, i) => `<div class="flex items-center justify-between gap-2 border-t border-slate-100 py-2">
-          <div class="min-w-0"><p class="text-xs font-black text-slate-800">${_escHtml(s.session)} · Class ${_escHtml(s.class)} ${_escHtml(s.version)}</p><p class="text-[10px] font-bold text-slate-400 truncate">${s.count} students · ${_escHtml(s.file || '')}</p></div>
+          <div class="min-w-0"><p class="text-xs font-black text-slate-800">${_escHtml(s.session)} ${_escHtml(s.exam)} · Class ${_escHtml(s.class)} ${_escHtml(s.version)}</p><p class="text-[10px] font-bold text-slate-400 truncate">${s.count} students · ${_escHtml(s.file || '')}</p></div>
+          <button type="button" data-get="${i}" class="shrink-0 px-3 rounded-lg border border-slate-200 text-slate-700 text-[10px] font-black uppercase" style="min-height:36px">Download</button>
           <button type="button" data-del="${i}" class="shrink-0 px-3 rounded-lg border border-red-200 text-red-600 text-[10px] font-black uppercase" style="min-height:36px">Delete</button></div>`).join('') : '<p class="text-xs font-bold text-slate-400">Nothing saved yet.</p>';
+      root.querySelectorAll('[data-get]').forEach(b => b.onclick = () => {
+        const s = res.sets[Number(b.dataset.get)];
+        _adminFetch('export_class_records', { session: s.session, exam: s.exam, class: s.class, version: s.version }).then(r => {
+          if (r.result !== 'success') { showToast(r.message || 'Failed', 'error'); return; }
+          _saveTabulation(r.sheets, ['TabulationSheet', s.class, s.session, s.version, s.exam.replace(' ', '')]);
+        });
+      });
       root.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
         const s = res.sets[Number(b.dataset.del)];
-        if (!window.confirm(`Delete the saved ${s.session} record of Class ${s.class} ${s.version} (${s.count} students)?`)) return;
-        _adminFetch('delete_class_records', { session: s.session, class: s.class, version: s.version }).then(r => { if (r.result !== 'success') showToast(r.message || 'Failed', 'error'); list(); });
+        if (!window.confirm(`Delete the saved ${s.session} ${s.exam} record of Class ${s.class} ${s.version} (${s.count} students)?`)) return;
+        _adminFetch('delete_class_records', { session: s.session, exam: s.exam, class: s.class, version: s.version }).then(r => { if (r.result !== 'success') showToast(r.message || 'Failed', 'error'); list(); });
       });
     });
     // the class, year and version of a sheet are only in its file name
     const fromName = name => {
       const parts = name.replace(/\.(xlsx|xls|csv)$/i, '').split(/[\s_()]+/);
       const has = w => parts.some(p => p.toLowerCase() === w.toLowerCase());
-      return { class: classes.find(has) || '', session: parts.find(p => /^20\d\d(-20\d\d)?$/.test(p)) || '', version: ['Bangla', 'English'].find(has) || '' };
+      const exam = /half[\s_-]*yearly/i.test(name) ? 'Half Yearly' : /yearly|annual/i.test(name) ? 'Yearly' : 'Aggregated';
+      return { exam, class: classes.find(has) || '', session: parts.find(p => /^20\d\d(-20\d\d)?$/.test(p)) || '', version: ['Bangla', 'English'].find(has) || '' };
     };
     const card = file => {
       const box = document.createElement('div');
@@ -14218,11 +14247,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <input data-k="session" value="${_escHtml(n.session)}" placeholder="Year" aria-label="Session year" class="${field}" style="min-height:40px;width:110px">
           <select data-k="class" aria-label="Class" class="${field}" style="min-height:40px"><option value="">Class…</option>${classes.map(c => `<option ${c === n.class ? 'selected' : ''}>${c}</option>`).join('')}</select>
           <select data-k="version" aria-label="Version" class="${field}" style="min-height:40px">${['', 'Bangla', 'English'].map(x => `<option value="${x}" ${x === n.version ? 'selected' : ''}>${x || 'No version'}</option>`).join('')}</select>
+          <select data-k="exam" aria-label="Exam" class="${field}" style="min-height:40px">${['Half Yearly', 'Yearly', 'Aggregated'].map(x => `<option ${x === n.exam ? 'selected' : ''}>${x}</option>`).join('')}</select>
           <button type="button" data-preview class="px-4 rounded-xl bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Check</button>
         </div><div data-out></div>`;
       const out = box.querySelector('[data-out]');
       let rows = null;
-      const body = () => ({ rows, file: file.name, session: box.querySelector('[data-k=session]').value.trim(), class: box.querySelector('[data-k=class]').value, version: box.querySelector('[data-k=version]').value });
+      const body = () => ({ rows, file: file.name, session: box.querySelector('[data-k=session]').value.trim(), class: box.querySelector('[data-k=class]').value, version: box.querySelector('[data-k=version]').value, exam: box.querySelector('[data-k=exam]').value });
       box.querySelectorAll('[data-k]').forEach(x => x.onchange = () => { out.innerHTML = ''; });
       const people = (title, l, colour) => l.length ? `<details class="mt-2"><summary class="text-xs font-black cursor-pointer" style="color:${colour}">${title}: ${l.length}</summary><p class="text-[11px] font-bold text-slate-500 mt-1">${l.map(s => _escHtml(`${s.student_id} ${s.name} (${s.section}-${s.roll})${s.saved_class ? ', saved under Class ' + s.saved_class : ''}`)).join('<br>')}</p></details>` : '';
       box.querySelector('[data-preview]').onclick = () => {
@@ -14235,7 +14265,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             if (res.result !== 'success') { out.innerHTML = red(res.message || 'Could not read this sheet.'); return; }
             out.innerHTML = `<p class="text-xs font-black text-slate-700 mt-3">${res.total} students · ${res.sections.map(s => 'Section ' + _escHtml(s.section) + ': ' + s.count).join(' · ')}</p>
               <p class="text-[11px] font-bold text-slate-500 mt-1">${res.sample.map(s => _escHtml(`${s.student_id} · ${s.section}-${s.roll} · ${s.name} · GPA ${s.gpa} · ${s.subjects} subjects`)).join('<br>')}${res.total > res.sample.length ? '<br>…' : ''}</p>
-              ${res.replaces ? `<p class="text-xs font-black text-amber-700 mt-2">${res.replaces} already have a ${_escHtml(sent.session)} record. Saving replaces it.</p>` : ''}
+              ${res.replaces ? `<p class="text-xs font-black text-amber-700 mt-2">${res.replaces} already have a ${_escHtml(sent.session)} ${_escHtml(sent.exam)} record. Saving replaces it.</p>` : ''}
               ${people('Saved under another class', res.otherClass, '#b91c1c')}${people('ID not found among the students', res.unknown, '#b91c1c')}${people('No marks (total 0)', res.noMarks, '#b45309')}
               ${res.problems.map(red).join('')}
               <button type="button" data-save class="mt-3 px-4 rounded-xl bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Save ${res.total} records</button>`;
@@ -18441,6 +18471,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           </div>
           <div class="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-slate-100">
             <button onclick="rbPrepare()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Prepare Result</button>
+            <button onclick="rbTabulation()" class="px-3 py-2.5 border border-emerald-200 text-emerald-700 rounded-xl font-black text-[10px] uppercase hover:bg-emerald-50">Tabulation (Excel)</button>
             <button onclick="rbExport()" class="px-3 py-2.5 border border-slate-200 text-slate-600 rounded-xl font-black text-[10px] uppercase hover:bg-slate-50">Export Excel</button>
             <button onclick="rbPrint()" class="px-3 py-2.5 border border-slate-200 text-slate-600 rounded-xl font-black text-[10px] uppercase hover:bg-slate-50">Quick Print</button>
             <span class="w-px h-6 bg-slate-200 mx-1"></span>

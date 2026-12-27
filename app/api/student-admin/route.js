@@ -1,7 +1,7 @@
 import { guarded } from '../../../lib/staff-session.mjs';
 import { setupGranted } from '../../../lib/setup-access.mjs';
 import { computeResultGroups } from '../../../lib/result-groups.mjs';
-import { parseTabulation } from '../../../lib/tabulation.mjs';
+import { parseTabulation, tabulationSheet, studentsFromResult } from '../../../lib/tabulation.mjs';
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { parseTimetableCsv, buildClassRoutine, buildPersonalRoutine, buildPersonalRoutineInline, buildAllInlineRoutines } from '@/lib/timetable-parser';
@@ -827,7 +827,7 @@ const ADMIN_TAB_ACTIONS = {
     'get_exam_usage', 'clear_exam_marks', 'delete_exam',
     'get_exam_entry_sheets', 'save_exam_entry_sheets_bulk', 'get_marks_entry_cards',
     'get_exam_marks_for_entry', 'save_exam_marks_bulk',
-    'process_exam_result', 'prepare_result', 'get_result_templates', 'save_result_template', 'delete_result_template',
+    'process_exam_result', 'prepare_result', 'export_tabulation', 'get_result_templates', 'save_result_template', 'delete_result_template',
     'get_grade_scales', 'save_grade_scale', 'delete_grade_scale',
     'save_board_exam_record', 'get_board_exam_records',
     // Seat Plan (Part 9) -- shares the Rooms registry with Admission's own
@@ -874,7 +874,7 @@ const ADMIN_TAB_ACTIONS = {
   history: new Set(['search_edit_history', 'list_portal_visits', 'list_student_portal_visits']),
   photo: new Set(['get_student_basic', 'upload_photo']),
   notices: new Set(['get_notices_admin', 'save_notice', 'delete_notice', 'reorder_notices']),
-  import: new Set(['get_student_data_headers', 'preview_bulk_import', 'bulk_import_new_students', 'preview_class_records', 'save_class_records', 'list_class_records', 'delete_class_records', 'find_class_records']),
+  import: new Set(['get_student_data_headers', 'preview_bulk_import', 'bulk_import_new_students', 'preview_class_records', 'save_class_records', 'list_class_records', 'delete_class_records', 'find_class_records', 'export_class_records']),
 };
 
 // Columns get_class_sections' dynamic (Assign Class Teacher) mode will never
@@ -6610,6 +6610,15 @@ async function _POST(req) {
     return { subjects, sources: resolved.map(r => ({ label: r.label, share: r.share })), groups: groupLabels, results, warnings, scales: scales.map(x => ({ letter_grade: x.letter_grade, min_mark: x.min_mark, max_mark: x.max_mark, gp: x.gp, label: x.label })) };
   }
 
+  if (action === 'export_tabulation') {
+    const { pattern_id, config } = payload;
+    if (!pattern_id) return NextResponse.json({ result: 'error', message: 'Pick a class.' });
+    const out = await _prepareResult(pattern_id, config || {});
+    if (out.error) return NextResponse.json({ result: 'error', message: out.error });
+    // one sheet, or one for each block (Half Yearly / Annual / Aggregated) of the template
+    const blocks = out.groups.length ? out.groups.map((label, i) => [label, i]) : [['Sheet1', null]];
+    return NextResponse.json({ result: 'success', sheets: blocks.map(([name, i]) => ({ name, ...tabulationSheet(studentsFromResult(out, i)) })) });
+  }
   if (action === 'prepare_result') {
     const { pattern_id, config } = payload;
     if (!pattern_id) return NextResponse.json({ result: 'error', message: 'Pick a class.' });
@@ -7212,6 +7221,8 @@ async function _POST(req) {
     const session = String(payload.session || '').trim(), klass = String(payload.class || '').trim(), version = String(payload.version || '').trim();
     if (!/^20\d\d(-20\d\d)?$/.test(session)) return NextResponse.json({ result: 'error', message: 'Enter the session year, for example 2026.' });
     if (!klass) return NextResponse.json({ result: 'error', message: 'Choose the class of this sheet.' });
+    const exam = ['Half Yearly', 'Yearly', 'Aggregated'].includes(payload.exam) ? payload.exam : '';
+    if (!exam) return NextResponse.json({ result: 'error', message: 'Choose the exam of this sheet.' });
     if (!Array.isArray(payload.rows) || payload.rows.length > 3000) return NextResponse.json({ result: 'error', message: 'The sheet is empty or too large.' });
     const { students, problems, error } = parseTabulation(payload.rows);
     if (error) return NextResponse.json({ result: 'error', message: error });
@@ -7222,7 +7233,7 @@ async function _POST(req) {
         const ids = students.slice(i, i + 200).map(s => encodeURIComponent(s.student_id)).join(',');
         const [a, b] = await Promise.all([
           sb(`students_data?student_id=in.(${ids})&select=student_id,student_name,class,section,roll`),
-          sb(`class_records?session=eq.${encodeURIComponent(session)}&student_id=in.(${ids})&select=student_id,class`),
+          sb(`class_records?session=eq.${encodeURIComponent(session)}&exam=eq.${encodeURIComponent(exam)}&student_id=in.(${ids})&select=student_id,class`),
         ]);
         if (a?.error || b?.error) return NextResponse.json({ result: 'error', message: a?.error || b?.error });
         a.forEach(r => now.set(String(r.student_id), r)); b.forEach(r => saved.set(String(r.student_id), r));
@@ -7240,9 +7251,9 @@ async function _POST(req) {
       });
     }
     const at = new Date().toISOString();
-    const rows = students.map(s => ({ ...s, session, class: klass, version, source_file: String(payload.file || '').slice(0, 200), uploaded_by: String(user_id), uploaded_at: at }));
+    const rows = students.map(s => ({ ...s, session, exam, class: klass, version, source_file: String(payload.file || '').slice(0, 200), uploaded_by: String(user_id), uploaded_at: at }));
     for (let i = 0; i < rows.length; i += 200) {
-      const r = await sb('class_records?on_conflict=session,student_id', 'POST', rows.slice(i, i + 200), { Prefer: 'resolution=merge-duplicates,return=minimal' });
+      const r = await sb('class_records?on_conflict=session,exam,student_id', 'POST', rows.slice(i, i + 200), { Prefer: 'resolution=merge-duplicates,return=minimal' });
       if (r?.error) return NextResponse.json({ result: 'error', message: `Saved ${i} of ${rows.length}, then: ${r.error}` });
     }
     return NextResponse.json({ result: 'success', saved: rows.length });
@@ -7250,17 +7261,29 @@ async function _POST(req) {
   if (action === 'list_class_records') {
     const sets = new Map();
     for (let from = 0; ; from += 1000) {
-      const page = await sb(`class_records?select=session,class,version,source_file,uploaded_at&order=id.asc&limit=1000&offset=${from}`);
+      const page = await sb(`class_records?select=session,exam,class,version,source_file,uploaded_at&order=id.asc&limit=1000&offset=${from}`);
       if (page?.error) return NextResponse.json({ result: 'error', message: page.error });
-      page.forEach(r => { const k = [r.session, r.class, r.version].join('|'), x = sets.get(k) || { session: r.session, class: r.class, version: r.version, count: 0, file: r.source_file, at: r.uploaded_at }; x.count++; sets.set(k, x); });
+      page.forEach(r => { const k = [r.session, r.exam, r.class, r.version].join('|'), x = sets.get(k) || { session: r.session, exam: r.exam, class: r.class, version: r.version, count: 0, file: r.source_file, at: r.uploaded_at }; x.count++; sets.set(k, x); });
       if (page.length < 1000) break;
     }
     return NextResponse.json({ result: 'success', sets: [...sets.values()].sort((a, b) => b.session.localeCompare(a.session) || String(b.at).localeCompare(String(a.at))) });
   }
-  if (action === 'delete_class_records') {
-    const { session, class: klass, version } = payload;
-    if (!session || !klass) return NextResponse.json({ result: 'error', message: 'Session and class are required.' });
-    const r = await sb(`class_records?session=eq.${encodeURIComponent(session)}&class=eq.${encodeURIComponent(klass)}&version=eq.${encodeURIComponent(version || '')}`, 'DELETE');
+  if (action === 'export_class_records' || action === 'delete_class_records') {
+    const { session, exam, class: klass, version } = payload;
+    if (!session || !exam || !klass) return NextResponse.json({ result: 'error', message: 'Session, exam and class are required.' });
+    const where = `session=eq.${encodeURIComponent(session)}&exam=eq.${encodeURIComponent(exam)}&class=eq.${encodeURIComponent(klass)}&version=eq.${encodeURIComponent(version || '')}`;
+    if (action === 'export_class_records') {
+      const all = [];
+      for (let from = 0; ; from += 1000) {
+        const page = await sb(`class_records?${where}&order=id.asc&limit=1000&offset=${from}`);
+        if (page?.error) return NextResponse.json({ result: 'error', message: page.error });
+        all.push(...page);
+        if (page.length < 1000) break;
+      }
+      if (!all.length) return NextResponse.json({ result: 'error', message: 'Nothing saved for this choice.' });
+      return NextResponse.json({ result: 'success', sheets: [{ name: 'Sheet1', ...tabulationSheet(all) }] });
+    }
+    const r = await sb(`class_records?${where}`, 'DELETE');
     if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
     return NextResponse.json({ result: 'success' });
   }
