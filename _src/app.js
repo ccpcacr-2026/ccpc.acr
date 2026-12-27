@@ -3625,7 +3625,7 @@ let allStaffCache = [];
     const list = res.together.filter(g => !subj || g.subj === subj);
     if (!list.length) return '<div class="wk-lost">No partner teaches these subjects in your classes.</div>';
     const chip = (t, n, bg, fg) => `<span style="display:inline-block;background:${bg};color:${fg};border-radius:8px;padding:2px 8px;margin:2px 4px 2px 0;font-weight:800;font-size:11px">${_escHtml(t)} ${n}</span>`;
-    const who = g => chip('You', g.mine, '#ccfbf1', '#115e59') + g.partners.map(p => chip(p.short, p.held, '#dbeafe', '#1e40af')).join('');
+    const who = g => chip(_routineShortname, g.mine, '#ccfbf1', '#115e59') + g.partners.map(p => chip(p.short, p.held, '#dbeafe', '#1e40af')).join('');
     const table = `<table class="wk-ct" style="max-width:640px"><thead><tr><th>Class</th><th>Subject</th><th>Classes held by</th><th style="text-align:center">Total</th></tr></thead><tbody>${list.map(g => { const pal = _wkPal(g.subj); return `<tr><td style="background:#f1f5f9">${_escHtml(g.cls)}</td><td style="background:${pal[0]};color:${pal[1]}">${_escHtml(g.subj)}</td><td>${who(g)}</td><td class="n">${g.total}</td></tr>`; }).join('')}</tbody></table>`;
     const cards = list.map(g => { const pal = _wkPal(g.subj); return `<div class="wk-mc" style="background:${pal[0]};color:${pal[1]}"><div class="t">${_escHtml(g.cls)} · ${_escHtml(g.subj)} — total ${g.total}</div><div style="margin-top:4px">${who(g)}</div></div>`; }).join('');
     return '<div class="wk-ch">With your partners</div>' + (forPrint ? table : `<div class="wk-desk">${table}</div><div class="wk-mob">${cards}</div>`);
