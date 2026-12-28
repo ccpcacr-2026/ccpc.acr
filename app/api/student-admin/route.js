@@ -7184,7 +7184,10 @@ async function _POST(req) {
   if (action === 'list_promotions') {
     const rows = await sb('promotion_batches?select=id,session,files,created_by,created_at,undone_at,promotion_changes(count)&order=id.desc&limit=20');
     if (rows?.error) return NextResponse.json({ result: 'error', message: 'Promotion is not set up in the database yet.' });
-    return NextResponse.json({ result: 'success', batches: rows.map(b => ({ ...b, students: b.promotion_changes?.[0]?.count || 0, promotion_changes: undefined })) });
+    const ids = [...new Set(rows.map(b => b.created_by))];
+    const people = ids.length ? await sbTeacher(`users_profile?teacher_id=in.(${ids.map(encodeURIComponent).join(',')})&select=teacher_id,full_name`) : [];
+    const names = new Map((Array.isArray(people) ? people : []).map(p => [p.teacher_id, p.full_name]));
+    return NextResponse.json({ result: 'success', batches: rows.map(b => ({ ...b, created_by: names.get(b.created_by) || b.created_by, students: b.promotion_changes?.[0]?.count || 0, promotion_changes: undefined })) });
   }
   if (action === 'undo_promotion') {
     const id = Number(payload?.batch);

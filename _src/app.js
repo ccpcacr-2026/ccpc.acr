@@ -47748,7 +47748,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     };
     if (window.CCPC_PROMOTION) return mount();
     const sc = document.createElement('script');
-    sc.src = '/js/promotion.js?v=1';
+    sc.src = '/js/promotion.js?v=2';
     sc.onload = mount;
     sc.onerror = () => showToast('Could not load the promotion screen', 'error');
     document.head.appendChild(sc);
