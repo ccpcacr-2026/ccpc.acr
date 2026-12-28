@@ -47719,6 +47719,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <button id="importConfirmBtn" onclick="confirmBulkImport()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Import New Students</button>
       </div>
       <div id="importResultSection" class="hidden bg-white rounded-3xl border border-slate-200 shadow-sm p-5"></div>
+      <div id="promotionCard" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mt-4"></div>
       <div id="classRecords" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mt-4">
         <h3 class="text-base font-black text-slate-800">Previous class results</h3>
         <p class="text-xs text-slate-400 font-bold mt-1 mb-3">Upload each class's yearly tabulation sheet to keep the students' class, section, roll and result. The student list itself is not changed. Keep the class, year and version in the file name.</p>
@@ -47738,6 +47739,19 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     lucide.createIcons();
     initBulkImport();
     _initClassRecords();
+    _initPromotion();
+  }
+  function _initPromotion() {
+    const mount = () => {
+      const el = document.getElementById('promotionCard');
+      if (el) window.CCPC_PROMOTION.mount(el, { api: (action, payload) => _adminFetch(action, payload || {}), xlsx: ensureXLSX, toast: showToast });
+    };
+    if (window.CCPC_PROMOTION) return mount();
+    const sc = document.createElement('script');
+    sc.src = '/js/promotion.js?v=1';
+    sc.onload = mount;
+    sc.onerror = () => showToast('Could not load the promotion screen', 'error');
+    document.head.appendChild(sc);
   }
   function initBulkImport() {
     _adminFetch('get_student_data_headers', {}).then(cols => {

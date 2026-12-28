@@ -9,6 +9,7 @@ import { randomBytes } from 'crypto';
 import { parseTimetableCsv, buildClassRoutine, buildPersonalRoutine, buildPersonalRoutineInline, buildAllInlineRoutines } from '@/lib/timetable-parser';
 import { cleanClassTimes } from '@/lib/class-times.mjs';
 import { planPairing } from '@/lib/device-pairing.mjs';
+import { readSheets, planPromotion } from '../../../lib/promotion.mjs';
 
 // Needed for the GET (bus-log cron) handler at the bottom of this file —
 // it reads a fresh request header every invocation, so it must never be
@@ -885,7 +886,7 @@ const ADMIN_TAB_ACTIONS = {
   history: new Set(['search_edit_history', 'list_portal_visits', 'list_student_portal_visits']),
   photo: new Set(['get_student_basic', 'upload_photo']),
   notices: new Set(['get_notices_admin', 'save_notice', 'delete_notice', 'reorder_notices']),
-  import: new Set(['get_student_data_headers', 'preview_bulk_import', 'preview_new_ids', 'bulk_import_new_students', 'preview_class_records', 'save_class_records', 'list_class_records', 'delete_class_records', 'find_class_records', 'export_class_records', 'preview_aggregate', 'save_aggregate']),
+  import: new Set(['get_student_data_headers', 'preview_bulk_import', 'preview_new_ids', 'bulk_import_new_students', 'preview_class_records', 'save_class_records', 'list_class_records', 'delete_class_records', 'find_class_records', 'export_class_records', 'preview_aggregate', 'save_aggregate', 'preview_promotion', 'apply_promotion', 'list_promotions', 'undo_promotion']),
 };
 
 // Columns get_class_sections' dynamic (Assign Class Teacher) mode will never
@@ -4255,6 +4256,40 @@ async function _POST(req) {
   // Only the students of this list's own class are read — which list a
   // student belongs to depends on their own class/section/group/session, so
   // the rest of the school can't change the answer.
+  // Where a promoted student sat in the year that ended (empty before any promotion).
+  const _placementMemo = new Map();
+  async function _placements(year) {
+    const y = String(year || '').trim();
+    if (!/^20\d\d$/.test(y)) return new Map();
+    if (!_placementMemo.has(y)) {
+      const rows = await sbAllRows(`promotion_changes?from_year=eq.${y}&select=student_id,old_class,old_group,old_section,old_roll,old_session,promotion_batches!inner(undone_at)&promotion_batches.undone_at=is.null&order=batch_id.desc,student_id.asc`);
+      // Newest first, so the earliest batch of the year wins.
+      _placementMemo.set(y, new Map((Array.isArray(rows) ? rows : []).map(r => [r.student_id, {
+        class: String(r.old_class || '').trim(), group: _normGroup(r.old_group), section: String(r.old_section || '').trim(),
+        roll: r.old_roll, session: String(r.old_session || '').trim(),
+      }])));
+    }
+    return _placementMemo.get(y);
+  }
+  // Keeps, from a class list read by today's class, the students who sat in this
+  // subject list in the exam's year - adding back those promoted since.
+  async function _sheetRoster(roster, examClass, section, examRow) {
+    const year = await _examYear(examRow);
+    const own = await _rosterForClass(examClass, section, year);
+    const past = await _placements(year);
+    if (!past.size) {
+      const ids = new Set(own.map(r => r.student_id));
+      return roster.filter(r => ids.has(r.student_id));
+    }
+    const shown = new Map(roster.map(r => [r.student_id, r]));
+    const moved = own.filter(r => !shown.has(r.student_id)).map(r => r.student_id);
+    const photos = new Map();
+    for (let i = 0; i < moved.length; i += 100) {
+      const rows = await sb(`students_data?student_id=in.(${moved.slice(i, i + 100).map(encodeURIComponent).join(',')})&select=student_id,photo`);
+      if (Array.isArray(rows)) rows.forEach(r => photos.set(r.student_id, r.photo));
+    }
+    return own.map(r => ({ ...r, photo: shown.get(r.student_id)?.photo ?? photos.get(r.student_id) ?? null }));
+  }
   const _classRosterMemo = new Map();
   async function _rosterForOneClass(className) {
     if (!_classRosterMemo.has(className)) {
@@ -4269,8 +4304,10 @@ async function _POST(req) {
   async function _rosterForClass(p, sectionFilter, year) {
     const patterns = await _patterns();
     if (patterns.error) return [];
-    const roster = _rosterMemo || (p.class_name ? await _rosterForOneClass(p.class_name) : await _roster());
+    const past = await _placements(year);
+    let roster = past.size ? await _roster() : _rosterMemo || (p.class_name ? await _rosterForOneClass(p.class_name) : await _roster());
     if (roster.error) return [];
+    if (past.size) roster = roster.map(st => (past.has(st.student_id) ? { ...st, ...past.get(st.student_id) } : st));
     const assigned = _assignStudents(patterns, roster);
     return _sortByRoll(roster.filter(st => assigned.get(st.student_id) === p.id
       && (!sectionFilter || st.section === String(sectionFilter).trim())
@@ -6027,9 +6064,7 @@ async function _POST(req) {
     _sortByRollInPlace(roster);
     const examClass = await _patternById(examRow.pattern_id);
     if (examClass && examClass.class_name) {
-      const own = await _rosterForClass(examClass, section, await _examYear(examRow));
-      const ids = new Set(own.map(r => r.student_id));
-      roster = roster.filter(r => ids.has(r.student_id));
+      roster = await _sheetRoster(roster, examClass, section, examRow);
     }
     return roster;
   }
@@ -6422,9 +6457,7 @@ async function _POST(req) {
     if (examRow && !_partIsOpen(examRow, component_type_id)) return NextResponse.json({ result: 'error', message: 'Marks entry for this part is closed — open it in Term / Exam Setup.' });
     const examClass = examRow ? await _patternById(examRow.pattern_id) : null;
     if (examClass && examClass.class_name) {
-      const own = await _rosterForClass(examClass, section, await _examYear(examRow));
-      const ids = new Set(own.map(r => r.student_id));
-      roster = roster.filter(r => ids.has(r.student_id));
+      roster = await _sheetRoster(roster, examClass, section, examRow);
     }
     roster = roster.map(({ group, session, ...r }) => r);
     const marksRows = await sbExam(`exam_marks?exam_id=eq.${encodeURIComponent(exam_id)}&subject_id=eq.${encodeURIComponent(subject_id)}&component_type_id=eq.${encodeURIComponent(component_type_id)}&select=student_id,marks_obtained,update_history`);
@@ -7128,6 +7161,39 @@ async function _POST(req) {
     if (rows?.error) return NextResponse.json({ result: 'error', message: rows.error });
     return NextResponse.json({ result: 'success', rows });
   }
+  // Yearly promotion lists. The plan is always worked out here again from the
+  // uploaded sheets; the screen only says which rows were ticked.
+  if (action === 'preview_promotion' || action === 'apply_promotion') {
+    const read = readSheets(payload?.sheets);
+    const year = String(payload?.year || read.year || '').trim();
+    if (!read.entries.length) return NextResponse.json({ result: 'error', message: read.problems[0] || 'No students found in these files.' });
+    if (!/^20\d\d$/.test(year)) return NextResponse.json({ result: 'error', message: 'The files do not agree on the new year. Type it in the New year box.' });
+    const students = await sbAllRows('students_data?select=student_id,student_name,class,group,section,roll,session&order=student_id.asc');
+    if (students?.error) return NextResponse.json({ result: 'error', message: 'Could not read the students.' });
+    const plan = planPromotion(read.entries, students, year);
+    if (action === 'preview_promotion') return NextResponse.json({ result: 'success', year, problems: read.problems, ...plan });
+    const picked = new Set((Array.isArray(payload?.ids) ? payload.ids : []).map(String));
+    const rows = plan.rows.filter(r => picked.has(r.sid) && (r.status === 'ready' || r.status === 'check'))
+      .map(r => ({ sid: r.sid, class: r.to.class, group: r.to.group, section: r.to.section, roll: r.to.roll, session: r.to.session }));
+    if (!rows.length) return NextResponse.json({ result: 'error', message: 'Nothing is ticked.' });
+    const files = [...new Set(payload.sheets.map(x => String(x.file || '')))].join(', ').slice(0, 500);
+    const r = await sb('rpc/apply_promotion', 'POST', { p_by: String(user_id), p_year: year, p_files: files, p_rows: rows }, { Prefer: 'return=representation' });
+    if (r?.error) return NextResponse.json({ result: 'error', message: 'Nothing was changed. ' + r.error });
+    return NextResponse.json({ result: 'success', updated: r?.updated ?? rows.length });
+  }
+  if (action === 'list_promotions') {
+    const rows = await sb('promotion_batches?select=id,session,files,created_by,created_at,undone_at,promotion_changes(count)&order=id.desc&limit=20');
+    if (rows?.error) return NextResponse.json({ result: 'error', message: 'Promotion is not set up in the database yet.' });
+    return NextResponse.json({ result: 'success', batches: rows.map(b => ({ ...b, students: b.promotion_changes?.[0]?.count || 0, promotion_changes: undefined })) });
+  }
+  if (action === 'undo_promotion') {
+    const id = Number(payload?.batch);
+    if (!Number.isInteger(id)) return NextResponse.json({ result: 'error', message: 'Which promotion?' });
+    const r = await sb('rpc/undo_promotion', 'POST', { p_batch: id, p_by: String(user_id) }, { Prefer: 'return=representation' });
+    if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
+    return NextResponse.json({ result: 'success', ...r });
+  }
+
   if (action === 'bulk_update_students') {
     const { student_ids, updates } = payload;
     const ids = Array.isArray(student_ids) ? [...new Set(student_ids.map(s => String(s || '').trim()).filter(Boolean))] : [];
