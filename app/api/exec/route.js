@@ -17,6 +17,7 @@ import * as _duty from '../../../lib/duty-core.mjs';
 import * as _rs from '../../../lib/routine-sections.mjs';
 import * as _exam from '../../../lib/exam-core.mjs';
 import * as _live from '../../../lib/live-classes.mjs';
+import * as _liveReport from '../../../lib/live-report.mjs';
 import * as _classCount from '../../../lib/class-count.mjs';
 import * as _distCore from '../../../lib/distribute-core.mjs';
 import { makeApi as _makeDistributeApi } from '../../../lib/distribute-db.mjs';
@@ -5263,6 +5264,22 @@ const handlers = {
     return { success: true, season };
   },
 
+  // Teacher punches and student counts over a date range, for one class / section or all.
+  async getLiveReport([callerId, from, to, cls, section]) {
+    if (!(await _canSeeLiveClasses(callerId))) return { success: false, message: 'You do not have access to Live Classes.' };
+    const dates = _liveReport.reportDates(from, to, _todayBdIso());
+    const periods = [], students = [], names = new Set();
+    for (let i = 0; i < dates.length; i += 4) {
+      const days = await Promise.all(dates.slice(i, i + 4).map(async date => ({ date, ...(await _liveDay(date)) })));
+      days.forEach(d => {
+        d.classes.forEach(c => names.add(c.name));
+        const rows = _liveReport.dayRows(d.date, d.classes, { cls: String(cls || ''), section: String(section || '') });
+        periods.push(...rows.periods); students.push(...rows.students);
+      });
+    }
+    return { success: true, from: dates[0] || '', to: dates[dates.length - 1] || '', classes: [...names], periods, students, teachers: _liveReport.teacherSummary(periods) };
+  },
+
   async getLiveClasses([callerId, date]) {
     if (!(await _canSeeLiveClasses(callerId))) return { success: false, message: 'You do not have access to Live Classes.' };
     const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? date : _todayBdIso();
@@ -8433,7 +8450,7 @@ function _forCaller(fn, result, session) {
 // but an Admin they are overwritten with the id from the signed token (Admin keeps theirs: View as user).
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
-  getLiveClasses: 0, getLiveClassStudents: 0, getTeacherCards: 0, saveTeacherCard: 0,
+  getLiveClasses: 0, getLiveReport: 0, getLiveClassStudents: 0, getTeacherCards: 0, saveTeacherCard: 0,
   hrSaveCircular: 0, feedApi: 0, getCommitteeActivity: 0, getMyHrAreas: 0, getHrCommittee: 0, saveHrCommitteeMember: 0, removeHrCommitteeMember: 0, pullHrCommitteeMembers: 0,
   getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, countClassesInRange: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,

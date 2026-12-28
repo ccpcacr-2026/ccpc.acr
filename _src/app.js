@@ -751,6 +751,7 @@ let allStaffCache = [];
     id_card_process: () => loadIdCardProcessView(),
     exam_committee: () => loadExamCommitteeView(),
     live_classes: () => loadLiveClassesView(),
+    live_report: () => loadLiveReportView(),
     routine_editor: () => loadRoutineEditorView()
   };
 
@@ -72397,7 +72398,8 @@ ${floorCardHtml}
             <select id="lcPerRow" class="px-2 py-2 rounded-xl text-xs font-black text-slate-800 bg-white">${(_lcPhone() ? [1, 2] : [2, 3, 4, 5, 6, 8]).map(n => `<option value="${n}" ${n === _lcPerRow() ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
           <div id="lcSections" class="flex gap-1 flex-wrap">${[['all', 'All'], ['school', 'School'], ['college', 'College'], ['honours', 'Honours']].map(([k, l]) => `<button type="button" data-section="${k}" class="px-3 py-1.5 rounded-full text-[11px] font-black">${l}</button>`).join('')}</div>
           <span id="lcSeason" class="px-3 py-1.5 rounded-full bg-white/20 text-[11px] font-black"></span>
-          <button type="button" data-cards class="hidden md:ml-auto px-3 py-2 rounded-xl text-[11px] font-black bg-white text-indigo-700">Teacher cards</button>
+          <button type="button" data-report class="md:ml-auto px-3 py-2 rounded-xl text-[11px] font-black bg-white text-indigo-700">Report</button>
+          <button type="button" data-cards class="hidden px-3 py-2 rounded-xl text-[11px] font-black bg-white text-indigo-700">Teacher cards</button>
         </div>
         <div id="lcSummary" class="grid grid-cols-2 md:grid-cols-6 gap-2 mb-3"></div>
         <div id="lcGrid" class="grid gap-3"><p class="text-xs font-bold text-slate-400">Loading…</p></div>
@@ -72408,6 +72410,7 @@ ${floorCardHtml}
       const section = e.target.closest('[data-section]');
       if (section) { _lcSection = section.getAttribute('data-section'); _lcRender(); return; }
       if (e.target.closest('[data-cards]')) { _lcCards(); return; }
+      if (e.target.closest('[data-report]')) { loadLiveReportView(); return; }
       const card = e.target.closest('[data-class]');
       if (card) _lcDetail(card.getAttribute('data-class'));
     };
@@ -72628,6 +72631,142 @@ ${floorCardHtml}
         _lcApi('saveTeacherCard', [save.getAttribute('data-save'), input.value], res => { input.value = res.uid; showToast('Card saved'); });
       });
     });
+  }
+
+  // ---- Live Classes report: punches and attendance over a date range ----
+  let _lrData = null, _lrTab = 'periods', _lrFilter = { from: '', to: '', cls: '', section: '' };
+  const LR_STATE = { ok: 'In time', late: 'Late', missing: 'Missed', nocard: 'No card', uncovered: 'No cover', norecord: 'No punches that day' };
+  const LR_TONE = { ok: 'bg-emerald-100 text-emerald-700', late: 'bg-amber-100 text-amber-800', missing: 'bg-rose-100 text-rose-700', uncovered: 'bg-rose-100 text-rose-700', nocard: 'bg-slate-100 text-slate-500', norecord: 'bg-slate-100 text-slate-500' };
+  const _lrSplit = name => { const p = String(name).split('-'); return [p[0], p.slice(1).join('-')]; };
+
+  // [title, value, is it the badge] for every column of the open tab.
+  function _lrColumns() {
+    if (_lrTab === 'teachers') return [['Teacher', r => r.teacher], ['Name', r => r.name], ['Periods', r => r.periods], ['Taken', r => r.taken], ['Late', r => r.late], ['Missed', r => r.missed], ['Covered for others', r => r.covered]];
+    if (_lrTab === 'students') return [['Date', r => r.date], ['Class', r => r.class], ['Students', r => r.total], ['Present', r => r.present], ['Absent', r => r.total - r.present], ['Passed out', r => r.out], ['Attendance %', r => r.total ? Math.round(r.present * 100 / r.total) : '']];
+    return [['Date', r => r.date], ['Class', r => r.class], ['Period', r => r.period], ['Time', r => r.start != null ? `${_lcClock(r.start)}–${_lcClock(r.end)}` : ''], ['Subject', r => r.subject],
+      ['Teacher', r => r.teacher], ['Name', r => r.name || ''], ['Covering for', r => r.for || ''], ['In', r => _lcClock(r.in)], ['Out', r => r.out != null ? _lcClock(r.out) + (r.auto ? ' (auto)' : '') : ''], ['Status', r => LR_STATE[r.state] || r.state, true]];
+  }
+
+  function loadLiveReportView() {
+    _setViewHash('live_report');
+    setActiveNavLink('nav-live-classes');
+    setContentHeader('Class Report', 'clipboard-list');
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    const today = new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10);
+    _lrData = null; _lrFilter = { from: _lrFilter.from || today, to: _lrFilter.to || today, cls: _lrFilter.cls, section: _lrFilter.section };
+    const box = 'px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-black text-slate-700 w-full min-w-0';
+    const field = (label, control) => `<label class="block min-w-0"><span class="block text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1">${label}</span>${control}</label>`;
+    container.innerHTML = `
+      <div id="lrRoot" class="pt-4 pb-10">
+        <div class="grid grid-cols-2 md:flex md:items-end gap-2 mb-3 p-3 rounded-2xl bg-white border border-slate-200">
+          ${field('From', `<input id="lrFrom" type="date" value="${_lrFilter.from}" max="${today}" class="${box}">`)}
+          ${field('To', `<input id="lrTo" type="date" value="${_lrFilter.to}" max="${today}" class="${box}">`)}
+          ${field('Class', `<select id="lrCls" class="${box}"><option value="">All classes</option></select>`)}
+          ${field('Section', `<select id="lrSec" class="${box}"><option value="">All sections</option></select>`)}
+          <button type="button" data-show class="col-span-2 px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-black">Show</button>
+          <div class="col-span-2 flex gap-2 md:ml-auto">
+            <button type="button" data-csv class="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-[11px] font-black text-slate-600">Download CSV</button>
+            <button type="button" data-print class="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-[11px] font-black text-slate-600">Print</button>
+            <button type="button" data-back class="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-[11px] font-black text-slate-600">Live Classes</button>
+          </div>
+        </div>
+        <div class="flex gap-1.5 mb-3">${[['periods', 'Periods'], ['teachers', 'Teachers'], ['students', 'Students']].map(([k, l]) => `<button type="button" data-tab="${k}" class="px-4 py-2 rounded-full text-[11px] font-black">${l}</button>`).join('')}</div>
+        <div id="lrBody"></div>
+      </div>`;
+    document.getElementById('lrRoot').onclick = e => {
+      const tab = e.target.closest('[data-tab]');
+      if (tab) { _lrTab = tab.getAttribute('data-tab'); _lrRender(); return; }
+      if (e.target.closest('[data-show]')) { _lrLoad(); return; }
+      if (e.target.closest('[data-csv]')) { _lrCsv(); return; }
+      if (e.target.closest('[data-print]')) { _lrPrint(); return; }
+      if (e.target.closest('[data-back]')) loadLiveClassesView();
+    };
+    document.getElementById('lrCls').onchange = () => { _lrFilter.cls = document.getElementById('lrCls').value; _lrFilter.section = ''; _lrOptions(); };
+    _lrLoad();
+  }
+
+  function _lrOptions() {
+    const names = (_lrData && _lrData.classes) || [];
+    const fill = (id, all, values, chosen) => {
+      const el = document.getElementById(id); if (!el) return;
+      el.innerHTML = `<option value="">${all}</option>` + values.map(v => `<option value="${_escHtml(v)}" ${v === chosen ? 'selected' : ''}>${_escHtml(v)}</option>`).join('');
+    };
+    fill('lrCls', 'All classes', [...new Set(names.map(n => _lrSplit(n)[0]))].sort((a, b) => _lcOrder(a) - _lcOrder(b) || a.localeCompare(b)), _lrFilter.cls);
+    fill('lrSec', 'All sections', [...new Set(names.filter(n => !_lrFilter.cls || _lrSplit(n)[0] === _lrFilter.cls).map(n => _lrSplit(n)[1]).filter(Boolean))].sort(), _lrFilter.section);
+  }
+
+  function _lrLoad() {
+    const value = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+    _lrFilter = { from: value('lrFrom'), to: value('lrTo'), cls: value('lrCls') || _lrFilter.cls, section: value('lrSec') };
+    if (_lrData) _lrFilter.cls = value('lrCls');
+    const body = document.getElementById('lrBody');
+    if (body) body.innerHTML = '<p class="text-xs font-bold text-slate-400">Loading…</p>';
+    _lcApi('getLiveReport', [_lrFilter.from, _lrFilter.to, _lrFilter.cls, _lrFilter.section], r => {
+      if (!document.getElementById('lrRoot')) return;
+      _lrData = r;
+      document.getElementById('lrFrom').value = r.from; document.getElementById('lrTo').value = r.to;
+      _lrOptions(); _lrRender();
+    });
+  }
+
+  function _lrTable(rows, columns) {
+    return `<table class="w-full text-left text-[11px]"><thead><tr>${columns.map(c => `<th class="px-2 py-2 bg-slate-100 text-[9px] font-black uppercase tracking-widest text-slate-500 border-b border-slate-200">${c[0]}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map(r => `<tr class="border-b border-slate-100">${columns.map(c => `<td class="px-2 py-1.5 font-bold text-slate-700">${c[2] ? `<span class="px-2 py-0.5 rounded-md font-black whitespace-nowrap ${LR_TONE[r.state] || ''}">${_escHtml(c[1](r))}</span>` : _escHtml(c[1](r))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  }
+
+  // Phones: one card per row instead of a wide table.
+  function _lrCards(rows) {
+    const card = (top, right, lines) => `<div class="rounded-xl bg-white border border-slate-200 px-3 py-2"><div class="flex items-center justify-between gap-2"><span class="text-xs font-black text-slate-800 min-w-0 truncate">${top}</span>${right}</div>${lines.map(x => `<div class="text-[10px] font-bold text-slate-500">${x}</div>`).join('')}</div>`;
+    const badge = (text, tone) => `<span class="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-black ${tone}">${text}</span>`;
+    return `<div class="space-y-1.5">${rows.map(r => {
+      if (_lrTab === 'teachers') return card(_escHtml(r.name || r.teacher), badge(`${r.missed} missed`, r.missed ? LR_TONE.missing : LR_TONE.ok), [`${_escHtml(r.teacher)} · ${r.periods} periods · ${r.taken} taken · ${r.late} late · ${r.covered} covered`]);
+      if (_lrTab === 'students') return card(`${_escHtml(r.class)} · ${r.date}`, badge(`${r.total ? Math.round(r.present * 100 / r.total) : 0}%`, 'bg-indigo-100 text-indigo-700'), [`${r.present} present · ${r.total - r.present} absent · ${r.out} passed out`]);
+      return card(`${_escHtml(r.class)} · ${_escHtml(r.teacher || 'No teacher')}`, badge(LR_STATE[r.state] || r.state, LR_TONE[r.state] || ''),
+        [`${r.date} · ${_escHtml(r.period)}${r.start != null ? ' · ' + _lcClock(r.start) : ''} · ${_escHtml(r.subject)}`,
+          r.in != null ? `in ${_lcClock(r.in)}${r.out != null ? ' · out ' + _lcClock(r.out) + (r.auto ? ' (auto)' : '') : ''}` : '', r.for ? 'for ' + _escHtml(r.for) : ''].filter(Boolean));
+    }).join('')}</div>`;
+  }
+
+  function _lrRender() {
+    const body = document.getElementById('lrBody');
+    document.querySelectorAll('#lrRoot [data-tab]').forEach(el => {
+      const on = el.getAttribute('data-tab') === _lrTab;
+      el.classList.toggle('bg-indigo-600', on); el.classList.toggle('text-white', on); el.classList.toggle('bg-slate-100', !on); el.classList.toggle('text-slate-600', !on);
+    });
+    if (!body || !_lrData) return;
+    const rows = _lrData[_lrTab] || [], shown = rows.slice(0, 500), count = s => _lrData.periods.filter(r => r.state === s).length;
+    const tile = (label, value, colour) => `<div class="rounded-2xl px-3 py-2" style="background:${colour}14"><div class="text-xl font-black tabular-nums" style="color:${colour}">${value}</div><div class="text-[9px] font-black uppercase tracking-widest text-slate-500">${label}</div></div>`;
+    body.innerHTML = `<div class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">${tile('In time', count('ok'), '#059669')}${tile('Late', count('late'), '#d97706')}${tile('Missed', count('missing'), '#e11d48')}${tile('No cover', count('uncovered'), '#7c3aed')}</div>
+      ${rows.length > shown.length ? `<p class="text-[11px] font-bold text-amber-700 mb-2">Showing the first ${shown.length} of ${rows.length} rows. Download CSV or Print has them all.</p>` : ''}
+      ${!rows.length ? '<p class="text-xs font-bold text-slate-400">Nothing to show for these choices.</p>' : _lcPhone() ? _lrCards(shown) : `<div class="rounded-2xl bg-white border border-slate-200 overflow-x-auto">${_lrTable(shown, _lrColumns())}</div>`}`;
+  }
+
+  const _lrTitle = () => `${{ periods: 'Teacher punches', teachers: 'Teacher summary', students: 'Student attendance' }[_lrTab]} · ${_lrData.from}${_lrData.to !== _lrData.from ? ' to ' + _lrData.to : ''}${_lrFilter.cls ? ' · ' + _lrFilter.cls : ''}${_lrFilter.section ? '-' + _lrFilter.section : ''}`;
+
+  function _lrCsv() {
+    if (!_lrData || !(_lrData[_lrTab] || []).length) { showToast('Nothing to download', 'info'); return; }
+    const columns = _lrColumns();
+    // a leading = + - @ would be run as a formula by a spreadsheet
+    const cell = v => { const s = String(v == null ? '' : v); return `"${(/^[=+\-@]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`; };
+    const csv = [columns.map(c => cell(c[0])).join(','), ..._lrData[_lrTab].map(r => columns.map(c => cell(c[1](r))).join(','))].join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `class-report-${_lrTab}-${_lrData.from}-${_lrData.to}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  function _lrPrint() {
+    if (!_lrData || !(_lrData[_lrTab] || []).length) { showToast('Nothing to print', 'info'); return; }
+    const w = window.open('', '_blank');
+    if (!w) { showToast('Allow pop-ups to print', 'error'); return; }
+    const columns = _lrColumns();
+    w.document.write(`<!DOCTYPE html><meta charset="utf-8"><title>${_escHtml(_lrTitle())}</title><style>body{font:11px Arial,sans-serif;margin:16px}h1{font-size:15px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:3px 5px;text-align:left}thead{display:table-header-group}</style>
+      <h1>${_escHtml(_lrTitle())}</h1><table><thead><tr>${columns.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${_lrData[_lrTab].map(r => `<tr>${columns.map(c => `<td>${_escHtml(c[1](r))}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+    w.document.close();
+    w.focus();
+    setTimeout(() => w.print(), 300);
   }
 
   function loadExamCommitteeView() {
