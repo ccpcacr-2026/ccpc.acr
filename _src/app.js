@@ -72480,7 +72480,9 @@ ${floorCardHtml}
     const cards = document.querySelector('#lcRoot [data-cards]');
     if (cards) cards.classList.toggle('hidden', !_lcData.canEdit);
     const total = k => classes.reduce((n, c) => n + (c.counts ? c.counts[k] : 0), 0);
-    const teachers = classes.flatMap(c => c.periods.flatMap(p => p.teachers));
+    const seen = new Map(); // a combined period counts once
+    classes.forEach(c => c.periods.forEach(p => p.teachers.forEach(t => seen.set(`${String(t.shortname).toUpperCase()}|${p.start}`, t))));
+    const teachers = [...seen.values()];
     const tile = (label, value, a, b) => `<div class="rounded-2xl px-3 py-2 text-white" style="background:linear-gradient(135deg,${a},${b})"><div class="text-2xl font-black">${value}</div><div class="text-[9px] font-black uppercase tracking-widest opacity-90">${label}</div></div>`;
     document.getElementById('lcSummary').innerHTML =
       tile('Students in', total('present'), '#059669', '#14b8a6') + tile('Absent', total('total') - total('present'), '#e11d48', '#f97316') + tile('Passed out', total('out'), '#d97706', '#eab308')
@@ -72522,7 +72524,7 @@ ${floorCardHtml}
           <div class="w-20 shrink-0"><div class="text-[11px] font-black text-slate-700">${_escHtml(p.period)}</div><div class="text-[9px] font-bold text-slate-400">${p.start != null ? _lcClock(p.start) + '–' + _lcClock(p.end) : ''}</div></div>
           <div class="min-w-0 flex-1"><div class="text-xs font-black text-slate-800">${_escHtml(p.subject)}</div>
             ${p.uncovered ? '<div class="text-[10px] font-black text-rose-600">Teacher away, no one assigned</div>' : p.teachers.map(t => `<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-bold text-slate-500">
-              <span class="font-black text-slate-700">${_escHtml(t.shortname)}</span>${t.for ? `<span class="text-indigo-600">for ${_escHtml(t.for)}</span>` : ''}
+              <span class="font-black text-slate-700">${_escHtml(t.shortname)}</span>${t.for ? `<span class="text-indigo-600">for ${_escHtml(t.for)}</span>` : ''}${t.combined ? `<span class="text-fuchsia-600">combined with ${_escHtml(t.combined.join(', '))}</span>` : ''}
               <span class="px-1.5 rounded ${LC_STATE[t.state][0]} font-black">${LC_STATE[t.state][1]}</span>
               ${t.in != null ? `<span>in ${_lcClock(t.in)}</span><span>${t.out != null ? 'out ' + _lcClock(t.out) + (t.auto ? ' (closed by itself)' : '') : 'still in class'}</span>` : ''}</div>`).join('')}
           </div>

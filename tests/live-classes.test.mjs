@@ -46,3 +46,11 @@ test('late after 15 minutes, missing without a tap, open punch closes at 45', ()
   assert.equal(c.state, 'upcoming');
   assert.equal(extra.length, 1);
 });
+
+test('one punch covers every class of a combined period', () => {
+  const classes = dayPlan({ slots: [slot('1st', 'AAA'), { ...slot('1st', 'AAA'), class_name: 'VI-B' }] });
+  const extra = applyPunches(classes, [{ shortname: 'AAA', in: 466, out: 505 }], { ...ctx, now: 520 });
+  assert.deepEqual(classes.map(c => c.periods[0].teachers[0].state), ['ok', 'ok']);
+  assert.deepEqual(classes[0].periods[0].teachers[0].combined, ['VI-B']);
+  assert.equal(extra.length, 0);
+});
