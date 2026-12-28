@@ -474,9 +474,13 @@ async function _liveDay(date) {
     { season: (setting.routine_season && setting.routine_season.school) || null, date, now,
       rooms, carded: new Set(_rows(profiles).filter(p => p.nfc_uid && p.shortname).map(p => String(p.shortname).trim().toUpperCase())) });
   const fullName = {}; _rows(profiles).forEach(p => { if (p.shortname && p.full_name) fullName[String(p.shortname).trim().toUpperCase()] = p.full_name; });
-  classes.forEach(c => c.active.forEach(t => { t.name = fullName[String(t.shortname).toUpperCase()] || ''; }));
+  const named = t => { t.name = fullName[String(t.shortname).toUpperCase()] || ''; };
+  classes.forEach(c => { c.active.forEach(named); c.periods.forEach(p => p.teachers.forEach(named)); });
   classes.forEach(c => { c.counts = _live.classCounts(_rows(counts), _live.studentFilter(c.name)); c.off = why(c.section) || ''; });
-  return { classes, others, now, today };
+  // the school timetable the period times came from (as on the Routine page)
+  const chosen = setting.routine_season && setting.routine_season.school;
+  const season = chosen || (Number(date.slice(5, 7)) >= 11 || Number(date.slice(5, 7)) <= 3 ? 'winter' : 'summer');
+  return { classes, others, now, today, season };
 }
 
 // PostgREST silently caps ANY select at this project's configured max_rows
