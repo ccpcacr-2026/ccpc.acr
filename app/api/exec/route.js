@@ -16,6 +16,7 @@ import { isOverseer as _isOverseerRoles, READ_ONLY_MESSAGE as _READ_ONLY } from 
 import * as _duty from '../../../lib/duty-core.mjs';
 import * as _rs from '../../../lib/routine-sections.mjs';
 import * as _exam from '../../../lib/exam-core.mjs';
+import * as _live from '../../../lib/live-classes.mjs';
 import * as _classCount from '../../../lib/class-count.mjs';
 import * as _distCore from '../../../lib/distribute-core.mjs';
 import { makeApi as _makeDistributeApi } from '../../../lib/distribute-db.mjs';
@@ -394,6 +395,79 @@ async function _sbStudent(path) {
     headers: { apikey: process.env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_KEY}`, 'Accept-Profile': 'student' },
   });
   return res.ok ? res.json() : [];
+}
+
+// A database function in the student schema.
+async function _studentRpc(name, body) {
+  const res = await fetch(_restUrl(`rpc/${name}`), {
+    method: 'POST',
+    headers: { apikey: process.env.SUPABASE_SERVICE_KEY, Authorization: `Bearer ${process.env.SUPABASE_SERVICE_KEY}`, 'Content-Type': 'application/json', 'Content-Profile': 'student' },
+    body: JSON.stringify(body),
+  });
+  return res.ok ? res.json() : [];
+}
+
+// Live Classes dashboard: Admin / VP / Cord / Principal, or a role given the module in Role Access.
+async function _canSeeLiveClasses(callerId) {
+  if (!callerId) return false;
+  if (await _isCordVpOrAdmin(callerId)) return true;
+  const roles = await rolesOf(String(callerId));
+  return roles.includes('Principal') || _roleAllows(roles, 'live_classes', 'view');
+}
+
+const _rows = v => (Array.isArray(v) ? v : []);
+const _hm = t => { const m = String(t || '').match(/^(\d\d):(\d\d)/); return m ? +m[1] * 60 + +m[2] : null; };
+
+async function _liveDay(date) {
+  const weekday = new Date(date + 'T00:00:00Z').getUTCDay();
+  const [slots, allClasses, days, postponed, events, overrides, settings, punches, profiles, counts] = await Promise.all([
+    supabaseRequest(`routine_slots?day_of_week=eq.${weekday}&select=section,class_name,period_label,teacher_shortnames,subject&limit=3000`),
+    supabaseRequest('routine_slots?day_of_week=eq.0&select=section,class_name&limit=3000'),
+    supabaseRequest(`routine_adjustment_days?adjustment_date=eq.${date}&select=id`),
+    supabaseRequest(`postponed_periods?class_date=eq.${date}&select=section,period_label,class_name`),
+    supabaseRequest(`calendar_events?event_type=eq.holiday&event_date=lte.${date}&or=(end_date.gte.${date},and(end_date.is.null,event_date.eq.${date}))&select=title,event_date,end_date,event_type,is_observance,audience`),
+    supabaseRequest(`working_day_overrides?work_date=eq.${date}&select=section,work_date`),
+    supabaseRequest(`system_settings?key=in.(routine_season,${_distCore.ROTATION_KEY},adjust_policy)&select=key,value`),
+    supabaseRequest(`teacher_punches?punch_date=eq.${date}&select=teacher_id,in_time,out_time,auto_closed&order=in_time.asc&limit=3000`),
+    supabaseRequest('users_profile?select=teacher_id,shortname&limit=2000'),
+    _studentRpc('live_class_counts', { p_date: date }),
+  ]);
+  const ids = _rows(days).map(d => d.id);
+  const [adjustments, absences] = ids.length ? await Promise.all([
+    supabaseRequest(`routine_adjustments?day_id=in.(${ids.join(',')})&select=absent_teacher_shortname,period_label,substitute_teacher_shortname`),
+    supabaseRequest(`routine_absences?day_id=in.(${ids.join(',')})&select=teacher_shortname,periods`),
+  ]) : [[], []];
+  const setting = {}; _rows(settings).forEach(r => { setting[r.key] = r.value; });
+
+  let examPapers = [];
+  if (_duty.normalizePolicy(setting.adjust_policy || null).pause_on_exam) {
+    const sets = _rows(await supabaseRequest('exam_routine_sets?active=eq.true&select=id'));
+    if (sets.length) examPapers = _rows(await supabaseRequest(`exam_routine_papers?set_id=in.(${sets.map(x => x.id).join(',')})&exam_date=eq.${date}&select=class_name,periods`));
+  }
+  const offReason = {};
+  const why = section => (section in offReason ? offReason[section] : (offReason[section] = _duty.dayOffReason(section, date, _rows(events), _rows(overrides))));
+  const rot = _distCore.makeRotation(setting[_distCore.ROTATION_KEY] || null);
+  const isFree = (slot, i) => {
+    const parts = String(slot.subject || '').split('/').map(x => x.trim());
+    if (parts.length !== (slot.teacher_shortnames || []).length || !_distCore.rotationPair(parts, rot)) return false;
+    const on = _distCore.normKey(_distCore.activePart(parts, date, rot));
+    return parts.some(p => _distCore.normKey(p) === on) && _distCore.normKey(parts[i]) !== on;
+  };
+  const classes = _live.dayPlan({
+    slots: _rows(slots), adjustments: _rows(adjustments), absences: _rows(absences), postponed: _rows(postponed), isFree,
+    isHeld: slot => !why(slot.section) && !examPapers.some(x => _exam.classCovers(x.class_name, slot.class_name) && (!(x.periods || []).length || x.periods.includes(slot.period_label))),
+  });
+  const have = new Set(classes.map(c => c.name));
+  _rows(allClasses).forEach(c => { if (!have.has(c.class_name)) { have.add(c.class_name); classes.push({ name: c.class_name, section: c.section, periods: [] }); } });
+
+  const shortOf = {}; _rows(profiles).forEach(p => { if (p.shortname) shortOf[String(p.teacher_id)] = String(p.shortname).trim(); });
+  const today = _todayBdIso();
+  const bd = new Date(Date.now() + 6 * 3600 * 1000);
+  const now = date < today ? 1440 : date > today ? -1 : bd.getUTCHours() * 60 + bd.getUTCMinutes();
+  const others = _live.applyPunches(classes, _rows(punches).map(p => ({ shortname: shortOf[String(p.teacher_id)] || String(p.teacher_id), in: _hm(p.in_time), out: _hm(p.out_time), auto: p.auto_closed })),
+    { season: (setting.routine_season && setting.routine_season.school) || null, date, now });
+  classes.forEach(c => { c.counts = _live.classCounts(_rows(counts), _live.studentFilter(c.name)); c.off = why(c.section) || ''; });
+  return { classes, others, now, today };
 }
 
 // PostgREST silently caps ANY select at this project's configured max_rows
@@ -5176,6 +5250,65 @@ const handlers = {
     return { success: true, season };
   },
 
+  async getLiveClasses([callerId, date]) {
+    if (!(await _canSeeLiveClasses(callerId))) return { success: false, message: 'You do not have access to Live Classes.' };
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? date : _todayBdIso();
+    return { success: true, date: day, canEdit: await _isCordVpOrAdmin(callerId), ...(await _liveDay(day)) };
+  },
+
+  async getLiveClassStudents([callerId, date, className]) {
+    if (!(await _canSeeLiveClasses(callerId))) return { success: false, message: 'You do not have access to Live Classes.' };
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) ? date : _todayBdIso();
+    const counts = _live.classCounts(_rows(await _studentRpc('live_class_counts', { p_date: day })), _live.studentFilter(className));
+    if (!counts) return { success: true, absent: [], passedOut: [], session: '' };
+    const q = [`class=eq.${encodeURIComponent(counts.cls)}`, `section=eq.${encodeURIComponent(counts.section)}`];
+    if (counts.group) q.push(`group=eq.${encodeURIComponent(counts.group)}`);
+    if (counts.session) q.push(`session=eq.${encodeURIComponent(counts.session)}`);
+    const students = _rows(await _sbStudent(`students_data?${q.join('&')}&select=student_id,student_name,roll&limit=1000`));
+    const list = students.map(x => `"${String(x.student_id).replace(/"/g, '')}"`).join(',');
+    const [records, marks] = list ? await Promise.all([
+      _sbStudent(`attendance_records?date=eq.${day}&student_id=in.(${encodeURIComponent(list)})&select=student_id,entry_time,pass`),
+      _sbStudent(`manual_attendance_overrides?date=eq.${day}&student_id=in.(${encodeURIComponent(list)})&select=student_id,status`),
+    ]) : [[], []];
+    const rec = {}; _rows(records).forEach(r => { rec[r.student_id] = r; });
+    const mark = {}; _rows(marks).forEach(r => { mark[r.student_id] = r.status; });
+    const byRoll = (a, b) => String(a.roll || '').localeCompare(String(b.roll || ''), undefined, { numeric: true });
+    const row = (x, extra) => ({ roll: x.roll || '', name: x.student_name || x.student_id, ...extra });
+    return {
+      success: true, session: counts.session,
+      absent: students.filter(x => !['present', 'late'].includes(mark[x.student_id] || (rec[x.student_id] ? 'present' : ''))).sort(byRoll).map(x => row(x, { mark: mark[x.student_id] || '' })),
+      passedOut: students.filter(x => rec[x.student_id]?.pass?.status === 'out').sort(byRoll).map(x => row(x, {})),
+    };
+  },
+
+  async getTeacherCards([callerId]) {
+    if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Only an Admin / VP / Cord can manage teacher cards.' };
+    const [profiles, unknown] = await Promise.all([
+      supabaseRequest('users_profile?or=(category.eq.Teacher,shortname.not.is.null)&select=teacher_id,full_name,shortname,nfc_uid&order=full_name.asc&limit=1000'),
+      supabaseRequest('unknown_card_taps?select=uid,tapped_at&order=tapped_at.desc&limit=12'),
+    ]);
+    return { success: true, teachers: _rows(profiles), unknown: _rows(unknown) };
+  },
+
+  async saveTeacherCard([callerId, teacherId, uid]) {
+    if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Only an Admin / VP / Cord can manage teacher cards.' };
+    const card = String(uid || '').replace(/[^0-9a-f]/gi, '').toUpperCase();
+    if (String(uid || '').trim() && (card.length < 8 || card.length > 20)) return { success: false, message: 'A card ID is 8 to 20 letters/digits (0-9, A-F).' };
+    if (!teacherId) return { success: false, message: 'Pick a teacher.' };
+    if (card) {
+      const [student, other] = await Promise.all([
+        _sbStudent(`students_data?nfc_uid=ilike.${card}&select=student_id&limit=1`),
+        supabaseRequest(`users_profile?nfc_uid=ilike.${card}&select=teacher_id,full_name&limit=1`),
+      ]);
+      if (_rows(student).length) return { success: false, message: 'That card already belongs to a student.' };
+      if (_rows(other).length && String(other[0].teacher_id) !== String(teacherId)) return { success: false, message: `That card already belongs to ${other[0].full_name || other[0].teacher_id}.` };
+    }
+    const res = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(teacherId)}`, 'patch', { nfc_uid: card || null });
+    if (res && res.error) return { success: false, message: res.details || res.error };
+    if (card) await supabaseRequest(`unknown_card_taps?uid=eq.${card}`, 'delete');
+    return { success: true, uid: card };
+  },
+
   async exportRoutineRows([userId, sectionKey]) {
     if (!(await _isCordOrAdmin(userId))) return { error: 'Only an Admin/Cord can export a routine.' };
     const section = ROUTINE_SECTIONS.includes(sectionKey) ? sectionKey : null;
@@ -8287,6 +8420,7 @@ function _forCaller(fn, result, session) {
 // but an Admin they are overwritten with the id from the signed token (Admin keeps theirs: View as user).
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
+  getLiveClasses: 0, getLiveClassStudents: 0, getTeacherCards: 0, saveTeacherCard: 0,
   hrSaveCircular: 0, feedApi: 0, getCommitteeActivity: 0, getMyHrAreas: 0, getHrCommittee: 0, saveHrCommitteeMember: 0, removeHrCommitteeMember: 0, pullHrCommitteeMembers: 0,
   getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, countClassesInRange: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,

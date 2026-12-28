@@ -750,6 +750,7 @@ let allStaffCache = [];
     setup:         () => window.CCPCSetup.route(),
     id_card_process: () => loadIdCardProcessView(),
     exam_committee: () => loadExamCommitteeView(),
+    live_classes: () => loadLiveClassesView(),
     routine_editor: () => loadRoutineEditorView()
   };
 
@@ -72354,6 +72355,222 @@ ${floorCardHtml}
     }).withFailureHandler(() => { done(); showToast('Network error', 'error'); }).publishRoutineImport(myId, { section: _reSection, rows: teacherRows });
   }
 
+  // ---- Live Classes: every class's attendance and its teachers, refreshed while open ----
+  let _lcData = null, _lcDate = '', _lcSection = 'all', _lcTimer = null;
+  const LC_STATE = {
+    ok: ['bg-emerald-100 text-emerald-700', 'In time'], late: ['bg-amber-100 text-amber-800', 'Late'], missing: ['bg-rose-600 text-white', 'Not punched'],
+    due: ['bg-sky-100 text-sky-700', 'Due'], upcoming: ['bg-slate-100 text-slate-500', 'Upcoming'],
+  };
+  const LC_COLOURS = [['#f43f5e', '#f97316'], ['#f59e0b', '#eab308'], ['#10b981', '#14b8a6'], ['#06b6d4', '#3b82f6'], ['#6366f1', '#8b5cf6'], ['#d946ef', '#ec4899']];
+  const _lcClock = m => m == null || m < 0 ? '' : `${((Math.floor(m / 60) + 11) % 12) + 1}:${String(m % 60).padStart(2, '0')}`;
+  const _lcPhone = () => window.matchMedia('(max-width: 767px)').matches;
+  const _lcColour = name => {
+    const head = String(name).split('-')[0];
+    let h = 0; for (const ch of head) h = (h * 31 + ch.charCodeAt(0)) % 997;
+    return LC_COLOURS[h % LC_COLOURS.length];
+  };
+  function _lcPerRow() {
+    const phone = _lcPhone(), saved = Number(localStorage.getItem(phone ? 'lc_per_row_phone' : 'lc_per_row'));
+    return (phone ? [1, 2] : [2, 3, 4, 5, 6, 8]).includes(saved) ? saved : (phone ? 1 : 4);
+  }
+  function _lcApi(name, args, done) {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    google.script.run.withSuccessHandler(r => {
+      if (!r || r.success === false) { showToast((r && r.message) || 'Could not load', 'error'); return; }
+      done(r);
+    }).withFailureHandler(() => showToast('Network error', 'error'))[name](myId, ...args);
+  }
+
+  function loadLiveClassesView() {
+    _setViewHash('live_classes');
+    setActiveNavLink('nav-live-classes');
+    setContentHeader('Live Classes', 'layout-grid');
+    const container = document.getElementById('view-container');
+    if (!container) return;
+    _lcData = null; _lcDate = '';
+    container.innerHTML = `
+      <div id="lcRoot" class="pt-4 pb-10">
+        <div class="flex flex-wrap items-center gap-2 mb-3 p-3 rounded-2xl text-white" style="background:linear-gradient(120deg,#4f46e5,#9333ea,#db2777)">
+          <input id="lcDate" type="date" aria-label="Date" class="px-3 py-2 rounded-xl text-xs font-black text-slate-800 bg-white">
+          <label class="flex items-center gap-1.5 text-[11px] font-black">Cards per row
+            <select id="lcPerRow" class="px-2 py-2 rounded-xl text-xs font-black text-slate-800 bg-white">${(_lcPhone() ? [1, 2] : [2, 3, 4, 5, 6, 8]).map(n => `<option value="${n}" ${n === _lcPerRow() ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+          <div id="lcSections" class="flex gap-1 flex-wrap">${[['all', 'All'], ['school', 'School'], ['college', 'College'], ['honours', 'Honours']].map(([k, l]) => `<button type="button" data-section="${k}" class="px-3 py-1.5 rounded-full text-[11px] font-black">${l}</button>`).join('')}</div>
+          <button type="button" data-cards class="hidden md:ml-auto px-3 py-2 rounded-xl text-[11px] font-black bg-white text-indigo-700">Teacher cards</button>
+        </div>
+        <div id="lcSummary" class="grid grid-cols-2 md:grid-cols-5 gap-2 mb-3"></div>
+        <div id="lcGrid" class="grid gap-3"><p class="text-xs font-bold text-slate-400">Loading…</p></div>
+        <div id="lcOthers" class="mt-4"></div>
+      </div>`;
+    const root = document.getElementById('lcRoot');
+    root.onclick = e => {
+      const section = e.target.closest('[data-section]');
+      if (section) { _lcSection = section.getAttribute('data-section'); _lcRender(); return; }
+      if (e.target.closest('[data-cards]')) { _lcCards(); return; }
+      const card = e.target.closest('[data-class]');
+      if (card) _lcDetail(card.getAttribute('data-class'));
+    };
+    document.getElementById('lcDate').onchange = e => { _lcDate = e.target.value; _lcLoad(); };
+    document.getElementById('lcPerRow').onchange = e => { localStorage.setItem(_lcPhone() ? 'lc_per_row_phone' : 'lc_per_row', e.target.value); _lcRender(); };
+    clearInterval(_lcTimer);
+    _lcTimer = setInterval(() => {
+      if (!document.getElementById('lcRoot')) { clearInterval(_lcTimer); return; }
+      if (!document.hidden && _lcData && _lcData.date === _lcData.today) _lcLoad();
+    }, 30000);
+    _lcLoad();
+  }
+
+  function _lcLoad() {
+    _lcApi('getLiveClasses', [_lcDate], r => {
+      _lcData = r; _lcDate = r.date;
+      const date = document.getElementById('lcDate');
+      if (date) { date.value = r.date; _lcRender(); }
+    });
+  }
+
+  // The period going on now; otherwise the last one that has started.
+  function _lcCurrent(c) {
+    const started = c.periods.filter(p => p.start != null && p.start <= _lcData.now);
+    return started.find(p => _lcData.now < p.end) || null;
+  }
+  const _lcMissing = c => c.periods.some(p => p.teachers.some(t => t.state === 'missing'));
+
+  // One tiny line per teacher, in period order: SHORTNAME in-out.
+  function _lcTeacherLines(c) {
+    const lines = [];
+    c.periods.forEach(p => p.teachers.forEach(t => {
+      if (t.state === 'upcoming') return;
+      const cls = LC_STATE[t.state][0];
+      const time = t.in != null ? `${_lcClock(t.in)}–${t.out != null ? _lcClock(t.out) + (t.auto ? '*' : '') : '…'}` : (t.state === 'missing' ? 'no punch' : 'due');
+      lines.push(`<span class="inline-block px-1 rounded ${cls} font-black">${_escHtml(t.shortname)}</span> <span class="text-slate-500">${time}</span>`);
+    }));
+    return lines.map(x => `<span class="whitespace-nowrap">${x}</span>`).join(' <span class="text-slate-300">›</span> ');
+  }
+
+  function _lcCardHtml(c, phone) {
+    const [a, b] = _lcColour(c.name), n = c.counts, cur = _lcCurrent(c), missing = _lcMissing(c);
+    const pct = n && n.total ? Math.round(n.present * 100 / n.total) : null;
+    const now = c.off ? `<span class="text-slate-400">${_escHtml(c.off)}</span>`
+      : cur ? `${_escHtml(cur.period)} · ${_escHtml(cur.subject)} · ${cur.uncovered ? '<span class="text-rose-600">no cover</span>' : _escHtml(cur.teachers.map(t => t.shortname).join(', '))}`
+        : '<span class="text-slate-400">No class now</span>';
+    const num = (label, value, colour) => `<div class="rounded-xl py-1.5 text-center" style="background:${colour}1a"><div class="font-black ${phone ? 'text-base' : 'text-xl'}" style="color:${colour}">${value}</div><div class="text-[8px] font-black uppercase tracking-widest text-slate-500">${label}</div></div>`;
+    return `
+      <button type="button" data-class="${_escHtml(c.name)}" class="text-left w-full min-w-0 bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all ${missing ? 'ring-4 ring-rose-500' : 'ring-1 ring-slate-200'}">
+        <div class="flex items-center justify-between gap-2 px-3 py-2 text-white" style="background:linear-gradient(120deg,${a},${b})">
+          <span class="font-black truncate ${phone ? 'text-sm' : 'text-base'}">${_escHtml(c.name)}</span>
+          <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/25 whitespace-nowrap">${missing ? '⚠ ' : ''}${pct == null ? '—' : pct + '%'}</span>
+        </div>
+        <div class="p-2">
+          <div class="grid grid-cols-3 gap-1.5">${num('In', n ? n.present : '—', '#059669')}${num('Absent', n ? n.total - n.present : '—', '#e11d48')}${num('Passout', n ? n.out : '—', '#d97706')}</div>
+          <p class="text-[10px] font-black text-slate-700 mt-1.5 truncate">${now}</p>
+          <p class="text-[8px] leading-4 font-bold mt-1 border-t border-slate-100 pt-1">${_lcTeacherLines(c) || '<span class="text-slate-300">No teacher punch yet</span>'}</p>
+        </div>
+      </button>`;
+  }
+
+  function _lcRender() {
+    const grid = document.getElementById('lcGrid');
+    if (!grid || !_lcData) return;
+    const phone = _lcPhone();
+    const classes = _lcData.classes.filter(c => _lcSection === 'all' || c.section === _lcSection)
+      .sort((a, b) => ['school', 'college', 'honours'].indexOf(a.section) - ['school', 'college', 'honours'].indexOf(b.section) || _lcOrder(a.name) - _lcOrder(b.name) || a.name.localeCompare(b.name));
+    document.querySelectorAll('#lcSections [data-section]').forEach(el => {
+      const on = el.getAttribute('data-section') === _lcSection;
+      el.classList.toggle('bg-white', on); el.classList.toggle('text-indigo-700', on); el.classList.toggle('bg-white/20', !on);
+    });
+    const cards = document.querySelector('#lcRoot [data-cards]');
+    if (cards) cards.classList.toggle('hidden', !_lcData.canEdit);
+    const total = k => classes.reduce((n, c) => n + (c.counts ? c.counts[k] : 0), 0);
+    const teachers = classes.flatMap(c => c.periods.flatMap(p => p.teachers));
+    const tile = (label, value, a, b) => `<div class="rounded-2xl px-3 py-2 text-white" style="background:linear-gradient(135deg,${a},${b})"><div class="text-2xl font-black">${value}</div><div class="text-[9px] font-black uppercase tracking-widest opacity-90">${label}</div></div>`;
+    document.getElementById('lcSummary').innerHTML =
+      tile('Students in', total('present'), '#059669', '#14b8a6') + tile('Absent', total('total') - total('present'), '#e11d48', '#f97316') + tile('Passed out', total('out'), '#d97706', '#eab308')
+      + tile('Teachers punched', teachers.filter(t => t.in != null).length, '#2563eb', '#06b6d4') + tile('Not punched', teachers.filter(t => t.state === 'missing').length, '#7c3aed', '#db2777');
+    grid.style.gridTemplateColumns = `repeat(${_lcPerRow()}, minmax(0, 1fr))`;
+    grid.innerHTML = classes.length ? classes.map(c => _lcCardHtml(c, phone)).join('') : '<p class="text-xs font-bold text-slate-400">No classes.</p>';
+    const others = _lcData.others || [];
+    document.getElementById('lcOthers').innerHTML = others.length
+      ? `<p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Punches outside the routine</p><div class="flex flex-wrap gap-1.5">${others.map(p => `<span class="px-2 py-1 rounded-lg bg-slate-100 text-[10px] font-black text-slate-600">${_escHtml(p.shortname)} ${_lcClock(p.in)}–${p.out != null ? _lcClock(p.out) + (p.auto ? '*' : '') : '…'}</span>`).join('')}</div>`
+      : '';
+  }
+  function _lcOrder(name) {
+    const i = ['NUR.', 'KG', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'].indexOf(String(name).split('-')[0]);
+    return i < 0 ? 99 : i;
+  }
+
+  // A sheet from the bottom on phones, a centred dialog elsewhere.
+  function _lcModal(title, colours, body) {
+    const old = document.getElementById('lcModal'); if (old) old.remove();
+    const box = document.createElement('div');
+    box.id = 'lcModal';
+    box.className = 'fixed inset-0 z-[9999] flex items-end md:items-center justify-center bg-slate-900/60 md:p-6';
+    box.innerHTML = `<div class="bg-white w-full md:max-w-2xl rounded-t-3xl md:rounded-3xl overflow-hidden flex flex-col" style="max-height:92vh">
+        <div class="flex items-center justify-between px-4 py-3 text-white" style="background:linear-gradient(120deg,${colours[0]},${colours[1]})">
+          <span class="font-black text-lg">${_escHtml(title)}</span><button type="button" data-close class="px-3 py-1.5 rounded-xl bg-white/25 text-xs font-black">Close</button></div>
+        <div data-body class="p-4 overflow-y-auto">${body}</div></div>`;
+    box.onclick = e => { if (e.target === box || e.target.closest('[data-close]')) box.remove(); };
+    document.body.appendChild(box);
+    return box;
+  }
+
+  function _lcDetail(name) {
+    const c = _lcData.classes.find(x => x.name === name);
+    if (!c) return;
+    const n = c.counts;
+    const tile = (label, value, colour) => `<div class="rounded-2xl p-2 text-center" style="background:${colour}1a"><div class="text-2xl font-black" style="color:${colour}">${value}</div><div class="text-[9px] font-black uppercase tracking-widest text-slate-500">${label}</div></div>`;
+    const periods = c.periods.map(p => `
+        <div class="flex gap-2 items-start py-2 border-b border-slate-100">
+          <div class="w-20 shrink-0"><div class="text-[11px] font-black text-slate-700">${_escHtml(p.period)}</div><div class="text-[9px] font-bold text-slate-400">${p.start != null ? _lcClock(p.start) + '–' + _lcClock(p.end) : ''}</div></div>
+          <div class="min-w-0 flex-1"><div class="text-xs font-black text-slate-800">${_escHtml(p.subject)}</div>
+            ${p.uncovered ? '<div class="text-[10px] font-black text-rose-600">Teacher away, no one assigned</div>' : p.teachers.map(t => `<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-bold text-slate-500">
+              <span class="font-black text-slate-700">${_escHtml(t.shortname)}</span>${t.for ? `<span class="text-indigo-600">for ${_escHtml(t.for)}</span>` : ''}
+              <span class="px-1.5 rounded ${LC_STATE[t.state][0]} font-black">${LC_STATE[t.state][1]}</span>
+              ${t.in != null ? `<span>in ${_lcClock(t.in)}</span><span>${t.out != null ? 'out ' + _lcClock(t.out) + (t.auto ? ' (closed by itself)' : '') : 'still in class'}</span>` : ''}</div>`).join('')}
+          </div>
+        </div>`).join('');
+    const box = _lcModal(c.name, _lcColour(c.name), `
+        <div class="grid grid-cols-4 gap-2 mb-3">${tile('Students', n ? n.total : '—', '#4f46e5')}${tile('In', n ? n.present : '—', '#059669')}${tile('Absent', n ? n.total - n.present : '—', '#e11d48')}${tile('Passout', n ? n.out : '—', '#d97706')}</div>
+        <p class="text-[10px] font-black uppercase tracking-widest text-slate-400">Periods on ${_escHtml(_lcData.date)}</p>
+        ${periods || `<p class="text-xs font-bold text-slate-400 py-2">${_escHtml(c.off || 'No classes.')}</p>`}
+        <div data-students class="mt-3 text-xs font-bold text-slate-400">${n ? 'Loading students…' : 'Student records for this class are not linked yet.'}</div>`);
+    if (!n) return;
+    _lcApi('getLiveClassStudents', [_lcData.date, c.name], r => {
+      const host = box.querySelector('[data-students]');
+      const chips = (list, colour) => list.length ? `<div class="flex flex-wrap gap-1.5">${list.map(s => `<span class="px-2 py-1 rounded-lg text-[10px] font-black" style="background:${colour}1a;color:${colour}">${_escHtml(String(s.roll))} · ${_escHtml(s.name)}${s.mark && s.mark !== 'absent' ? ' (' + _escHtml(s.mark.replace('_', ' ')) + ')' : ''}</span>`).join('')}</div>` : '<p class="text-[11px] font-bold text-slate-400">None</p>';
+      host.innerHTML = `<p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Absent (${r.absent.length})${r.session ? ' · session ' + _escHtml(r.session) : ''}</p>${chips(r.absent, '#e11d48')}
+          <p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mt-3 mb-1">Passed out (${r.passedOut.length})</p>${chips(r.passedOut, '#d97706')}`;
+    });
+  }
+
+  // Give each teacher the ID of their NFC card.
+  function _lcCards() {
+    _lcApi('getTeacherCards', [], r => {
+      const box = _lcModal('Teacher cards', ['#4f46e5', '#db2777'], `
+          <p class="text-[11px] font-bold text-slate-500 mb-2">Type or scan the card ID into the teacher's box, then Save. A card tapped on an attendance device that nobody owns yet appears below.</p>
+          <div class="flex flex-wrap gap-1.5 mb-3">${r.unknown.map(u => `<button type="button" data-uid="${_escHtml(u.uid)}" class="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 text-[10px] font-black">${_escHtml(u.uid)}</button>`).join('')}</div>
+          <input data-find type="search" placeholder="Find a teacher…" class="w-full mb-2 px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold">
+          <div>${r.teachers.map(t => `<div data-row="${_escHtml(`${t.full_name || ''} ${t.shortname || ''}`.toLowerCase())}" class="flex flex-wrap md:flex-nowrap items-center gap-1.5 py-1.5 border-b border-slate-100">
+              <span class="w-full md:w-auto md:flex-1 min-w-0 truncate text-xs font-black text-slate-700">${_escHtml(t.full_name || t.teacher_id)} <span class="text-indigo-600">${_escHtml(t.shortname || 'no short name')}</span></span>
+              <input data-card value="${_escHtml(t.nfc_uid || '')}" placeholder="Card ID" class="flex-1 md:w-44 md:flex-none min-w-0 px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] font-mono">
+              <button type="button" data-save="${_escHtml(t.teacher_id)}" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-[10px] font-black">Save</button></div>`).join('')}</div>`);
+      let last = null;
+      const body = box.querySelector('[data-body]');
+      body.addEventListener('focusin', e => { if (e.target.hasAttribute('data-card')) last = e.target; });
+      body.addEventListener('input', e => {
+        if (!e.target.hasAttribute('data-find')) return;
+        const q = e.target.value.trim().toLowerCase();
+        body.querySelectorAll('[data-row]').forEach(el => { el.style.display = el.getAttribute('data-row').includes(q) ? '' : 'none'; });
+      });
+      body.addEventListener('click', e => {
+        const tap = e.target.closest('[data-uid]');
+        if (tap) { if (last) last.value = tap.getAttribute('data-uid'); else showToast('Click a teacher\'s card box first', 'error'); return; }
+        const save = e.target.closest('[data-save]');
+        if (!save) return;
+        const input = save.parentElement.querySelector('[data-card]');
+        _lcApi('saveTeacherCard', [save.getAttribute('data-save'), input.value], res => { input.value = res.uid; showToast('Card saved'); });
+      });
+    });
+  }
+
   function loadExamCommitteeView() {
     _setViewHash('exam_committee');
     setActiveNavLink('nav-exam-committee');
@@ -72726,6 +72943,7 @@ ${floorCardHtml}
     { key: 'calendar',         label: 'Calendar',           navId: 'nav-calendar' },
     { key: 'id_card_process',  label: 'ID Card Process',    navId: 'nav-id-card-process' },
     { key: 'exam_committee',   label: 'Exam Committee',     navId: 'nav-exam-committee' },
+    { key: 'live_classes',     label: 'Live Classes',       navId: 'nav-live-classes' },
     { key: 'db_backup',        label: 'DB Backups',         navId: 'nav-db-backup' },
   ];
 
@@ -72813,6 +73031,7 @@ ${floorCardHtml}
     id_card_process: [],
     // Cord and VP see it by default; anyone else needs a person-by-person grant from this page's Committee tab (Admin/Cord).
     exam_committee: ['Cord', 'VP'],
+    live_classes: ['Admin', 'VP', 'Cord', 'Principal'],
     // Admin-only -- triggers/reschedules/deletes/restores real production
     // database backups. Deliberately NOT in ALL_ROLES like most of the
     // nav-visibility-only modules above; the server route re-checks the
