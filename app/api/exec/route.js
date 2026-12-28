@@ -569,6 +569,21 @@ async function _sbStudentWrite(path, method, payload) {
 // The class-teacher list is rebuilt from a Google Sheet plus three tables, which took several seconds on every call
 // (the Calendar and the Dashboard waited 10+ s for anyone who is not Admin/Cord/VP). It changes a few times a year,
 // so one copy is kept for a minute; the admin save below clears it at once.
+// The staff directory tab takes Google 10+ seconds to export, so it is kept here:
+// fresh for 10 minutes, then still served at once while a new copy is fetched behind it.
+const _staffTabs = new Map();
+async function _staffDirectoryRows(sheetId) {
+  let e = _staffTabs.get(sheetId);
+  if (!e) _staffTabs.set(sheetId, e = { rows: null, at: 0, loading: null });
+  if (e.rows && Date.now() - e.at < 10 * 60e3) return e.rows;
+  if (!e.loading) {
+    e.loading = _fetchSheetRows(sheetId, { name: 'Logged in info' })
+      .then(rows => { if (rows.length) { e.rows = rows; e.at = Date.now(); } return rows; })
+      .finally(() => { e.loading = null; });
+    if (e.rows) e.loading.catch(() => {});
+  }
+  return e.rows || e.loading;
+}
 let _ctaCache = null;
 async function _getClassTeacherAssignments() {
   if (_ctaCache && Date.now() - _ctaCache.at < 60e3) return structuredClone(await _ctaCache.p);
@@ -578,15 +593,11 @@ async function _getClassTeacherAssignments() {
   return structuredClone(await p);
 }
 async function _getClassTeacherAssignmentsFresh() {
-  const [sheetRows, profiles, directory, dbAssignments] = await Promise.all([
+  const [sheetRows, profiles, dbAssignments] = await Promise.all([
     // Best-effort — the sheet stays authoritative when reachable, but a
     // sheet outage should never take down the DB-backed fallback below too.
     _fetchCsvByGid(CLASS_TEACHER_SHEET_ID, CLASS_TEACHER_SHEET_GID).catch(() => []),
     supabaseRequest('users_profile?select=teacher_id,full_name'),
-    // Class-teacher assignment has no section concept of its own — pinned to
-    // 'school' (the only section with a hardcoded fallback if unconfigured)
-    // rather than adding section-awareness to an unrelated feature.
-    handlers.getRoutineDirectory(['school']),
     // Admin-assignable fallback (student.class_teacher_assignments, managed
     // from the "Assign Class Teacher" admin view) — only ever fills in for a
     // class/section the sheet itself couldn't resolve a user for, never
@@ -599,6 +610,11 @@ async function _getClassTeacherAssignmentsFresh() {
     // cohorts sharing a class+section, group-split sections, etc).
     _sbStudent('class_teacher_assignments?select=class,section,user_id,extra_criteria'),
   ]);
+
+  // The directory only turns the class-teacher sheet's short names into people, so
+  // it is not worth waiting for when that sheet gave no rows.
+  // Class teachers have no section of their own, so this is pinned to 'school'.
+  const directory = sheetRows.length > 1 ? await handlers.getRoutineDirectory(['school']) : [];
 
   const dbRows = Array.isArray(dbAssignments) ? dbAssignments : [];
   const isPlainCombo = (ec) => !ec || typeof ec !== 'object' || Array.isArray(ec) || !Object.keys(ec).length;
@@ -1581,9 +1597,6 @@ function _normalizeName(name) {
 
 async function _resolveUserIdsByShortnames(shortnames) {
   const [directory, profiles] = await Promise.all([
-    // Class-teacher assignment has no section concept of its own — pinned to
-    // 'school' (the only section with a hardcoded fallback if unconfigured)
-    // rather than adding section-awareness to an unrelated feature.
     handlers.getRoutineDirectory(['school']),
     supabaseRequest('users_profile?select=teacher_id,full_name'),
   ]);
@@ -5108,7 +5121,7 @@ const handlers = {
         return { shortname: e.shortname, fullName: (p && p.full_name) || e.shortname, designation: (p && p.designation) || '' };
       });
     }
-    const rows = await _fetchSheetRows(cfg.routineSheetId, { name: 'Logged in info' });
+    const rows = await _staffDirectoryRows(cfg.routineSheetId);
     const header = rows[0] || [];
     const fnIdx = header.findIndex(h => String(h).trim() === 'Full Name');
     const snIdx = header.findIndex(h => String(h).trim() === 'NAME IN SHORT');
