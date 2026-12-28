@@ -3,6 +3,7 @@ import { setupGranted } from '../../../lib/setup-access.mjs';
 import { computeResultGroups } from '../../../lib/result-groups.mjs';
 import { parseTabulation, tabulationSheet, studentsFromResult, versionFromId } from '../../../lib/tabulation.mjs';
 import { assignIds, idPrefix } from '../../../lib/student-id.mjs';
+import { aggregateRecords, aggregateSubjects } from '../../../lib/aggregate.mjs';
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { parseTimetableCsv, buildClassRoutine, buildPersonalRoutine, buildPersonalRoutineInline, buildAllInlineRoutines } from '@/lib/timetable-parser';
@@ -875,7 +876,7 @@ const ADMIN_TAB_ACTIONS = {
   history: new Set(['search_edit_history', 'list_portal_visits', 'list_student_portal_visits']),
   photo: new Set(['get_student_basic', 'upload_photo']),
   notices: new Set(['get_notices_admin', 'save_notice', 'delete_notice', 'reorder_notices']),
-  import: new Set(['get_student_data_headers', 'preview_bulk_import', 'preview_new_ids', 'bulk_import_new_students', 'preview_class_records', 'save_class_records', 'list_class_records', 'delete_class_records', 'find_class_records', 'export_class_records']),
+  import: new Set(['get_student_data_headers', 'preview_bulk_import', 'preview_new_ids', 'bulk_import_new_students', 'preview_class_records', 'save_class_records', 'list_class_records', 'delete_class_records', 'find_class_records', 'export_class_records', 'preview_aggregate', 'save_aggregate']),
 };
 
 // Columns get_class_sections' dynamic (Assign Class Teacher) mode will never
@@ -7256,7 +7257,7 @@ async function _POST(req) {
     const session = String(payload.session || '').trim(), klass = String(payload.class || '').trim();
     if (!/^20\d\d(-20\d\d)?$/.test(session)) return NextResponse.json({ result: 'error', message: 'Enter the session year, for example 2026.' });
     if (!klass) return NextResponse.json({ result: 'error', message: 'Choose the class of this sheet.' });
-    const exam = ['Half Yearly', 'Yearly', 'Aggregated'].includes(payload.exam) ? payload.exam : '';
+    const exam = ['Half Yearly', 'Yearly'].includes(payload.exam) ? payload.exam : '';   // Aggregated is made by the software
     if (!exam) return NextResponse.json({ result: 'error', message: 'Choose the exam of this sheet.' });
     if (!Array.isArray(payload.rows) || payload.rows.length > 3000) return NextResponse.json({ result: 'error', message: 'The sheet is empty or too large.' });
     const { students, problems, error } = parseTabulation(payload.rows);
@@ -7293,6 +7294,42 @@ async function _POST(req) {
     for (let i = 0; i < rows.length; i += 200) {
       const r = await sb('class_records?on_conflict=session,exam,student_id', 'POST', rows.slice(i, i + 200), { Prefer: 'resolution=merge-duplicates,return=minimal' });
       if (r?.error) return NextResponse.json({ result: 'error', message: `Saved ${i} of ${rows.length}, then: ${r.error}` });
+    }
+    return NextResponse.json({ result: 'success', saved: rows.length });
+  }
+  // Aggregated = Half Yearly + Yearly, for the whole class (both versions rank together).
+  if (action === 'preview_aggregate' || action === 'save_aggregate') {
+    const session = String(payload.session || '').trim(), klass = String(payload.class || '').trim();
+    if (!session || !klass) return NextResponse.json({ result: 'error', message: 'Choose the year and the class.' });
+    const where = `session=eq.${encodeURIComponent(session)}&class=eq.${encodeURIComponent(klass)}`;
+    const all = [];
+    for (let from = 0; ; from += 1000) {
+      const page = await sb(`class_records?${where}&exam=in.(%22Half%20Yearly%22,Yearly)&order=id.asc&limit=1000&offset=${from}`);
+      if (page?.error) return NextResponse.json({ result: 'error', message: page.error });
+      all.push(...page);
+      if (page.length < 1000) break;
+    }
+    const half = all.filter(r => r.exam === 'Half Yearly'), yearly = all.filter(r => r.exam === 'Yearly');
+    if (!half.length || !yearly.length) return NextResponse.json({ result: 'error', message: `Save the ${!half.length ? 'Half Yearly' : 'Yearly'} result of Class ${klass} ${session} first.` });
+    const scales = await sbExam('grade_scales?category=eq.default&select=*');
+    if (scales?.error || !scales.length) return NextResponse.json({ result: 'error', message: 'Set up the grade scale first (Grade Setup).' });
+    const chosen = new Map((Array.isArray(payload.subjects) ? payload.subjects : []).map(s => [String(s.title), s]));
+    const subjects = aggregateSubjects(all).map(s => ({ ...s, full: Number(chosen.get(s.title)?.full) || s.full, counted: chosen.has(s.title) ? !!chosen.get(s.title).counted : s.counted }));
+    const made = aggregateRecords({ half, yearly, subjects, scales });
+    if (action === 'preview_aggregate') {
+      return NextResponse.json({
+        result: 'success', subjects, total: made.students.length, half: half.length, yearly: yearly.length,
+        passed: made.students.filter(s => s.gpa > 0).length, halfOnly: made.halfOnly, yearlyOnly: made.yearlyOnly,
+      });
+    }
+    const version = new Map(all.map(r => [String(r.student_id), r.version]));
+    const at = new Date().toISOString();
+    const rows = made.students.map(s => ({ ...s, session, exam: 'Aggregated', class: klass, version: version.get(s.student_id) || '', source_file: 'Made from Half Yearly and Yearly', uploaded_by: String(user_id), uploaded_at: at }));
+    const old = await sb(`class_records?${where}&exam=eq.Aggregated`, 'DELETE');
+    if (old?.error) return NextResponse.json({ result: 'error', message: old.error });
+    for (let i = 0; i < rows.length; i += 200) {
+      const r = await sb('class_records', 'POST', rows.slice(i, i + 200), { Prefer: 'return=minimal' });
+      if (r?.error) return NextResponse.json({ result: 'error', message: `Saved ${i} of ${rows.length}, then: ${r.error}. Press Save again.` });
     }
     return NextResponse.json({ result: 'success', saved: rows.length });
   }

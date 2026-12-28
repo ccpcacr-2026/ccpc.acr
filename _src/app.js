@@ -14235,7 +14235,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const fromName = name => {
       const parts = name.replace(/\.(xlsx|xls|csv)$/i, '').split(/[\s_()]+/);
       const has = w => parts.some(p => p.toLowerCase() === w.toLowerCase());
-      const exam = /half[\s_-]*yearly/i.test(name) ? 'Half Yearly' : /yearly|annual/i.test(name) ? 'Yearly' : /aggregat/i.test(name) ? 'Aggregated' : '';
+      const exam = /half[\s_-]*yearly/i.test(name) ? 'Half Yearly' : /yearly|annual/i.test(name) ? 'Yearly' : '';
       return { exam, class: classes.find(has) || '', session: parts.find(p => /^20\d\d(-20\d\d)?$/.test(p)) || '' };
     };
     const card = file => {
@@ -14246,7 +14246,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="flex flex-wrap gap-2">
           <input data-k="session" value="${_escHtml(n.session)}" placeholder="Year" aria-label="Session year" class="${field}" style="min-height:40px;width:110px">
           <select data-k="class" aria-label="Class" class="${field}" style="min-height:40px"><option value="">Class…</option>${classes.map(c => `<option ${c === n.class ? 'selected' : ''}>${c}</option>`).join('')}</select>
-          <select data-k="exam" aria-label="Exam" class="${field}" style="min-height:40px"><option value="">Exam…</option>${['Half Yearly', 'Yearly', 'Aggregated'].map(x => `<option ${x === n.exam ? 'selected' : ''}>${x}</option>`).join('')}</select>
+          <select data-k="exam" aria-label="Exam" class="${field}" style="min-height:40px"><option value="">Exam…</option>${['Half Yearly', 'Yearly'].map(x => `<option ${x === n.exam ? 'selected' : ''}>${x}</option>`).join('')}</select>
           <button type="button" data-preview class="px-4 rounded-xl bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Check</button>
         </div><div data-out></div>`;
       const out = box.querySelector('[data-out]');
@@ -14281,6 +14281,32 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         }).catch(() => { out.innerHTML = red('Could not read this file.'); });
       };
       return box;
+    };
+    q('#crAggClass').innerHTML = '<option value="">Class…</option>' + classes.map(c => `<option>${c}</option>`).join('');
+    q('#crAgg').onchange = () => { q('#crAggOut').innerHTML = ''; };
+    q('#crAgg').onsubmit = e => {
+      e.preventDefault();
+      const out = q('#crAggOut'), sent = { session: q('#crAggYear').value.trim(), class: q('#crAggClass').value };
+      const chosen = () => [...out.querySelectorAll('[data-sub]')].map(r => ({ title: r.dataset.sub, full: Number(r.querySelector('input[type=number]').value), counted: r.querySelector('input[type=checkbox]').checked }));
+      const names = (title, l) => l.length ? `<details class="mt-2"><summary class="text-xs font-black text-amber-700 cursor-pointer">${title}: ${l.length}</summary><p class="text-[11px] font-bold text-slate-500 mt-1">${l.map(s => _escHtml(`${s.student_id} ${s.name} (${s.section}-${s.roll})`)).join('<br>')}</p></details>` : '';
+      out.innerHTML = '<p class="text-xs font-bold text-slate-400 mt-2">Working…</p>';
+      _adminFetch('preview_aggregate', sent).then(res => {
+        if (res.result !== 'success') { out.innerHTML = red(res.message || 'Could not work this out.'); return; }
+        out.innerHTML = `<p class="text-xs font-black text-slate-700 mt-3">${res.total} students · ${res.passed} passed · ${res.half} Half Yearly, ${res.yearly} Yearly records</p>
+          <p class="text-[10px] font-bold text-slate-400 mt-1 mb-1">Check each subject's full marks and whether it counts in the total and GPA.</p>
+          ${res.subjects.map(s => `<div data-sub="${_escHtml(s.title)}" class="flex items-center gap-2 py-1 border-t border-slate-100"><span class="flex-1 min-w-0 text-xs font-bold text-slate-700">${_escHtml(s.title)} <span class="text-[10px] text-slate-400">highest ${s.highest}</span></span><input type="number" min="1" value="${s.full}" aria-label="Full marks of ${_escHtml(s.title)}" class="px-2 rounded-lg border border-slate-200 text-xs font-bold text-center" style="min-height:36px;width:72px"><label class="flex items-center gap-1 text-[11px] font-bold text-slate-500" style="min-height:36px"><input type="checkbox" ${s.counted ? 'checked' : ''}>counts</label></div>`).join('')}
+          ${names('Only Half Yearly found', res.halfOnly)}${names('Only Yearly found', res.yearlyOnly)}
+          <button type="button" data-save class="mt-3 px-4 rounded-xl bg-blue-600 text-white text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Save Aggregated result</button>`;
+        const save = out.querySelector('[data-save]');
+        save.onclick = () => {
+          const subjects = chosen();
+          save.disabled = true; save.textContent = 'Saving…';
+          _adminFetch('save_aggregate', { ...sent, subjects }).then(r => {
+            if (r.result !== 'success') { save.disabled = false; save.textContent = 'Try again'; out.insertAdjacentHTML('beforeend', red(r.message || 'Could not save.')); return; }
+            out.innerHTML = `<p class="text-xs font-black text-emerald-700 mt-3">Saved ${r.saved} records. Download them from the list below.</p>`; list();
+          });
+        };
+      });
     };
     q('#crFiles').onchange = e => { q('#crCards').innerHTML = ''; [...e.target.files].forEach(f => q('#crCards').appendChild(card(f))); };
     q('#crFind').onsubmit = e => {
@@ -47479,6 +47505,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <p class="text-xs text-slate-400 font-bold mt-1 mb-3">Upload each class's yearly tabulation sheet to keep the students' class, section, roll and result. The student list itself is not changed. Keep the class, year and version in the file name.</p>
         <input type="file" id="crFiles" multiple accept=".xlsx,.xls,.csv" class="text-xs font-bold mb-3" style="max-width:100%;min-height:36px">
         <div id="crCards"></div>
+        <div class="border border-slate-200 rounded-2xl p-3.5 mt-2 mb-3">
+          <p class="text-xs font-black text-slate-800">Make the Aggregated result</p>
+          <p class="text-[10px] font-bold text-slate-400 mb-2">From the saved Half Yearly and Yearly results of a class.</p>
+          <form id="crAgg" class="flex flex-wrap gap-2"><input id="crAggYear" placeholder="Year" aria-label="Year" class="px-3 rounded-xl border border-slate-200 text-xs font-bold" style="min-height:40px;width:110px"><select id="crAggClass" aria-label="Class" class="px-3 rounded-xl border border-slate-200 text-xs font-bold bg-white" style="min-height:40px"></select><button class="px-4 rounded-xl bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Check</button></form>
+          <div id="crAggOut"></div>
+        </div>
         <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-2 mb-1">Saved</p><div id="crSets"></div>
         <form id="crFind" class="flex gap-2 mt-4 mb-2"><input id="crId" placeholder="Student ID" aria-label="Student ID" class="flex-1 min-w-0 px-3 rounded-xl border border-slate-200 text-xs font-bold" style="min-height:40px"><button class="px-4 rounded-xl border border-slate-200 text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Look up</button></form>
         <div id="crFound" class="flex flex-col gap-2"></div>
