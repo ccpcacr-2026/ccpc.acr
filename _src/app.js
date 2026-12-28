@@ -17433,23 +17433,25 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <p class="text-xs text-slate-400 font-bold mb-3">ESP32 is the primary attendance channel. ZKTeco or other biometric terminals are optional additional devices, not a replacement.</p>
         <div id="attendanceDevicesList" class="flex flex-col gap-2"><span class="text-xs text-slate-400 font-bold italic">Loading…</span></div>
 
-        <div class="flex items-center justify-between mt-6 mb-2">
-          <p class="font-black text-slate-800 text-sm flex items-center gap-2"><i data-lucide="search" class="h-4 w-4 text-slate-400"></i>Search ESP32 Devices</p>
+        <div id="dhTabs" class="flex gap-2 mt-6 mb-3 border-b border-slate-200">
+          <button type="button" data-dh-tab="nfc" class="px-4 py-2 -mb-px border-b-2 font-black text-[11px] uppercase tracking-widest">AD Devices <span data-dh-count></span></button>
+          <button type="button" data-dh-tab="p10" class="px-4 py-2 -mb-px border-b-2 font-black text-[11px] uppercase tracking-widest">P10 Displays <span data-dh-count></span></button>
         </div>
-        <input type="text" id="deviceHealthSearch" oninput="_dhFilterDevices(this.value)" placeholder="Search name, hash, class, section, WiFi, firmware, status…" class="w-full mb-4 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none">
+        <div class="grid grid-cols-2 md:grid-cols-[1fr,auto,auto] gap-2 mb-3">
+          <input type="text" id="deviceHealthSearch" oninput="_dhFilterDevices(this.value)" placeholder="Search name, hash, class, section, WiFi, firmware, status…" class="col-span-2 md:col-span-1 min-w-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none">
+          <select id="dhFilter" aria-label="Show" class="min-w-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"></select>
+          <select id="dhSort" aria-label="Sort by" class="min-w-0 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"></select>
+        </div>
 
-        <div class="flex items-center justify-between mb-3">
-          <p class="font-black text-slate-800 text-sm flex items-center gap-2"><i data-lucide="wifi" class="h-4 w-4 text-emerald-600"></i>NFC Terminals</p>
+        <div id="dhPane_nfc">
+          <p class="text-xs text-slate-400 font-bold mb-3">Every ESP32 entry terminal registers itself here the first time it pings in. On each card set its name, P10 display, classes and WiFi. Tick devices to give them a session together.</p>
+          <div id="dhSessionBar" class="mb-3"></div>
+          <div id="deviceHealthList_nfc" class="flex flex-col gap-2"><span class="text-xs text-slate-400 font-bold italic">Loading…</span></div>
         </div>
-        <p class="text-xs text-slate-400 font-bold mb-3">Every ESP32 entry terminal registers itself here the first time it pings in. On each card set its name, P10 display, classes and WiFi. Tick devices to give them a session together.</p>
-        <div id="dhSessionBar" class="mb-3"></div>
-        <div id="deviceHealthList_nfc" class="flex flex-col gap-2 mb-6"><span class="text-xs text-slate-400 font-bold italic">Loading…</span></div>
-
-        <div class="flex items-center justify-between mb-3">
-          <p class="font-black text-slate-800 text-sm flex items-center gap-2"><i data-lucide="monitor" class="h-4 w-4 text-indigo-600"></i>P10 Displays</p>
+        <div id="dhPane_p10" style="display:none">
+          <p class="text-xs text-slate-400 font-bold mb-3">Give each LED display a name and its WiFi here. Choose which AD device it works with on that device's card.</p>
+          <div id="deviceHealthList_p10" class="flex flex-col gap-2"><span class="text-xs text-slate-400 font-bold italic">Loading…</span></div>
         </div>
-        <p class="text-xs text-slate-400 font-bold mb-3">The LED count/announcement displays — same idea, separate fleet. A display's "Name" is what it's paired as for announcement targeting.</p>
-        <div id="deviceHealthList_p10" class="flex flex-col gap-2"><span class="text-xs text-slate-400 font-bold italic">Loading…</span></div>
       </div>
 
       <div id="att-punchlog" style="display:none">
@@ -17748,6 +17750,68 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   const _dhCache = { nfc: [], p10: [] };
   const _dhErrors = { nfc: null, p10: null };
   let _dhSearchQuery = '';
+  let _dhTab = 'nfc';
+  const _dhView = { nfc: { filter: 'all', sort: 'name' }, p10: { filter: 'all', sort: 'name' } }; // each tab keeps its own
+  const DH_FILTERS = {
+    nfc: [['all', 'All devices'], ['online', 'Online'], ['offline', 'Offline'], ['noclass', 'No class yet'], ['nop10', 'No P10 display'], ['error', 'Sync failing']],
+    p10: [['all', 'All displays'], ['online', 'Online'], ['offline', 'Offline'], ['noname', 'No name yet'], ['unpaired', 'Not paired'], ['paired', 'Paired']],
+  };
+  const DH_SORTS = {
+    nfc: [['name', 'Sort: Name'], ['class', 'Sort: Class'], ['seen', 'Sort: Last seen'], ['firmware', 'Sort: Firmware (oldest first)']],
+    p10: [['name', 'Sort: Name'], ['class', 'Sort: Paired device'], ['seen', 'Sort: Last seen'], ['firmware', 'Sort: Firmware (oldest first)']],
+  };
+  // A display goes by the name given here; until then by its hash.
+  function _dhP10Name(p) { return p.display_name || `P10 #${String(p.device_hash || '').replace(/^0+/, '')}`; }
+  function _dhTitle(fleet, d) {
+    return fleet === 'p10' ? _dhP10Name(d) : (_dhNfcIdentity(d) || 'Unnamed device');
+  }
+  // The devices of one tab after its filter and sort (search is applied before this).
+  function _dhArrange(fleet, list) {
+    const view = _dhView[fleet];
+    const withP10 = new Set((_dhCache.p10 || []).map(p => p.paired_device_name).filter(Boolean));
+    const test = {
+      all: () => true,
+      online: d => !d.offline && d.minutes_ago != null,
+      offline: d => d.offline || d.minutes_ago == null,
+      noclass: d => !_dhClassKeys(d).length,
+      nop10: d => !withP10.has(_dhNfcIdentity(d)),
+      error: d => !!d.status_error,
+      noname: d => !d.display_name,
+      unpaired: d => !d.paired_device_name,
+      paired: d => !!d.paired_device_name,
+    }[view.filter] || (() => true);
+    const text = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+    const group = d => fleet === 'p10' ? (d.paired_device_name || '') : (_dhClassKeys(d)[0] || '');
+    const by = {
+      name: () => 0,
+      class: (a, b) => (!group(a) - !group(b)) || text(group(a), group(b)), // unassigned last
+      seen: (a, b) => (a.minutes_ago == null ? Infinity : a.minutes_ago) - (b.minutes_ago == null ? Infinity : b.minutes_ago),
+      firmware: (a, b) => text(String(a.status_firmware_version || a.firmware_version || ''), String(b.status_firmware_version || b.firmware_version || '')),
+    }[view.sort] || (() => 0);
+    return list.filter(test).sort((a, b) => by(a, b) || text(_dhTitle(fleet, a), _dhTitle(fleet, b)));
+  }
+  // Tabs, filter and sort. Handlers are set as properties so a re-load never stacks them.
+  function _dhWireToolbar() {
+    const tabs = document.getElementById('dhTabs'), filter = document.getElementById('dhFilter'), sort = document.getElementById('dhSort');
+    if (!tabs || !filter || !sort) return;
+    const options = (list, sel) => list.map(([v, t]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${t}</option>`).join('');
+    const show = () => {
+      tabs.querySelectorAll('[data-dh-tab]').forEach(btn => {
+        const fleet = btn.getAttribute('data-dh-tab'), on = fleet === _dhTab;
+        ['border-blue-600', 'text-blue-600'].forEach(c => btn.classList.toggle(c, on));
+        ['border-transparent', 'text-slate-400'].forEach(c => btn.classList.toggle(c, !on));
+        btn.querySelector('[data-dh-count]').textContent = `(${_dhCache[fleet].length})`;
+        document.getElementById('dhPane_' + fleet).style.display = on ? '' : 'none';
+      });
+      filter.innerHTML = options(DH_FILTERS[_dhTab], _dhView[_dhTab].filter);
+      sort.innerHTML = options(DH_SORTS[_dhTab], _dhView[_dhTab].sort);
+    };
+    const redraw = () => { _dhRenderFleet(_dhTab); lucide.createIcons(); };
+    tabs.onclick = e => { const btn = e.target.closest('[data-dh-tab]'); if (btn) { _dhTab = btn.getAttribute('data-dh-tab'); show(); } };
+    filter.onchange = () => { _dhView[_dhTab].filter = filter.value; redraw(); };
+    sort.onchange = () => { _dhView[_dhTab].sort = sort.value; redraw(); };
+    show();
+  }
 
   function loadDeviceHealthList() {
     Promise.all([
@@ -17772,6 +17836,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       _dhRenderSessionBar();
       _dhErrors.nfc = (nfcRes && nfcRes.error) || null;
       _dhErrors.p10 = (p10Res && p10Res.error) || null;
+      _dhWireToolbar();
       _dhRenderFleet('nfc');
       _dhRenderFleet('p10');
       lucide.createIcons();
@@ -17797,11 +17862,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (_dhErrors[fleet]) { host.innerHTML = `<p class="text-xs text-red-500 font-bold">${_escHtml(_dhErrors[fleet])}</p>`; return; }
     const q = _dhSearchQuery.trim().toLowerCase();
     const all = _dhCache[fleet];
-    const devices = q ? all.filter(d => _dhMatchesSearch(d, q)) : all;
+    const devices = _dhArrange(fleet, q ? all.filter(d => _dhMatchesSearch(d, q)) : all);
     if (!all.length) { host.innerHTML = '<span class="text-xs text-slate-400 font-bold italic">No devices have reported in yet.</span>'; return; }
     host.innerHTML = devices.length
       ? devices.map(d => _deviceHealthCardHtml(fleet, d)).join('')
-      : `<span class="text-xs text-slate-400 font-bold italic">No devices match "${_escHtml(_dhSearchQuery)}".</span>`;
+      : '<span class="text-xs text-slate-400 font-bold italic">No devices match this search or filter.</span>';
     _dhWireClasses(host);
   }
 
@@ -17904,7 +17969,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     return '<option value="">No P10 display</option>' + (_dhCache.p10 || []).map(p => {
       const paired = p.paired_device_name || '';
       const taken = paired && paired !== mine && others.has(paired);
-      const label = `${p.device_name || 'P10'} · #${String(p.device_hash || '').replace(/^0+/, '')}${taken ? ' (used by ' + paired + ')' : ''}`;
+      const hashTail = p.display_name ? ` · #${String(p.device_hash || '').replace(/^0+/, '')}` : '';
+      const label = `${_dhP10Name(p)}${hashTail}${taken ? ' (used by ' + paired + ')' : ''}`;
       return `<option value="${_escHtml(p.device_hash || '')}" ${paired && paired === mine ? 'selected' : ''} ${taken ? 'disabled' : ''}>${_escHtml(label)}</option>`;
     }).join('');
   }
@@ -17941,7 +18007,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const cfg = DEVICE_FLEETS[fleet];
     const key = `${fleet}_${d.device_hash || d.id}`;
     const isP10 = fleet === 'p10';
-    const displayName = isP10 ? (d.paired_device_name || 'Not paired to a terminal yet') : (d[cfg.nameField] || d.device_name || 'Unnamed device');
+    const displayName = _dhTitle(fleet, d);
     // Every NFC terminal, offered as "which entrance is this P10 paired to"
     // — a P10 has no class/section of its own; it inherits whatever class
     // the terminal it's paired with is assigned to (see the two-hop
@@ -17984,8 +18050,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <p class="text-[10px] text-slate-300 font-bold mb-3 truncate" title="${_escHtml(d.raw_status || '')}">${_escHtml(d.raw_status || 'No status reported yet')}</p>
 
         ${isP10 ? `
-        <p class="text-[11px] font-bold text-slate-600 mb-2">${d.paired_device_name ? 'Paired with ' + _escHtml(d.paired_device_name) : 'Not paired'} <span class="text-slate-400">(choose it on the attendance device's card)</span></p>
-        <input id="dhSsid_${key}" type="text" value="${_escHtml(d.wifi_ssid || '')}" placeholder="WiFi SSID" class="w-full mb-2 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">
+        <p class="text-[11px] font-bold text-slate-600 mb-2">${d.paired_device_name ? 'Works with ' + _escHtml(d.paired_device_name) : 'Not paired yet'} <span class="text-slate-400">(choose it on the AD device's card)</span></p>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 mb-2">
+          <label><span class="block text-[9px] font-black text-slate-400 uppercase">Name</span>
+            <input id="dhName_${key}" type="text" maxlength="40" value="${_escHtml(d.display_name || '')}" placeholder="Name this display" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]"></label>
+          <label><span class="block text-[9px] font-black text-slate-400 uppercase">WiFi SSID</span>
+            <input id="dhSsid_${key}" type="text" value="${_escHtml(d.wifi_ssid || '')}" placeholder="WiFi SSID" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]"></label>
+        </div>
         ` : `
         <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 mb-2">
           <label><span class="block text-[9px] font-black text-slate-400 uppercase">Name</span>
@@ -18014,40 +18085,27 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // raw device_name (what the firmware sends/matches by), never the
   // admin-editable display name — for a P10, that's derived from whichever
   // terminal it's paired to (see P10_DEVICE_NAME in p10_display/src/main.cpp).
-  function _dhCommandTarget(fleet, d) {
-    if (fleet === 'p10') return d.paired_device_name ? ('P10-' + d.paired_device_name) : '';
-    return d.device_name || d.device_name_by_system || '';
-  }
-  function _dhCommandOptions(fleet) {
-    return fleet === 'p10'
-      ? [['reboot', 'Reboot'], ['refresh', 'Refresh Announcements Now']]
-      : [['reboot', 'Reboot'], ['resync', 'Resync Roster Now'], ['check_update', 'Check for Update Now'], ['message', 'Send Message to Screen']];
-  }
+  const DH_COMMANDS = { reset_counts: 'Reset counters', check_update: 'Check update', reboot: 'Reboot', resync: 'Update database', message: 'Message' };
   function _dhCommandRowHtml(fleet, key, d) {
-    const target = _dhCommandTarget(fleet, d);
-    if (!target) return `<p class="text-[10px] text-slate-300 font-bold mt-2 italic">No remote command target yet — pair/name this device first.</p>`;
-    const opts = _dhCommandOptions(fleet).map(([v, label]) => `<option value="${v}">${label}</option>`).join('');
+    if (!d.device_hash) return '';
+    const hash = _escHtml(d.device_hash);
+    const btn = cmd => `<button type="button" onclick="_dhSendCommand('${_escHtml(key)}', '${hash}', '${cmd}')" class="px-2 py-2 bg-slate-800 text-white rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">${DH_COMMANDS[cmd]}</button>`;
+    const last = d.last_command;
+    const state = last ? { pending: 'waiting for the device', done: 'done', failed: 'failed' }[last.status] || last.status : '';
     return `
-        <div class="grid grid-cols-[1fr,auto] gap-1.5 mt-2 pt-2 border-t border-slate-100">
-          <select id="dhCmd_${key}" onchange="_dhCommandModeChange('${_escHtml(key)}')" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">${opts}</select>
-          <button onclick="_dhSendCommand('${_escHtml(key)}', '${_escHtml(target)}')" class="px-2.5 py-1.5 bg-slate-800 text-white rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Send</button>
-        </div>
-        <input id="dhCmdMsg_${key}" type="text" placeholder="Message text..." class="hidden mt-1.5 w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">`;
+        <div class="mt-2 pt-2 border-t border-slate-100">
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-1.5">${['reset_counts', 'check_update', 'reboot', 'resync'].map(btn).join('')}</div>
+          ${fleet === 'p10' ? '' : `<div class="flex gap-1.5 mt-1.5"><input id="dhCmdMsg_${key}" type="text" placeholder="Message for the screen..." class="flex-1 min-w-0 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">${btn('message')}</div>`}
+          ${last ? `<p class="text-[10px] font-bold mt-1 ${last.status === 'done' ? 'text-emerald-600' : last.status === 'failed' ? 'text-red-500' : 'text-amber-600'}">Last command: ${_escHtml(DH_COMMANDS[last.command] || last.command)} — ${_escHtml(state)}</p>` : ''}
+        </div>`;
   }
-  function _dhCommandModeChange(key) {
-    const sel = document.getElementById('dhCmd_' + key);
-    const msg = document.getElementById('dhCmdMsg_' + key);
-    if (sel && msg) msg.classList.toggle('hidden', sel.value !== 'message');
-  }
-  function _dhSendCommand(key, device_name) {
-    const sel = document.getElementById('dhCmd_' + key);
+  function _dhSendCommand(key, device_hash, command) {
     const msgEl = document.getElementById('dhCmdMsg_' + key);
-    const command = sel ? sel.value : '';
-    if (!command) return;
     if (command === 'message' && (!msgEl || !msgEl.value.trim())) { showToast('Type a message first', 'error'); return; }
-    const payload = { device_name, command, payload: command === 'message' ? msgEl.value.trim() : null };
-    _adminFetch('send_device_command', payload).then(res => {
-      if (res && res.result === 'success') showToast('Command sent — the device will pick it up shortly');
+    if (command === 'reboot' && !confirm('Restart this device now?')) return;
+    if (command === 'reset_counts' && !confirm("Set this device's counters for today back to zero?")) return;
+    _adminFetch('send_device_command', { device_hash, command, payload: command === 'message' ? msgEl.value.trim() : null }).then(res => {
+      if (res && res.result === 'success') { showToast('Command sent — the device takes it within a minute'); loadDeviceHealthList(); }
       else showToast((res && res.message) || 'Send failed', 'error');
     });
   }
@@ -18058,8 +18116,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const wifi_ssid_pass = document.getElementById('dhPass_' + key).value.trim();
     const payload = { target: fleet, device_hash, apply_to_all: !!applyToAll, wifi_ssid, wifi_ssid_pass };
     if (applyToAll && !wifi_ssid) { showToast('Type the WiFi name first', 'error'); return; }
+    if (!applyToAll) payload.name = document.getElementById('dhName_' + key).value.trim();
     if (fleet !== 'p10' && !applyToAll) {
-      payload.name = document.getElementById('dhName_' + key).value.trim();
       payload.p10_hash = document.getElementById('dhP10_' + key).value;
       const classes = _dhRowsPayload(_dhReadRows(key));
       if (classes.error) { showToast(classes.error, 'error'); return; }

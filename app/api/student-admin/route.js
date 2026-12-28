@@ -181,6 +181,13 @@ async function sbAllRows(path) {
 // rows may be {error} instead of an array (e.g. the p10_display_devices
 // SELECT grant not applied yet) — degrades to an empty list with the error
 // attached rather than failing the whole caller.
+// The newest command sent to each unit, so the card can say whether the unit has taken it.
+async function _attachLastCommands(devices) {
+  const rows = await sb('device_commands?select=device_name,command,status,created_at&order=created_at.desc&limit=200');
+  if (!Array.isArray(rows)) return;
+  devices.forEach(d => { d.last_command = rows.find(r => r.device_name === d.device_hash) || null; });
+}
+
 function _decodeDeviceHealthList(rows, opts) {
   if (!Array.isArray(rows)) return { devices: [], error: (opts && opts.error) || (rows && rows.error) || null };
   const seen = new Set();
@@ -3867,6 +3874,7 @@ async function _POST(req) {
     const { devices } = _decodeDeviceHealthList(rows);
     const students = await sbAllRows('students_data?select=session');
     const sessions = students?.error ? [] : [...new Set(students.map(r => String(r.session || '').trim()).filter(Boolean))].sort().reverse();
+    await _attachLastCommands(devices);
     return NextResponse.json({ result: 'success', devices, sessions });
   }
 
@@ -3907,6 +3915,7 @@ async function _POST(req) {
   if (action === 'get_p10_device_health_list') {
     const rows = await sb('p10_display_devices?select=*&order=created_at.desc');
     const { devices, error } = _decodeDeviceHealthList(rows);
+    await _attachLastCommands(devices);
     return NextResponse.json({ result: 'success', devices, error });
   }
   if (action === 'save_device_class_assignment') {
@@ -3944,24 +3953,18 @@ async function _POST(req) {
   // (NFC terminals, never targeted by announcements) keeps its own
   // independently-settable name as before.
   if (action === 'save_device_config') {
-    const { target, device_hash, apply_to_all, assigned_class, assigned_section, name, wifi_ssid, wifi_ssid_pass, assigned_group, assigned_session, assigned_extra_classes, assigned_class_times, paired_device_name, p10_hash } = payload || {};
+    const { target, device_hash, apply_to_all, assigned_class, assigned_section, name, wifi_ssid, wifi_ssid_pass, assigned_group, assigned_session, assigned_extra_classes, assigned_class_times, p10_hash } = payload || {};
     const table = target === 'p10' ? 'p10_display_devices' : 'device_health';
     if (!apply_to_all && !device_hash) return NextResponse.json({ result: 'error', message: 'device_hash or apply_to_all required.' });
-    if (apply_to_all && target !== 'p10' && (name || assigned_class || assigned_extra_classes || p10_hash)) {
-      return NextResponse.json({ result: 'error', message: 'Only WiFi can be applied to every attendance device.' });
+    if (apply_to_all && (name || assigned_class || assigned_extra_classes || p10_hash)) {
+      return NextResponse.json({ result: 'error', message: 'Only WiFi can be applied to every device.' });
     }
 
     const patch = {};
     if (target === 'p10') {
-      // P10s have no class/section of their own anymore — the admin picks
-      // which NFC terminal this display is physically paired with (from a
-      // dropdown of the NFC fleet), and paired_device_name is set to that
-      // terminal's own identity string as-is. Whatever class/section that
-      // terminal itself is assigned to (student.device_health.assigned_
-      // class/section) is what an announcement targeting this P10 actually
-      // reaches — see the two-hop resolution in _resolveTargetableDevices,
-      // announcements-admin/route.js.
-      if (paired_device_name !== undefined) patch.paired_device_name = paired_device_name || null;
+      // A display gets only a name and WiFi here; which AD device it works with is chosen on that device's card.
+      // Its own device_name is rewritten by the firmware on every check-in, so the given name has its own column.
+      if (name !== undefined) patch.display_name = String(name || '').trim().slice(0, 40) || null;
     } else {
       if (assigned_class !== undefined) patch.assigned_class = assigned_class || null;
       if (assigned_section !== undefined) patch.assigned_section = assigned_section || null;
@@ -4029,9 +4032,11 @@ async function _POST(req) {
   // check_update / message (payload = text to flash on screen); p10_display:
   // reboot / refresh (payload unused).
   if (action === 'send_device_command') {
-    const { device_name, command, payload: cmdPayload } = payload || {};
-    if (!device_name || !command) return NextResponse.json({ result: 'error', message: 'device_name and command are required.' });
-    const r = await sb('device_commands', 'POST', { device_name, command, payload: cmdPayload || null });
+    const { device_hash, command, payload: cmdPayload } = payload || {};
+    if (!device_hash || !command) return NextResponse.json({ result: 'error', message: 'device_hash and command are required.' });
+    if (!['reboot', 'resync', 'check_update', 'reset_counts', 'message'].includes(command)) return NextResponse.json({ result: 'error', message: 'Unknown command.' });
+    // device_name holds the unit's hash: names can repeat or change, the hash cannot.
+    const r = await sb('device_commands', 'POST', { device_name: String(device_hash), command, payload: cmdPayload || null });
     if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
     return NextResponse.json({ result: 'success' });
   }
