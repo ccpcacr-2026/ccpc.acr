@@ -110,7 +110,7 @@ async function _resolveTargetableDevices(userId) {
   const roles = await _getUserRoles(userId);
   const isBroad = roles.some(r => ['Admin', 'VP', 'Cord'].includes(r));
 
-  const classRows = await _sbStudentAllRows('students_data?select=class,section');
+  const classRows = await _sbStudentAllRows('students_data?select=class,section,session');
   const classSections = classRows?.error ? [] : classRows;
 
   // Hop 1: which NFC terminal (by its own identity) serves each
@@ -155,6 +155,13 @@ async function _resolveTargetableDevices(userId) {
     myClasses = new Set((Array.isArray(assignments) ? assignments : []).map(a => `${a.class}||${a.section}`));
   }
 
+  const sessionsOf = new Map(); // "class||section" -> sessions that have students there
+  classSections.forEach(s => {
+    const key = `${String(s.class || '').trim()}||${String(s.section || '').trim()}`;
+    const ses = String(s.session || '').trim();
+    if (ses) sessionsOf.set(key, (sessionsOf.get(key) || new Set()).add(ses));
+  });
+
   const seen = new Set();
   const devices = [];
   classSections.forEach(s => {
@@ -165,8 +172,8 @@ async function _resolveTargetableDevices(userId) {
     if (myClasses && !myClasses.has(key)) return;
     seen.add(key);
     const nfcIdentity = nfcIdentityByClassSection.get(key);
-    const hasDevice = !!nfcIdentity && pairedIdentities.has(nfcIdentity);
-    devices.push({ value: hasDevice ? nfcIdentity : null, label: `${cls} - ${sec}`, has_device: hasDevice });
+    // The attendance device shows the notice itself; a paired P10 adds the big display and the sound.
+    devices.push({ value: `${cls}-${sec}`, label: `${cls} - ${sec}`, has_device: !!nfcIdentity, has_p10: !!nfcIdentity && pairedIdentities.has(nfcIdentity), identity: nfcIdentity || null, sessions: [...(sessionsOf.get(key) || [])] });
   });
   devices.sort((a, b) => a.label.localeCompare(b.label));
   return { devices, canTargetAll: isBroad, p10Unavailable: !Array.isArray(p10Res) };
@@ -283,12 +290,14 @@ async function _POST(req) {
       _resolveTargetableDevices(user_id),
       _myClassStudentIds(user_id),
     ]);
-    const myDeviceValues = new Set(myDevices.map(d => d.value).filter(Boolean));
+    const myDeviceValues = new Set(myDevices.flatMap(d => [d.value, d.identity]).filter(Boolean));
+    const myKeys = new Set(myDevices.map(d => d.value));
     const filtered = rows.filter(a => {
       const type = a.announcement_type || 'device';
       if (type === 'general') return true;
       if (type === 'student') return !!a.target_student_id && myStudentIds.has(a.target_student_id);
       const targets = Array.isArray(a.target_devices) ? a.target_devices : [];
+      if (Array.isArray(a.target_classes)) return !a.target_classes.length || a.target_classes.some(k => myKeys.has(k));
       return targets.includes('All') || targets.some(t => myDeviceValues.has(t));
     });
     return NextResponse.json({ result: 'success', announcements: filtered });
@@ -400,22 +409,25 @@ async function _POST(req) {
       // Teacher submitting 'All' or another class's device by hand-crafting
       // the request must be rejected here, not just hidden from them in the
       // UI. Admin/VP/Cord are unrestricted (canTargetAll).
-      const wantsAll = Array.isArray(target_devices) && target_devices.includes('All');
+      const asked = Array.isArray(payload.target_classes) ? payload.target_classes.map(String) : [];
+      const wantsAll = asked.includes('All');
       const { devices: myDevices, canTargetAll } = await _resolveTargetableDevices(user_id);
       if (wantsAll && !canTargetAll) {
-        return NextResponse.json({ result: 'error', message: 'You can only target your own class’s device(s), not All.' }, { status: 403 });
+        return NextResponse.json({ result: 'error', message: 'You can only target your own class(es), not All.' }, { status: 403 });
       }
-      if (!canTargetAll) {
-        const allowed = new Set(myDevices.map(d => d.value).filter(Boolean));
-        const invalid = (Array.isArray(target_devices) ? target_devices : []).filter(t => t !== 'All' && !allowed.has(t));
-        if (invalid.length) {
-          return NextResponse.json({ result: 'error', message: `Not authorized to target: ${invalid.join(', ')}` }, { status: 403 });
-        }
-      }
+      const classes = wantsAll ? [] : [...new Set(asked)];
+      if (!wantsAll && !classes.length) return NextResponse.json({ result: 'error', message: 'Pick at least one class.' }, { status: 400 });
+      const allowed = new Map(myDevices.map(d => [d.value, d]));
+      const invalid = classes.filter(k => !allowed.has(k));
+      if (invalid.length) return NextResponse.json({ result: 'error', message: `Not authorized to target: ${invalid.join(', ')}` }, { status: 403 });
+      const session = String(payload.target_session || '').trim() || null;
       rowData = {
         title, announcement_type: 'device', target_student_id: null, subtitle: null, body: null,
         file_url: file_url || '',
-        target_devices: Array.isArray(target_devices) && target_devices.length ? target_devices : ['All'],
+        target_session: session,
+        target_classes: classes,
+        // kept filled for older readers: the terminals of the chosen classes
+        target_devices: wantsAll ? (session ? [] : ['All']) : [...new Set(classes.map(k => allowed.get(k).identity).filter(Boolean))],
         active: active !== false, created_by: user_id,
       };
     }
@@ -433,7 +445,7 @@ async function _POST(req) {
     if (id) {
       const changes = _annDiffFields(oldRow, rowData, [
         { key: 'title', label: 'Title' }, { key: 'file_url', label: 'Audio File' },
-        { key: 'target_devices', label: 'Target Devices' }, { key: 'active', label: 'Active' },
+        { key: 'target_session', label: 'Session' }, { key: 'target_classes', label: 'Classes' }, { key: 'active', label: 'Active' },
         { key: 'target_student_id', label: 'Target Student' }, { key: 'announcement_type', label: 'Type' },
       ]);
       _annAudit(user_id, 'edit_announcement', id, { changes });

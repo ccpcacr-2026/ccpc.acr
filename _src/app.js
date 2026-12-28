@@ -23102,7 +23102,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         </div>
 
         <div id="annDeviceTargetWrap">
-          <p class="text-[10px] font-black text-slate-400 uppercase mb-2">Target Devices</p>
+          <label class="block mb-3"><span class="block text-[10px] font-black text-slate-400 uppercase mb-1">Session</span>
+            <select id="annSession" class="w-full md:w-64 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs"><option value="">All sessions</option></select></label>
+          <p class="text-[10px] font-black text-slate-400 uppercase mb-2">Classes</p>
           <div id="annDeviceChecklist" class="flex flex-wrap gap-2 mb-4"><p class="text-slate-400 font-bold text-xs">Loading devices…</p></div>
         </div>
 
@@ -23246,45 +23248,48 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _annRenderDeviceChecklist() {
     const host = document.getElementById('annDeviceChecklist');
     if (!host) return;
-    if (_annP10Unavailable) {
-      host.innerHTML = `<p class="text-xs font-bold text-red-500">P10 displays aren't reachable yet — run the pending SQL migration (grant on student.p10_display_devices) before anyone can target one.</p>`;
-      return;
-    }
     if (!_annDevicesCache.length) {
       host.innerHTML = `<p class="text-xs font-bold text-amber-600">${_annCanTargetAll ? 'No classes found.' : 'You are not currently assigned as a class teacher.'}</p>`;
       return;
     }
-    // Targeting is by Class-Section (pulled from students_data), each
-    // resolved server-side to whichever P10 display is assigned to it —
-    // a Class-Section with no display yet still shows (so the gap is
-    // visible) but can't be selected.
-    const targetable = _annDevicesCache.filter(d => d.has_device);
-    const options = _annCanTargetAll ? [{ value: 'All', label: 'All Classes', has_device: true }, ..._annDevicesCache] : _annDevicesCache;
+    // Session first, then class-section. A class can be picked when it has an attendance device.
+    const picker = document.getElementById('annSession');
+    if (picker) {
+      const chosen = picker.value;
+      const all = [...new Set(_annDevicesCache.flatMap(d => d.sessions || []))].sort();
+      picker.innerHTML = '<option value="">All sessions</option>' + all.map(x => `<option value="${_escHtml(x)}" ${x === chosen ? 'selected' : ''}>${_escHtml(x)}</option>`).join('');
+      picker.onchange = () => {
+        const shown = new Set(_annShownClasses().map(d => d.value));
+        _annTargetSet = _annTargetSet.has('All') ? new Set(['All', ...shown]) : new Set([..._annTargetSet].filter(v => shown.has(v)));
+        _annRenderDeviceChecklist();
+      };
+    }
+    const classes = _annShownClasses();
+    const options = _annCanTargetAll ? [{ value: 'All', label: 'All Classes', has_device: true, has_p10: true }, ...classes] : classes;
     const checklistHtml = options.map(o => {
-      const disabled = !o.has_device;
+      const off = !o.has_device;
       return `
-      <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border ${disabled ? 'border-slate-100 opacity-50 cursor-not-allowed' : _annTargetSet.has(o.value) ? 'border-blue-600 bg-blue-50 cursor-pointer' : 'border-slate-200 cursor-pointer'} text-xs font-bold text-slate-600" ${disabled ? 'title="No P10 display assigned to this class yet"' : ''}>
-        <input type="checkbox" ${_annTargetSet.has(o.value) ? 'checked' : ''} ${disabled ? 'disabled' : ''} onchange="_annToggleTarget('${_escHtml(o.value || '')}',this.checked)" class="w-3.5 h-3.5 rounded accent-blue-600">${_escHtml(o.label)}
+      <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border ${off ? 'border-slate-100 opacity-50 cursor-not-allowed' : _annTargetSet.has(o.value) ? 'border-blue-600 bg-blue-50 cursor-pointer' : 'border-slate-200 cursor-pointer'} text-xs font-bold text-slate-600" title="${off ? 'No attendance device for this class yet' : o.has_p10 ? '' : 'No P10: shown on the attendance device, without sound'}">
+        <input type="checkbox" ${_annTargetSet.has(o.value) ? 'checked' : ''} ${off ? 'disabled' : ''} onchange="_annToggleTarget('${_escHtml(o.value)}',this.checked)" class="w-3.5 h-3.5 rounded accent-blue-600">${_escHtml(o.label)}${off || o.has_p10 ? '' : ' <span class="text-[9px] text-slate-400">no P10</span>'}
       </label>`;
     }).join('');
-    const gapNote = targetable.length < _annDevicesCache.length
-      ? `<p class="text-[10px] text-slate-400 font-bold w-full mt-1">${_annDevicesCache.length - targetable.length} class(es) have no P10 display assigned yet — greyed out above.</p>`
-      : '';
-    host.innerHTML = checklistHtml + gapNote;
+    const gap = classes.filter(d => !d.has_device).length;
+    host.innerHTML = checklistHtml + (gap ? `<p class="text-[10px] text-slate-400 font-bold w-full mt-1">${gap} class(es) have no attendance device yet — greyed out above.</p>` : '');
+  }
+  function _annShownClasses() {
+    const picker = document.getElementById('annSession');
+    const session = picker ? picker.value : '';
+    return session ? _annDevicesCache.filter(d => (d.sessions || []).includes(session)) : _annDevicesCache;
   }
 
-  // "All Devices" is a master toggle, not just its own tag — checking it
-  // checks every individual device (and vice versa); manually checking
-  // every individual device also marks "All" as checked, so the two stay
-  // in sync either direction.
+  // "All Classes" ticks every class shown, and unticking any one of them unticks it.
   function _annToggleTarget(value, checked) {
-    const targetableValues = _annDevicesCache.filter(d => d.has_device).map(d => d.value);
+    const values = _annShownClasses().filter(d => d.has_device).map(d => d.value);
     if (value === 'All') {
-      _annTargetSet = checked ? new Set(['All', ...targetableValues]) : new Set();
+      _annTargetSet = checked ? new Set(['All', ...values]) : new Set();
     } else {
       if (checked) _annTargetSet.add(value);
       else { _annTargetSet.delete(value); _annTargetSet.delete('All'); }
-      if (targetableValues.length && targetableValues.every(v => _annTargetSet.has(v))) _annTargetSet.add('All');
     }
     _annRenderDeviceChecklist();
   }
@@ -23440,7 +23445,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const existing = _annEditingId ? _annListCache.find(a => a.id === _annEditingId) : null;
     const textOnly = document.getElementById('annTextOnly').checked;
     if (!textOnly && !base64 && !(existing && existing.file_url)) { status.className = 'text-xs font-bold text-red-500 mb-2'; status.textContent = 'Upload or record an MP3, or check "Text only".'; return; }
-    if (!_annTargetSet.size) { status.className = 'text-xs font-bold text-red-500 mb-2'; status.textContent = 'Pick at least one target device (or "All").'; return; }
+    if (!_annTargetSet.size) { status.className = 'text-xs font-bold text-red-500 mb-2'; status.textContent = 'Pick at least one class (or "All Classes").'; return; }
     const targets = _annTargetSet.has('All') ? ['All'] : [..._annTargetSet];
     btn.disabled = true; btn.textContent = 'Saving…';
     status.className = 'text-xs font-bold text-slate-400 mb-2';
@@ -23457,7 +23462,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     uploadStep.then(res => {
       if (!res || res.result !== 'success') throw new Error((res && res.message) || 'Upload failed');
       status.textContent = 'Saving announcement…';
-      return _announceFetch('save_announcement', { id: _annEditingId || undefined, title, announcement_type: 'device', file_url: res.file_url, target_devices: targets, active: true });
+      return _announceFetch('save_announcement', { id: _annEditingId || undefined, title, announcement_type: 'device', file_url: res.file_url, target_classes: targets, target_session: document.getElementById('annSession').value, active: true });
     }).then(res => _annHandleSaveResult(res, btn)).catch(err => _annHandleSaveError(err, btn));
   }
 
@@ -23519,7 +23524,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         }).catch(() => {});
       }
     } else {
-      _annTargetSet = new Set(a.target_devices && a.target_devices.includes('All') ? ['All', ..._annDevicesCache.filter(d => d.has_device).map(d => d.value)] : (a.target_devices || []));
+      const picker = document.getElementById('annSession');
+      if (picker && a.target_session) { picker.innerHTML = `<option value="${_escHtml(a.target_session)}">${_escHtml(a.target_session)}</option>`; picker.value = a.target_session; }
+      else if (picker) picker.value = '';
+      // Older rows name terminals; turn those back into classes.
+      const every = a.target_classes ? !a.target_classes.length : (a.target_devices || []).includes('All');
+      const keys = a.target_classes || _annDevicesCache.filter(d => d.identity && (a.target_devices || []).includes(d.identity)).map(d => d.value);
+      _annTargetSet = new Set(every ? ['All', ..._annShownClasses().filter(d => d.has_device).map(d => d.value)] : keys);
       _annRenderDeviceChecklist();
     }
     document.getElementById('annSaveBtn').textContent = 'Update Announcement';
@@ -23545,6 +23556,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _annPickedStudent = null;
     _annRenderPickedStudent();
     _annUploadedBase64 = null; _annRecordedBase64 = null; _annTargetSet = new Set();
+    if (document.getElementById('annSession')) document.getElementById('annSession').value = '';
     _annRenderDeviceChecklist();
     document.getElementById('annSaveBtn').textContent = 'Save Announcement';
     _annSetType('device');
@@ -23584,7 +23596,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         ? (_escHtml(a.subtitle || '') || 'Shown to everyone')
         : type === 'student'
           ? (a.target_student_id ? `Student: ${_escHtml(a.target_student_id)}` : '—')
-          : ((a.target_devices || []).map(_escHtml).join(', ') || '—');
+          : (a.target_session ? `Session ${_escHtml(a.target_session)} · ` : '') + (a.target_classes ? (a.target_classes.map(_escHtml).join(', ') || 'All classes') : ((a.target_devices || []).map(_escHtml).join(', ') || '—'));
       return `
       <div class="border border-slate-200 rounded-2xl p-3">
         <div class="flex items-center justify-between gap-2 flex-wrap mb-1.5">
