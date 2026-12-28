@@ -117,7 +117,7 @@ async function _resolveTargetableDevices(userId) {
   // Class-Section. A fetch failure here must not block Admin/VP/Cord from
   // targeting 'All' or from ever learning isBroad — degrades to "no
   // Class-Section has a terminal" rather than aborting the resolution.
-  const nfcRes = await _sbStudent('device_health?select=device_hash,device_name,device_name_by_system,assigned_class,assigned_section&order=created_at.desc');
+  const nfcRes = await _sbStudent('device_health?select=device_hash,device_name,device_name_by_system,assigned_class,assigned_section,assigned_extra_classes&order=created_at.desc');
   const nfcRows = Array.isArray(nfcRes) ? nfcRes : [];
   const nfcIdentityByClassSection = new Map();
   nfcRows.forEach(r => {
@@ -125,6 +125,16 @@ async function _resolveTargetableDevices(userId) {
     if (nfcIdentityByClassSection.has(key)) return; // first (newest) row per class/section wins
     const identity = r.device_name_by_system || r.device_name || r.device_hash;
     if (identity) nfcIdentityByClassSection.set(key, identity);
+  });
+  // A terminal's extra classes ("Six-A,Five-D-Science", split as the firmware splits it) are
+  // served by the same terminal, unless a class has a terminal of its own.
+  nfcRows.forEach(r => {
+    const identity = r.device_name_by_system || r.device_name || r.device_hash;
+    if (!identity) return;
+    String(r.assigned_extra_classes || '').split(',').forEach(e => {
+      const [cls, sec] = e.trim().split('-');
+      if (cls && sec && !nfcIdentityByClassSection.has(`${cls}||${sec}`)) nfcIdentityByClassSection.set(`${cls}||${sec}`, identity);
+    });
   });
 
   // Hop 2: which of those NFC identities actually has a P10 paired to it.

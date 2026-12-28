@@ -17863,7 +17863,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const nfcOpts = (_dhCache.nfc || []).map(n => {
       const identity = _dhNfcIdentity(n);
       if (!identity) return '';
-      const assignment = (n.assigned_class && n.assigned_section) ? ` (${n.assigned_class} - ${n.assigned_section})` : '';
+      const classKeys = _dhClassKeys(n.assigned_class, n.assigned_section, n.assigned_extra_classes);
+      const assignment = classKeys.length ? ` (${classKeys.join(', ')})` : '';
       return `<option value="${_escHtml(identity)}" ${d.paired_device_name === identity ? 'selected' : ''}>${_escHtml(identity)}${_escHtml(assignment)}</option>`;
     }).join('');
     const info = (label, val) => val ? `<div><span class="text-slate-400">${label}:</span> <span class="font-bold text-slate-600">${_escHtml(String(val))}</span></div>` : '';
