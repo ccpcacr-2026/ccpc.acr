@@ -420,7 +420,7 @@ const _hm = t => { const m = String(t || '').match(/^(\d\d):(\d\d)/); return m ?
 
 async function _liveDay(date) {
   const weekday = new Date(date + 'T00:00:00Z').getUTCDay();
-  const [slots, allClasses, days, postponed, events, overrides, settings, punches, profiles, counts] = await Promise.all([
+  const [slots, allClasses, days, postponed, events, overrides, settings, punches, profiles, counts, devices] = await Promise.all([
     supabaseRequest(`routine_slots?day_of_week=eq.${weekday}&select=section,class_name,period_label,teacher_shortnames,subject&limit=3000`),
     supabaseRequest('routine_slots?day_of_week=eq.0&select=section,class_name&limit=3000'),
     supabaseRequest(`routine_adjustment_days?adjustment_date=eq.${date}&select=id`),
@@ -429,8 +429,9 @@ async function _liveDay(date) {
     supabaseRequest(`working_day_overrides?work_date=eq.${date}&select=section,work_date`),
     supabaseRequest(`system_settings?key=in.(routine_season,${_distCore.ROTATION_KEY},adjust_policy)&select=key,value`),
     supabaseRequest(`teacher_punches?punch_date=eq.${date}&select=teacher_id,in_time,device_hash&order=in_time.asc&limit=3000`),
-    supabaseRequest('users_profile?select=teacher_id,shortname,nfc_uid&limit=2000'),
+    supabaseRequest('users_profile?select=teacher_id,full_name,shortname,nfc_uid&limit=2000'),
     _studentRpc('live_class_counts', { p_date: date }),
+    _sbStudent('device_health?select=device_hash,assigned_class,assigned_section,assigned_extra_classes,assigned_class_times&order=created_at.desc&limit=500'),
   ]);
   const ids = _rows(days).map(d => d.id);
   const [adjustments, absences] = ids.length ? await Promise.all([
@@ -464,9 +465,16 @@ async function _liveDay(date) {
   const today = _todayBdIso();
   const bd = new Date(Date.now() + 6 * 3600 * 1000);
   const now = date < today ? 1440 : date > today ? -1 : bd.getUTCHours() * 60 + bd.getUTCMinutes();
+  // which routine classes each device is in, by its assigned class and section
+  const byKey = {};
+  classes.forEach(c => { const f = _live.studentFilter(c.name); if (f) byKey[`${f.cls}-${f.section}`] = c.name; });
+  const deviceAt = _live.deviceRooms(_rows(devices));
+  const rooms = (hash, at) => deviceAt(hash, at).map(k => byKey[k]).filter(Boolean);
   const others = _live.applyPunches(classes, _rows(punches).map(p => ({ shortname: shortOf[String(p.teacher_id)] || String(p.teacher_id), at: _hm(p.in_time), device: p.device_hash || '' })),
     { season: (setting.routine_season && setting.routine_season.school) || null, date, now,
-      carded: new Set(_rows(profiles).filter(p => p.nfc_uid && p.shortname).map(p => String(p.shortname).trim().toUpperCase())) });
+      rooms, carded: new Set(_rows(profiles).filter(p => p.nfc_uid && p.shortname).map(p => String(p.shortname).trim().toUpperCase())) });
+  const fullName = {}; _rows(profiles).forEach(p => { if (p.shortname && p.full_name) fullName[String(p.shortname).trim().toUpperCase()] = p.full_name; });
+  classes.forEach(c => c.active.forEach(t => { t.name = fullName[String(t.shortname).toUpperCase()] || ''; }));
   classes.forEach(c => { c.counts = _live.classCounts(_rows(counts), _live.studentFilter(c.name)); c.off = why(c.section) || ''; });
   return { classes, others, now, today };
 }

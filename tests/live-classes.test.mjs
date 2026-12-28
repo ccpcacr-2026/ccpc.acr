@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { studentFilter, classCounts, dayPlan, applyPunches, pairTaps } from '../lib/live-classes.mjs';
+import { studentFilter, classCounts, dayPlan, applyPunches, pairAll, deviceRooms } from '../lib/live-classes.mjs';
+const pairTaps = (taps, anyElse, begun) => pairAll(taps, { anyElse, begun });
 import { periodRange } from '../lib/period-times.mjs';
 
 test('routine class names are read as student classes', () => {
@@ -77,4 +78,52 @@ test('a tap just after the auto close is a late exit, unless it starts the next 
   assert.deepEqual(pairTaps([tap(466), tap(515)]).map(p => [p.in, p.out, p.auto]), [[466, 511, true]]);
   assert.deepEqual(pairTaps([tap(466), tap(515)], undefined, () => true).map(p => p.in), [466, 515]);
   assert.deepEqual(pairTaps([tap(466), tap(512, 'd2')]).map(p => p.in), [466, 512]);
+});
+
+const rooms = deviceRooms([
+  { device_hash: 'x-d', assigned_class: 'Ten', assigned_section: 'D' },
+  { device_hash: 'nur', assigned_class: 'Nursery', assigned_section: 'A', assigned_extra_classes: 'Nursery-B--' },
+]);
+const roomNames = (hash, at) => rooms(hash, at).map(k => ({ 'Ten-D': 'X-D', 'Nursery-A': 'NUR.-A', 'Nursery-B': 'NUR.-B' })[k]);
+const cls = (name, ...list) => ({ name, section: 'school', periods: list });
+const per = (period, ...who) => ({ period, subject: 'Math', teachers: who.map(shortname => ({ shortname })) });
+const at = (shortname, at, device = 'x-d') => ({ shortname, at, device });
+
+test('the next teacher punching in on a class closes the one still in', () => {
+  const classes = [cls('X-D', per('5th', 'MRM'), per('6th', 'MRI'))];
+  applyPunches(classes, [at('MRM', 690), at('MRI', 730)], { ...ctx, now: 732, rooms: roomNames });
+  const [mrm, mri] = classes[0].periods.map(p => p.teachers[0]);
+  assert.deepEqual([mrm.out, mrm.replacedBy, mri.in, mri.out], [730, 'MRI', 730, null]);
+  assert.deepEqual(classes[0].active.map(x => x.shortname), ['MRI']);
+  // MRM's own exit tap a moment later does not push MRI out
+  const again = pairAll([at('MRM', 690), at('MRI', 730), at('MRM', 733)]);
+  assert.deepEqual(again.map(p => [p.shortname, p.out]), [['MRM', 730], ['MRI', null]]);
+});
+
+test('two teachers of the same period, and two classes on one device, stay open', () => {
+  const together = [cls('X-D', per('5th', 'AAA', 'BBB'))];
+  applyPunches(together, [at('AAA', 690), at('BBB', 692)], { ...ctx, now: 700, rooms: roomNames });
+  assert.deepEqual(together[0].active.map(x => x.shortname), ['AAA', 'BBB']);
+  const two = [cls('NUR.-A', per('5th', 'AAA')), cls('NUR.-B', per('5th', 'BBB'))];
+  applyPunches(two, [at('AAA', 690, 'nur'), at('BBB', 692, 'nur')], { ...ctx, now: 700, rooms: roomNames });
+  assert.deepEqual(two.map(c => c.active.map(x => x.shortname)), [['AAA'], ['BBB']]);
+});
+
+test('a teacher outside the routine shows on the class of the device', () => {
+  const classes = [cls('X-D', per('5th', 'MRM'))];
+  applyPunches(classes, [at('ZZZ', 690)], { ...ctx, now: 700, rooms: roomNames });
+  assert.deepEqual(classes[0].active.map(x => x.shortname), ['ZZZ']);
+});
+
+test('a class with no punch-in for more than 55 minutes is flagged, a break restarts the clock', () => {
+  const day = () => [cls('X-D', per('1st', 'MRM'), per('2nd', 'MRI'), per('3rd', 'AAA'))];
+  const run = (taps, now, extra) => { const c = day(); applyPunches(c, taps, { ...ctx, now, rooms: roomNames, ...extra }); return c[0].vacant; };
+  assert.equal(run([], 465 + 55), 0);
+  assert.equal(run([], 465 + 56), 56);
+  assert.equal(run([at('MRM', 466)], 466 + 55), 0);
+  assert.equal(run([at('MRM', 466)], 466 + 56), 56);
+  assert.equal(run([], 465 + 56, { carded: new Set() }), 0);
+  const college = [{ name: 'XI-Sc-A', section: 'college', periods: [per('3rd', 'AAA'), per('4th/senior tiffin', 'BBB')] }];
+  applyPunches(college, [], { ...ctx, now: 640 });
+  assert.equal(college[0].vacant, 0);
 });

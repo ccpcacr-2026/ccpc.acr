@@ -72356,7 +72356,7 @@ ${floorCardHtml}
   }
 
   // ---- Live Classes: every class's attendance and its teachers, refreshed while open ----
-  let _lcData = null, _lcDate = '', _lcSection = 'all', _lcTimer = null;
+  let _lcData = null, _lcDate = '', _lcSection = 'all', _lcTimer = null, _lcSeen = new Set();
   const LC_STATE = {
     ok: ['bg-emerald-100 text-emerald-700', 'In time'], late: ['bg-amber-100 text-amber-800', 'Late'], missing: ['bg-rose-600 text-white', 'Not punched'],
     due: ['bg-sky-100 text-sky-700', 'Due'], upcoming: ['bg-slate-100 text-slate-500', 'Upcoming'], nocard: ['bg-slate-200 text-slate-600', 'No card yet'],
@@ -72387,8 +72387,9 @@ ${floorCardHtml}
     setContentHeader('Live Classes', 'layout-grid');
     const container = document.getElementById('view-container');
     if (!container) return;
-    _lcData = null; _lcDate = '';
+    _lcData = null; _lcDate = ''; _lcSeen = new Set();
     container.innerHTML = `
+      <style>@keyframes lcPulse{0%,100%{box-shadow:0 0 0 2px rgba(244,63,94,.9)}50%{box-shadow:0 0 0 7px rgba(244,63,94,.18)}}.lc-alert{animation:lcPulse 1.6s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.lc-alert{animation:none;box-shadow:0 0 0 3px #f43f5e}}</style>
       <div id="lcRoot" class="pt-4 pb-10">
         <div class="flex flex-wrap items-center gap-2 mb-3 p-3 rounded-2xl text-white" style="background:linear-gradient(120deg,#4f46e5,#9333ea,#db2777)">
           <input id="lcDate" type="date" aria-label="Date" class="px-3 py-2 rounded-xl text-xs font-black text-slate-800 bg-white">
@@ -72432,7 +72433,6 @@ ${floorCardHtml}
     const started = c.periods.filter(p => p.start != null && p.start <= _lcData.now);
     return started.find(p => _lcData.now < p.end) || null;
   }
-  const _lcMissing = c => c.periods.some(p => p.teachers.some(t => t.state === 'missing'));
   // Nobody is "absent" on a holiday or on a day that has not come.
   const _lcAbsent = c => c.counts && !c.off && _lcData.now >= 0 ? c.counts.total - c.counts.present : null;
 
@@ -72448,24 +72448,66 @@ ${floorCardHtml}
     return lines.map(x => `<span class="whitespace-nowrap">${x}</span>`).join(' <span class="text-slate-300">›</span> ');
   }
 
-  function _lcCardHtml(c, phone) {
-    const [a, b] = _lcColour(c.name), n = c.counts, cur = _lcCurrent(c), missing = _lcMissing(c);
-    const pct = n && n.total ? Math.round(n.present * 100 / n.total) : null;
-    const now = c.off ? `<span class="text-slate-400">${_escHtml(c.off)}</span>`
-      : cur ? `${_escHtml(cur.period)} · ${_escHtml(cur.subject)} · ${cur.uncovered ? '<span class="text-rose-600">no cover</span>' : _escHtml(cur.teachers.map(t => t.shortname).join(', '))}`
-        : '<span class="text-slate-400">No class now</span>';
-    const num = (label, value, colour) => `<div class="rounded-xl py-1.5 text-center" style="background:${colour}1a"><div class="font-black ${phone ? 'text-base' : 'text-xl'}" style="color:${colour}">${value}</div><div class="text-[8px] font-black uppercase tracking-widest text-slate-500">${label}</div></div>`;
+  const _lcInitials = t => String(t.name || t.shortname).replace(/^(md\.?|mr\.?|mrs\.?|ms\.?|mst\.?)\s+/i, '').split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
+
+  // Who is in the class now; when nobody is, say so.
+  function _lcActive(c, colour) {
+    if (c.active.length) return c.active.map(t => `
+        <div class="flex items-center gap-2 min-w-0 py-0.5">
+          <span class="shrink-0 w-8 h-8 rounded-full grid place-items-center text-[10px] font-black text-white" style="background:${colour}">${_escHtml(_lcInitials(t))}</span>
+          <span class="min-w-0 flex-1"><span class="block truncate text-[12px] leading-4 font-black text-slate-800">${_escHtml(t.name || t.shortname)}</span>
+            <span class="block truncate text-[10px] font-bold text-emerald-600">${_escHtml(t.shortname)} · in since ${_lcClock(t.in)}</span></span>
+        </div>`).join('');
+    const cur = _lcCurrent(c);
+    const text = c.off ? [c.off, ''] : c.vacant ? ['No teacher in class', `No punch-in for ${c.vacant} minutes`]
+      : cur ? ['Waiting for the teacher', cur.uncovered ? 'No cover assigned' : cur.teachers.map(t => t.shortname).join(', ')] : ['No class now', ''];
     return `
-      <button type="button" data-class="${_escHtml(c.name)}" class="text-left w-full min-w-0 bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl hover:-translate-y-0.5 transition-all ${missing ? 'ring-4 ring-rose-500' : 'ring-1 ring-slate-200'}">
-        <div class="flex items-center justify-between gap-2 px-3 py-2 text-white" style="background:linear-gradient(120deg,${a},${b})">
-          <span class="font-black truncate ${phone ? 'text-sm' : 'text-base'}">${_escHtml(c.name)}</span>
-          <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/25 whitespace-nowrap">${missing ? '⚠ ' : ''}${pct == null ? '—' : pct + '%'}</span>
-        </div>
-        <div class="p-2">
-          <div class="grid grid-cols-3 gap-1.5">${num('In', n ? n.present : '—', '#059669')}${num('Absent', _lcAbsent(c) ?? '—', '#e11d48')}${num('Passout', n ? n.out : '—', '#d97706')}</div>
-          <p class="text-[10px] font-black text-slate-700 mt-1.5 truncate">${now}</p>
-          <p class="text-[8px] leading-4 font-bold mt-1 border-t border-slate-100 pt-1">${_lcTeacherLines(c) || '<span class="text-slate-300">No teacher punch yet</span>'}</p>
-        </div>
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="shrink-0 w-8 h-8 rounded-full grid place-items-center border border-dashed text-sm font-black ${c.vacant ? 'border-rose-400 text-rose-600 bg-white' : 'border-slate-300 text-slate-300'}">${c.vacant ? '!' : '–'}</span>
+          <span class="min-w-0"><span class="block truncate text-[12px] leading-4 font-black ${c.vacant ? 'text-rose-700' : 'text-slate-500'}">${_escHtml(text[0])}</span>
+            <span class="block truncate text-[10px] font-bold ${c.vacant ? 'text-rose-500' : 'text-slate-400'}">${_escHtml(text[1])}</span></span>
+        </div>`;
+  }
+  const _lcNow = c => { const cur = _lcCurrent(c); return c.off ? '' : cur ? `${cur.period} · ${cur.subject}` : ''; };
+  const _lcStats = (c, size) => {
+    const n = c.counts;
+    return [['Present', n ? n.present : '—', '#059669'], ['Absent', _lcAbsent(c) ?? '—', '#e11d48'], ['Passed out', n ? n.out : '—', '#d97706']]
+      .map(([label, value, colour]) => `<span class="text-center"><span class="block ${size} leading-6 font-black tabular-nums" style="color:${colour}">${value}</span><span class="block text-[8px] font-black uppercase tracking-widest text-slate-400">${label}</span></span>`).join('');
+  };
+  const _lcRing = (c, a) => {
+    const n = c.counts, pct = n && n.total && !c.off && _lcData.now >= 0 ? Math.round(n.present * 100 / n.total) : null;
+    return `<span class="shrink-0 w-11 h-11 rounded-full grid place-items-center" style="background:conic-gradient(${a} ${pct || 0}%, #e2e8f0 0)"><span class="w-9 h-9 rounded-full bg-white grid place-items-center text-[10px] font-black text-slate-700 tabular-nums">${pct == null ? '—' : pct + '%'}</span></span>`;
+  };
+  const _lcCardClass = c => c.vacant ? 'lc-alert bg-rose-50 border-rose-500' : 'bg-white border-slate-200';
+
+  function _lcCardHtml(c) {
+    const [a, b] = _lcColour(c.name);
+    return `
+      <button type="button" data-class="${_escHtml(c.name)}" class="flex flex-col text-left w-full min-w-0 rounded-2xl border overflow-hidden shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all ${_lcCardClass(c)}">
+        <span class="block h-1 w-full" style="background:linear-gradient(90deg,${a},${b})"></span>
+        <span class="flex items-center justify-between gap-2 px-3 pt-2.5">
+          <span class="min-w-0"><span class="block truncate text-lg leading-6 font-black text-slate-900 tracking-tight">${_escHtml(c.name)}</span>
+            <span class="block truncate text-[10px] font-bold text-slate-400">${_escHtml(_lcNow(c)) || '&nbsp;'}</span></span>
+          ${_lcRing(c, a)}
+        </span>
+        <span class="block mx-2 mt-2 p-2 rounded-xl ${c.vacant ? 'bg-rose-100/70' : 'bg-slate-50'}">${_lcActive(c, `linear-gradient(135deg,${a},${b})`)}</span>
+        <span class="grid grid-cols-3 px-2 py-2">${_lcStats(c, 'text-xl')}</span>
+        <span class="block mt-auto px-3 py-1.5 border-t border-slate-100 text-[8px] leading-4 font-bold">${_lcTeacherLines(c) || '<span class="text-slate-300">No teacher punch yet</span>'}</span>
+      </button>`;
+  }
+
+  // Phones: a compact row per class, or two small tiles side by side.
+  function _lcPhoneCardHtml(c, narrow) {
+    const [a, b] = _lcColour(c.name);
+    return `
+      <button type="button" data-class="${_escHtml(c.name)}" class="block text-left w-full min-w-0 rounded-2xl border overflow-hidden shadow-sm active:scale-[.99] ${_lcCardClass(c)}" style="border-left:4px solid ${c.vacant ? '#f43f5e' : a}">
+        <span class="flex items-center justify-between gap-2 px-2.5 pt-2">
+          <span class="min-w-0"><span class="block truncate font-black text-slate-900 ${narrow ? 'text-sm' : 'text-base'}">${_escHtml(c.name)}</span>
+            <span class="block truncate text-[9px] font-bold text-slate-400">${_escHtml(_lcNow(c)) || '&nbsp;'}</span></span>
+          ${narrow ? _lcRing(c, a) : `<span class="shrink-0 grid grid-cols-3 gap-2.5">${_lcStats(c, 'text-base')}</span>`}
+        </span>
+        <span class="block px-2.5 py-1.5">${_lcActive(c, `linear-gradient(135deg,${a},${b})`)}</span>
+        <span class="block px-2.5 pb-1.5 text-[8px] leading-4 font-bold">${_lcTeacherLines(c)}</span>
       </button>`;
   }
 
@@ -72474,7 +72516,7 @@ ${floorCardHtml}
     if (!grid || !_lcData) return;
     const phone = _lcPhone();
     const classes = _lcData.classes.filter(c => _lcSection === 'all' || c.section === _lcSection)
-      .sort((a, b) => ['school', 'college', 'honours'].indexOf(a.section) - ['school', 'college', 'honours'].indexOf(b.section) || _lcOrder(a.name) - _lcOrder(b.name) || a.name.localeCompare(b.name));
+      .sort((a, b) => !!b.vacant - !!a.vacant || b.vacant - a.vacant || ['school', 'college', 'honours'].indexOf(a.section) - ['school', 'college', 'honours'].indexOf(b.section) || _lcOrder(a.name) - _lcOrder(b.name) || a.name.localeCompare(b.name));
     document.querySelectorAll('#lcSections [data-section]').forEach(el => {
       const on = el.getAttribute('data-section') === _lcSection;
       el.classList.toggle('bg-white', on); el.classList.toggle('text-indigo-700', on); el.classList.toggle('bg-white/20', !on);
@@ -72485,12 +72527,16 @@ ${floorCardHtml}
     const seen = new Map(); // a combined period counts once
     classes.forEach(c => c.periods.forEach(p => p.teachers.forEach(t => seen.set(`${String(t.shortname).toUpperCase()}|${p.start}`, t))));
     const teachers = [...seen.values()];
-    const tile = (label, value, a, b) => `<div class="rounded-2xl px-3 py-2 text-white" style="background:linear-gradient(135deg,${a},${b})"><div class="text-2xl font-black">${value}</div><div class="text-[9px] font-black uppercase tracking-widest opacity-90">${label}</div></div>`;
+    const tile = (label, value, a, b) => `<div class="rounded-2xl px-3 py-2 text-white last:col-span-2 md:last:col-span-1" style="background:linear-gradient(135deg,${a},${b})"><div class="text-2xl font-black">${value}</div><div class="text-[9px] font-black uppercase tracking-widest opacity-90">${label}</div></div>`;
     document.getElementById('lcSummary').innerHTML =
       tile('Students in', total('present'), '#059669', '#14b8a6') + tile('Absent', classes.reduce((sum, c) => sum + (_lcAbsent(c) || 0), 0), '#e11d48', '#f97316') + tile('Passed out', total('out'), '#d97706', '#eab308')
-      + tile('Teachers punched', teachers.filter(t => t.in != null).length, '#2563eb', '#06b6d4') + tile('Not punched', teachers.filter(t => t.state === 'missing').length, '#7c3aed', '#db2777');
+      + tile('Teachers in class', new Set(classes.flatMap(c => c.active.map(t => String(t.shortname).toUpperCase()))).size, '#2563eb', '#06b6d4') + tile('Classes without a teacher', classes.filter(c => c.vacant).length, '#be123c', '#f43f5e');
     grid.style.gridTemplateColumns = `repeat(${_lcPerRow()}, minmax(0, 1fr))`;
-    grid.innerHTML = classes.length ? classes.map(c => _lcCardHtml(c, phone)).join('') : '<p class="text-xs font-bold text-slate-400">No classes.</p>';
+    grid.innerHTML = classes.length ? classes.map(c => phone ? _lcPhoneCardHtml(c, _lcPerRow() > 1) : _lcCardHtml(c)).join('') : '<p class="text-xs font-bold text-slate-400">No classes.</p>';
+    // bring a newly flagged class into view, once
+    const flagged = classes.filter(c => c.vacant);
+    if (flagged.some(c => !_lcSeen.has(c.name)) && !document.getElementById('lcModal')) grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    _lcSeen = new Set(flagged.map(c => c.name));
     const others = _lcData.others || [];
     document.getElementById('lcOthers').innerHTML = others.length
       ? `<p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Punches outside the routine</p><div class="flex flex-wrap gap-1.5">${others.map(p => `<span class="px-2 py-1 rounded-lg bg-slate-100 text-[10px] font-black text-slate-600">${_escHtml(p.shortname)} ${_lcClock(p.in)}–${p.out != null ? _lcClock(p.out) + (p.auto ? '*' : '') : '…'}</span>`).join('')}</div>`
@@ -72528,7 +72574,7 @@ ${floorCardHtml}
             ${p.uncovered ? '<div class="text-[10px] font-black text-rose-600">Teacher away, no one assigned</div>' : p.teachers.map(t => `<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-bold text-slate-500">
               <span class="font-black text-slate-700">${_escHtml(t.shortname)}</span>${t.for ? `<span class="text-indigo-600">for ${_escHtml(t.for)}</span>` : ''}${t.combined ? `<span class="text-fuchsia-600">combined with ${_escHtml(t.combined.join(', '))}</span>` : ''}
               <span class="px-1.5 rounded ${LC_STATE[t.state][0]} font-black">${LC_STATE[t.state][1]}</span>
-              ${t.in != null ? `<span>in ${_lcClock(t.in)}</span><span>${t.out != null ? 'out ' + _lcClock(t.out) + (t.auto ? ' (closed by itself)' : t.moved ? ' (moved to the next class)' : '') : 'still in class'}</span>` : ''}</div>`).join('')}
+              ${t.in != null ? `<span>in ${_lcClock(t.in)}</span><span>${t.out != null ? 'out ' + _lcClock(t.out) + (t.auto ? ' (closed by itself)' : t.replacedBy ? ` (${_escHtml(t.replacedBy)} came in)` : t.moved ? ' (moved to the next class)' : '') : 'still in class'}</span>` : ''}</div>`).join('')}
           </div>
         </div>`).join('');
     const box = _lcModal(c.name, _lcColour(c.name), `
