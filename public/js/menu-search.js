@@ -63,7 +63,27 @@
     'nav-clubs': [
       ['Club Notices', ['Club Notices']],
     ],
+    'nav-erp-import': [
+      ['Yearly promotion', ['>#promotionCard'], { words: 'promote new class section roll session excel upload' }],
+      ['Upload tabulation sheet', ['>#classRecords'], { words: 'tabulution previous class results half yearly excel' }],
+      ['Aggregated result', ['>#crAgg'], { words: 'half yearly combine' }],
+      ['Bulk import students', ['>#importFileInput'], { words: 'excel csv admit new upload' }],
+    ],
+    'nav-live-classes': [
+      ['Attendance report', ['[data-report]'], { words: 'periods teachers students date' }],
+      ['Staff in/out report', ['[data-report]', '[data-tab="staff"]'], { words: 'teacher punch attendance' }],
+      ['Staff cards', ['>[data-cards]'], { if: () => has(['Admin', 'VP', 'Cord']), words: 'teacher nfc tag' }],
+    ],
+    'nav-exam-committee': [
+      ['Exam routine', ['Exam routine']], ['Rooms & invigilators', ['Rooms & invigilators'], { words: 'duty' }],
+      ['Seat plan', ['Seat plan']],
+    ],
+    'nav-distribution': [
+      ['Syllabus', ['[data-tab="syllabus"]']], ['Print plan', ['[data-tab="print"]'], { words: 'lesson distribution' }],
+    ],
     'nav-id-card-process': [
+      ['Teacher / Staff cards', ['[data-kind="teacher"]'], { if: () => has(['Admin', 'VP', 'Cord']), words: 'nfc tag add' }],
+      ['Student cards', ['[data-kind="student"]'], { words: 'nfc tag bind' }],
       ['Scan & Bind', ['Scan & Bind'], { words: 'nfc qr' }],
       ['Manage Access', ['Manage Access'], { if: () => has(['Admin', 'Cord']) }],
     ],
@@ -101,6 +121,10 @@
     ],
     'nav-erp-attendance': [
       ['Today', ['Today']], ['Daily Report', ['Daily Report']], ['Punch Log', ['Punch Log']],
+      ['Devices', ['#attab-att-devices'], { words: 'device health esp32 wifi firmware' }],
+      ['AD Devices', ['#attab-att-devices', '[data-dh-tab="nfc"]'], { words: 'attendance nfc terminal' }],
+      ['P10 Displays', ['#attab-att-devices', '[data-dh-tab="p10"]'], { words: 'led board' }],
+      ['Institute Devices', ['#attab-att-devices', '[data-dh-tab="inst"]'], { words: 'teacher staff punch in out' }],
     ],
     'nav-erp-exams': [
       ['Marks Entry', ['#extab-ex-marks'], { words: 'number result' }], ['Result Process', ['#extab-ex-process']],
