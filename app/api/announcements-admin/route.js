@@ -132,7 +132,7 @@ async function _resolveTargetableDevices(userId) {
     const identity = r.device_name_by_system || r.device_name || r.device_hash;
     if (!identity) return;
     String(r.assigned_extra_classes || '').split(',').forEach(e => {
-      const [cls, sec] = e.trim().split('-');
+      const [cls, sec] = e.trim().split('-').map(v => v.replace(/~/g, '-'));
       if (cls && sec && !nfcIdentityByClassSection.has(`${cls}||${sec}`)) nfcIdentityByClassSection.set(`${cls}||${sec}`, identity);
     });
   });
