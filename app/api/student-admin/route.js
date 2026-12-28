@@ -8,6 +8,7 @@ import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { parseTimetableCsv, buildClassRoutine, buildPersonalRoutine, buildPersonalRoutineInline, buildAllInlineRoutines } from '@/lib/timetable-parser';
 import { cleanClassTimes } from '@/lib/class-times.mjs';
+import { planPairing } from '@/lib/device-pairing.mjs';
 
 // Needed for the GET (bus-log cron) handler at the bottom of this file —
 // it reads a fresh request header every invocation, so it must never be
@@ -814,7 +815,7 @@ const ADMIN_TAB_ACTIONS = {
     'preview_fee_remission_split', 'get_fee_remission', 'save_fee_remission', 'delete_fee_remission',
     'fee_scope_options', 'fee_search_students',
   ]),
-  attendance: new Set(['get_attendance_report', 'save_manual_attendance', 'save_bulk_manual_attendance', 'get_staff_attendance_report', 'get_attendance_devices', 'save_attendance_device', 'delete_attendance_device', 'get_punch_log', 'get_device_health_list', 'get_p10_device_health_list', 'save_device_class_assignment', 'save_device_config', 'get_class_sections', 'get_absent_fee_setting', 'save_absent_fee_setting', 'get_today_attendance_overview', 'send_device_command', 'get_device_command_log']),
+  attendance: new Set(['get_attendance_report', 'save_manual_attendance', 'save_bulk_manual_attendance', 'get_staff_attendance_report', 'get_attendance_devices', 'save_attendance_device', 'delete_attendance_device', 'get_punch_log', 'get_device_health_list', 'get_p10_device_health_list', 'save_device_class_assignment', 'save_device_config', 'get_class_sections', 'get_absent_fee_setting', 'save_absent_fee_setting', 'get_today_attendance_overview', 'send_device_command', 'get_device_command_log', 'set_devices_session']),
   exams: new Set([
     'get_exam_terms', 'save_exam_term', 'archive_exam_term',
     'get_class_pattern_setup', 'get_class_patterns', 'save_class_pattern', 'save_class_pattern_map',
@@ -3864,7 +3865,37 @@ async function _POST(req) {
     const rows = await sb('device_health?select=*&order=created_at.desc');
     if (rows?.error) return NextResponse.json({ result: 'error', message: rows.error });
     const { devices } = _decodeDeviceHealthList(rows);
-    return NextResponse.json({ result: 'success', devices });
+    const students = await sbAllRows('students_data?select=session');
+    const sessions = students?.error ? [] : [...new Set(students.map(r => String(r.session || '').trim()).filter(Boolean))].sort().reverse();
+    return NextResponse.json({ result: 'success', devices, sessions });
+  }
+
+  // One session for a group of terminals: the firmware applies it to all their classes.
+  if (action === 'set_devices_session') {
+    const hashes = [...new Set((Array.isArray(payload?.device_hashes) ? payload.device_hashes : []).map(String).filter(Boolean))];
+    const session = String(payload?.session || '').trim();
+    if (!hashes.length) return NextResponse.json({ result: 'error', message: 'Tick at least one device.' });
+    if (session.length > 23) return NextResponse.json({ result: 'error', message: 'That session name is too long for the device.' });
+    const filter = `device_hash=in.(${hashes.map(h => `"${encodeURIComponent(h.replace(/"/g, ''))}"`).join(',')})`;
+    const r = await sb(`device_health?${filter}`, 'PATCH', { assigned_session: session || null });
+    if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
+    // Tell the admin about classes that have no student in this session: that device would get none of them.
+    const empty = [];
+    if (session) {
+      const [rows, students] = await Promise.all([sb(`device_health?${filter}&select=assigned_class,assigned_section,assigned_extra_classes`), sbAllRows('students_data?select=class,section,session')]);
+      if (!rows?.error && !students?.error) {
+        const have = new Set(students.filter(x => String(x.session || '') === session).map(x => `${x.class}-${x.section}`));
+        rows.forEach(d => {
+          const keys = d.assigned_class && d.assigned_section ? [`${d.assigned_class}-${d.assigned_section}`] : [];
+          String(d.assigned_extra_classes || '').split(',').forEach(e => {
+            const [cls, sec] = e.trim().split('-').map(v => v.replace(/~/g, '-'));
+            if (cls && sec) keys.push(`${cls}-${sec}`);
+          });
+          keys.forEach(k => { if (!have.has(k) && !empty.includes(k)) empty.push(k); });
+        });
+      }
+    }
+    return NextResponse.json({ result: 'success', updated: hashes.length, empty });
   }
 
   // ── P10 display fleet (student.p10_display_devices) ─────────────────────
@@ -3913,9 +3944,12 @@ async function _POST(req) {
   // (NFC terminals, never targeted by announcements) keeps its own
   // independently-settable name as before.
   if (action === 'save_device_config') {
-    const { target, device_hash, apply_to_all, assigned_class, assigned_section, name, wifi_ssid, wifi_ssid_pass, assigned_group, assigned_session, assigned_extra_classes, assigned_class_times, paired_device_name } = payload || {};
+    const { target, device_hash, apply_to_all, assigned_class, assigned_section, name, wifi_ssid, wifi_ssid_pass, assigned_group, assigned_session, assigned_extra_classes, assigned_class_times, paired_device_name, p10_hash } = payload || {};
     const table = target === 'p10' ? 'p10_display_devices' : 'device_health';
     if (!apply_to_all && !device_hash) return NextResponse.json({ result: 'error', message: 'device_hash or apply_to_all required.' });
+    if (apply_to_all && target !== 'p10' && (name || assigned_class || assigned_extra_classes || p10_hash)) {
+      return NextResponse.json({ result: 'error', message: 'Only WiFi can be applied to every attendance device.' });
+    }
 
     const patch = {};
     if (target === 'p10') {
@@ -3951,6 +3985,19 @@ async function _POST(req) {
     if (wifi_ssid_pass !== undefined) patch.wifi_ssid_pass = wifi_ssid_pass || null;
     if (!Object.keys(patch).length) return NextResponse.json({ result: 'error', message: 'Nothing to update.' });
 
+    // The P10 finds its terminal by name: check the name and the chosen P10 before writing anything.
+    let pairing = [];
+    if (target !== 'p10' && !apply_to_all && (name !== undefined || p10_hash !== undefined)) {
+      const [terminals, displays] = await Promise.all([
+        sb('device_health?select=device_hash,device_name,device_name_by_system'),
+        sb('p10_display_devices?select=device_hash,paired_device_name'),
+      ]);
+      if (terminals?.error || displays?.error) return NextResponse.json({ result: 'error', message: terminals?.error || displays.error });
+      const plan = planPairing({ terminals, displays, hash: device_hash, name, p10Hash: p10_hash });
+      if (plan.error) return NextResponse.json({ result: 'error', message: plan.error });
+      pairing = plan.patches;
+    }
+
     if (apply_to_all) {
       const rows = await sb(`${table}?select=device_hash&order=created_at.desc`);
       if (rows?.error) return NextResponse.json({ result: 'error', message: rows.error });
@@ -3963,6 +4010,10 @@ async function _POST(req) {
 
     const r = await sb(`${table}?device_hash=eq.${encodeURIComponent(device_hash)}`, 'PATCH', patch);
     if (r?.error) return NextResponse.json({ result: 'error', message: r.error });
+    for (const p of pairing) {
+      const res = await sb(`p10_display_devices?device_hash=eq.${encodeURIComponent(p.hash)}`, 'PATCH', { paired_device_name: p.paired });
+      if (res?.error) return NextResponse.json({ result: 'error', message: `Saved, but the P10 pairing failed: ${res.error}` });
+    }
     return NextResponse.json({ result: 'success', updated: 1 });
   }
 

@@ -17441,7 +17441,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="flex items-center justify-between mb-3">
           <p class="font-black text-slate-800 text-sm flex items-center gap-2"><i data-lucide="wifi" class="h-4 w-4 text-emerald-600"></i>NFC Terminals</p>
         </div>
-        <p class="text-xs text-slate-400 font-bold mb-3">Every ESP32 entry terminal registers itself here automatically the first time it pings in — nothing to add manually. Set its name, class/section, and WiFi below (per device, or push to every terminal at once).</p>
+        <p class="text-xs text-slate-400 font-bold mb-3">Every ESP32 entry terminal registers itself here the first time it pings in. On each card set its name, P10 display, classes and WiFi. Tick devices to give them a session together.</p>
+        <div id="dhSessionBar" class="mb-3"></div>
         <div id="deviceHealthList_nfc" class="flex flex-col gap-2 mb-6"><span class="text-xs text-slate-400 font-bold italic">Loading…</span></div>
 
         <div class="flex items-center justify-between mb-3">
@@ -17735,6 +17736,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // covers both, parameterized by `fleet`.
   let _dhClassOptions = null; // cached distinct class list, fetched once
   let _dhSections = null; // class -> its sections
+  let _dhSessions = []; // sessions found among the students
   const DEVICE_FLEETS = {
     nfc: { action: 'get_device_health_list', target: 'nfc', nameField: 'device_name_by_system', label: 'NFC Terminals' },
     p10: { action: 'get_p10_device_health_list', target: 'p10', nameField: 'paired_device_name', label: 'P10 Displays' },
@@ -17766,6 +17768,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       }
       _dhCache.nfc = (nfcRes && nfcRes.result === 'success' && nfcRes.devices) || [];
       _dhCache.p10 = (p10Res && p10Res.result === 'success' && p10Res.devices) || [];
+      _dhSessions = (nfcRes && nfcRes.sessions) || [];
+      _dhRenderSessionBar();
       _dhErrors.nfc = (nfcRes && nfcRes.error) || null;
       _dhErrors.p10 = (p10Res && p10Res.error) || null;
       _dhRenderFleet('nfc');
@@ -17836,13 +17840,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const box = 'w-full min-w-0 px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-[11px]';
     const lab = t => `<span class="block text-[9px] font-black text-slate-400 uppercase">${t}</span>`;
     return `
-          <div data-class-row class="grid grid-cols-2 md:grid-cols-[1.2fr,1fr,1fr,1fr,1fr,1fr,auto] gap-1.5 items-end p-2 bg-slate-50 border border-slate-200 rounded-lg">
+          <div data-class-row class="grid grid-cols-2 md:grid-cols-[1.4fr,1fr,1fr,1fr,auto] gap-1.5 items-end p-2 bg-slate-50 border border-slate-200 rounded-lg">
             <label>${lab('Class')}<select data-f="cls" class="${box}">${_dhOptions(_dhClassOptions || [], r.cls, 'Class')}</select></label>
             <label>${lab('Section')}<select data-f="sec" class="${box}">${_dhOptions((_dhSections || {})[r.cls] || [], r.sec, 'Section')}</select></label>
-            <label>${lab('From')}<input data-f="from" type="time" value="${_escHtml(r.from || '')}" class="${box}"></label>
-            <label>${lab('To')}<input data-f="to" type="time" value="${_escHtml(r.to || '')}" class="${box}"></label>
-            <label>${lab('Group (optional)')}<input data-f="grp" type="text" value="${_escHtml(r.grp || '')}" class="${box}"></label>
-            <label>${lab('Session (optional)')}<input data-f="ses" type="text" value="${_escHtml(r.ses || '')}" class="${box}"></label>
+            <label>${lab('From (optional)')}<input data-f="from" type="time" value="${_escHtml(r.from || '')}" class="${box}"></label>
+            <label>${lab('To (optional)')}<input data-f="to" type="time" value="${_escHtml(r.to || '')}" class="${box}"></label>
+            <input data-f="grp" type="hidden" value="${_escHtml(r.grp || '')}">
             <button type="button" data-remove-row class="col-span-2 md:col-span-1 px-3 py-1.5 border border-red-200 text-red-500 rounded-lg font-black text-[10px] uppercase hover:bg-red-50">Remove</button>
           </div>`;
   }
@@ -17883,15 +17886,54 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const first = rows[0] || {};
     const extra = rows.slice(1).map(r => {
       const parts = [enc(r.cls), enc(r.sec)];
-      if (r.grp || r.ses) parts.push(enc(r.grp));
-      if (r.ses) parts.push(enc(r.ses));
+      if (r.grp) parts.push(enc(r.grp));
       return parts.join('-');
     }).join(',');
-    if (extra.length > 159) return { error: 'Too many classes for one device. Remove a row, or leave Group and Session empty.' };
+    if (extra.length > 159) return { error: 'Too many classes for one device. Remove a row.' };
     return {
-      assigned_class: first.cls || '', assigned_section: first.sec || '', assigned_group: first.grp || '', assigned_session: first.ses || '',
+      assigned_class: first.cls || '', assigned_section: first.sec || '', assigned_group: first.grp || '',
       assigned_extra_classes: extra,
       assigned_class_times: rows.filter(r => r.from || r.to).map(r => `${r.cls}-${r.sec}=${r.from}-${r.to}`).join(','),
+    };
+  }
+
+  // The P10s an attendance device may take: its own, and those no other device is using.
+  function _dhP10Options(d) {
+    const mine = _dhNfcIdentity(d);
+    const others = new Set((_dhCache.nfc || []).filter(n => n.device_hash !== d.device_hash).map(_dhNfcIdentity));
+    return '<option value="">No P10 display</option>' + (_dhCache.p10 || []).map(p => {
+      const paired = p.paired_device_name || '';
+      const taken = paired && paired !== mine && others.has(paired);
+      const label = `${p.device_name || 'P10'} · #${String(p.device_hash || '').replace(/^0+/, '')}${taken ? ' (used by ' + paired + ')' : ''}`;
+      return `<option value="${_escHtml(p.device_hash || '')}" ${paired && paired === mine ? 'selected' : ''} ${taken ? 'disabled' : ''}>${_escHtml(label)}</option>`;
+    }).join('');
+  }
+  function _dhRenderSessionBar() {
+    const host = document.getElementById('dhSessionBar');
+    if (!host) return;
+    host.innerHTML = `
+        <div class="flex flex-col md:flex-row md:items-center gap-2 p-2.5 bg-indigo-50 border border-indigo-200 rounded-xl">
+          <label class="flex items-center gap-2 text-[11px] font-black text-slate-600"><input type="checkbox" data-pick-all class="h-4 w-4"> Select all shown</label>
+          <span class="text-[11px] font-bold text-slate-500 md:ml-auto">Session for the ticked devices</span>
+          <select data-session class="px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-[11px]">
+            <option value="">Any session</option>
+            ${_dhSessions.map(x => `<option value="${_escHtml(x)}">${_escHtml(x)}</option>`).join('')}
+          </select>
+          <button type="button" data-set-session class="px-3 py-2 bg-indigo-600 text-white rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-black">Set session</button>
+        </div>`;
+    const picks = () => Array.from(document.querySelectorAll('#deviceHealthList_nfc [data-dh-pick]'));
+    host.onchange = e => { if (e.target.hasAttribute('data-pick-all')) picks().forEach(el => { el.checked = e.target.checked; }); };
+    host.onclick = e => {
+      if (!e.target.closest('[data-set-session]')) return;
+      const hashes = picks().filter(el => el.checked).map(el => el.value);
+      if (!hashes.length) { showToast('Tick at least one device', 'error'); return; }
+      const session = host.querySelector('[data-session]').value;
+      _adminFetch('set_devices_session', { device_hashes: hashes, session }).then(res => {
+        if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not set the session', 'error'); return; }
+        if (res.empty && res.empty.length) showToast(`Saved, but no student in ${session} for: ${res.empty.join(', ')}`, 'error');
+        else showToast(`Session set on ${res.updated} device(s)`);
+        loadDeviceHealthList();
+      });
     };
   }
 
@@ -17917,7 +17959,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div class="min-w-0 flex items-center gap-2">
             <span class="w-2 h-2 rounded-full shrink-0 ${d.offline ? 'bg-red-500' : 'bg-emerald-500'}" title="${d.offline ? 'Offline' : 'Online'}"></span>
+            ${isP10 ? '' : `<input type="checkbox" data-dh-pick value="${_escHtml(d.device_hash || '')}" aria-label="Select ${_escHtml(displayName)}" class="h-4 w-4 shrink-0">`}
             <span class="font-black text-slate-800 text-xs">${_escHtml(displayName)}</span>
+            ${isP10 ? '' : `<span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600">${_escHtml(d.assigned_session ? 'Session ' + d.assigned_session : 'Any session')}</span>`}
             ${d.device_hash ? `<span class="text-[9px] font-bold text-slate-300">#${_escHtml(d.device_hash.slice(-6))}</span>` : ''}
           </div>
           <span class="text-[10px] font-black uppercase tracking-widest ${d.offline ? 'text-red-500' : 'text-emerald-600'}">${d.minutes_ago == null ? 'Never reported' : d.offline ? `Offline (${d.minutes_ago}m ago)` : `Seen ${d.minutes_ago}m ago`}</span>
@@ -17940,26 +17984,23 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <p class="text-[10px] text-slate-300 font-bold mb-3 truncate" title="${_escHtml(d.raw_status || '')}">${_escHtml(d.raw_status || 'No status reported yet')}</p>
 
         ${isP10 ? `
-        <div class="grid grid-cols-2 gap-1.5 mb-2">
-          <select id="dhPaired_${key}" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">
-            <option value="">Not paired</option>
-            ${nfcOpts}
-          </select>
-          <input id="dhSsid_${key}" type="text" value="${_escHtml(d.wifi_ssid || '')}" placeholder="WiFi SSID" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">
-        </div>
-        <p class="text-[10px] text-slate-400 font-bold mb-2">This display shows counts/announcements for whichever class the paired terminal above is assigned to.</p>
+        <p class="text-[11px] font-bold text-slate-600 mb-2">${d.paired_device_name ? 'Paired with ' + _escHtml(d.paired_device_name) : 'Not paired'} <span class="text-slate-400">(choose it on the attendance device's card)</span></p>
+        <input id="dhSsid_${key}" type="text" value="${_escHtml(d.wifi_ssid || '')}" placeholder="WiFi SSID" class="w-full mb-2 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">
         ` : `
         <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 mb-2">
-          <input id="dhName_${key}" type="text" value="${_escHtml(d[cfg.nameField] || '')}" placeholder="Name" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">
-          <input id="dhSsid_${key}" type="text" value="${_escHtml(d.wifi_ssid || '')}" placeholder="WiFi SSID" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">
+          <label><span class="block text-[9px] font-black text-slate-400 uppercase">Name</span>
+            <input id="dhName_${key}" type="text" value="${_escHtml(d[cfg.nameField] || '')}" placeholder="${_escHtml(d.device_name || 'Name')}" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]"></label>
+          <label><span class="block text-[9px] font-black text-slate-400 uppercase">P10 display</span>
+            <select id="dhP10_${key}" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">${_dhP10Options(d)}</select></label>
         </div>
         ${_dhClassEditorHtml(key, d)}
+        <input id="dhSsid_${key}" type="text" value="${_escHtml(d.wifi_ssid || '')}" placeholder="WiFi SSID" class="w-full mb-1.5 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">
         `}
         <div class="grid grid-cols-2 gap-1.5">
           <input id="dhPass_${key}" type="text" value="${_escHtml(d.wifi_ssid_pass || '')}" placeholder="WiFi Password" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">
           <div class="flex items-center gap-1.5">
             <button onclick="saveDeviceConfig('${fleet}', '${_escHtml(key)}', '${_escHtml(d.device_hash || '')}', false)" class="flex-1 px-2.5 py-1.5 bg-blue-600 text-white rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all">Save</button>
-            <button onclick="saveDeviceConfig('${fleet}', '${_escHtml(key)}', '${_escHtml(d.device_hash || '')}', true)" title="Apply these fields to every ${_escHtml(cfg.label)} device" class="flex-1 px-2.5 py-1.5 border border-amber-300 text-amber-700 rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-amber-50 transition-all">Apply to All</button>
+            <button onclick="saveDeviceConfig('${fleet}', '${_escHtml(key)}', '${_escHtml(d.device_hash || '')}', true)" title="Put this WiFi on every one of the ${_escHtml(cfg.label)}" class="flex-1 px-2.5 py-1.5 border border-amber-300 text-amber-700 rounded-lg font-black text-[10px] uppercase tracking-widest hover:bg-amber-50 transition-all">WiFi to All</button>
           </div>
         </div>
         ${_dhCommandRowHtml(fleet, key, d)}
@@ -18012,14 +18053,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
 
   function saveDeviceConfig(fleet, key, device_hash, applyToAll) {
-    if (applyToAll && !confirm(`Apply these fields to EVERY ${DEVICE_FLEETS[fleet].label} device? This overwrites their current settings.`)) return;
+    if (applyToAll && !confirm(`Put this WiFi name and password on EVERY one of the ${DEVICE_FLEETS[fleet].label}?`)) return;
     const wifi_ssid = document.getElementById('dhSsid_' + key).value.trim();
     const wifi_ssid_pass = document.getElementById('dhPass_' + key).value.trim();
     const payload = { target: fleet, device_hash, apply_to_all: !!applyToAll, wifi_ssid, wifi_ssid_pass };
-    if (fleet === 'p10') {
-      payload.paired_device_name = document.getElementById('dhPaired_' + key).value;
-    } else {
+    if (applyToAll && !wifi_ssid) { showToast('Type the WiFi name first', 'error'); return; }
+    if (fleet !== 'p10' && !applyToAll) {
       payload.name = document.getElementById('dhName_' + key).value.trim();
+      payload.p10_hash = document.getElementById('dhP10_' + key).value;
       const classes = _dhRowsPayload(_dhReadRows(key));
       if (classes.error) { showToast(classes.error, 'error'); return; }
       Object.assign(payload, classes);
