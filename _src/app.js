@@ -71504,6 +71504,81 @@ ${floorCardHtml}
     return (window.USER_ROLES || [window.ACTIVE_ROLE]).some(r => ['Cord', 'Admin'].includes(r));
   }
 
+  // Whose cards are being bound: chosen on the first screen.
+  let _idCardKind = null, _idCardTeachers = [], _idCardViaScan = false;
+  const _idCardCanTeacher = () => (window.USER_ROLES || [window.ACTIVE_ROLE]).some(r => ['Cord', 'Admin', 'VP'].includes(r));
+
+  function _idCardPick(kind) {
+    _idCardQrScanStop(); _idCardNfcScanStop();
+    _idCardKind = kind; _idCardState = 'idle'; _idCardCurrentStudent = null; _idCardTeachers = [];
+    _idCardRenderScanTab();
+    if (kind === 'teacher') _idCardLoadTeachers();
+  }
+
+  function _idCardLoadTeachers() {
+    google.script.run.withSuccessHandler(res => {
+      if (!res || res.result !== 'success') { showToast((res && res.message) || 'Could not load', 'error'); return; }
+      _idCardTeachers = res.teachers || [];
+      _idCardTeacherList();
+    }).withFailureHandler(() => showToast('Network error', 'error')).findTeacherForCard(window.APP_USER && window.APP_USER.user_id, '');
+  }
+
+  // Name search for someone without a card to scan.
+  function _idCardTeacherList() {
+    const host = document.getElementById('idCardTeacherList'), find = document.getElementById('idCardTeacherFind');
+    if (!host || !find) return;
+    const q = find.value.trim().toLowerCase();
+    const found = _idCardTeachers.filter(t => !q || `${t.full_name} ${t.shortname} ${t.teacher_id}`.toLowerCase().includes(q));
+    const done = _idCardTeachers.filter(t => t.nfc_uid).length;
+    host.innerHTML = `<p class="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">${done} of ${_idCardTeachers.length} have a card</p>` + (found.slice(0, 40).map(t => `
+      <button type="button" data-teacher="${_escHtml(t.teacher_id)}" class="flex w-full items-center justify-between gap-2 px-3 py-2 border-b border-slate-100 text-left hover:bg-slate-50">
+        <span class="min-w-0"><span class="block truncate text-xs font-black text-slate-700">${_escHtml(t.full_name || t.teacher_id)}</span><span class="block text-[10px] font-bold text-slate-400">${_escHtml([t.shortname, t.category, t.teacher_id].filter(Boolean).join(' · '))}</span></span>
+        <span class="shrink-0 text-[9px] font-black uppercase px-1.5 py-0.5 rounded ${t.nfc_uid ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-400'}">${t.nfc_uid ? 'Has card' : 'No card'}</span>
+      </button>`).join('') || '<p class="text-xs font-bold text-slate-400 py-2">Nobody found.</p>');
+  }
+
+  // The first screen and the teacher screens; false leaves the student screens to draw themselves.
+  function _idCardRenderChoice(body) {
+    body.onclick = e => {
+      const kind = e.target.closest('[data-kind]');
+      if (kind) { _idCardPick(kind.getAttribute('data-kind') || null); return; }
+      const row = e.target.closest('[data-teacher]');
+      if (row) {
+        _idCardCurrentStudent = _idCardTeachers.find(t => t.teacher_id === row.getAttribute('data-teacher')) || null;
+        _idCardViaScan = false; _idCardState = 'student_shown'; _idCardRenderScanTab();
+      }
+    };
+    if (!_idCardKind) {
+      const choice = (kind, icon, title, note) => `<button type="button" data-kind="${kind}" class="bg-white border border-slate-200 rounded-2xl p-8 text-center hover:border-blue-500 hover:shadow-lg transition-all">
+        <i data-lucide="${icon}" class="h-10 w-10 mx-auto text-blue-600 mb-3"></i><span class="block text-sm font-black text-slate-800">${title}</span><span class="block text-[11px] font-bold text-slate-400 mt-1">${note}</span></button>`;
+      body.innerHTML = `<p class="text-xs font-black text-slate-700 mb-3 text-center">Whose cards are you adding?</p>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${choice('student', 'graduation-cap', 'Student', 'Scan the ID card, then tap the NFC tag')}
+        ${_idCardCanTeacher() ? choice('teacher', 'briefcase', 'Teacher / Staff', 'Scan or find the person, then tap the NFC tag') : ''}</div>`;
+    } else if (_idCardKind === 'teacher' && _idCardState === 'idle') {
+      body.innerHTML = `<div class="bg-white border border-slate-100 rounded-2xl p-6">
+        <div class="text-center">
+          <button onclick="_idCardQrScanStart()" class="px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest bg-blue-600 text-white hover:bg-black transition-all">Scan teacher ID card</button>
+        </div>
+        <input id="idCardTeacherFind" type="search" placeholder="Or search by name, short name or ID" class="w-full mt-4 mb-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold">
+        <div id="idCardTeacherList" class="max-h-96 overflow-y-auto"><p class="text-xs font-bold text-slate-400">Loading…</p></div>
+      </div>`;
+      document.getElementById('idCardTeacherFind').oninput = _idCardTeacherList;
+      if (_idCardTeachers.length) _idCardTeacherList();
+    } else if (_idCardKind === 'teacher' && _idCardState === 'student_shown' && _idCardCurrentStudent) {
+      const t = _idCardCurrentStudent;
+      body.innerHTML = `<div class="bg-white border border-slate-100 rounded-2xl p-6">
+        <p class="text-sm font-black text-slate-800">${_escHtml(t.full_name || t.teacher_id)}</p>
+        <p class="text-[11px] text-slate-400 font-bold">${_escHtml([t.shortname, t.category, 'ID ' + t.teacher_id].filter(Boolean).join(' · '))}</p>
+        ${t.nfc_uid ? `<div class="mt-3 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-700">⚠ Already has a card (ends …${_escHtml(String(t.nfc_uid).slice(-4))}). Scanning a new tag replaces it.</div>` : ''}
+        <div class="grid grid-cols-2 gap-2 mt-4">
+          <button data-kind="teacher" class="px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-500 hover:bg-slate-200">Back</button>
+          <button onclick="_idCardNfcScanStart()" class="px-4 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest bg-emerald-600 text-white hover:bg-black transition-all">Scan NFC Tag to Add</button>
+        </div>
+      </div>`;
+    } else return false;
+    return true;
+  }
+
   function loadIdCardProcessView() {
     _setViewHash('id_card_process');
     setActiveNavLink('nav-id-card-process');
@@ -71513,6 +71588,7 @@ ${floorCardHtml}
     _idCardActiveTab = 'scan';
     _idCardState = 'idle';
     _idCardCurrentStudent = null;
+    _idCardKind = null;
     container.innerHTML = `<div class="pt-4 max-w-2xl mx-auto pb-10">
       <div id="idCardTabs" class="flex gap-2 mb-4"></div>
       <div id="idCardBody"></div>
@@ -71533,7 +71609,8 @@ ${floorCardHtml}
   function _idCardShowTab(key) {
     if (_idCardActiveTab === 'scan' && key !== 'scan') { _idCardQrScanStop(); _idCardNfcScanStop(); }
     _idCardActiveTab = key;
-    if (key === 'scan') { _idCardState = 'idle'; _idCardCurrentStudent = null; }
+    if (key === 'scan') { _idCardState = 'idle'; _idCardCurrentStudent = null; _idCardKind = null; }
+    const bar = document.getElementById('idCardKindBar'); if (bar) bar.innerHTML = '';
     _idCardRenderTabs();
     if (key === 'manage') _idCardRenderManageTab(); else _idCardRenderScanTab();
   }
@@ -71544,6 +71621,11 @@ ${floorCardHtml}
     if (_idCardActiveTab !== 'scan') return;
     const body = document.getElementById('idCardBody');
     if (!body) return;
+    // a way back to the first screen, above every step
+    let switcher = document.getElementById('idCardKindBar');
+    if (!switcher) { switcher = document.createElement('div'); switcher.id = 'idCardKindBar'; body.parentElement.insertBefore(switcher, body); }
+    switcher.innerHTML = _idCardKind ? `<button type="button" onclick="_idCardPick(null)" class="mb-3 text-[11px] font-black text-blue-600">← ${_idCardKind === 'teacher' ? 'Teacher / Staff' : 'Student'} cards · change</button>` : '';
+    if (_idCardRenderChoice(body)) { if (window.lucide) lucide.createIcons(); return; }
     if (_idCardState === 'scanning') {
       body.innerHTML = `<div class="bg-white border border-slate-100 rounded-2xl p-8 text-center">
         <div class="animate-pulse text-blue-500 mb-3"><i data-lucide="scan" class="h-10 w-10 mx-auto"></i></div>
@@ -71625,6 +71707,14 @@ ${floorCardHtml}
   function _idCardHandleScannedCode(raw) {
     if (!raw) { showToast('Empty scan — try again', 'error'); _idCardState = 'idle'; _idCardRenderScanTab(); return; }
     const myId = window.APP_USER && window.APP_USER.user_id;
+    if (_idCardKind === 'teacher') {
+      google.script.run.withSuccessHandler(res => {
+        if (!res || res.result !== 'success') { showToast((res && res.message) || 'Not found', 'error'); _idCardState = 'idle'; _idCardRenderScanTab(); return; }
+        _idCardCurrentStudent = res.teacher; _idCardViaScan = true;
+        _idCardState = 'student_shown'; _idCardRenderScanTab();
+      }).withFailureHandler(() => { showToast('Network error', 'error'); _idCardState = 'idle'; _idCardRenderScanTab(); }).findTeacherForCard(myId, raw);
+      return;
+    }
     showToast('Looking up student…', 'info');
     google.script.run.withSuccessHandler(res => {
       if (!res || res.result !== 'success') {
@@ -71647,6 +71737,16 @@ ${floorCardHtml}
     const myId = window.APP_USER && window.APP_USER.user_id;
     _idCardState = 'binding';
     _idCardRenderScanTab();
+    if (_idCardKind === 'teacher') {
+      const back = () => { _idCardState = 'student_shown'; _idCardRenderScanTab(); };
+      google.script.run.withSuccessHandler(res => {
+        if (!res || !res.success) { showToast((res && res.message) || 'Could not add the card', 'error'); back(); return; }
+        showToast(`Card added for ${student.full_name || student.teacher_id}`, 'success');
+        _idCardCurrentStudent = null;
+        if (_idCardViaScan) _idCardQrScanStart(); else { _idCardState = 'idle'; _idCardRenderScanTab(); _idCardLoadTeachers(); }
+      }).withFailureHandler(() => { showToast('Network error while saving', 'error'); back(); }).saveTeacherCard(myId, student.teacher_id, uid);
+      return;
+    }
     google.script.run.withSuccessHandler(res => {
       if (!res || res.result !== 'success') {
         showToast((res && res.message) || 'Could not bind tag', 'error');

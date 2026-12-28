@@ -4308,9 +4308,23 @@ const handlers = {
     const existing = await _sbStudent(`students_data?nfc_uid=eq.${encodeURIComponent(clean)}&select=student_id,student_name`);
     const conflict = (Array.isArray(existing) ? existing : []).find(s => s.student_id !== studentId);
     if (conflict) return { result: 'error', message: `This tag is already bound to ${conflict.student_name || conflict.student_id} (${conflict.student_id}). Unbind it there first.` };
+    const staff = _rows(await supabaseRequest(`users_profile?nfc_uid=ilike.${encodeURIComponent(clean)}&select=teacher_id,full_name&limit=1`));
+    if (staff.length) return { result: 'error', message: `This tag belongs to ${staff[0].full_name || staff[0].teacher_id} (teacher / staff).` };
     const updated = await _sbStudentWrite(`students_data?student_id=eq.${encodeURIComponent(studentId)}`, 'PATCH', { nfc_uid: clean });
     if (updated && updated.error) return { result: 'error', message: updated.details || updated.error };
     return { result: 'success' };
+  },
+
+  // Teacher / staff cards from ID Card Process. A card is how a teacher punches, so only Admin / VP / Cord
+  // (the same people as Live Classes > Staff cards) may give one out; the save is shared with that screen.
+  async findTeacherForCard([callerId, code]) {
+    if (!(await _isCordVpOrAdmin(callerId))) return { result: 'error', message: 'Only an Admin / VP / Cord can give teacher cards.' };
+    const all = _rows(await supabaseRequest('users_profile?select=teacher_id,full_name,shortname,category,nfc_uid&order=full_name.asc&limit=2000'))
+      .map(t => ({ teacher_id: String(t.teacher_id), full_name: t.full_name || '', shortname: t.shortname || '', category: t.category || '', nfc_uid: t.nfc_uid || '' }));
+    const want = String(code || '').split(',')[0].trim().toLowerCase();
+    if (!want) return { result: 'success', teachers: all };
+    const teacher = all.find(t => t.teacher_id.toLowerCase() === want) || all.find(t => t.shortname.toLowerCase() === want);
+    return teacher ? { result: 'success', teacher } : { result: 'error', message: `No teacher or staff found for ${want}.` };
   },
 
   // ── ID CARD PROCESS: Manage Access (Admin/Cord only) ───────────────────────
@@ -8467,7 +8481,7 @@ const CALLER_ARG = {
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,
   markAllNotificationsRead: 0, updateLastActive: 0, getProfileCompletionList: 0, getStudentMessageThreads: 0, getStudentMessageThread: 0,
   createDiaryEntry: 0, updateDiaryEntry: 0, getDiaryEntries: 0, deleteDiaryEntry: 0, getStudentForScan: 0, getStudentByNfcUid: 0,
-  getStudentDiaryHistory: 0, getStudentForIdCardScan: 0, bindNfcToStudent: 0, listIdCardAdmins: 0, addIdCardAdmin: 0, removeIdCardAdmin: 0,
+  getStudentDiaryHistory: 0, getStudentForIdCardScan: 0, bindNfcToStudent: 0, findTeacherForCard: 0, listIdCardAdmins: 0, addIdCardAdmin: 0, removeIdCardAdmin: 0,
   pullIdCardAdminsFromCommittees: 0, listDiaryCommittees: 0, createDiaryCommittee: 0, updateDiaryCommittee: 0, deleteDiaryCommittee: 0,
   listDiaryCommitteeMembers: 0, saveDiaryCommitteeMember: 0, setDiaryCommitteeSorter: 0, removeDiaryCommitteeMember: 0, listCommitteeActivityLog: 0,
   listDiaryCommitteeSubtypes: 0, saveDiaryCommitteeSubtype: 0, deleteDiaryCommitteeSubtype: 0, listAssignmentRules: 0, saveAssignmentRule: 0,

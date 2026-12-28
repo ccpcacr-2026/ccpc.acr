@@ -586,7 +586,7 @@ const RESERVED = [
   // then reopen the scanner; Manage Access tab adds staff individually or
   // bulk-pulled from existing HR committees)
   'loadIdCardProcessView','_idCardShowTab','_idCardQrScanStart','_idCardCancelScan',
-  '_idCardSkipCard','_idCardNfcScanStart','_idCardNfcCancel','_idCardManualPrompt',
+  '_idCardSkipCard','_idCardPick','_idCardNfcScanStart','_idCardNfcCancel','_idCardManualPrompt',
   '_idCardCancelManualEntry','_idCardManualSubmit','_idCardStaffSearchInput',
   '_idCardAddIndividual','_idCardPullCommittees','_idCardRemoveAdmin',
   // Question Bank & Quizzes: the sidebar link, and what public/js/qz-*.js calls by name
