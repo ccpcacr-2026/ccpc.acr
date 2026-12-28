@@ -53809,6 +53809,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (tbody) tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-10 text-center text-slate-400 text-sm">Loading…</td></tr>';
     try {
       const res = await _admAdminFetch('listApplications', { circular_id: _admCandActiveCircularId });
+      if (!document.getElementById('adm-stats-row')) return; // already on another page
       if (res.error) { showToast(res.error, 'error'); return; }
       _admAllApps = res.applications || [];
       _admAppsFingerprint = _admComputeAppsFingerprint();
@@ -53837,6 +53838,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!_admCandActiveCircularId) return;
     try {
       const res = await _admAdminFetch('listApplications', { circular_id: _admCandActiveCircularId });
+      if (!document.getElementById('adm-stats-row')) return; // already on another page
       if (res.error) { if (!silent) showToast(res.error, 'error'); return; }
       _admAllApps = res.applications || [];
       _admAppsFingerprint = _admComputeAppsFingerprint();
@@ -54322,7 +54324,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <p class="text-2xl font-black ${c.text} tabular-nums">${byStatus[s]}</p>
       </button>`;
     }).join('');
-    document.getElementById('adm-stats-row').innerHTML = `
+    const statsRow = document.getElementById('adm-stats-row');
+    if (!statsRow) return;
+    statsRow.innerHTML = `
       <div class="flex flex-wrap gap-2.5 mb-3">${totalTile}${statusTiles}</div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
         ${_admBreakdownList('class', 'By Class', () => 'bg-blue-500')}
@@ -55936,6 +55940,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _admSetFormReadOnly(!startInEdit);
     try {
       const r = await _admAdminFetch('getApplication', { id });
+      if (!document.getElementById('adm-academic-tbody')) return; // already on another page
       const a = r.application;
       if (!a) { showToast('Not found', 'error'); return; }
       _admSetV('adm-f-session', a.session); _admSetV('adm-f-class', a.class); _admSetV('adm-f-category', a.category);
