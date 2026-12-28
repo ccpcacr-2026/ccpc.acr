@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reportDates, dayRows, teacherSummary, MAX_REPORT_DAYS } from '../lib/live-report.mjs';
+import { reportDates, dayRows, teacherSummary, staffDays, MAX_REPORT_DAYS } from '../lib/live-report.mjs';
 
 test('the date range is ordered, capped and never in the future', () => {
   assert.deepEqual(reportDates('2026-12-28', '2026-12-26', '2026-12-27'), ['2026-12-26', '2026-12-27']);
@@ -22,4 +22,10 @@ test('a day with no punches or no attendance is not counted against anyone', () 
   const day = dayRows('2026-12-27', [cls('X-D', [{ shortname: 'AAA', state: 'missing' }], 0)]);
   assert.equal(day.periods[0].state, 'norecord');
   assert.deepEqual([day.students, teacherSummary(day.periods)], [[], []]);
+});
+
+test('staff arrival and leaving, on separate devices or one', () => {
+  const t = (id, at, kind) => ({ id, date: '2026-12-27', at, kind });
+  const rows = staffDays([t('1', 470, 'in'), t('1', 480, 'in'), t('1', 800, 'out'), t('2', 460, 'both'), t('2', 461, 'both'), t('3', 850, 'out')], new Map([['1', { name: 'A' }], ['2', { name: 'B' }], ['3', { name: 'C' }]]));
+  assert.deepEqual(rows.map(r => [r.name, r.in, r.out, r.minutes]), [['A', 470, 800, 330], ['B', 460, null, null], ['C', null, 850, null]]);
 });

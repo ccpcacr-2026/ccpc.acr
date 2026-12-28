@@ -3953,7 +3953,7 @@ async function _POST(req) {
   // (NFC terminals, never targeted by announcements) keeps its own
   // independently-settable name as before.
   if (action === 'save_device_config') {
-    const { target, device_hash, apply_to_all, assigned_class, assigned_section, name, wifi_ssid, wifi_ssid_pass, assigned_group, assigned_session, assigned_extra_classes, assigned_class_times, p10_hash } = payload || {};
+    const { target, device_hash, apply_to_all, assigned_class, assigned_section, name, wifi_ssid, wifi_ssid_pass, assigned_group, assigned_session, assigned_extra_classes, assigned_class_times, p10_hash, device_role } = payload || {};
     const table = target === 'p10' ? 'p10_display_devices' : 'device_health';
     if (!apply_to_all && !device_hash) return NextResponse.json({ result: 'error', message: 'device_hash or apply_to_all required.' });
     if (apply_to_all && (name || assigned_class || assigned_extra_classes || p10_hash)) {
@@ -3968,6 +3968,8 @@ async function _POST(req) {
     } else {
       if (assigned_class !== undefined) patch.assigned_class = assigned_class || null;
       if (assigned_section !== undefined) patch.assigned_section = assigned_section || null;
+      // empty = class punches; the others make it a teacher / staff arrival and leaving device
+      if (device_role !== undefined && !apply_to_all) patch.device_role = ['staff_in', 'staff_out', 'staff'].includes(device_role) ? device_role : null;
       // NFC-only: multi-class/group/session assignment (student.device_health
       // only — p10_display_devices has no such columns). See the migration
       // that added these for the full "HOW TO FILL THESE IN" format rules;

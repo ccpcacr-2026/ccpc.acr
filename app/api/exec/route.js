@@ -429,7 +429,7 @@ async function _liveDay(date) {
     supabaseRequest(`calendar_events?event_type=eq.holiday&event_date=lte.${date}&or=(end_date.gte.${date},and(end_date.is.null,event_date.eq.${date}))&select=title,event_date,end_date,event_type,is_observance,audience`),
     supabaseRequest(`working_day_overrides?work_date=eq.${date}&select=section,work_date`),
     supabaseRequest(`system_settings?key=in.(routine_season,${_distCore.ROTATION_KEY},adjust_policy)&select=key,value`),
-    supabaseRequest(`teacher_punches?punch_date=eq.${date}&select=teacher_id,in_time,device_hash&order=in_time.asc&limit=3000`),
+    supabaseRequest(`teacher_punches?punch_date=eq.${date}&kind=is.null&select=teacher_id,in_time,device_hash&order=in_time.asc&limit=3000`),
     supabaseRequest('users_profile?select=teacher_id,full_name,shortname,nfc_uid&limit=2000'),
     _studentRpc('live_class_counts', { p_date: date }),
     _sbStudent('device_health?select=device_hash,assigned_class,assigned_section,assigned_extra_classes,assigned_class_times&order=created_at.desc&limit=500'),
@@ -5277,7 +5277,17 @@ const handlers = {
         periods.push(...rows.periods); students.push(...rows.students);
       });
     }
-    return { success: true, from: dates[0] || '', to: dates[dates.length - 1] || '', classes: [...names], periods, students, teachers: _liveReport.teacherSummary(periods) };
+    // arrivals and leaving from the staff devices (not tied to a class, so the class filter does not apply)
+    let staff = [];
+    if (dates.length) {
+      const [taps, profiles] = await Promise.all([
+        supabaseRequest(`teacher_punches?punch_date=gte.${dates[0]}&punch_date=lte.${dates[dates.length - 1]}&kind=not.is.null&select=teacher_id,punch_date,in_time,kind&order=punch_date.asc,in_time.asc&limit=20000`),
+        supabaseRequest('users_profile?select=teacher_id,full_name,shortname,category&limit=2000'),
+      ]);
+      const people = new Map(_rows(profiles).map(p => [String(p.teacher_id), { name: p.full_name || String(p.teacher_id), shortname: p.shortname || '', category: p.category || '' }]));
+      staff = _liveReport.staffDays(_rows(taps).map(t => ({ id: String(t.teacher_id), date: t.punch_date, at: _hm(t.in_time), kind: t.kind })), people);
+    }
+    return { success: true, from: dates[0] || '', to: dates[dates.length - 1] || '', classes: [...names], periods, students, staff, teachers: _liveReport.teacherSummary(periods) };
   },
 
   async getLiveClasses([callerId, date]) {
@@ -5314,7 +5324,7 @@ const handlers = {
   async getTeacherCards([callerId]) {
     if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Only an Admin / VP / Cord can manage teacher cards.' };
     const [profiles, unknown] = await Promise.all([
-      supabaseRequest('users_profile?or=(category.eq.Teacher,shortname.not.is.null)&select=teacher_id,full_name,shortname,nfc_uid&order=full_name.asc&limit=1000'),
+      supabaseRequest('users_profile?select=teacher_id,full_name,shortname,category,nfc_uid&order=full_name.asc&limit=2000'),
       supabaseRequest('unknown_card_taps?select=uid,tapped_at&order=tapped_at.desc&limit=12'),
     ]);
     return { success: true, teachers: _rows(profiles), unknown: _rows(unknown) };

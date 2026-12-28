@@ -17438,6 +17438,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div id="dhTabs" class="flex gap-2 mt-6 mb-3 border-b border-slate-200">
           <button type="button" data-dh-tab="nfc" class="px-4 py-2 -mb-px border-b-2 font-black text-[11px] uppercase tracking-widest">AD Devices <span data-dh-count></span></button>
           <button type="button" data-dh-tab="p10" class="px-4 py-2 -mb-px border-b-2 font-black text-[11px] uppercase tracking-widest">P10 Displays <span data-dh-count></span></button>
+          <button type="button" data-dh-tab="inst" class="px-4 py-2 -mb-px border-b-2 font-black text-[11px] uppercase tracking-widest">Institute Devices <span data-dh-count></span></button>
         </div>
         <div class="grid grid-cols-2 md:grid-cols-[1fr,auto,auto] gap-2 mb-3">
           <input type="text" id="deviceHealthSearch" oninput="_dhFilterDevices(this.value)" placeholder="Search name, hash, class, section, WiFi, firmware, status…" class="col-span-2 md:col-span-1 min-w-0 px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none">
@@ -17449,6 +17450,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <p class="text-xs text-slate-400 font-bold mb-3">Every ESP32 entry terminal registers itself here the first time it pings in. On each card set its name, P10 display, classes and WiFi. Tick devices to give them a session together.</p>
           <div id="dhSessionBar" class="mb-3"></div>
           <div id="deviceHealthList_nfc" class="flex flex-col gap-2"><span class="text-xs text-slate-400 font-bold italic">Loading…</span></div>
+        </div>
+        <div id="dhPane_inst" style="display:none">
+          <p class="text-xs text-slate-400 font-bold mb-3">Devices for institute attendance: teachers and staff punch here when they arrive and leave. To add one, open an AD device's card and set "This device is for" to an institute option. The punches are under Live Classes → Report → Staff in/out.</p>
+          <div id="deviceHealthList_inst" class="flex flex-col gap-2"><span class="text-xs text-slate-400 font-bold italic">Loading…</span></div>
         </div>
         <div id="dhPane_p10" style="display:none">
           <p class="text-xs text-slate-400 font-bold mb-3">Give each LED display a name and its WiFi here. Choose which AD device it works with on that device's card.</p>
@@ -17744,23 +17749,27 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   const DEVICE_FLEETS = {
     nfc: { action: 'get_device_health_list', target: 'nfc', nameField: 'device_name_by_system', label: 'NFC Terminals' },
     p10: { action: 'get_p10_device_health_list', target: 'p10', nameField: 'paired_device_name', label: 'P10 Displays' },
+    // the same terminals as nfc, set to record teacher / staff attendance
+    inst: { action: 'get_device_health_list', target: 'nfc', nameField: 'device_name_by_system', label: 'AD and institute devices' },
   };
 
   // Full device list per fleet, cached client-side once loaded — search
   // filters this in place (no re-fetch per keystroke) against every
   // visible field on the card, not just the name.
-  const _dhCache = { nfc: [], p10: [] };
-  const _dhErrors = { nfc: null, p10: null };
+  const _dhCache = { nfc: [], p10: [], inst: [] };
+  const _dhErrors = { nfc: null, p10: null, inst: null };
   let _dhSearchQuery = '';
   let _dhTab = 'nfc';
-  const _dhView = { nfc: { filter: 'all', sort: 'name' }, p10: { filter: 'all', sort: 'name' } }; // each tab keeps its own
+  const _dhView = { nfc: { filter: 'all', sort: 'name' }, p10: { filter: 'all', sort: 'name' }, inst: { filter: 'all', sort: 'name' } }; // each tab keeps its own
   const DH_FILTERS = {
     nfc: [['all', 'All devices'], ['online', 'Online'], ['offline', 'Offline'], ['noclass', 'No class yet'], ['nop10', 'No P10 display'], ['error', 'Sync failing']],
     p10: [['all', 'All displays'], ['online', 'Online'], ['offline', 'Offline'], ['noname', 'No name yet'], ['unpaired', 'Not paired'], ['paired', 'Paired']],
+    inst: [['all', 'All devices'], ['online', 'Online'], ['offline', 'Offline'], ['error', 'Sync failing']],
   };
   const DH_SORTS = {
     nfc: [['name', 'Sort: Name'], ['class', 'Sort: Class'], ['seen', 'Sort: Last seen'], ['firmware', 'Sort: Firmware (oldest first)']],
     p10: [['name', 'Sort: Name'], ['class', 'Sort: Paired device'], ['seen', 'Sort: Last seen'], ['firmware', 'Sort: Firmware (oldest first)']],
+    inst: [['name', 'Sort: Name'], ['seen', 'Sort: Last seen'], ['firmware', 'Sort: Firmware (oldest first)']],
   };
   // A display goes by the name given here; until then by its hash.
   function _dhP10Name(p) { return p.display_name || `P10 #${String(p.device_hash || '').replace(/^0+/, '')}`; }
@@ -17832,15 +17841,18 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         });
         Object.values(_dhSections).forEach(list => list.sort());
       }
-      _dhCache.nfc = (nfcRes && nfcRes.result === 'success' && nfcRes.devices) || [];
+      const terminals = (nfcRes && nfcRes.result === 'success' && nfcRes.devices) || [];
+      _dhCache.nfc = terminals.filter(d => !d.device_role);
+      _dhCache.inst = terminals.filter(d => d.device_role);
       _dhCache.p10 = (p10Res && p10Res.result === 'success' && p10Res.devices) || [];
       _dhSessions = (nfcRes && nfcRes.sessions) || [];
       _dhRenderSessionBar();
-      _dhErrors.nfc = (nfcRes && nfcRes.error) || null;
+      _dhErrors.nfc = _dhErrors.inst = (nfcRes && nfcRes.error) || null;
       _dhErrors.p10 = (p10Res && p10Res.error) || null;
       _dhWireToolbar();
       _dhRenderFleet('nfc');
       _dhRenderFleet('p10');
+      _dhRenderFleet('inst');
       lucide.createIcons();
     });
   }
@@ -17849,6 +17861,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _dhSearchQuery = query;
     _dhRenderFleet('nfc');
     _dhRenderFleet('p10');
+    _dhRenderFleet('inst');
     lucide.createIcons();
   }
 
@@ -18005,10 +18018,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     };
   }
 
+  const _dhP10FieldHtml = (key, d) => `<label><span class="block text-[9px] font-black text-slate-400 uppercase">P10 display</span>
+            <select id="dhP10_${key}" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">${_dhP10Options(d)}</select></label>`;
+
   function _deviceHealthCardHtml(fleet, d) {
     const cfg = DEVICE_FLEETS[fleet];
     const key = `${fleet}_${d.device_hash || d.id}`;
-    const isP10 = fleet === 'p10';
+    const isP10 = fleet === 'p10', isInst = fleet === 'inst';
     const displayName = _dhTitle(fleet, d);
     // Every NFC terminal, offered as "which entrance is this P10 paired to"
     // — a P10 has no class/section of its own; it inherits whatever class
@@ -18027,9 +18043,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div class="min-w-0 flex items-center gap-2">
             <span class="w-2 h-2 rounded-full shrink-0 ${d.offline ? 'bg-red-500' : 'bg-emerald-500'}" title="${d.offline ? 'Offline' : 'Online'}"></span>
-            ${isP10 ? '' : `<input type="checkbox" data-dh-pick value="${_escHtml(d.device_hash || '')}" aria-label="Select ${_escHtml(displayName)}" class="h-4 w-4 shrink-0">`}
+            ${isP10 || isInst ? '' : `<input type="checkbox" data-dh-pick value="${_escHtml(d.device_hash || '')}" aria-label="Select ${_escHtml(displayName)}" class="h-4 w-4 shrink-0">`}
             <span class="font-black text-slate-800 text-xs">${_escHtml(displayName)}</span>
-            ${isP10 ? '' : `<span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600">${_escHtml(d.assigned_session ? 'Session ' + d.assigned_session : 'Any session')}</span>`}
+            ${isP10 || isInst ? '' : `<span class="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600">${_escHtml(d.assigned_session ? 'Session ' + d.assigned_session : 'Any session')}</span>`}
             ${d.device_hash ? `<span class="text-[9px] font-bold text-slate-300">#${_escHtml(d.device_hash.slice(-6))}</span>` : ''}
           </div>
           <span class="text-[10px] font-black uppercase tracking-widest ${d.offline ? 'text-red-500' : 'text-emerald-600'}">${d.minutes_ago == null ? 'Never reported' : d.offline ? `Offline (${d.minutes_ago}m ago)` : `Seen ${d.minutes_ago}m ago`}</span>
@@ -18063,10 +18079,11 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="grid grid-cols-1 md:grid-cols-2 gap-1.5 mb-2">
           <label><span class="block text-[9px] font-black text-slate-400 uppercase">Name</span>
             <input id="dhName_${key}" type="text" value="${_escHtml(d[cfg.nameField] || '')}" placeholder="${_escHtml(d.device_name || 'Name')}" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]"></label>
-          <label><span class="block text-[9px] font-black text-slate-400 uppercase">P10 display</span>
-            <select id="dhP10_${key}" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">${_dhP10Options(d)}</select></label>
+          ${isInst ? '' : _dhP10FieldHtml(key, d)}
         </div>
-        ${_dhClassEditorHtml(key, d)}
+        <label class="block mb-1.5"><span class="block text-[9px] font-black text-slate-400 uppercase">This device is for</span>
+          <select id="dhRole_${key}" class="w-full px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">${[['', 'Class attendance'], ['staff_in', 'Institute attendance: IN'], ['staff_out', 'Institute attendance: OUT'], ['staff', 'Institute attendance: IN and OUT']].map(([v, l]) => `<option value="${v}" ${v === (d.device_role || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        ${isInst ? '' : _dhClassEditorHtml(key, d)}
         <input id="dhSsid_${key}" type="text" value="${_escHtml(d.wifi_ssid || '')}" placeholder="WiFi SSID" class="w-full mb-1.5 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">
         `}
         <div class="grid grid-cols-2 gap-1.5">
@@ -18116,12 +18133,16 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (applyToAll && !confirm(`Put this WiFi name and password on EVERY one of the ${DEVICE_FLEETS[fleet].label}?`)) return;
     const wifi_ssid = document.getElementById('dhSsid_' + key).value.trim();
     const wifi_ssid_pass = document.getElementById('dhPass_' + key).value.trim();
-    const payload = { target: fleet, device_hash, apply_to_all: !!applyToAll, wifi_ssid, wifi_ssid_pass };
+    const payload = { target: DEVICE_FLEETS[fleet].target, device_hash, apply_to_all: !!applyToAll, wifi_ssid, wifi_ssid_pass };
     if (applyToAll && !wifi_ssid) { showToast('Type the WiFi name first', 'error'); return; }
     if (!applyToAll) payload.name = document.getElementById('dhName_' + key).value.trim();
     if (fleet !== 'p10' && !applyToAll) {
-      payload.p10_hash = document.getElementById('dhP10_' + key).value;
-      const classes = _dhRowsPayload(_dhReadRows(key));
+      payload.device_role = document.getElementById('dhRole_' + key).value;
+      // an institute device takes everyone's card: it keeps no classes and no P10
+      const institute = !!payload.device_role;
+      if (institute && fleet === 'nfc' && !confirm('Make this an institute attendance device? Its classes and P10 display are removed from it.')) return;
+      payload.p10_hash = institute ? '' : (document.getElementById('dhP10_' + key) || {}).value || '';
+      const classes = _dhRowsPayload(institute || fleet === 'inst' ? [] : _dhReadRows(key));
       if (classes.error) { showToast(classes.error, 'error'); return; }
       Object.assign(payload, classes);
     }
@@ -72399,7 +72420,7 @@ ${floorCardHtml}
           <div id="lcSections" class="flex gap-1 flex-wrap">${[['all', 'All'], ['school', 'School'], ['college', 'College'], ['honours', 'Honours']].map(([k, l]) => `<button type="button" data-section="${k}" class="px-3 py-1.5 rounded-full text-[11px] font-black">${l}</button>`).join('')}</div>
           <span id="lcSeason" class="px-3 py-1.5 rounded-full bg-white/20 text-[11px] font-black"></span>
           <button type="button" data-report class="md:ml-auto px-3 py-2 rounded-xl text-[11px] font-black bg-white text-indigo-700">Report</button>
-          <button type="button" data-cards class="hidden px-3 py-2 rounded-xl text-[11px] font-black bg-white text-indigo-700">Teacher cards</button>
+          <button type="button" data-cards class="hidden px-3 py-2 rounded-xl text-[11px] font-black bg-white text-indigo-700">Staff cards</button>
         </div>
         <div id="lcSummary" class="grid grid-cols-2 md:grid-cols-6 gap-2 mb-3"></div>
         <div id="lcGrid" class="grid gap-3"><p class="text-xs font-bold text-slate-400">Loading…</p></div>
@@ -72606,10 +72627,10 @@ ${floorCardHtml}
   // Give each teacher the ID of their NFC card.
   function _lcCards() {
     _lcApi('getTeacherCards', [], r => {
-      const box = _lcModal('Teacher cards', ['#4f46e5', '#db2777'], `
+      const box = _lcModal('Teacher and staff cards', ['#4f46e5', '#db2777'], `
           <p class="text-[11px] font-bold text-slate-500 mb-2">Type or scan the card ID into the teacher's box, then Save. A card tapped on an attendance device that nobody owns yet appears below.</p>
           <div class="flex flex-wrap gap-1.5 mb-3">${r.unknown.map(u => `<button type="button" data-uid="${_escHtml(u.uid)}" class="px-2 py-1 rounded-lg bg-amber-100 text-amber-800 text-[10px] font-black">${_escHtml(u.uid)}</button>`).join('')}</div>
-          <input data-find type="search" placeholder="Find a teacher…" class="w-full mb-2 px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold">
+          <input data-find type="search" placeholder="Find a teacher or staff member…" class="w-full mb-2 px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold">
           <div>${r.teachers.map(t => `<div data-row="${_escHtml(`${t.full_name || ''} ${t.shortname || ''}`.toLowerCase())}" class="flex flex-wrap md:flex-nowrap items-center gap-1.5 py-1.5 border-b border-slate-100">
               <span class="w-full md:w-auto md:flex-1 min-w-0 truncate text-xs font-black text-slate-700">${_escHtml(t.full_name || t.teacher_id)} <span class="text-indigo-600">${_escHtml(t.shortname || 'no short name')}</span></span>
               <input data-card value="${_escHtml(t.nfc_uid || '')}" placeholder="Card ID" class="flex-1 md:w-44 md:flex-none min-w-0 px-2 py-1.5 border border-slate-200 rounded-lg text-[11px] font-mono">
@@ -72639,9 +72660,12 @@ ${floorCardHtml}
   const LR_TONE = { ok: 'bg-emerald-100 text-emerald-700', late: 'bg-amber-100 text-amber-800', missing: 'bg-rose-100 text-rose-700', uncovered: 'bg-rose-100 text-rose-700', nocard: 'bg-slate-100 text-slate-500', norecord: 'bg-slate-100 text-slate-500' };
   const _lrSplit = name => { const p = String(name).split('-'); return [p[0], p.slice(1).join('-')]; };
 
+  const _lrHours = r => r.minutes == null ? '' : `${Math.floor(r.minutes / 60)}h ${String(r.minutes % 60).padStart(2, '0')}m`;
+
   // [title, value, is it the badge] for every column of the open tab.
   function _lrColumns() {
     if (_lrTab === 'teachers') return [['Teacher', r => r.teacher], ['Name', r => r.name], ['Periods', r => r.periods], ['Taken', r => r.taken], ['Late', r => r.late], ['Missed', r => r.missed], ['Covered for others', r => r.covered]];
+    if (_lrTab === 'staff') return [['Date', r => r.date], ['Name', r => r.name], ['Short name', r => r.shortname], ['Category', r => r.category], ['In', r => _lcClock(r.in)], ['Out', r => _lcClock(r.out)], ['Hours', r => _lrHours(r)]];
     if (_lrTab === 'students') return [['Date', r => r.date], ['Class', r => r.class], ['Students', r => r.total], ['Present', r => r.present], ['Absent', r => r.total - r.present], ['Passed out', r => r.out], ['Attendance %', r => r.total ? Math.round(r.present * 100 / r.total) : '']];
     return [['Date', r => r.date], ['Class', r => r.class], ['Period', r => r.period], ['Time', r => r.start != null ? `${_lcClock(r.start)}–${_lcClock(r.end)}` : ''], ['Subject', r => r.subject],
       ['Teacher', r => r.teacher], ['Name', r => r.name || ''], ['Covering for', r => r.for || ''], ['In', r => _lcClock(r.in)], ['Out', r => r.out != null ? _lcClock(r.out) + (r.auto ? ' (auto)' : '') : ''], ['Status', r => LR_STATE[r.state] || r.state, true]];
@@ -72671,7 +72695,7 @@ ${floorCardHtml}
             <button type="button" data-back class="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-[11px] font-black text-slate-600">Live Classes</button>
           </div>
         </div>
-        <div class="flex gap-1.5 mb-3">${[['periods', 'Periods'], ['teachers', 'Teachers'], ['students', 'Students']].map(([k, l]) => `<button type="button" data-tab="${k}" class="px-4 py-2 rounded-full text-[11px] font-black">${l}</button>`).join('')}</div>
+        <div class="flex gap-1.5 mb-3">${[['periods', 'Periods'], ['teachers', 'Teachers'], ['students', 'Students'], ['staff', 'Staff in/out']].map(([k, l]) => `<button type="button" data-tab="${k}" class="px-4 py-2 rounded-full text-[11px] font-black">${l}</button>`).join('')}</div>
         <div id="lrBody"></div>
       </div>`;
     document.getElementById('lrRoot').onclick = e => {
@@ -72721,6 +72745,7 @@ ${floorCardHtml}
     const badge = (text, tone) => `<span class="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-black ${tone}">${text}</span>`;
     return `<div class="space-y-1.5">${rows.map(r => {
       if (_lrTab === 'teachers') return card(_escHtml(r.name || r.teacher), badge(`${r.missed} missed`, r.missed ? LR_TONE.missing : LR_TONE.ok), [`${_escHtml(r.teacher)} · ${r.periods} periods · ${r.taken} taken · ${r.late} late · ${r.covered} covered`]);
+      if (_lrTab === 'staff') return card(_escHtml(r.name), badge(_lrHours(r) || (r.out == null ? 'No out' : 'No in'), r.minutes == null ? LR_TONE.late : LR_TONE.ok), [`${r.date} · in ${_lcClock(r.in) || '—'} · out ${_lcClock(r.out) || '—'}`, _escHtml([r.shortname, r.category].filter(Boolean).join(' · '))]);
       if (_lrTab === 'students') return card(`${_escHtml(r.class)} · ${r.date}`, badge(`${r.total ? Math.round(r.present * 100 / r.total) : 0}%`, 'bg-indigo-100 text-indigo-700'), [`${r.present} present · ${r.total - r.present} absent · ${r.out} passed out`]);
       return card(`${_escHtml(r.class)} · ${_escHtml(r.teacher || 'No teacher')}`, badge(LR_STATE[r.state] || r.state, LR_TONE[r.state] || ''),
         [`${r.date} · ${_escHtml(r.period)}${r.start != null ? ' · ' + _lcClock(r.start) : ''} · ${_escHtml(r.subject)}`,
@@ -72737,12 +72762,14 @@ ${floorCardHtml}
     if (!body || !_lrData) return;
     const rows = _lrData[_lrTab] || [], shown = rows.slice(0, 500), count = s => _lrData.periods.filter(r => r.state === s).length;
     const tile = (label, value, colour) => `<div class="rounded-2xl px-3 py-2" style="background:${colour}14"><div class="text-xl font-black tabular-nums" style="color:${colour}">${value}</div><div class="text-[9px] font-black uppercase tracking-widest text-slate-500">${label}</div></div>`;
-    body.innerHTML = `<div class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">${tile('In time', count('ok'), '#059669')}${tile('Late', count('late'), '#d97706')}${tile('Missed', count('missing'), '#e11d48')}${tile('No cover', count('uncovered'), '#7c3aed')}</div>
+    body.innerHTML = `<div class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3">${_lrTab === 'staff'
+      ? tile('Arrivals', rows.filter(r => r.in != null).length, '#059669') + tile('Left', rows.filter(r => r.out != null).length, '#2563eb') + tile('No out punch', rows.filter(r => r.out == null).length, '#d97706') + tile('No in punch', rows.filter(r => r.in == null).length, '#e11d48')
+      : tile('In time', count('ok'), '#059669') + tile('Late', count('late'), '#d97706') + tile('Missed', count('missing'), '#e11d48') + tile('No cover', count('uncovered'), '#7c3aed')}</div>
       ${rows.length > shown.length ? `<p class="text-[11px] font-bold text-amber-700 mb-2">Showing the first ${shown.length} of ${rows.length} rows. Download CSV or Print has them all.</p>` : ''}
       ${!rows.length ? '<p class="text-xs font-bold text-slate-400">Nothing to show for these choices.</p>' : _lcPhone() ? _lrCards(shown) : `<div class="rounded-2xl bg-white border border-slate-200 overflow-x-auto">${_lrTable(shown, _lrColumns())}</div>`}`;
   }
 
-  const _lrTitle = () => `${{ periods: 'Teacher punches', teachers: 'Teacher summary', students: 'Student attendance' }[_lrTab]} · ${_lrData.from}${_lrData.to !== _lrData.from ? ' to ' + _lrData.to : ''}${_lrFilter.cls ? ' · ' + _lrFilter.cls : ''}${_lrFilter.section ? '-' + _lrFilter.section : ''}`;
+  const _lrTitle = () => `${{ periods: 'Teacher punches', teachers: 'Teacher summary', students: 'Student attendance', staff: 'Teacher and staff in / out' }[_lrTab]} · ${_lrData.from}${_lrData.to !== _lrData.from ? ' to ' + _lrData.to : ''}${_lrFilter.cls && _lrTab !== 'staff' ? ' · ' + _lrFilter.cls : ''}${_lrFilter.section && _lrTab !== 'staff' ? '-' + _lrFilter.section : ''}`;
 
   function _lrCsv() {
     if (!_lrData || !(_lrData[_lrTab] || []).length) { showToast('Nothing to download', 'info'); return; }
