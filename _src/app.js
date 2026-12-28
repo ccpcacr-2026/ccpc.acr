@@ -17790,6 +17790,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     host.innerHTML = devices.length
       ? devices.map(d => _deviceHealthCardHtml(fleet, d)).join('')
       : `<span class="text-xs text-slate-400 font-bold italic">No devices match "${_escHtml(_dhSearchQuery)}".</span>`;
+    _dhWireTimes(host);
   }
 
   // An NFC terminal's own display name, same precedence everywhere it's
@@ -17797,6 +17798,56 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // a P10's paired_device_name when an admin pairs it to this terminal).
   function _dhNfcIdentity(d) {
     return d.device_name_by_system || d.device_name || d.device_hash || '';
+  }
+
+  // The classes a terminal is assigned to, named the way the firmware names them (Class-Section).
+  function _dhClassKeys(cls, sec, extra) {
+    const keys = [];
+    if (cls && sec) keys.push(cls + '-' + sec);
+    String(extra || '').split(',').forEach(e => {
+      const p = e.trim().split('-');
+      if (p.length >= 2 && p[0] && p[1]) keys.push(p[0] + '-' + p[1]);
+    });
+    return Array.from(new Set(keys));
+  }
+  function _dhTimesMap(text) {
+    const map = {};
+    String(text || '').split(',').forEach(e => {
+      const m = e.trim().match(/^([^=]+)=([0-9:]*)-([0-9:]*)$/);
+      if (m) map[m[1]] = [m[2], m[3]];
+    });
+    return map;
+  }
+  function _dhTimesRowsHtml(keys, map) {
+    if (!keys.length) return '';
+    const box = (k, i, val, label) => `<input type="time" data-time-key="${_escHtml(k)}" data-time-end="${i}" value="${_escHtml(val || '')}" aria-label="${_escHtml(k)} ${label}" class="flex-1 min-w-0 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">`;
+    return `<p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Active time of each class (empty = all day)</p>` + keys.map(k => `
+          <div class="flex items-center gap-1.5 w-full md:max-w-md">
+            <span class="w-24 shrink-0 truncate text-[11px] font-black text-slate-600">${_escHtml(k)}</span>
+            ${box(k, 0, (map[k] || [])[0], 'from')}<span class="text-[10px] font-bold text-slate-400">to</span>${box(k, 1, (map[k] || [])[1], 'until')}
+          </div>`).join('');
+  }
+  // The text to save: only classes with a time typed in (a half-filled one is refused by the server).
+  function _dhReadTimes(key) {
+    const host = document.getElementById('dhTimes_' + key);
+    if (!host) return '';
+    const map = {};
+    host.querySelectorAll('input[data-time-key]').forEach(el => {
+      const k = el.getAttribute('data-time-key');
+      (map[k] = map[k] || ['', ''])[Number(el.getAttribute('data-time-end'))] = el.value;
+    });
+    return Object.keys(map).filter(k => map[k][0] || map[k][1]).map(k => `${k}=${map[k][0]}-${map[k][1]}`).join(',');
+  }
+  function _dhWireTimes(host) {
+    host.querySelectorAll('[data-times-for]').forEach(box => {
+      const key = box.getAttribute('data-times-for');
+      const val = id => ((document.getElementById(id + key) || {}).value || '').trim();
+      const redraw = () => {
+        const typed = _dhTimesMap(_dhReadTimes(key));
+        box.innerHTML = _dhTimesRowsHtml(_dhClassKeys(val('dhClass_'), val('dhSection_'), val('dhExtra_')), typed);
+      };
+      ['dhClass_', 'dhSection_', 'dhExtra_'].forEach(id => { const el = document.getElementById(id + key); if (el) el.onchange = redraw; });
+    });
   }
 
   function _deviceHealthCardHtml(fleet, d) {
@@ -17867,6 +17918,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <input id="dhSession_${key}" type="text" value="${_escHtml(d.assigned_session || '')}" placeholder="Session filter (optional)" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">
           <input id="dhExtra_${key}" type="text" value="${_escHtml(d.assigned_extra_classes || '')}" placeholder="Extra classes, e.g. Six-A,Five-D-Science" title="Comma-separated Class-Section[-Group[-Session]] entries this device also counts, on top of its primary Class/Section above." class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">
         </div>
+        <div id="dhTimes_${key}" data-times-for="${_escHtml(key)}" class="flex flex-col gap-1.5 mb-2">${_dhTimesRowsHtml(_dhClassKeys(d.assigned_class, d.assigned_section, d.assigned_extra_classes), _dhTimesMap(d.assigned_class_times))}</div>
         `}
         <div class="grid grid-cols-2 gap-1.5">
           <input id="dhPass_${key}" type="text" value="${_escHtml(d.wifi_ssid_pass || '')}" placeholder="WiFi Password" class="px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[11px]">
@@ -17938,6 +17990,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       payload.assigned_group = document.getElementById('dhGroup_' + key).value.trim();
       payload.assigned_session = document.getElementById('dhSession_' + key).value.trim();
       payload.assigned_extra_classes = document.getElementById('dhExtra_' + key).value.trim();
+      payload.assigned_class_times = _dhReadTimes(key);
     }
     _adminFetch('save_device_config', payload).then(res => {
       if (res && res.result === 'success') { showToast(applyToAll ? `Applied to ${res.updated} device(s)` : 'Saved'); loadDeviceHealthList(); }

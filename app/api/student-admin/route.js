@@ -7,6 +7,7 @@ import { aggregateRecords, aggregateSubjects } from '../../../lib/aggregate.mjs'
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { parseTimetableCsv, buildClassRoutine, buildPersonalRoutine, buildPersonalRoutineInline, buildAllInlineRoutines } from '@/lib/timetable-parser';
+import { cleanClassTimes } from '@/lib/class-times.mjs';
 
 // Needed for the GET (bus-log cron) handler at the bottom of this file —
 // it reads a fresh request header every invocation, so it must never be
@@ -3912,7 +3913,7 @@ async function _POST(req) {
   // (NFC terminals, never targeted by announcements) keeps its own
   // independently-settable name as before.
   if (action === 'save_device_config') {
-    const { target, device_hash, apply_to_all, assigned_class, assigned_section, name, wifi_ssid, wifi_ssid_pass, assigned_group, assigned_session, assigned_extra_classes, paired_device_name } = payload || {};
+    const { target, device_hash, apply_to_all, assigned_class, assigned_section, name, wifi_ssid, wifi_ssid_pass, assigned_group, assigned_session, assigned_extra_classes, assigned_class_times, paired_device_name } = payload || {};
     const table = target === 'p10' ? 'p10_display_devices' : 'device_health';
     if (!apply_to_all && !device_hash) return NextResponse.json({ result: 'error', message: 'device_hash or apply_to_all required.' });
 
@@ -3940,6 +3941,11 @@ async function _POST(req) {
       if (assigned_group !== undefined) patch.assigned_group = assigned_group || null;
       if (assigned_session !== undefined) patch.assigned_session = assigned_session || null;
       if (assigned_extra_classes !== undefined) patch.assigned_extra_classes = assigned_extra_classes || null;
+      if (assigned_class_times !== undefined) {
+        const times = cleanClassTimes(assigned_class_times);
+        if (times.error) return NextResponse.json({ result: 'error', message: times.error });
+        patch.assigned_class_times = times.value || null;
+      }
     }
     if (wifi_ssid !== undefined) patch.wifi_ssid = wifi_ssid || null;
     if (wifi_ssid_pass !== undefined) patch.wifi_ssid_pass = wifi_ssid_pass || null;
