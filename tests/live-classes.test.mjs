@@ -7,6 +7,7 @@ test('routine class names are read as student classes', () => {
   assert.deepEqual(studentFilter('IX-BS-EV'), { cls: 'Nine', section: 'BS-E', group: '', year: 'IX' });
   assert.deepEqual(studentFilter('NUR.-A').cls, 'Nursery');
   assert.deepEqual(studentFilter('XI-Sc-B'), { cls: 'Eleven', section: 'B', group: 'Science', year: 'XI' });
+  assert.equal(studentFilter('One-A').cls, 'One');
   assert.equal(studentFilter('BBA-1'), null);
 });
 
