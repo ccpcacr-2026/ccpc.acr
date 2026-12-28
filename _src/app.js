@@ -72359,7 +72359,7 @@ ${floorCardHtml}
   let _lcData = null, _lcDate = '', _lcSection = 'all', _lcTimer = null;
   const LC_STATE = {
     ok: ['bg-emerald-100 text-emerald-700', 'In time'], late: ['bg-amber-100 text-amber-800', 'Late'], missing: ['bg-rose-600 text-white', 'Not punched'],
-    due: ['bg-sky-100 text-sky-700', 'Due'], upcoming: ['bg-slate-100 text-slate-500', 'Upcoming'],
+    due: ['bg-sky-100 text-sky-700', 'Due'], upcoming: ['bg-slate-100 text-slate-500', 'Upcoming'], nocard: ['bg-slate-200 text-slate-600', 'No card yet'],
   };
   const LC_COLOURS = [['#f43f5e', '#f97316'], ['#f59e0b', '#eab308'], ['#10b981', '#14b8a6'], ['#06b6d4', '#3b82f6'], ['#6366f1', '#8b5cf6'], ['#d946ef', '#ec4899']];
   const _lcClock = m => m == null || m < 0 ? '' : `${((Math.floor(m / 60) + 11) % 12) + 1}:${String(m % 60).padStart(2, '0')}`;
@@ -72433,6 +72433,8 @@ ${floorCardHtml}
     return started.find(p => _lcData.now < p.end) || null;
   }
   const _lcMissing = c => c.periods.some(p => p.teachers.some(t => t.state === 'missing'));
+  // Nobody is "absent" on a holiday or on a day that has not come.
+  const _lcAbsent = c => c.counts && !c.off && _lcData.now >= 0 ? c.counts.total - c.counts.present : null;
 
   // One tiny line per teacher, in period order: SHORTNAME in-out.
   function _lcTeacherLines(c) {
@@ -72440,7 +72442,7 @@ ${floorCardHtml}
     c.periods.forEach(p => p.teachers.forEach(t => {
       if (t.state === 'upcoming') return;
       const cls = LC_STATE[t.state][0];
-      const time = t.in != null ? `${_lcClock(t.in)}–${t.out != null ? _lcClock(t.out) + (t.auto ? '*' : '') : '…'}` : (t.state === 'missing' ? 'no punch' : 'due');
+      const time = t.in != null ? `${_lcClock(t.in)}–${t.out != null ? _lcClock(t.out) + (t.auto ? '*' : '') : '…'}` : (t.state === 'missing' ? 'no punch' : t.state === 'nocard' ? 'no card' : 'due');
       lines.push(`<span class="inline-block px-1 rounded ${cls} font-black">${_escHtml(t.shortname)}</span> <span class="text-slate-500">${time}</span>`);
     }));
     return lines.map(x => `<span class="whitespace-nowrap">${x}</span>`).join(' <span class="text-slate-300">›</span> ');
@@ -72460,7 +72462,7 @@ ${floorCardHtml}
           <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/25 whitespace-nowrap">${missing ? '⚠ ' : ''}${pct == null ? '—' : pct + '%'}</span>
         </div>
         <div class="p-2">
-          <div class="grid grid-cols-3 gap-1.5">${num('In', n ? n.present : '—', '#059669')}${num('Absent', n ? n.total - n.present : '—', '#e11d48')}${num('Passout', n ? n.out : '—', '#d97706')}</div>
+          <div class="grid grid-cols-3 gap-1.5">${num('In', n ? n.present : '—', '#059669')}${num('Absent', _lcAbsent(c) ?? '—', '#e11d48')}${num('Passout', n ? n.out : '—', '#d97706')}</div>
           <p class="text-[10px] font-black text-slate-700 mt-1.5 truncate">${now}</p>
           <p class="text-[8px] leading-4 font-bold mt-1 border-t border-slate-100 pt-1">${_lcTeacherLines(c) || '<span class="text-slate-300">No teacher punch yet</span>'}</p>
         </div>
@@ -72485,7 +72487,7 @@ ${floorCardHtml}
     const teachers = [...seen.values()];
     const tile = (label, value, a, b) => `<div class="rounded-2xl px-3 py-2 text-white" style="background:linear-gradient(135deg,${a},${b})"><div class="text-2xl font-black">${value}</div><div class="text-[9px] font-black uppercase tracking-widest opacity-90">${label}</div></div>`;
     document.getElementById('lcSummary').innerHTML =
-      tile('Students in', total('present'), '#059669', '#14b8a6') + tile('Absent', total('total') - total('present'), '#e11d48', '#f97316') + tile('Passed out', total('out'), '#d97706', '#eab308')
+      tile('Students in', total('present'), '#059669', '#14b8a6') + tile('Absent', classes.reduce((sum, c) => sum + (_lcAbsent(c) || 0), 0), '#e11d48', '#f97316') + tile('Passed out', total('out'), '#d97706', '#eab308')
       + tile('Teachers punched', teachers.filter(t => t.in != null).length, '#2563eb', '#06b6d4') + tile('Not punched', teachers.filter(t => t.state === 'missing').length, '#7c3aed', '#db2777');
     grid.style.gridTemplateColumns = `repeat(${_lcPerRow()}, minmax(0, 1fr))`;
     grid.innerHTML = classes.length ? classes.map(c => _lcCardHtml(c, phone)).join('') : '<p class="text-xs font-bold text-slate-400">No classes.</p>';
@@ -72526,15 +72528,16 @@ ${floorCardHtml}
             ${p.uncovered ? '<div class="text-[10px] font-black text-rose-600">Teacher away, no one assigned</div>' : p.teachers.map(t => `<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] font-bold text-slate-500">
               <span class="font-black text-slate-700">${_escHtml(t.shortname)}</span>${t.for ? `<span class="text-indigo-600">for ${_escHtml(t.for)}</span>` : ''}${t.combined ? `<span class="text-fuchsia-600">combined with ${_escHtml(t.combined.join(', '))}</span>` : ''}
               <span class="px-1.5 rounded ${LC_STATE[t.state][0]} font-black">${LC_STATE[t.state][1]}</span>
-              ${t.in != null ? `<span>in ${_lcClock(t.in)}</span><span>${t.out != null ? 'out ' + _lcClock(t.out) + (t.auto ? ' (closed by itself)' : '') : 'still in class'}</span>` : ''}</div>`).join('')}
+              ${t.in != null ? `<span>in ${_lcClock(t.in)}</span><span>${t.out != null ? 'out ' + _lcClock(t.out) + (t.auto ? ' (closed by itself)' : t.moved ? ' (moved to the next class)' : '') : 'still in class'}</span>` : ''}</div>`).join('')}
           </div>
         </div>`).join('');
     const box = _lcModal(c.name, _lcColour(c.name), `
-        <div class="grid grid-cols-4 gap-2 mb-3">${tile('Students', n ? n.total : '—', '#4f46e5')}${tile('In', n ? n.present : '—', '#059669')}${tile('Absent', n ? n.total - n.present : '—', '#e11d48')}${tile('Passout', n ? n.out : '—', '#d97706')}</div>
+        <div class="grid grid-cols-4 gap-2 mb-3">${tile('Students', n ? n.total : '—', '#4f46e5')}${tile('In', n ? n.present : '—', '#059669')}${tile('Absent', _lcAbsent(c) ?? '—', '#e11d48')}${tile('Passout', n ? n.out : '—', '#d97706')}</div>
         <p class="text-[10px] font-black uppercase tracking-widest text-slate-400">Periods on ${_escHtml(_lcData.date)}</p>
         ${periods || `<p class="text-xs font-bold text-slate-400 py-2">${_escHtml(c.off || 'No classes.')}</p>`}
         <div data-students class="mt-3 text-xs font-bold text-slate-400">${n ? 'Loading students…' : 'Student records for this class are not linked yet.'}</div>`);
     if (!n) return;
+    if (_lcAbsent(c) == null) { box.querySelector('[data-students]').textContent = c.off || 'This day has not come yet.'; return; }
     _lcApi('getLiveClassStudents', [_lcData.date, c.name], r => {
       const host = box.querySelector('[data-students]');
       const chips = (list, colour) => list.length ? `<div class="flex flex-wrap gap-1.5">${list.map(s => `<span class="px-2 py-1 rounded-lg text-[10px] font-black" style="background:${colour}1a;color:${colour}">${_escHtml(String(s.roll))} · ${_escHtml(s.name)}${s.mark && s.mark !== 'absent' ? ' (' + _escHtml(s.mark.replace('_', ' ')) + ')' : ''}</span>`).join('')}</div>` : '<p class="text-[11px] font-bold text-slate-400">None</p>';

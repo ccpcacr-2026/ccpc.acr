@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { studentFilter, classCounts, dayPlan, applyPunches } from '../lib/live-classes.mjs';
+import { studentFilter, classCounts, dayPlan, applyPunches, pairTaps } from '../lib/live-classes.mjs';
 import { periodRange } from '../lib/period-times.mjs';
 
 test('routine class names are read as student classes', () => {
@@ -39,7 +39,7 @@ test('a covering teacher is expected instead; uncovered leave is shown', () => {
 
 test('late after 15 minutes, missing without a tap, open punch closes at 45', () => {
   const classes = dayPlan({ slots: [slot('1st', 'AAA'), slot('2nd', 'BBB'), slot('3rd', 'CCC')] });
-  const extra = applyPunches(classes, [{ shortname: 'aaa', in: 481, out: null }, { shortname: 'ZZZ', in: 600, out: 610 }], { ...ctx, now: 530 });
+  const extra = applyPunches(classes, [{ shortname: 'aaa', at: 481, device: 'd1' }, { shortname: 'ZZZ', at: 600, device: 'd1' }, { shortname: 'ZZZ', at: 610, device: 'd1' }], { ...ctx, now: 530 });
   const [a, b, c] = classes[0].periods.map(p => p.teachers[0]);
   assert.deepEqual([a.state, a.out, a.auto], ['late', 526, true]);
   assert.equal(b.state, 'missing');
@@ -49,8 +49,32 @@ test('late after 15 minutes, missing without a tap, open punch closes at 45', ()
 
 test('one punch covers every class of a combined period', () => {
   const classes = dayPlan({ slots: [slot('1st', 'AAA'), { ...slot('1st', 'AAA'), class_name: 'VI-B' }] });
-  const extra = applyPunches(classes, [{ shortname: 'AAA', in: 466, out: 505 }], { ...ctx, now: 520 });
+  const extra = applyPunches(classes, [{ shortname: 'AAA', at: 466, device: 'd1' }, { shortname: 'AAA', at: 505, device: 'd2' }], { ...ctx, now: 520 });
   assert.deepEqual(classes.map(c => c.periods[0].teachers[0].state), ['ok', 'ok']);
   assert.deepEqual(classes[0].periods[0].teachers[0].combined, ['VI-B']);
   assert.equal(extra.length, 0);
+});
+
+test('a tap on another device closes the class before it', () => {
+  const t = (at, device) => ({ shortname: 'A', at, device });
+  const out = pairTaps([t(465, 'd1'), t(466, 'd1'), t(500, 'd2'), t(530, 'd2'), t(531, 'd2'), t(600, 'd3'), t(700, 'd3')]);
+  assert.deepEqual(out.map(p => [p.in, p.out, !!p.moved, !!p.auto]), [
+    [465, 500, true, false], [500, 530, false, false], [600, 645, false, true], [700, null, false, false],
+  ]);
+});
+
+test('after a combined class, a tap in the next room is the next class; a teacher without a card is not "missing"', () => {
+  const both = { ...slot('1st', 'AAA'), class_name: 'VI-B' };
+  const classes = dayPlan({ slots: [slot('1st', 'AAA'), both, { ...slot('2nd', 'AAA'), class_name: 'VI-C' }, { ...slot('1st', 'NEW'), class_name: 'VI-D' }] });
+  applyPunches(classes, [{ shortname: 'AAA', at: 466, device: 'd1' }, { shortname: 'AAA', at: 512, device: 'd2' }], { ...ctx, now: 540, carded: new Set(['AAA']) });
+  const t = name => classes.find(c => c.name === name).periods[0].teachers[0];
+  assert.deepEqual([t('VI-A').out, t('VI-A').moved, t('VI-C').in, t('VI-C').state], [511, false, 512, 'ok']);
+  assert.equal(t('VI-D').state, 'nocard');
+});
+
+test('a tap just after the auto close is a late exit, unless it starts the next period', () => {
+  const tap = (at, device = 'd1') => ({ shortname: 'AAA', at, device });
+  assert.deepEqual(pairTaps([tap(466), tap(515)]).map(p => [p.in, p.out, p.auto]), [[466, 511, true]]);
+  assert.deepEqual(pairTaps([tap(466), tap(515)], undefined, () => true).map(p => p.in), [466, 515]);
+  assert.deepEqual(pairTaps([tap(466), tap(512, 'd2')]).map(p => p.in), [466, 512]);
 });

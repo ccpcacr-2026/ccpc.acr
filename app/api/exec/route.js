@@ -428,8 +428,8 @@ async function _liveDay(date) {
     supabaseRequest(`calendar_events?event_type=eq.holiday&event_date=lte.${date}&or=(end_date.gte.${date},and(end_date.is.null,event_date.eq.${date}))&select=title,event_date,end_date,event_type,is_observance,audience`),
     supabaseRequest(`working_day_overrides?work_date=eq.${date}&select=section,work_date`),
     supabaseRequest(`system_settings?key=in.(routine_season,${_distCore.ROTATION_KEY},adjust_policy)&select=key,value`),
-    supabaseRequest(`teacher_punches?punch_date=eq.${date}&select=teacher_id,in_time,out_time,auto_closed&order=in_time.asc&limit=3000`),
-    supabaseRequest('users_profile?select=teacher_id,shortname&limit=2000'),
+    supabaseRequest(`teacher_punches?punch_date=eq.${date}&select=teacher_id,in_time,device_hash&order=in_time.asc&limit=3000`),
+    supabaseRequest('users_profile?select=teacher_id,shortname,nfc_uid&limit=2000'),
     _studentRpc('live_class_counts', { p_date: date }),
   ]);
   const ids = _rows(days).map(d => d.id);
@@ -464,8 +464,9 @@ async function _liveDay(date) {
   const today = _todayBdIso();
   const bd = new Date(Date.now() + 6 * 3600 * 1000);
   const now = date < today ? 1440 : date > today ? -1 : bd.getUTCHours() * 60 + bd.getUTCMinutes();
-  const others = _live.applyPunches(classes, _rows(punches).map(p => ({ shortname: shortOf[String(p.teacher_id)] || String(p.teacher_id), in: _hm(p.in_time), out: _hm(p.out_time), auto: p.auto_closed })),
-    { season: (setting.routine_season && setting.routine_season.school) || null, date, now });
+  const others = _live.applyPunches(classes, _rows(punches).map(p => ({ shortname: shortOf[String(p.teacher_id)] || String(p.teacher_id), at: _hm(p.in_time), device: p.device_hash || '' })),
+    { season: (setting.routine_season && setting.routine_season.school) || null, date, now,
+      carded: new Set(_rows(profiles).filter(p => p.nfc_uid && p.shortname).map(p => String(p.shortname).trim().toUpperCase())) });
   classes.forEach(c => { c.counts = _live.classCounts(_rows(counts), _live.studentFilter(c.name)); c.off = why(c.section) || ''; });
   return { classes, others, now, today };
 }
