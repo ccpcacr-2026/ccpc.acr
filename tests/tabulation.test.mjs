@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { parseTabulation, sheetName, tabulationSheet, studentsFromResult, versionFromId } from '../lib/tabulation.mjs';
 
 test('class and year come from the file name', () => {
-  assert.deepEqual(sheetName('TabulationSheet_Seven_2026_Bangla_--.xlsx'), { class: 'Seven', session: '2026', exam: 'Aggregated' });
+  assert.deepEqual(sheetName('TabulationSheet_Seven_2026_Bangla_--.xlsx'), { class: 'Seven', session: '2026', exam: '' });
   assert.equal(sheetName('TabulationSheet_Six_2027_HalfYearly.xlsx').exam, 'Half Yearly');
-  assert.deepEqual(sheetName('marks.xlsx'), { class: '', session: '', exam: 'Aggregated' });
+  assert.deepEqual(sheetName('marks.xlsx'), { class: '', session: '', exam: '' });
+  assert.equal(sheetName('Aggregated_Six_2027.xlsx').exam, 'Aggregated');
 });
 
 test('the version comes from the student ID', () => {

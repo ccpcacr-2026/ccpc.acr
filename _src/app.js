@@ -14235,7 +14235,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const fromName = name => {
       const parts = name.replace(/\.(xlsx|xls|csv)$/i, '').split(/[\s_()]+/);
       const has = w => parts.some(p => p.toLowerCase() === w.toLowerCase());
-      const exam = /half[\s_-]*yearly/i.test(name) ? 'Half Yearly' : /yearly|annual/i.test(name) ? 'Yearly' : 'Aggregated';
+      const exam = /half[\s_-]*yearly/i.test(name) ? 'Half Yearly' : /yearly|annual/i.test(name) ? 'Yearly' : /aggregat/i.test(name) ? 'Aggregated' : '';
       return { exam, class: classes.find(has) || '', session: parts.find(p => /^20\d\d(-20\d\d)?$/.test(p)) || '' };
     };
     const card = file => {
@@ -14246,7 +14246,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div class="flex flex-wrap gap-2">
           <input data-k="session" value="${_escHtml(n.session)}" placeholder="Year" aria-label="Session year" class="${field}" style="min-height:40px;width:110px">
           <select data-k="class" aria-label="Class" class="${field}" style="min-height:40px"><option value="">Class…</option>${classes.map(c => `<option ${c === n.class ? 'selected' : ''}>${c}</option>`).join('')}</select>
-          <select data-k="exam" aria-label="Exam" class="${field}" style="min-height:40px">${['Half Yearly', 'Yearly', 'Aggregated'].map(x => `<option ${x === n.exam ? 'selected' : ''}>${x}</option>`).join('')}</select>
+          <select data-k="exam" aria-label="Exam" class="${field}" style="min-height:40px"><option value="">Exam…</option>${['Half Yearly', 'Yearly', 'Aggregated'].map(x => `<option ${x === n.exam ? 'selected' : ''}>${x}</option>`).join('')}</select>
           <button type="button" data-preview class="px-4 rounded-xl bg-slate-800 text-white text-[10px] font-black uppercase tracking-widest" style="min-height:40px">Check</button>
         </div><div data-out></div>`;
       const out = box.querySelector('[data-out]');
