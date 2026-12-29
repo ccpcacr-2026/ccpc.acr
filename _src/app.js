@@ -14522,12 +14522,13 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div data-sp="class-teachers" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-6">
           <div class="flex items-center justify-between mb-1">
             <p class="font-black text-slate-800 text-sm flex items-center gap-2"><i data-lucide="refresh-cw" class="h-4 w-4 text-blue-600"></i>Class Teacher Sync</p>
-            <div class="flex gap-2">
+            <div class="flex flex-wrap gap-2">
+              <button onclick="pullStaffShortNames(this)" class="px-4 py-2 border border-blue-200 text-blue-600 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-blue-50 transition-all flex items-center gap-1.5"><i data-lucide="users" class="h-3.5 w-3.5"></i>Pull staff short names</button>
               <button onclick="exportClassTeacherList()" class="px-4 py-2 border border-slate-200 text-slate-500 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-50 transition-all flex items-center gap-1.5"><i data-lucide="download" class="h-3.5 w-3.5"></i>Export</button>
               <button onclick="openClassTeacherSyncModal()" class="px-4 py-2 bg-blue-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all flex items-center gap-1.5"><i data-lucide="cloud-download" class="h-3.5 w-3.5"></i>Sync from Google Sheet</button>
             </div>
           </div>
-          <p class="text-xs text-slate-400 font-bold mt-1">Pulls the class teacher for every class/section from the master routine sheet, merged with whatever's already assigned here for any gap the sheet can't resolve. Review or change any row, then save to replace the whole class teacher list at once.</p>
+          <p class="text-xs text-slate-400 font-bold mt-1">Pulls the class teacher for every class/section from the master routine sheet, merged with whatever's already assigned here for any gap the sheet can't resolve. Review or change any row, then save to replace the whole class teacher list at once. Screens read the saved copy, so press these after changing a sheet.</p>
         </div>
 
         <div id="ctSyncModal" class="modal-wrap hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[200] flex items-center justify-center p-4">
@@ -15132,6 +15133,15 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // parsing + shortname-resolution logic this reuses already lives). ────────
   let _ctSyncRows = [];
   const CT_SYNC_SOURCE_LABEL = { id: 'Sheet', shortname: 'Sheet', db: 'DB', null: 'Unresolved' };
+
+  function pullStaffShortNames(btn) {
+    btn.disabled = true;
+    showToast('Reading the sheet…');
+    const done = (ok, msg) => { btn.disabled = false; showToast(msg, ok ? 'success' : 'error'); };
+    google.script.run.withSuccessHandler(res => done(!!(res && res.success), res && res.success ? res.count + ' staff short names saved' : ((res && res.message) || 'Could not pull')))
+      .withFailureHandler(() => done(false, 'Network error'))
+      .pullStaffSheet(window.APP_USER && window.APP_USER.user_id);
+  }
 
   function openClassTeacherSyncModal() {
     document.getElementById('ctSyncModal').classList.remove('hidden');

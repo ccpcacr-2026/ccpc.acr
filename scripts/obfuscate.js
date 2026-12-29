@@ -333,7 +333,7 @@ const RESERVED = [
   'loadMyTabDataView','loadStudentPortalForumView',
   'loadDiaryView','_diarySelectType','_diaryAudienceSetMode','_diaryAudienceSearchStudents','_diaryAudienceToggleStudent','_diarySubmit','_diarySetScope','_diaryDeleteEntry','_diaryOnClassChange',
   '_diaryOnDueModeChange','_diaryUpdateDueDateFromWeekday',
-  'downloadImportDemoTemplate',
+  'downloadImportDemoTemplate', 'pullStaffShortNames',
   'onDownloadCategoryChange','openColleagueProfile','closeColleagueProfileModal','saveProfileFieldVisibility',
   'saveColleagueCareerFields','toggleCareerHistory',
   'saveEditableProfileFields','togglePermanentTab','toggleLoginPasswordColumn','saveHouseColorsAdmin',

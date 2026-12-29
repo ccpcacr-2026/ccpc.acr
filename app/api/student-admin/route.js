@@ -403,25 +403,14 @@ function _normalizeName(name) {
   return String(name || '').toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
 }
 
-// normalized full_name -> shortname. Best-effort: any failure returns an
-// empty map so the staff directory still works, just without shortnames.
+// normalized full_name -> shortname, from the copy of the routine sheet kept in the
+// database (see pullStaffSheet). Best-effort: a failure returns an empty map.
 async function _shortnameByName() {
   try {
     const sheetId = await _schoolRoutineSheetId();
-    const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent('Logged in info')}&_=${Date.now()}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
-    if (!res.ok) return {};
-    const rows = _parseCsv(await res.text());
-    const header = rows[0] || [];
-    const fnIdx = header.findIndex(h => String(h).trim() === 'Full Name');
-    const snIdx = header.findIndex(h => String(h).trim() === 'NAME IN SHORT');
-    if (fnIdx < 0 || snIdx < 0) return {};
+    const saved = await sb(`system_settings?key=eq.${encodeURIComponent('staff_sheet_' + sheetId)}&select=value`, 'GET', null, { 'Accept-Profile': 'teacher_staff' });
     const out = {};
-    for (let i = 1; i < rows.length; i++) {
-      const key = _normalizeName(rows[i][fnIdx]);
-      const sn = String(rows[i][snIdx] || '').trim();
-      if (key && sn) out[key] = sn;
-    }
+    ((!saved?.error && saved[0]?.value?.rows) || []).slice(1).forEach(([name, sn]) => { if (name && sn) out[_normalizeName(name)] = sn; });
     return out;
   } catch { return {}; }
 }

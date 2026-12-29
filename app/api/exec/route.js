@@ -295,12 +295,12 @@ function _parseCsv(text) {
 // `selector` is { name } to pick a tab by name (every routine/adjustment tab)
 // or { gid } to pick it by tab id (the archive tab, which may live in a
 // wholly different spreadsheet than the section's main routine sheet).
-async function _fetchSheetRows(sheetId, selector) {
+async function _fetchSheetRows(sheetId, selector, timeoutMs = 15000) {
   const tabParam = selector && selector.gid != null
     ? `gid=${encodeURIComponent(selector.gid)}`
     : `sheet=${encodeURIComponent((selector && selector.name) || '')}`;
   const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:csv&${tabParam}&_=${Date.now()}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
   if (!res.ok) throw new Error(`Could not read sheet (HTTP ${res.status})`);
   return _parseCsv(await res.text());
 }
@@ -325,9 +325,9 @@ function _findWeekdayCol(headerRow) {
 // Same cache-busted/no-store convention as _fetchSheetRows, but by gid — the
 // class-teacher sheet isn't the routine spreadsheet and its tab is referenced
 // by gid, not name.
-async function _fetchCsvByGid(sheetId, gid) {
+async function _fetchCsvByGid(sheetId, gid, timeoutMs = 15000) {
   const url = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv&gid=${gid}&_=${Date.now()}`;
-  const res = await fetch(url, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), cache: 'no-store' });
   if (!res.ok) throw new Error(`Could not read class-teacher sheet (HTTP ${res.status})`);
   return _parseCsv(await res.text());
 }
@@ -569,20 +569,65 @@ async function _sbStudentWrite(path, method, payload) {
 // The class-teacher list is rebuilt from a Google Sheet plus three tables, which took several seconds on every call
 // (the Calendar and the Dashboard waited 10+ s for anyone who is not Admin/Cord/VP). It changes a few times a year,
 // so one copy is kept for a minute; the admin save below clears it at once.
-// The staff directory tab takes Google 10+ seconds to export, so it is kept here:
-// fresh for 10 minutes, then still served at once while a new copy is fetched behind it.
-const _staffTabs = new Map();
-async function _staffDirectoryRows(sheetId) {
-  let e = _staffTabs.get(sheetId);
-  if (!e) _staffTabs.set(sheetId, e = { rows: null, at: 0, loading: null });
-  if (e.rows && Date.now() - e.at < 10 * 60e3) return e.rows;
-  if (!e.loading) {
-    e.loading = _fetchSheetRows(sheetId, { name: 'Logged in info' })
-      .then(rows => { if (rows.length) { e.rows = rows; e.at = Date.now(); } return rows; })
-      .finally(() => { e.loading = null; });
-    if (e.rows) e.loading.catch(() => {});
+// Google Sheets is read only when an Admin presses a pull button. It can take 12
+// seconds or not answer at all, so every screen reads the database copy instead.
+async function _googleRows(read) {
+  for (let i = 1; ; i++) {
+    try { return await read(); } catch (e) { if (i >= 3) throw new Error('Google Sheets did not answer. Please try again in a minute.'); }
   }
-  return e.rows || e.loading;
+}
+// What screens use is the copy in system_settings. It is filled from Google the
+// first time it is missing, and after that only by a pull button.
+async function _savedCopy(key) {
+  const rows = await supabaseRequest(`system_settings?key=eq.${encodeURIComponent(key)}&select=value`);
+  if (!Array.isArray(rows)) throw new Error('Could not read the saved copy.');
+  return rows[0] ? rows[0].value : null;
+}
+async function _saveCopy(key, value) {
+  const saved = await supabaseRequest('system_settings?on_conflict=key', 'post', [{ key, value }]);
+  if (saved && saved.error) throw new Error('Could not save the copy.');
+}
+const _firstPulls = new Map();
+function _firstPull(key, pull) {
+  if (!_firstPulls.has(key)) _firstPulls.set(key, pull().finally(() => _firstPulls.delete(key)));
+  return _firstPulls.get(key);
+}
+// Staff names and short names. Only these three columns of the tab are kept.
+const STAFF_SHEET_COLUMNS = ['Full Name', 'NAME IN SHORT', 'Designation'];
+async function _staffDirectoryRows(sheetId) {
+  const key = 'staff_sheet_' + sheetId;
+  const saved = await _savedCopy(key);
+  if (saved) return saved.rows || [];
+  await _firstPull(key, () => _pullStaffSheet(sheetId, 'first use'));
+  return (await _savedCopy(key))?.rows || [];
+}
+// The class-teacher sheet, until a reviewed list has been saved from the sync screen.
+const CLASS_SHEET_COLUMNS = ['Classes', 'ID', 'Sort Names', 'Class', 'Section'];
+async function _readClassSheet() {
+  const rows = await _googleRows(() => _fetchCsvByGid(CLASS_TEACHER_SHEET_ID, CLASS_TEACHER_SHEET_GID, 30000));
+  const header = (rows[0] || []).map(h => String(h).trim());
+  const at = CLASS_SHEET_COLUMNS.map(c => header.indexOf(c));
+  if (at[0] < 0) throw new Error('The class teacher sheet has no "Classes" column.');
+  return [CLASS_SHEET_COLUMNS, ...rows.slice(1).map(r => at.map(i => (i < 0 ? '' : String(r[i] || '').trim())))];
+}
+async function _classTeacherSheetRows() {
+  const saved = await _savedCopy('class_teacher_sheet');
+  if (saved) return saved.rows || [];
+  return _firstPull('class_teacher_sheet', async () => {
+    const rows = await _readClassSheet();
+    await _saveCopy('class_teacher_sheet', { rows, pulled_at: new Date().toISOString() });
+    return rows;
+  });
+}
+async function _pullStaffSheet(sheetId, by) {
+  const rows = await _googleRows(() => _fetchSheetRows(sheetId, { name: 'Logged in info' }, 30000));
+  const header = (rows[0] || []).map(h => String(h).trim());
+  const at = STAFF_SHEET_COLUMNS.map(c => header.indexOf(c));
+  if (at[0] < 0 || at[1] < 0) throw new Error('The "Logged in info" tab has no Full Name / NAME IN SHORT columns.');
+  const kept = rows.slice(1).map(r => at.map(i => (i < 0 ? '' : String(r[i] || '').trim()))).filter(r => r[0] && r[1]);
+  if (!kept.length) throw new Error('The sheet gave no names, so the saved list was left as it is.');
+  await _saveCopy('staff_sheet_' + sheetId, { rows: [STAFF_SHEET_COLUMNS, ...kept], pulled_at: new Date().toISOString(), by });
+  return kept.length;
 }
 let _ctaCache = null;
 async function _getClassTeacherAssignments() {
@@ -593,10 +638,11 @@ async function _getClassTeacherAssignments() {
   return structuredClone(await p);
 }
 async function _getClassTeacherAssignmentsFresh() {
-  const [sheetRows, profiles, dbAssignments] = await Promise.all([
-    // Best-effort — the sheet stays authoritative when reachable, but a
-    // sheet outage should never take down the DB-backed fallback below too.
-    _fetchCsvByGid(CLASS_TEACHER_SHEET_ID, CLASS_TEACHER_SHEET_GID).catch(() => []),
+  return _mergeClassTeachers(await _classTeacherSheetRows().catch(() => []));
+}
+// The sheet's rows merged over the database.
+async function _mergeClassTeachers(sheetRows) {
+  const [profiles, dbAssignments] = await Promise.all([
     supabaseRequest('users_profile?select=teacher_id,full_name'),
     // Admin-assignable fallback (student.class_teacher_assignments, managed
     // from the "Assign Class Teacher" admin view) — only ever fills in for a
@@ -611,10 +657,8 @@ async function _getClassTeacherAssignmentsFresh() {
     _sbStudent('class_teacher_assignments?select=class,section,user_id,extra_criteria'),
   ]);
 
-  // The directory only turns the class-teacher sheet's short names into people, so
-  // it is not worth waiting for when that sheet gave no rows.
   // Class teachers have no section of their own, so this is pinned to 'school'.
-  const directory = sheetRows.length > 1 ? await handlers.getRoutineDirectory(['school']) : [];
+  const directory = await handlers.getRoutineDirectory(['school']);
 
   const dbRows = Array.isArray(dbAssignments) ? dbAssignments : [];
   const isPlainCombo = (ec) => !ec || typeof ec !== 'object' || Array.isArray(ec) || !Object.keys(ec).length;
@@ -2890,6 +2934,7 @@ const handlers = {
     const settings = {};
     if (Array.isArray(res)) res.forEach(s => { settings[s.key] = s.value; });
     delete settings.ai_provider_keys; // server-side only
+    Object.keys(settings).filter(k => k.startsWith('staff_sheet_') || k === 'class_teacher_sheet').forEach(k => delete settings[k]);
     delete settings.hr_committee;     // read through getHrCommittee / getMyHrAreas only
     delete settings.payment_gateway;  // holds the SSLCommerz store password: Payment Gateway screen only
     return settings;
@@ -6861,8 +6906,20 @@ const handlers = {
   // (so it matches Class-Wide Access and can be written straight back), with
   // whichever teacher got resolved — sheet ID match, sheet shortname match,
   // or an existing DB row filling a gap the sheet couldn't resolve.
+  // Fetches the staff short names from the routine sheet into the database.
+  async pullStaffSheet([callerId]) {
+    if (!setupGranted() && !(await _isCordOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
+    const cfg = await _getRoutineSectionConfig('school');
+    try {
+      const count = await _pullStaffSheet(cfg.routineSheetId, String(callerId));
+      _ctaCache = null;
+      return { success: true, count };
+    } catch (e) { return { success: false, message: e.message }; }
+  },
+
   async previewClassTeacherSync() {
-    const rows = await _getClassTeacherAssignments();
+    // Read from Google now, so the screen shows the sheet as it is today.
+    const rows = await _mergeClassTeachers(await _readClassSheet());
     return {
       rows: rows.map(r => ({
         class: CLASS_TEACHER_NAME_TO_STUDENT_CLASS[r.className] || r.className,
@@ -6897,6 +6954,9 @@ const handlers = {
       const ins = await _sbStudentWrite('class_teacher_assignments', 'POST', cleanWithCriteria);
       if (ins && ins.error) return { success: false, message: ins.error };
     }
+    // The list has been reviewed: from here on the database alone decides.
+    await _saveCopy('class_teacher_sheet', { rows: [], reviewed_at: new Date().toISOString(), by: String(callerId) });
+    _ctaCache = null;
     return { success: true, count: cleanWithCriteria.length };
   },
 
@@ -8506,7 +8566,7 @@ const CALLER_ARG = {
   assignClubTeacher: 0, removeClubTeacher: 0, getMyClubTeacherClubs: 0, listAllClubsBasic: 0, listClubNotices: 0, postClubNotice: 0,
   deleteClubNotice: 0, getClubRoster: 0, assignStudentToClub: 0, removeStudentFromClub: 0, getMyClassTodayAttendance: 0,
   setMyClassStudentAttendance: 0, setMyClassBulkAttendance: 0, revertMyClassStudentAttendance: 0, setMyClassAllPresent: 0,
-  getMyClassAttendanceReport: 0, applyClassTeacherSync: 0, getMyClassTabTable: 0, getStudentDetail: 0, getMyHolderStock: 0,
+  getMyClassAttendanceReport: 0, applyClassTeacherSync: 0, pullStaffSheet: 0, getMyClassTabTable: 0, getStudentDetail: 0, getMyHolderStock: 0,
   getMyDistributionHistory: 0, getAssignedHolders: 0, createDistribution: 0, getMyInventoryNotifications: 0, getLessonPlans: 0,
   getLessonPlanOwners: 0, reassignLessonPlanOwner: 0, getLessonPlanDuplicates: 0, getLessonPlan: 0, getLessonPlanFieldOptions: 0,
   getLessonPlanFilterOptions: 0, cleanupLessonPlanReferenceNumbers: 0, getChapterOptions: 0, saveLessonPlan: 0, deleteLessonPlan: 0,
