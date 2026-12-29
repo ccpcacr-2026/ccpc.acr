@@ -4146,8 +4146,8 @@ let allStaffCache = [];
       const picked = new Set(cur && cur.cause === cause ? cur.periods : []);
       let detail = '';
       if (cause === 'leave') detail = `<p class="text-xs font-bold text-slate-600">${own.length ? own.map(_escHtml).join(', ') : 'No classes today'}</p>`;
-      else if (cause === 'early_leave') detail = `<label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">He leaves from</label><select id="absFrom" class="${inp} mt-1">${own.map(p => `<option value="${_escHtml(p)}" ${cur && cur.cause === cause && cur.periods[0] === p ? 'selected' : ''}>${_escHtml(p)} · ${_escHtml(cellOf(p).split(';')[0])}</option>`).join('')}</select>`;
-      else if (cause === 'short_leave') detail = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${own.map(p => tick(p, picked.has(p), 'abs-per')).join('')}</div>`;
+      else if (cause === 'early_leave') detail = `<label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">He leaves from</label><select id="absFrom" class="${inp} mt-1">${board.periods.map(p => `<option value="${_escHtml(p)}" ${(cur && cur.cause === cause ? cur.periods[0] === p : own[0] === p) ? 'selected' : ''}>${_escHtml(p)} · ${_escHtml(own.includes(p) ? cellOf(p).split(';')[0] : 'free')}</option>`).join('')}</select>`;
+      else if (cause === 'short_leave') detail = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${board.periods.map(p => tick(p, picked.has(p), 'abs-per')).join('')}</div>`;
       else if (isDuty) detail = `
         <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">What is the duty? (required)</label>
         <textarea id="absDesc" rows="2" class="${inp} mt-1" placeholder="For example: Invigilation, Class X, Room 12">${_escHtml(cur && cur.cause === cause ? cur.description : '')}</textarea>
@@ -4198,7 +4198,8 @@ let allStaffCache = [];
         ev.target.disabled = true;
         google.script.run.withSuccessHandler(r => {
           if (!r || !r.success) { ev.target.disabled = false; msg.textContent = (r && r.message) || 'Could not save.'; return; }
-          showToast('Cause saved', 'success');
+          if (r.covering && r.covering.length) showToast(`${row.shortname} is still down to cover ${r.covering.join(', ')}. Give those periods to someone else.`, 'error');
+          else showToast('Cause saved', 'success');
           // refresh the board, then carry on with the period the user was covering
           google.script.run.withSuccessHandler(b => { if (b && !b.error) { _routineBoardCache = b; _renderTeacherPicker(b); } done(true); })
             .withFailureHandler(() => done(true)).getTodayRoutineBoard(_routineSection);

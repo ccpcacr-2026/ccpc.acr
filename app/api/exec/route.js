@@ -1920,6 +1920,15 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
   };
 }
 
+// Lower-case shortnames of the teachers who are away in a period of a date, whichever section's board the cause was set on.
+async function _awayOn(isoDate, periodLabel) {
+  const days = await supabaseRequest(`routine_adjustment_days?adjustment_date=eq.${encodeURIComponent(isoDate)}&select=id`);
+  const ids = (Array.isArray(days) ? days : []).map(d => d.id);
+  if (!ids.length) return new Set();
+  const list = await supabaseRequest(`routine_absences?day_id=in.(${ids.join(',')})&select=teacher_shortname,cause,periods`);
+  return new Set((Array.isArray(list) ? list : []).filter(a => _duty.awayPeriods(a).includes(periodLabel)).map(a => String(a.teacher_shortname).trim().toLowerCase()));
+}
+
 // On the shared College & Honours board: which side the class in this cell belongs to, and who the Honours teachers are.
 async function _coverSide(sectionKey, board, cell) {
   if (_rs.slotSections(sectionKey).length < 2 || !String(cell || '').includes(';')) return null;
@@ -5544,7 +5553,7 @@ const handlers = {
     const rows = (board.rows || []).filter(r => known.has(r.shortname.toLowerCase()));
     rows.push(...(Array.isArray(directory) ? directory : []).filter(d => !rows.some(r => r.shortname.toLowerCase() === String(d.shortname).trim().toLowerCase())).map(d => ({ shortname: d.shortname, periods: {} })));
     // a teacher who is himself away in this period (leave, short leave, a duty) cannot cover it
-    const away = new Set((board.absences || []).filter(a => (a.periods || []).includes(periodLabel)).map(a => a.shortname.toLowerCase()));
+    const away = await _awayOn(board.isoDate, periodLabel);
     const side = await _coverSide(sectionKey, board, cell);
     const options = rankSubstitutes({ rows: rows.filter(r => !away.has(r.shortname.toLowerCase()) && (!side || _rs.mayCover(r.shortname, side.section, side.honours))), period: periodLabel, absent: absentShortname, given, partners, periods: board.periods });
     return { options, lesson };
@@ -5568,6 +5577,7 @@ const handlers = {
     // down to the bare shortname, matching the Dropdown-era behavior.
     const sto = String(substituteValue || '').split(' (')[0].trim();
     if (!sto) return { success: false, message: 'No substitute selected.' };
+    if ((await _awayOn(board.isoDate, periodLabel)).has(sto.toLowerCase())) return { success: false, message: `${sto} is away in ${periodLabel} (leave or duty).` };
     const side = await _coverSide(sectionKey, board, current);
     if (side && (await _routineTeachersFast(sectionKey)).some(d => String(d.shortname).trim().toLowerCase() === sto.toLowerCase()) && !_rs.mayCover(sto, side.section, side.honours)) {
       return { success: false, message: `${side.section === 'honours' ? 'An Honours' : 'A College'} class can only be covered by ${side.section === 'honours' ? 'an Honours' : 'a College'} teacher.` };
@@ -5935,7 +5945,10 @@ const handlers = {
     const id = Array.isArray(res) && res[0] ? res[0].id : (old[0] && old[0].id);
     // covers already given belong to this cause now
     if (id) await supabaseRequest(`routine_adjustments?day_id=eq.${dayId}&absent_teacher_shortname=ilike.${encodeURIComponent(row.shortname)}`, 'PATCH', { absence_id: id });
-    return { success: true, message: 'Saved.', id, periods: pick.periods };
+    // periods the teacher was already given to cover and will now miss
+    const gone = _duty.awayPeriods({ cause, periods: pick.periods });
+    const covering = (board.adjustments || []).filter(a => String(a.coveredBy).toLowerCase() === row.shortname.toLowerCase() && gone.includes(a.period)).map(a => `${a.period} (for ${a.shortname})`);
+    return { success: true, message: 'Saved.', id, periods: pick.periods, covering };
   },
 
   // Take a cause away again (a mistake): his covers of today are removed with it, so the periods go back to him.

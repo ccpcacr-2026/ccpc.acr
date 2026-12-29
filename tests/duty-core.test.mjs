@@ -25,10 +25,18 @@ test('causes: leave takes every class, early leave from a period, short leave th
   assert.deepEqual(core.periodsForCause('early_leave', mine, { from: '5th' }).periods, ['5th', '7th']);
   assert.ok(core.periodsForCause('early_leave', mine, {}).error);
   assert.deepEqual(core.periodsForCause('short_leave', mine, { selected: ['3rd', '5th'] }).periods, ['3rd', '5th']);
-  assert.ok(core.periodsForCause('short_leave', mine, { selected: ['2nd'] }).error);             // no class in the 2nd
+  assert.deepEqual(core.periodsForCause('short_leave', mine, { selected: ['2nd', '3rd'] }).periods, ['2nd', '3rd']); // away in a free period too
+  assert.deepEqual(core.periodsForCause('early_leave', mine, { from: '2nd' }).periods, ['2nd', '3rd', '5th', '7th']); // leaving from a free period
   assert.ok(core.periodsForCause('short_leave', mine, { selected: [] }).error);
   assert.deepEqual(core.periodsForCause('duty_outside', mine, { selected: ['1st', '2nd'] }).periods, ['1st', '2nd']); // a duty may start in a free period
   assert.ok(core.periodsForCause('nope', mine).error);
+});
+
+test('who is away: leave all day, early leave from the leaving period on, others the chosen periods', () => {
+  assert.deepEqual(core.awayPeriods({ cause: 'leave', periods: ['3rd'] }), core.PERIODS);
+  assert.deepEqual(core.awayPeriods({ cause: 'early_leave', periods: ['5th', '7th'] }), ['5th', '6th', '7th']);
+  assert.deepEqual(core.awayPeriods({ cause: 'short_leave', periods: ['3rd', '2nd'] }), ['2nd', '3rd']);
+  assert.deepEqual(core.awayPeriods({ cause: 'duty_campus', periods: ['6th'] }), ['6th']);
 });
 
 test('duty needs a description; policy defaults and overrides', () => {
