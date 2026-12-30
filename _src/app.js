@@ -3700,9 +3700,47 @@ let allStaffCache = [];
   function _wkMobHtml(d) {
     return d.days.map(day => `<div class="wk-card"><div class="wk-dh">${day}</div>${d.periods.filter(p => d.weekRes.days[day][p]).map(p => { const t = _periodTimeText(_routineSection, p); return `<div class="wk-row"><div class="wk-p">${_escHtml(p)}${t ? `<small>${_escHtml(t)}</small>` : ''}</div><div class="wk-v">${_wkCell(d.weekRes.days[day][p], true)}</div></div>`; }).join('')}</div>`).join('');
   }
+  // My periods beside the subject's total in that class, and what each partner takes.
+  function _wkCountLines(d) {
+    const together = d.together || [], used = new Set();
+    const lines = [];
+    d.list.forEach(x => {
+      const cls = String(x.cls).split(', ');
+      const i = together.findIndex(g => _rtKey(g.subj) === _rtKey(x.subj) && String(g.cls).split(', ').some(c => cls.includes(c)));
+      if (i < 0) { lines.push({ cls: x.cls, subj: x.subj, mine: x.n, total: x.n, partners: [] }); return; }
+      if (used.has(i)) return;
+      used.add(i);
+      const g = together[i];
+      lines.push({ cls: g.cls, subj: g.subj, mine: g.mine, total: g.total, partners: g.partners });
+    });
+    return lines;
+  }
   function _wkCountHtml(d) {
     if (!d.list.length) return '';
-    return `<div class="wk-ch">Periods a week, by class and subject</div><table class="wk-ct"><thead><tr><th>Class</th><th>Subject</th><th>Periods</th></tr></thead><tbody>${d.list.map(x => { const pal = _wkPal(x.subj); return `<tr><td style="background:#f1f5f9">${_escHtml(x.cls)}</td><td style="background:${pal[0]};color:${pal[1]}">${_escHtml(x.subj)}</td><td class="n">${x.n}</td></tr>`; }).join('')}</tbody><tfoot><tr><td colspan="2">Total periods a week</td><td class="n" style="background:#0f766e;color:#fff">${d.total}</td></tr></tfoot></table>`;
+    const known = !!d.together, lines = _wkCountLines(d);
+    const sum = k => lines.reduce((s, x) => s + x[k], 0);
+    const chips = x => !known ? '<span style="color:#94a3b8">…</span>' : x.partners.length
+      ? x.partners.map(p => `<span style="display:inline-block;background:#dbeafe;color:#1e40af;border-radius:8px;padding:2px 8px;margin:1px 3px 1px 0;font-weight:800;font-size:11px">${_escHtml(p.short)} ${p.held}</span>`).join('')
+      : '<span style="color:#cbd5e1;font-weight:800">–</span>';
+    const table = `<table class="wk-ct" style="max-width:640px"><thead><tr><th>Class</th><th>Subject</th><th style="text-align:center">My periods</th><th style="text-align:center">Subject total</th><th>Partners</th></tr></thead><tbody>${lines.map(x => { const pal = _wkPal(x.subj); return `<tr><td style="background:#f1f5f9">${_escHtml(x.cls)}</td><td style="background:${pal[0]};color:${pal[1]}">${_escHtml(x.subj)}</td><td class="n">${x.mine}</td><td class="n">${known ? x.total : '…'}</td><td style="background:#f8fafc">${chips(x)}</td></tr>`; }).join('')}</tbody><tfoot><tr><td colspan="2">Total periods a week</td><td class="n" style="background:#0f766e;color:#fff">${sum('mine')}</td><td class="n" style="background:#0f766e;color:#fff">${known ? sum('total') : '…'}</td><td></td></tr></tfoot></table>`;
+    return `<div class="wk-ch">Periods a week, by class and subject</div>${table}`;
+  }
+  // The same count as cards for a narrow screen.
+  function _wkCountCardsHtml(d) {
+    if (!d.list.length) return '';
+    const known = !!d.together, lines = _wkCountLines(d);
+    const box = (label, n, bg, fg) => `<div style="background:${bg};color:${fg};border-radius:10px;padding:4px 0;text-align:center;width:62px;flex:none"><div style="font-size:18px;font-weight:900;line-height:1.1">${n}</div><div style="font-size:9px;font-weight:900;text-transform:uppercase">${label}</div></div>`;
+    const cards = lines.map(x => { const pal = _wkPal(x.subj); return `<div class="wk-card" style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><div style="flex:1;min-width:0;overflow-wrap:anywhere"><div style="font-size:14px;font-weight:900;color:#0f172a">${_escHtml(x.cls)}</div><span style="display:inline-block;background:${pal[0]};color:${pal[1]};border-radius:8px;padding:1px 8px;font-size:11px;font-weight:800">${_escHtml(x.subj)}</span>${x.partners.length ? `<div style="font-size:11px;font-weight:800;color:#1e40af;margin-top:3px">Partners: ${x.partners.map(p => `${_escHtml(p.short)} ${p.held}`).join(', ')}</div>` : ''}</div>${box('Mine', x.mine, '#ccfbf1', '#115e59')}${box('Total', known ? x.total : '…', '#f1f5f9', '#0f172a')}</div>`; }).join('');
+    const sum = k => lines.reduce((s, x) => s + x[k], 0);
+    return `<div class="wk-ch">Periods a week, by class and subject</div>${cards}<div style="display:flex;gap:6px;align-items:center;background:#0f766e;color:#fff;border-radius:12px;padding:8px 10px;font-weight:900;font-size:13px"><span style="flex:1">All classes</span><span>Mine ${sum('mine')}</span><span>· Total ${known ? sum('total') : '…'}</span></div>`;
+  }
+  const _wkCountBlockHtml = d => `<div class="wk-desk">${_wkCountHtml(d)}</div><div class="wk-mob">${_wkCountCardsHtml(d)}</div>`;
+  function _loadWeeklyTogether(d) {
+    google.script.run.withSuccessHandler(r => {
+      if (!r || r.result !== 'success' || _wkLast !== d) return;
+      d.together = r.together || [];
+      const box = document.getElementById('weeklyCounts'); if (box) box.innerHTML = _wkCountBlockHtml(d);
+    }).withFailureHandler(() => {}).getWeeklyTogether(_routineSection, _routineShortname);
   }
   // ── Count the classes of a subject (or all) between two dates, following the calendar ──
   let _wkCountRes = null;
@@ -3828,11 +3866,12 @@ let allStaffCache = [];
       el.innerHTML = `
         <div class="wk-desk overflow-x-auto">${_wkDeskHtml(d, true)}</div>
         <div class="wk-mob">${_wkMobHtml(d)}</div>
-        ${_wkCountHtml(d)}
+        <div id="weeklyCounts">${_wkCountBlockHtml(d)}</div>
         ${_wkCountPanelHtml(d)}
         <div id="weeklyPartners" class="mt-5 text-xs leading-relaxed text-slate-700"></div>
         <p class="mt-2 text-[11px] font-semibold text-slate-400">Tap a class to choose a section and plan its lessons.</p>`;
       _loadWeeklyPartners(el);
+      _loadWeeklyTogether(d);
     }).withFailureHandler(function () {
       const el = document.getElementById('weeklyRoutineBody');
       if (el) el.innerHTML = '<div class="text-red-400 text-xs font-bold text-center py-6">Network error.</div>';
@@ -3924,6 +3963,30 @@ let allStaffCache = [];
     const mob = days.map(d => `<div class="wk-card"><div class="wk-dh">${d}</div>${periods.filter(p => w.res.days[d][p]).map(p => `<div class="wk-row"><div class="wk-p">${_escHtml(name(p))}${time(p) ? `<small>${_escHtml(time(p))}</small>` : ''}</div><div class="wk-v">${_clsCells(w.res.days[d][p])}</div></div>`).join('')}</div>`).join('');
     return { desk, mob, days };
   }
+  // Full names of the subject codes used in the routine (as on the printed routine sheet); others show the code.
+  const _CLS_SUBJECT_NAMES = { 'Bangla 1st': 'বাংলা সাহিত্য', 'Bangla 2nd': 'বাংলা ব্যাকরণ ও নির্মিতি', 'BGS': 'Bangladesh and Global Studies', 'English 1st': 'English For Today', 'English 2nd': 'English 2nd paper', 'ICT': 'Information and Communication Tech.', 'Math': 'Mathematics', 'Religion': 'Religion and Moral Education' };
+  // Under the class routine: each subject with its classes a week and its teachers.
+  function _clsSummary(days) {
+    const by = new Map(); let total = 0;
+    days.forEach(d => Object.values(_clsWeek.res.days[d]).forEach(list => {
+      if (!list.length) return;
+      total++;
+      list.forEach(x => {
+        const e = by.get(x.subject) || by.set(x.subject, { code: x.subject || '—', n: 0, teachers: new Set() }).get(x.subject);
+        e.n++; if (x.teachers) e.teachers.add(x.teachers);
+      });
+    }));
+    const rows = [...by.values()].sort((a, b) => a.code.localeCompare(b.code));
+    const full = x => _CLS_SUBJECT_NAMES[x.code] || x.code, who = x => [...x.teachers].join(', ') || '—';
+    const table = list => `<table class="wk-ct" style="max-width:none"><thead><tr><th>Subjects</th><th>Subject code</th><th style="text-align:center">No. of classes</th><th>Teachers</th></tr></thead><tbody>${list.map(x => { const pal = _wkPal(x.code); return `<tr><td style="background:#f1f5f9">${_escHtml(full(x))}</td><td style="background:${pal[0]};color:${pal[1]}">${_escHtml(x.code)}</td><td class="n">${x.n}</td><td style="background:#f8fafc">${_escHtml(who(x))}</td></tr>`; }).join('')}</tbody></table>`;
+    const bar = `<div style="background:#0f766e;color:#fff;border-radius:8px;padding:7px 12px;font-weight:900;font-size:13px;margin-top:4px">Total classes: ${total}</div>`;
+    // two halves side by side, like the printed sheet, so it stays short
+    const half = Math.ceil(rows.length / 2);
+    const desk = `<div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;min-width:0">${table(rows.slice(0, half))}</div><div style="flex:1;min-width:0">${rows.length > 1 ? table(rows.slice(half)) : ''}</div></div>${bar}`;
+    const mob = rows.map(x => { const pal = _wkPal(x.code); return `<div class="wk-card" style="display:flex;gap:8px;align-items:center;margin-bottom:6px"><div style="flex:1;min-width:0;overflow-wrap:anywhere"><span style="display:inline-block;background:${pal[0]};color:${pal[1]};border-radius:8px;padding:1px 8px;font-size:12px;font-weight:900">${_escHtml(x.code)}</span>${full(x) !== x.code ? `<div style="font-size:11px;font-weight:700;color:#475569;margin-top:2px">${_escHtml(full(x))}</div>` : ''}<div style="font-size:12px;font-weight:800;color:#0f172a;margin-top:2px">${_escHtml(who(x))}</div></div><div style="flex:none;text-align:center;width:52px"><div style="font-size:20px;font-weight:900;color:#0f766e;line-height:1.1">${x.n}</div><div style="font-size:9px;font-weight:900;text-transform:uppercase;color:#64748b">classes</div></div></div>`; }).join('') + bar;
+    const head = '<div class="wk-ch">Subject summary</div>';
+    return { desk: head + desk, mob: head + mob };
+  }
   function _classRoutinePick(index) {
     const el = document.getElementById('classRoutineBody'), c = _clsList[Number(index)];
     _clsWeek = null;
@@ -3936,14 +3999,14 @@ let allStaffCache = [];
       if (!current()) return;
       if (!res || res.error || !res.days) { el.innerHTML = `<div class="text-red-500 text-xs font-bold text-center py-6">${_escHtml((res && res.error) || 'Could not load the routine.')}</div>`; return; }
       _clsWeek = { res, section: c.section, label: c.label };
-      const t = _clsTables();
-      el.innerHTML = t.days.length ? `<div class="wk-desk overflow-x-auto">${t.desk}</div><div class="wk-mob">${t.mob}</div>` : '<div class="text-slate-400 text-xs font-bold text-center py-6">No routine for this class.</div>';
+      const t = _clsTables(), sum = _clsSummary(t.days);
+      el.innerHTML = t.days.length ? `<div class="wk-desk overflow-x-auto">${t.desk}${sum.desk}</div><div class="wk-mob">${t.mob}${sum.mob}</div>` : '<div class="text-slate-400 text-xs font-bold text-center py-6">No routine for this class.</div>';
     }).withFailureHandler(function () { if (current()) el.innerHTML = '<div class="text-red-500 text-xs font-bold text-center py-6">Network error.</div>'; }).getClassWeek(c.section, c.class_name);
   }
   function _printClassRoutine() {
     if (!_clsWeek) { showToast('Select a class first', 'error'); return; }
-    const html = `${_gfPrintLetterheadHtml()}<div style="text-align:center;font-weight:900;font-size:13pt;margin:4pt 0 8pt">Class Routine — ${_escHtml(_clsWeek.label)}</div>${_clsTables().desk}`;
-    _gfOpenPrintWindow('Class Routine — ' + _clsWeek.label, html, '@page{size:A4 landscape;margin:10mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}' + _WK_BASE_CSS + '.wk-c{padding:4px 6px}.wk-t td{min-width:0}');
+    const html = `${_gfPrintLetterheadHtml()}<div style="text-align:center;font-weight:900;font-size:13pt;margin:4pt 0 8pt">Class Routine — ${_escHtml(_clsWeek.label)}</div>${_clsTables().desk}${_clsSummary(_clsTables().days).desk}`;
+    _gfOpenPrintWindow('Class Routine — ' + _clsWeek.label, html, '@page{size:A4 landscape;margin:10mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}' + _WK_BASE_CSS + '.wk-c{padding:3px 6px}.wk-t td{min-width:0}.wk-ct td{padding:2px 8px;font-size:10px}.wk-ct th{padding:3px 8px;font-size:10px}');
   }
 
   // Read-only browser for the "archive" tab — many past days' adjustment

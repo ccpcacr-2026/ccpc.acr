@@ -5648,6 +5648,31 @@ const handlers = {
     return { result: 'success', days, classes, periods: PERIOD_LABELS };
   },
 
+  // Periods a week of each class + subject of a teacher, with the subject's total in that class and each partner's share.
+  async getWeeklyTogether([sectionKey, shortname]) {
+    const name = String(shortname || '').trim();
+    if (!['school', 'college', 'honours'].includes(sectionKey) || !name) return { result: 'error', message: 'Pick a teacher.' };
+    const wk = await handlers.getWeeklyRoutine([sectionKey, name]);
+    if (!wk || !wk.days) return { result: 'error', message: 'Could not read the routine.' };
+    const rows = new Map(), classes = new Set();
+    for (const cells of Object.values(wk.days)) for (const cell of Object.values(cells)) {
+      for (const part of String(cell || '').split(' + ')) {
+        const i = part.indexOf(' — ');
+        if (i < 0) continue;
+        const cls = part.slice(0, i).trim(), subj = part.slice(i + 3).trim();
+        rows.set(cls + '|' + subj, { cls, subj });
+        classes.add(cls);
+      }
+    }
+    if (!classes.size) return { result: 'success', together: [] };
+    const inList = [...classes].map(c => `"${c.replace(/["\\]/g, '')}"`).join(',');
+    const slots = await supabaseRequest(`routine_slots?${_rs.sectionFilter(sectionKey)}&class_name=in.(${encodeURIComponent(inList)})&select=day_of_week,period_label,class_name,subject,teacher_shortnames,teacher_ids&limit=10000`).catch(() => null);
+    if (!Array.isArray(slots)) return { result: 'error', message: 'Could not read the routine.' };
+    const meId = (await _resolveShortnamesForSection(sectionKey, [name], true))[name];
+    const days = [0, 1, 2, 3, 4, 5, 6].map(dow => ({ date: 'w' + dow, dow }));
+    return { result: 'success', together: _classCount.partnerTotals({ rows: [...rows.values()], slots, me: name, meId, days, held: () => true }) };
+  },
+
   // How many classes of each class + subject of one teacher's routine fall in a date range, following the calendar:
   // weekly holidays, calendar holidays and vacations (for this section), make-up days (which follow another weekday's routine),
   // postponed periods and periods paused for an exam are not counted. Returns what was held and what was lost, and why.
