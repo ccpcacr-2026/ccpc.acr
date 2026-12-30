@@ -3124,75 +3124,67 @@ let allStaffCache = [];
     _routineTopTab = 'my';
     const isPhone = _routinePhone();
     const top = isPhone ? _routinePhoneTopHtml({ isCoord, showBoard, isOv, myEntry, options, todayIso }) : `
-      <div class="space-y-5">
-        <div>
-          <h2 class="text-2xl font-black text-slate-800 tracking-tight">Routine</h2>
-          <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Personal &amp; class schedule</p>
+      <div class="space-y-4">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 class="text-2xl font-black text-slate-800 tracking-tight">Routine</h2>
+            <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Personal &amp; class schedule</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-4">
+            ${_routineSection === 'school' && isCoord ? _routineSeasonHtml() : ''}
+            ${_routineVisibleSections().length > 1 ? `<div class="flex gap-1 p-1 bg-slate-100 rounded-xl">${_routineVisibleSections().map(x => `<button onclick="_setRoutineSection('${x.key}')" class="px-4 rounded-lg text-xs font-black uppercase tracking-wide ${_routineSection === x.key ? 'bg-slate-800 text-white shadow' : 'text-slate-500 hover:bg-white'}" style="min-height:40px">${x.label}</button>`).join('')}</div>` : `<span class="text-[11px] font-black text-slate-400 uppercase tracking-widest">${_escHtml((_routineVisibleSections()[0] || {}).label || '')} routine</span>`}
+          </div>
         </div>
 
-        ${_routineVisibleSections().length > 1 ? `<div class="flex gap-2">
-          ${_routineVisibleSections().map(s => `<button onclick="_setRoutineSection('${s.key}')" class="flex-1 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${_routineSection === s.key ? 'bg-slate-800 text-white shadow' : 'bg-white border border-slate-200 text-slate-500 hover:bg-slate-50'}">${s.label}</button>`).join('')}
-        </div>` : `<div class="text-[11px] font-black text-slate-400 uppercase tracking-widest">${_escHtml((_routineVisibleSections()[0] || {}).label || '')} routine</div>`}
-        ${_routineSection === 'school' && isCoord ? (() => { const w = _routineSeason ? _routineSeason === 'winter' : (new Date().getMonth() >= 10 || new Date().getMonth() <= 2); const b = on => `class="flex-1 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-widest ${on ? 'bg-amber-500 text-white shadow' : 'bg-white border border-slate-200 text-slate-500'}"`; return `<div class="flex items-center gap-2"><span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">School period times</span><div class="flex gap-1" style="min-width:200px"><button onclick="_setRoutineSeason('summer')" ${b(!w)}>Summer</button><button onclick="_setRoutineSeason('winter')" ${b(w)}>Winter</button></div></div>`; })() : ''}
-
-        <button onclick="_openClassRoutine()" class="w-full sm:w-auto flex items-center justify-center gap-2 px-4 rounded-xl text-xs font-black uppercase tracking-widest bg-indigo-600 text-white hover:bg-indigo-700" style="min-height:44px"><i data-lucide="layout-grid" class="h-4 w-4"></i> Class Routine</button>
+        <div class="grid grid-cols-2 ${showBoard ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3">
+          ${_routineTile('_openClassRoutine()', 'layout-grid', '#4f46e5', 'Class routine', 'Any class, with subject summary')}
+          ${_routineTile('_openWeeklyRoutineModal()', 'calendar-range', '#0f766e', 'Full week &amp; counts', 'Weekly grid, partners, count by dates')}
+          ${_routineTile('_openArchiveModal()', 'history', '#b45309', 'Past adjustments', 'Who covered whom before')}
+          ${showBoard ? _routineTile('_rbOpenRoutinePrintTool()', 'printer', '#be185d', 'Print routines', 'Class and teacher sheets') : ''}
+        </div>
 
         ${showBoard ? `
-        <div class="flex gap-2">
-          <button id="routineTopTabMy" onclick="_setRoutineTopTab('my')" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all">
-            <i data-lucide="user" class="h-3.5 w-3.5"></i> ${isOv ? "Teachers' Routine" : 'My Routine'}
-          </button>
-          <button id="routineTopTabAdjust" onclick="_setRoutineTopTab('adjust')" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all">
-            <i data-lucide="arrow-left-right" class="h-3.5 w-3.5"></i> Adjustment Board
-          </button>
-          <button onclick="_rbOpenRoutinePrintTool()" title="Paste the weekly routine CSV export and print formatted Class/Personal Teacher Routines" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all bg-white border border-slate-200 text-slate-500 hover:bg-slate-50">
-            <i data-lucide="printer" class="h-3.5 w-3.5"></i> Print Routines
-          </button>
+        <div class="flex gap-2 border-b border-slate-200 pb-3">
+          <button id="routineTopTabMy" onclick="_setRoutineTopTab('my')"><i data-lucide="user" class="h-4 w-4"></i> ${isOv ? "Teachers' routine" : 'Daily routine'}</button>
+          <button id="routineTopTabAdjust" onclick="_setRoutineTopTab('adjust')"><i data-lucide="arrow-left-right" class="h-4 w-4"></i> Adjustment board</button>
         </div>` : ''}
 
         <div id="routineMyPanel" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 space-y-4">
           ${myEntry ? `
-            <div class="flex items-center gap-3 text-xs">
-              <span class="font-black text-slate-800">${myEntry.fullName}</span>
-              <span class="px-2 py-0.5 bg-slate-100 rounded-full font-black text-slate-500">${myEntry.shortname}</span>
+            <div class="flex items-center gap-3">
+              <span class="text-base font-black text-slate-800">${myEntry.fullName}</span>
+              <span class="px-2 py-0.5 bg-slate-100 rounded-full text-xs font-black text-slate-500">${myEntry.shortname}</span>
             </div>` : isOv ? `
             <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs font-bold text-slate-600">
               Read-only view. Pick any teacher below to see their routine, or open the Adjustment Board to see who is covering whom.
             </div>` : `
             <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs font-bold text-amber-800">
-              We couldn't automatically match your account to the routine sheet (your profile's Short Name may not match the routine sheet's short name column). Pick your name below under "Other's" to view your own schedule — and ask an Admin to fix your Short Name so this works automatically next time.
+              We couldn't automatically match your account to the routine sheet (your profile's Short Name may not match the routine sheet's short name column). Pick your name below under "Another teacher" to view your own schedule — and ask an Admin to fix your Short Name so this works automatically next time.
             </div>`}
 
-          <div class="space-y-2">
-            <div class="flex gap-2">
-              ${isOv ? '' : `<div class="flex-1 min-w-0 flex rounded-xl border border-slate-200 overflow-hidden">
-                <button id="routineModeSelf" onclick="_setRoutineMode('self')" class="flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all">Self</button>
-                <button id="routineModeOther" onclick="_setRoutineMode('other')" class="flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all">Other's</button>
-              </div>`}
-              <div class="flex-1 min-w-0 flex rounded-xl border border-slate-200 overflow-hidden">
-                <button id="routineViewSchedule" onclick="_setRoutineViewMode(false)" class="flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all">Routine</button>
-                <button id="routineViewAdjustment" onclick="_setRoutineViewMode(true)" class="flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all">Adjust</button>
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <label class="relative flex-1 min-w-[9.5rem] flex items-center justify-center gap-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-black text-slate-800 cursor-pointer hover:bg-slate-100 focus-within:ring-2 focus-within:ring-blue-600" style="min-height:44px" title="Pick a date">
+          <div class="flex flex-wrap gap-x-6 gap-y-3">
+            ${isOv ? '' : `<div>${_routineLabel('Whose routine')}<div class="flex rounded-xl border border-slate-200 overflow-hidden" style="width:280px;min-height:42px">
+              <button id="routineModeSelf" onclick="_setRoutineMode('self')">My own</button><button id="routineModeOther" onclick="_setRoutineMode('other')">Another teacher</button></div></div>`}
+            <div>${_routineLabel('Show')}<div class="flex rounded-xl border border-slate-200 overflow-hidden" style="width:280px;min-height:42px">
+              <button id="routineViewSchedule" onclick="_setRoutineViewMode(false)">Weekly plan</button><button id="routineViewAdjustment" onclick="_setRoutineViewMode(true)">With covers</button></div></div>
+            <div class="flex-1 min-w-[14rem]">${_routineLabel('Pick a date')}
+              <label class="relative flex items-center justify-center gap-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-black text-slate-800 cursor-pointer hover:bg-slate-100 focus-within:ring-2 focus-within:ring-blue-600" style="min-height:42px" title="Pick a date">
                 <i data-lucide="calendar" class="h-4 w-4 text-slate-500 shrink-0"></i>
-                <span id="routineDateText">${_shortRoutineDate(todayIso)}</span>
+                <span id="routineDateText">${_shortRoutineDate(todayIso)}</span><span class="text-[11px] font-bold text-blue-600">Change</span>
                 <input type="date" id="routineDateInput" value="${todayIso}" aria-label="Routine date" onclick="try{this.showPicker()}catch(e){}" onchange="this.dataset.userPicked='1'; _loadMyRoutinePeriods()"
                   style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer">
               </label>
-              <button onclick="_openWeeklyRoutineModal()" title="Full week routine" class="shrink-0 flex items-center justify-center gap-1.5 px-3.5 border border-slate-200 rounded-xl text-xs font-black text-slate-700 bg-white hover:bg-slate-50" style="min-height:44px"><i data-lucide="calendar-range" class="h-4 w-4 text-slate-500"></i>Full week</button>
-              <button onclick="_openArchiveModal()" title="Past adjustments" class="shrink-0 flex items-center justify-center gap-1.5 px-3.5 border border-slate-200 rounded-xl text-xs font-black text-slate-700 bg-white hover:bg-slate-50" style="min-height:44px"><i data-lucide="history" class="h-4 w-4 text-slate-500"></i>History</button>
             </div>
           </div>
 
           <div id="routineOtherPicker" class="${_routineMode === 'other' ? '' : 'hidden'}">
             <select id="routineShortnameSelect" onchange="_onRoutineShortnameChange()"
-              class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold focus:ring-2 focus:ring-blue-600 outline-none shadow-sm">
+              class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold focus:ring-2 focus:ring-blue-600 outline-none shadow-sm">
               ${options || '<option value="">No teachers found</option>'}
             </select>
           </div>
 
+          <div id="routineDayStrip" class="flex items-stretch gap-2"></div>
           <p id="routineDayLabel" class="text-center font-black italic text-lg text-slate-800"></p>
 
           <div id="routinePeriodBlocks" class="space-y-1.5">
@@ -3208,20 +3200,19 @@ let allStaffCache = [];
               <h3 class="text-lg font-black text-slate-800">Adjustment Board</h3>
               <p id="routineAdjustDateLabel" class="text-xs font-bold text-slate-400 mt-0.5"></p>
             </div>
-            <div class="flex gap-2 shrink-0">
-              <button onclick="_printAdjustmentsList()" title="Print" class="p-2.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-50"><i data-lucide="printer" class="h-3.5 w-3.5"></i></button>
-            </div>
           </div>
-          <div class="flex flex-wrap gap-2">
-            ${isOv ? '' : `<button onclick="_openDailySetupPrompt()" class="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2 py-2.5 bg-emerald-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wide hover:bg-emerald-700"><i data-lucide="calendar" class="h-3.5 w-3.5 shrink-0"></i><span class="truncate">Setup New Day</span></button>
-            <button onclick="_openPostponeDialog()" class="flex-1 min-w-[9rem] flex items-center justify-center gap-1.5 px-2 py-2.5 bg-rose-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wide hover:bg-rose-700" style="min-height:44px"><i data-lucide="calendar-x" class="h-3.5 w-3.5 shrink-0"></i><span class="truncate">Postpone classes</span></button>`}
-            <button onclick="_toggleAdjustmentsList()" class="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-2 py-2.5 bg-amber-500 text-white rounded-xl text-[10px] font-black uppercase tracking-wide hover:bg-amber-600"><i data-lucide="clipboard-list" class="h-3.5 w-3.5 shrink-0"></i><span class="truncate">Today's Adj.</span></button>
+          <div class="grid ${isPhone || isOv ? 'grid-cols-2' : 'grid-cols-4'} gap-2">
+            ${isOv ? '' : `${_adjustBtn('_openDailySetupPrompt()', 'calendar-plus', '#059669', 'Set up new day')}
+            ${_adjustBtn('_openPostponeDialog()', 'calendar-x', '#e11d48', 'Postpone classes')}`}
+            ${_adjustBtn('_toggleAdjustmentsList()', 'clipboard-list', '#d97706', "Today's covers")}
+            ${_adjustBtn('_printAdjustmentsList()', 'printer', '#334155', 'Print list')}
           </div>
 
           <div id="routineAdjustmentsList" class="hidden"></div>
 
           ${isOv ? '' : `<div class="border-t border-slate-100 pt-4">
-            <p class="text-xs font-black text-indigo-600 uppercase tracking-widest mb-3">Select a teacher for adjustment</p>
+            <p class="text-sm font-black text-slate-800 mb-1">1. Choose the absent teacher</p>
+            <p class="text-[11px] font-bold text-slate-500 mb-2">2. Then tap a period below to give it to another teacher.</p>
             <select id="routineTeacherPicker" onchange="_selectAdjustTeacher(this.value)"
               class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold focus:ring-2 focus:ring-blue-600 outline-none shadow-sm mb-4">
               <option value="">Loading…</option>
@@ -3271,7 +3262,7 @@ let allStaffCache = [];
     const adjBtn = document.getElementById('routineTopTabAdjust');
     const active = 'bg-blue-600 text-white shadow-lg shadow-blue-500/20';
     const inactive = 'bg-white text-slate-400 border border-slate-200 hover:bg-slate-50';
-    const base = _routinePhone() ? 'flex-1 flex items-center justify-center px-2 py-3 rounded-xl text-[11px] font-black uppercase tracking-wide' : 'flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all';
+    const base = _routinePhone() ? 'flex-1 flex items-center justify-center px-2 py-3 rounded-xl text-[11px] font-black uppercase tracking-wide' : 'flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all';
     if (myBtn) myBtn.className = `${base} ${_routineTopTab === 'my' ? active : inactive}`;
     if (adjBtn) adjBtn.className = `${base} ${_routineTopTab === 'adjust' ? active : inactive}`;
   }
@@ -3281,7 +3272,7 @@ let allStaffCache = [];
     const otherBtn = document.getElementById('routineModeOther');
     const active = 'bg-blue-600 text-white';
     const inactive = 'bg-white text-slate-500 hover:bg-slate-50';
-    if (selfBtn) selfBtn.className = `flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all ${_routineMode === 'self' ? active : inactive}`;
+    if (selfBtn) selfBtn.className = `flex-1 px-2 py-2 text-[11px] font-black uppercase tracking-wide transition-all ${_routineMode === 'self' ? active : inactive}`;
     if (otherBtn) otherBtn.className = `flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all ${_routineMode === 'other' ? active : inactive}`;
   }
 
@@ -3335,6 +3326,38 @@ let allStaffCache = [];
     const b = on => `class="px-3 rounded-lg text-[11px] font-black uppercase ${on ? 'bg-amber-500 text-white' : 'text-slate-500'}" style="min-height:40px"`;
     return `<div class="flex items-center justify-between gap-2 px-1"><span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">School period times</span><div class="flex gap-1 p-1 bg-white border border-slate-200 rounded-xl"><button onclick="_setRoutineSeason('summer')" ${b(!winter)}>Summer</button><button onclick="_setRoutineSeason('winter')" ${b(winter)}>Winter</button></div></div>`;
   }
+  const _routineLabel = t => `<p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">${t}</p>`;
+  const _adjustBtn = (fn, icon, colour, label) => `<button type="button" onclick="${fn}" class="flex items-center justify-center gap-2 px-2 rounded-xl text-white text-[11px] font-black uppercase tracking-wide hover:opacity-90" style="min-height:48px;background:${colour}"><i data-lucide="${icon}" class="h-4 w-4 shrink-0"></i><span>${label}</span></button>`;
+  // One tool of the Routine page: coloured icon, name and what it does.
+  const _routineTile = (fn, icon, colour, title, hint) => `<button type="button" onclick="${fn}" class="flex items-center gap-3 text-left bg-white border border-slate-200 rounded-2xl p-3 shadow-sm hover:shadow-md hover:border-slate-400 transition-all focus-visible:ring-2 focus-visible:ring-blue-600" style="min-height:64px"><span class="shrink-0 flex items-center justify-center rounded-xl text-white" style="width:40px;height:40px;background:${colour}"><i data-lucide="${icon}" class="h-5 w-5"></i></span><span class="min-w-0"><b class="block text-sm font-black text-slate-800">${title}</b><small class="block text-[11px] font-semibold text-slate-500 leading-snug">${hint}</small></span></button>`;
+  // Phone windows (full week, class routine): full screen, a labelled Back button and one part at a time.
+  function _routinePhoneWindow(modal) {
+    if (!_routinePhone()) return;
+    modal.classList.remove('p-3');
+    const box = modal.firstElementChild;
+    box.classList.remove('rounded-2xl', 'max-h-[90vh]');
+    box.style.cssText = 'height:100%;max-height:100%';
+    const close = box.querySelector('[data-close-window]');
+    if (close) {
+      close.innerHTML = '<i data-lucide="arrow-left" class="h-4 w-4"></i> Back';
+      close.className = 'flex items-center gap-1.5 px-3 rounded-xl text-xs font-black text-white bg-slate-800';
+      close.style.minHeight = '44px';
+      close.parentElement.parentElement.prepend(close);
+    }
+  }
+  function _routinePaneTabs(root, tabs) {
+    if (!_routinePhone() || !root) return;
+    const bar = document.createElement('div');
+    bar.className = 'flex gap-1 p-1 bg-slate-100 rounded-xl mb-3';
+    bar.style.cssText = 'position:sticky;top:-16px;z-index:5';
+    const show = key => {
+      root.querySelectorAll('[data-pane]').forEach(x => { x.style.display = x.dataset.pane === key ? '' : 'none'; });
+      [...bar.children].forEach(b => { const on = b.dataset.tab === key; b.className = `flex-1 rounded-lg text-[11px] font-black uppercase ${on ? 'bg-slate-800 text-white shadow' : 'text-slate-600'}`; b.setAttribute('aria-pressed', on); });
+    };
+    tabs.forEach(([key, label]) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.tab = key; b.textContent = label; b.style.minHeight = '44px'; b.addEventListener('click', () => show(key)); bar.appendChild(b); });
+    root.prepend(bar);
+    show(tabs[0][0]);
+  }
   function _routinePhoneTopHtml(c) {
     const secs = _routineVisibleSections();
     const act = (fn, icon, label) => `<button type="button" onclick="${fn}" class="flex-1 min-w-0 flex flex-col items-center justify-center gap-1 bg-white border border-slate-200 rounded-2xl text-[10px] font-black text-slate-600" style="min-height:54px"><i data-lucide="${icon}" class="h-4 w-4 text-indigo-600"></i><span class="truncate max-w-full px-1">${label}</span></button>`;
@@ -3350,14 +3373,14 @@ let allStaffCache = [];
         ${c.showBoard ? `<div class="flex gap-2"><button id="routineTopTabMy" onclick="_setRoutineTopTab('my')">${c.isOv ? 'Teachers' : 'My routine'}</button><button id="routineTopTabAdjust" onclick="_setRoutineTopTab('adjust')">Adjustment board</button></div>` : ''}
 
         <div id="routineMyPanel" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 space-y-2.5">
-          ${c.myEntry || c.isOv ? '' : `<div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] font-bold text-amber-800">Your account is not matched to the routine. Pick your name under "Other's" and ask an Admin to fix your Short Name.</div>`}
+          ${c.myEntry || c.isOv ? '' : `<div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] font-bold text-amber-800">Your account is not matched to the routine. Pick your name under "Others" and ask an Admin to fix your Short Name.</div>`}
           <div class="flex items-center gap-2">
             <div class="flex-1 min-w-0">
               <p class="text-sm font-black text-slate-800 truncate">${c.myEntry ? _escHtml(c.myEntry.fullName) : 'Teacher routine'}</p>
               ${c.myEntry ? `<p class="text-[10px] font-black text-slate-400 uppercase">${_escHtml(c.myEntry.shortname)}</p>` : ''}
             </div>
             ${c.isOv ? '' : `<div class="shrink-0 flex rounded-xl border border-slate-200 overflow-hidden" style="width:128px;min-height:40px">
-              <button id="routineModeSelf" onclick="_setRoutineMode('self')">Self</button><button id="routineModeOther" onclick="_setRoutineMode('other')">Other's</button>
+              <button id="routineModeSelf" onclick="_setRoutineMode('self')">Me</button><button id="routineModeOther" onclick="_setRoutineMode('other')">Others</button>
             </div>`}
           </div>
           <div id="routineOtherPicker" class="${_routineMode === 'other' ? '' : 'hidden'}">
@@ -3371,7 +3394,7 @@ let allStaffCache = [];
               <input type="date" id="routineDateInput" value="${c.todayIso}" aria-label="Routine date" onclick="try{this.showPicker()}catch(e){}" onchange="this.dataset.userPicked='1'; _loadMyRoutinePeriods()" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer">
             </label>
             <div class="shrink-0 flex rounded-xl border border-slate-200 overflow-hidden" style="width:148px;min-height:40px" title="Show today's covers or the plain routine">
-              <button id="routineViewSchedule" onclick="_setRoutineViewMode(false)">Routine</button><button id="routineViewAdjustment" onclick="_setRoutineViewMode(true)">Adjust</button>
+              <button id="routineViewSchedule" onclick="_setRoutineViewMode(false)">Plan</button><button id="routineViewAdjustment" onclick="_setRoutineViewMode(true)">Covers</button>
             </div>
           </div>
           <div id="routinePeriodBlocks" class="space-y-1.5"><div class="text-center py-8 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div></div>
@@ -3847,7 +3870,7 @@ let allStaffCache = [];
           <h3 class="text-lg font-black text-slate-800 min-w-0 truncate">Weekly Routine — ${_escHtml(_routineShortname)}</h3>
           <div class="flex items-center gap-2 shrink-0">
             <button onclick="_printWeeklyRoutine()" class="flex items-center gap-1.5 px-3 border border-slate-200 rounded-xl text-xs font-black text-slate-700 bg-white hover:bg-slate-50" style="min-height:40px"><i data-lucide="printer" class="h-4 w-4 text-slate-500"></i>Print</button>
-            <button onclick="document.getElementById('weeklyRoutineModal').remove()" class="p-2 hover:bg-slate-100 rounded-xl"><i data-lucide="x" class="h-4 w-4"></i></button>
+            <button data-close-window onclick="document.getElementById('weeklyRoutineModal').remove()" aria-label="Close" class="p-2 hover:bg-slate-100 rounded-xl"><i data-lucide="x" class="h-4 w-4"></i></button>
           </div>
         </div>
         <div id="weeklyRoutineBody">
@@ -3855,6 +3878,7 @@ let allStaffCache = [];
         </div>
       </div>`;
     document.body.appendChild(modal);
+    _routinePhoneWindow(modal);
     lucide.createIcons();
     google.script.run.withSuccessHandler(function (weekRes) {
       const el = document.getElementById('weeklyRoutineBody');
@@ -3864,12 +3888,17 @@ let allStaffCache = [];
       if (!d.days.length) { el.innerHTML = '<div class="text-slate-400 text-xs font-bold text-center py-6">No routine found for this teacher.</div>'; return; }
       _wkLast = d;
       el.innerHTML = `
-        <div class="wk-desk overflow-x-auto">${_wkDeskHtml(d, true)}</div>
-        <div class="wk-mob">${_wkMobHtml(d)}</div>
-        <div id="weeklyCounts">${_wkCountBlockHtml(d)}</div>
-        ${_wkCountPanelHtml(d)}
-        <div id="weeklyPartners" class="mt-5 text-xs leading-relaxed text-slate-700"></div>
+        <div data-pane="week">
+          <div class="wk-desk overflow-x-auto">${_wkDeskHtml(d, true)}</div>
+          <div class="wk-mob">${_wkMobHtml(d)}</div>
+        </div>
+        <div data-pane="count">
+          <div id="weeklyCounts">${_wkCountBlockHtml(d)}</div>
+          <div id="weeklyPartners" class="mt-5 text-xs leading-relaxed text-slate-700"></div>
+        </div>
+        <div data-pane="dates">${_wkCountPanelHtml(d)}</div>
         <p class="mt-2 text-[11px] font-semibold text-slate-400">Tap a class to choose a section and plan its lessons.</p>`;
+      _routinePaneTabs(el, [['week', 'Week'], ['count', 'Class count'], ['dates', 'Count by date']]);
       _loadWeeklyPartners(el);
       _loadWeeklyTogether(d);
     }).withFailureHandler(function () {
@@ -3928,13 +3957,15 @@ let allStaffCache = [];
           <h3 class="text-lg font-black text-slate-800">Class Routine</h3>
           <div class="flex items-center gap-2 shrink-0">
             <button onclick="_printClassRoutine()" class="flex items-center gap-1.5 px-3 border border-slate-200 rounded-xl text-xs font-black text-slate-700 bg-white hover:bg-slate-50" style="min-height:44px"><i data-lucide="printer" class="h-4 w-4 text-slate-500"></i>Print</button>
-            <button onclick="document.getElementById('classRoutineModal').remove()" aria-label="Close" class="p-3 hover:bg-slate-100 rounded-xl"><i data-lucide="x" class="h-4 w-4"></i></button>
+            <button data-close-window onclick="document.getElementById('classRoutineModal').remove()" aria-label="Close" class="p-3 hover:bg-slate-100 rounded-xl"><i data-lucide="x" class="h-4 w-4"></i></button>
           </div>
         </div>
+        <p class="text-[11px] font-black text-slate-500 uppercase tracking-widest" style="margin-bottom:-10px">Choose a class</p>
         <select id="classRoutinePick" aria-label="Class" onchange="_classRoutinePick(this.value)" class="w-full px-4 bg-white border border-slate-200 rounded-xl text-sm font-black text-slate-800 focus:ring-2 focus:ring-blue-600 outline-none" style="min-height:48px"><option value="">Loading classes…</option></select>
         <div id="classRoutineBody"></div>
       </div>`;
     document.body.appendChild(modal);
+    _routinePhoneWindow(modal);
     lucide.createIcons();
     const fail = () => { const el = document.getElementById('classRoutineBody'); if (el) el.innerHTML = '<div class="text-red-500 text-xs font-bold text-center py-6">Could not load. Please try again.</div>'; };
     google.script.run.withSuccessHandler(function (list) {
@@ -4000,7 +4031,8 @@ let allStaffCache = [];
       if (!res || res.error || !res.days) { el.innerHTML = `<div class="text-red-500 text-xs font-bold text-center py-6">${_escHtml((res && res.error) || 'Could not load the routine.')}</div>`; return; }
       _clsWeek = { res, section: c.section, label: c.label };
       const t = _clsTables(), sum = _clsSummary(t.days);
-      el.innerHTML = t.days.length ? `<div class="wk-desk overflow-x-auto">${t.desk}${sum.desk}</div><div class="wk-mob">${t.mob}${sum.mob}</div>` : '<div class="text-slate-400 text-xs font-bold text-center py-6">No routine for this class.</div>';
+      el.innerHTML = t.days.length ? `<div data-pane="week"><div class="wk-desk overflow-x-auto">${t.desk}</div><div class="wk-mob">${t.mob}</div></div><div data-pane="sum"><div class="wk-desk">${sum.desk}</div><div class="wk-mob">${sum.mob}</div></div>` : '<div class="text-slate-400 text-xs font-bold text-center py-6">No routine for this class.</div>';
+      if (t.days.length) _routinePaneTabs(el, [['week', 'Week'], ['sum', 'Subject summary']]);
     }).withFailureHandler(function () { if (current()) el.innerHTML = '<div class="text-red-500 text-xs font-bold text-center py-6">Network error.</div>'; }).getClassWeek(c.section, c.class_name);
   }
   function _printClassRoutine() {
