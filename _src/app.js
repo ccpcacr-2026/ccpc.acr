@@ -3134,6 +3134,8 @@ let allStaffCache = [];
         </div>` : `<div class="text-[11px] font-black text-slate-400 uppercase tracking-widest">${_escHtml((_routineVisibleSections()[0] || {}).label || '')} routine</div>`}
         ${_routineSection === 'school' && isCoord ? (() => { const w = _routineSeason ? _routineSeason === 'winter' : (new Date().getMonth() >= 10 || new Date().getMonth() <= 2); const b = on => `class="flex-1 py-1.5 rounded-lg text-[11px] font-black uppercase tracking-widest ${on ? 'bg-amber-500 text-white shadow' : 'bg-white border border-slate-200 text-slate-500'}"`; return `<div class="flex items-center gap-2"><span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">School period times</span><div class="flex gap-1" style="min-width:200px"><button onclick="_setRoutineSeason('summer')" ${b(!w)}>Summer</button><button onclick="_setRoutineSeason('winter')" ${b(w)}>Winter</button></div></div>`; })() : ''}
 
+        <button onclick="_openClassRoutine()" class="w-full sm:w-auto flex items-center justify-center gap-2 px-4 rounded-xl text-xs font-black uppercase tracking-widest bg-indigo-600 text-white hover:bg-indigo-700" style="min-height:44px"><i data-lucide="layout-grid" class="h-4 w-4"></i> Class Routine</button>
+
         ${showBoard ? `
         <div class="flex gap-2">
           <button id="routineTopTabMy" onclick="_setRoutineTopTab('my')" class="flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all">
@@ -3734,6 +3736,93 @@ let allStaffCache = [];
         box.querySelectorAll('[data-close]').forEach(x => x.addEventListener('click', _rtClose));
       };
     }).catch(() => { const foot = document.getElementById('weeklyPartners'); if (foot) foot.innerHTML = ''; });
+  }
+
+  // ── Class routine: any class of school, college or honours, picked from one list ──
+  let _clsList = [], _clsWeek = null;
+  // "XI-Sc-A" -> XI-A (Science). The group is written only when the same class + section has more than one routine.
+  function _clsOptions(list) {
+    const groups = { Sc: 'Science', BS: 'Business Studies', HUM: 'Humanities' };
+    const rows = list.map(x => {
+      const p = String(x.class_name).split('-'), withGroup = p.length >= 3 && groups[p[1]];
+      const group = withGroup ? groups[p[1]] : '';
+      const base = withGroup ? [p[0], ...p.slice(2)].join('-') : x.class_name;
+      return { section: x.section, class_name: x.class_name, base, group };
+    });
+    const many = {};
+    rows.forEach(r => { const k = r.section + '|' + r.base; many[k] = (many[k] || 0) + 1; });
+    const rank = c => { const i = ['NUR.', 'KG', 'One', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'].indexOf(String(c).split('-')[0]); return i < 0 ? 99 : i; };
+    return rows.map(r => ({ ...r, label: many[r.section + '|' + r.base] > 1 ? `${r.base} · ${r.group || 'General'}` : r.base }))
+      .sort((a, b) => rank(a.base) - rank(b.base) || a.label.localeCompare(b.label, undefined, { numeric: true }));
+  }
+  function _openClassRoutine() {
+    document.getElementById('classRoutineModal')?.remove();
+    if (!document.getElementById('wkStyle')) { const st = document.createElement('style'); st.id = 'wkStyle'; st.textContent = _WK_BASE_CSS + _WK_SCREEN_CSS + _WK_COUNT_CSS; document.head.appendChild(st); }
+    _clsWeek = null;
+    const modal = document.createElement('div');
+    modal.id = 'classRoutineModal';
+    modal.className = 'fixed inset-0 bg-black/40 z-[90] flex items-center justify-center p-3 sm:p-4';
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-y-auto p-4 sm:p-6 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-lg font-black text-slate-800">Class Routine</h3>
+          <div class="flex items-center gap-2 shrink-0">
+            <button onclick="_printClassRoutine()" class="flex items-center gap-1.5 px-3 border border-slate-200 rounded-xl text-xs font-black text-slate-700 bg-white hover:bg-slate-50" style="min-height:44px"><i data-lucide="printer" class="h-4 w-4 text-slate-500"></i>Print</button>
+            <button onclick="document.getElementById('classRoutineModal').remove()" aria-label="Close" class="p-3 hover:bg-slate-100 rounded-xl"><i data-lucide="x" class="h-4 w-4"></i></button>
+          </div>
+        </div>
+        <select id="classRoutinePick" aria-label="Class" onchange="_classRoutinePick(this.value)" class="w-full px-4 bg-white border border-slate-200 rounded-xl text-sm font-black text-slate-800 focus:ring-2 focus:ring-blue-600 outline-none" style="min-height:48px"><option value="">Loading classes…</option></select>
+        <div id="classRoutineBody"></div>
+      </div>`;
+    document.body.appendChild(modal);
+    lucide.createIcons();
+    const fail = () => { const el = document.getElementById('classRoutineBody'); if (el) el.innerHTML = '<div class="text-red-500 text-xs font-bold text-center py-6">Could not load. Please try again.</div>'; };
+    google.script.run.withSuccessHandler(function (list) {
+      const sel = document.getElementById('classRoutinePick');
+      if (!sel) return;
+      if (!Array.isArray(list)) { fail(); return; }
+      _clsList = _clsOptions(list);
+      let last = ''; try { last = localStorage.getItem('ccpc_class_routine') || ''; } catch (e) {}
+      sel.innerHTML = '<option value="">Select a class…</option>' + [['school', 'School'], ['college', 'College'], ['honours', 'Honours']].map(([k, label]) => {
+        const opts = _clsList.map((c, i) => c.section === k ? `<option value="${i}" ${k + '|' + c.class_name === last ? 'selected' : ''}>${_escHtml(c.label)}</option>` : '').join('');
+        return opts ? `<optgroup label="${label}">${opts}</optgroup>` : '';
+      }).join('');
+      if (sel.value !== '') _classRoutinePick(sel.value);
+    }).withFailureHandler(fail).getClassRoutineList();
+  }
+  function _clsCells(list) {
+    if (!list || !list.length) return '<span class="wk-free">—</span>';
+    return list.map(x => { const pal = _wkPal(x.subject); return `<div class="wk-c" style="background:${pal[0]};color:${pal[1]}"><b>${_escHtml(x.subject || '—')}</b><small>${_escHtml(x.teachers)}</small></div>`; }).join('');
+  }
+  function _clsTables() {
+    const w = _clsWeek, days = DAY_ORDER.filter(d => w.res.days[d]);
+    const periods = w.res.periods.filter(p => days.some(d => w.res.days[d][p]));
+    const name = p => w.section === 'school' ? p : p.replace('4th/senior tiffin', '4th');
+    const time = p => _periodTimeText(w.section, p);
+    const desk = `<table class="wk-t"><thead><tr><th class="wk-day">Day</th>${periods.map(p => `<th>${_escHtml(name(p))}${time(p) ? `<small>${_escHtml(time(p))}</small>` : ''}</th>`).join('')}</tr></thead><tbody>${days.map(d => `<tr><th class="wk-day">${d}</th>${periods.map(p => `<td>${_clsCells(w.res.days[d][p])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+    const mob = days.map(d => `<div class="wk-card"><div class="wk-dh">${d}</div>${periods.filter(p => w.res.days[d][p]).map(p => `<div class="wk-row"><div class="wk-p">${_escHtml(name(p))}${time(p) ? `<small>${_escHtml(time(p))}</small>` : ''}</div><div class="wk-v">${_clsCells(w.res.days[d][p])}</div></div>`).join('')}</div>`).join('');
+    return { desk, mob, days };
+  }
+  function _classRoutinePick(index) {
+    const el = document.getElementById('classRoutineBody'), c = _clsList[Number(index)];
+    _clsWeek = null;
+    if (!el) return;
+    if (index === '' || !c) { el.innerHTML = ''; return; }
+    try { localStorage.setItem('ccpc_class_routine', c.section + '|' + c.class_name); } catch (e) {}
+    el.innerHTML = '<div class="text-center py-8 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div>';
+    const current = () => document.getElementById('classRoutinePick')?.value === String(index);
+    google.script.run.withSuccessHandler(function (res) {
+      if (!current()) return;
+      if (!res || res.error || !res.days) { el.innerHTML = `<div class="text-red-500 text-xs font-bold text-center py-6">${_escHtml((res && res.error) || 'Could not load the routine.')}</div>`; return; }
+      _clsWeek = { res, section: c.section, label: c.label };
+      const t = _clsTables();
+      el.innerHTML = t.days.length ? `<div class="wk-desk overflow-x-auto">${t.desk}</div><div class="wk-mob">${t.mob}</div>` : '<div class="text-slate-400 text-xs font-bold text-center py-6">No routine for this class.</div>';
+    }).withFailureHandler(function () { if (current()) el.innerHTML = '<div class="text-red-500 text-xs font-bold text-center py-6">Network error.</div>'; }).getClassWeek(c.section, c.class_name);
+  }
+  function _printClassRoutine() {
+    if (!_clsWeek) { showToast('Select a class first', 'error'); return; }
+    const html = `${_gfPrintLetterheadHtml()}<div style="text-align:center;font-weight:900;font-size:13pt;margin:4pt 0 8pt">Class Routine — ${_escHtml(_clsWeek.label)}</div>${_clsTables().desk}`;
+    _gfOpenPrintWindow('Class Routine — ' + _clsWeek.label, html, '@page{size:A4 landscape;margin:10mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}' + _WK_BASE_CSS + '.wk-c{padding:4px 6px}.wk-t td{min-width:0}');
   }
 
   // Read-only browser for the "archive" tab — many past days' adjustment

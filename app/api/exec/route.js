@@ -5144,6 +5144,29 @@ const handlers = {
   // The people the client lists (the "Other's" picker, the adjustment board, the cover list): only teachers who are in
   // the section's published routine and, at school, who are a real person (a vacant post such as NT-1 is left out).
   // Read from the database and cached for a short time, so it is much faster than the staff sheet below.
+  // Every class of the published routines (school, college, honours), for the "Class routine" picker. Any staff may read.
+  async getClassRoutineList() {
+    const rows = await supabaseRequest('routine_slots?select=section,class_name&limit=10000');
+    const seen = {};
+    (Array.isArray(rows) ? rows : []).forEach(r => { seen[`${r.section}|${r.class_name}`] = { section: r.section, class_name: r.class_name }; });
+    return Object.values(seen);
+  },
+
+  // The week of one class: days[day][period] = [{subject, teachers}].
+  async getClassWeek([sectionKey, className]) {
+    const name = String(className || '').trim();
+    if (!ROUTINE_SECTIONS.includes(sectionKey) || !name) return { periods: PERIOD_LABELS, days: {} };
+    const rows = await supabaseRequest(`routine_slots?section=eq.${sectionKey}&class_name=eq.${encodeURIComponent(name)}&select=day_of_week,period_label,subject,teacher_shortnames`);
+    const days = {};
+    (Array.isArray(rows) ? rows : []).forEach(r => {
+      const day = WEEKDAYS[r.day_of_week];
+      if (!day) return;
+      days[day] = days[day] || {};
+      (days[day][r.period_label] = days[day][r.period_label] || []).push({ subject: r.subject || '', teachers: (r.teacher_shortnames || []).join('/') });
+    });
+    return { periods: PERIOD_LABELS, days };
+  },
+
   async getRoutineTeachers([sectionKey]) {
     return _routineTeachersFast(sectionKey);
   },
