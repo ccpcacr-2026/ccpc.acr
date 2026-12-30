@@ -1,10 +1,10 @@
-// Value of the day (staff): everyone signed in reads it; Admin / VP / Cord / Principal keep the list.
+// Value of the day (staff): everyone signed in reads it; Admin / VP / Cord keep the list; the Principal only reads.
 import { NextResponse } from 'next/server';
 import { sessionFrom, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 
 export const dynamic = 'force-dynamic';
 
-const MANAGERS = ['Admin', 'VP', 'Cord', 'Principal', 'School Cord', 'College Cord', 'Honours Cord'];
+const MANAGERS = ['Admin', 'VP', 'Cord', 'School Cord', 'College Cord', 'Honours Cord'];
 
 async function db(path, { method = 'GET', body, prefer } = {}) {
   const key = process.env.SUPABASE_SERVICE_KEY;
@@ -32,7 +32,7 @@ export async function POST(request) {
   const bad = message => NextResponse.json({ result: 'error', message });
   try {
     if (body.action === 'today') return ok({ value: await today(), manage });
-    if (!manage) return forbidden('Only an Admin, the Principal, VP or a Coordinator can change the values.');
+    if (!manage) return forbidden('Only an Admin, VP or a Coordinator can change the values.');
     if (body.action === 'list') return ok({ values: await list() });
     if (body.action === 'save') {
       const row = clean(body);
