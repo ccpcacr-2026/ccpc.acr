@@ -3122,6 +3122,7 @@ let allStaffCache = [];
     const todayIso = _isoPlus(0);
 
     _routineTopTab = 'my';
+    _routineButtonCss();
     const isPhone = _routinePhone();
     const top = isPhone ? _routinePhoneTopHtml({ isCoord, showBoard, isOv, myEntry, options, todayIso }) : `
       <div class="space-y-4">
@@ -3132,7 +3133,7 @@ let allStaffCache = [];
           </div>
           <div class="flex flex-wrap items-center gap-4">
             ${_routineSection === 'school' && isCoord ? _routineSeasonHtml() : ''}
-            ${_routineVisibleSections().length > 1 ? `<div class="flex gap-1 p-1 bg-slate-100 rounded-xl">${_routineVisibleSections().map(x => `<button onclick="_setRoutineSection('${x.key}')" class="px-4 rounded-lg text-xs font-black uppercase tracking-wide ${_routineSection === x.key ? 'bg-slate-800 text-white shadow' : 'text-slate-500 hover:bg-white'}" style="min-height:40px">${x.label}</button>`).join('')}</div>` : `<span class="text-[11px] font-black text-slate-400 uppercase tracking-widest">${_escHtml((_routineVisibleSections()[0] || {}).label || '')} routine</span>`}
+            ${_routineVisibleSections().length > 1 ? `<div class="flex gap-1 p-1 bg-slate-100 rounded-xl">${_routineVisibleSections().map(x => `<button onclick="_setRoutineSection('${x.key}')" class="rtb px-4 rounded-xl text-xs font-black uppercase tracking-wide ${_routineSection === x.key ? 'dark' : ''}" style="min-height:40px">${x.label}</button>`).join('')}</div>` : `<span class="text-[11px] font-black text-slate-400 uppercase tracking-widest">${_escHtml((_routineVisibleSections()[0] || {}).label || '')} routine</span>`}
           </div>
         </div>
 
@@ -3163,14 +3164,14 @@ let allStaffCache = [];
             </div>`}
 
           <div class="flex flex-wrap gap-x-6 gap-y-3">
-            ${isOv ? '' : `<div>${_routineLabel('Whose routine')}<div class="flex rounded-xl border border-slate-200 overflow-hidden" style="width:280px;min-height:42px">
+            ${isOv ? '' : `<div>${_routineLabel('Whose routine')}<div class="rtg flex" style="width:300px;min-height:44px">
               <button id="routineModeSelf" onclick="_setRoutineMode('self')">My own</button><button id="routineModeOther" onclick="_setRoutineMode('other')">Another teacher</button></div></div>`}
-            <div>${_routineLabel('Show')}<div class="flex rounded-xl border border-slate-200 overflow-hidden" style="width:280px;min-height:42px">
+            <div>${_routineLabel('Show')}<div class="rtg flex" style="width:300px;min-height:44px">
               <button id="routineViewSchedule" onclick="_setRoutineViewMode(false)">Weekly plan</button><button id="routineViewAdjustment" onclick="_setRoutineViewMode(true)">With covers</button></div></div>
             <div class="flex-1 min-w-[14rem]">${_routineLabel('Pick a date')}
-              <label class="relative flex items-center justify-center gap-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-sm font-black text-slate-800 cursor-pointer hover:bg-slate-100 focus-within:ring-2 focus-within:ring-blue-600" style="min-height:42px" title="Pick a date">
+              <label class="rtb relative flex items-center justify-center gap-2 px-3 rounded-xl text-sm font-black focus-within:ring-2 focus-within:ring-blue-600" style="min-height:44px" title="Pick a date">
                 <i data-lucide="calendar" class="h-4 w-4 text-slate-500 shrink-0"></i>
-                <span id="routineDateText">${_shortRoutineDate(todayIso)}</span><span class="text-[11px] font-bold text-blue-600">Change</span>
+                <span id="routineDateText">${_shortRoutineDate(todayIso)}</span><span class="text-[11px] font-black text-white rounded-lg px-2 py-1" style="background:#1d4ed8">Change</span>
                 <input type="date" id="routineDateInput" value="${todayIso}" aria-label="Routine date" onclick="try{this.showPicker()}catch(e){}" onchange="this.dataset.userPicked='1'; _loadMyRoutinePeriods()"
                   style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer">
               </label>
@@ -3260,8 +3261,8 @@ let allStaffCache = [];
   function _updateRoutineTopTabButtons() {
     const myBtn = document.getElementById('routineTopTabMy');
     const adjBtn = document.getElementById('routineTopTabAdjust');
-    const active = 'bg-blue-600 text-white shadow-lg shadow-blue-500/20';
-    const inactive = 'bg-white text-slate-400 border border-slate-200 hover:bg-slate-50';
+    const active = 'rtb on';
+    const inactive = 'rtb';
     const base = _routinePhone() ? 'flex-1 flex items-center justify-center px-2 py-3 rounded-xl text-[11px] font-black uppercase tracking-wide' : 'flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all';
     if (myBtn) myBtn.className = `${base} ${_routineTopTab === 'my' ? active : inactive}`;
     if (adjBtn) adjBtn.className = `${base} ${_routineTopTab === 'adjust' ? active : inactive}`;
@@ -3270,10 +3271,10 @@ let allStaffCache = [];
   function _updateRoutineModeButtons() {
     const selfBtn = document.getElementById('routineModeSelf');
     const otherBtn = document.getElementById('routineModeOther');
-    const active = 'bg-blue-600 text-white';
-    const inactive = 'bg-white text-slate-500 hover:bg-slate-50';
-    if (selfBtn) selfBtn.className = `flex-1 px-2 py-2 text-[11px] font-black uppercase tracking-wide transition-all ${_routineMode === 'self' ? active : inactive}`;
-    if (otherBtn) otherBtn.className = `flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all ${_routineMode === 'other' ? active : inactive}`;
+    const active = 'rtb on';
+    const inactive = 'rtb';
+    if (selfBtn) selfBtn.className = `flex-1 rounded-xl px-2 py-2 text-[11px] font-black uppercase tracking-wide transition-all ${_routineMode === 'self' ? active : inactive}`;
+    if (otherBtn) otherBtn.className = `flex-1 rounded-xl px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all ${_routineMode === 'other' ? active : inactive}`;
   }
 
   function _setRoutineMode(mode) {
@@ -3302,10 +3303,10 @@ let allStaffCache = [];
   function _updateRoutineViewButtons() {
     const schedBtn = document.getElementById('routineViewSchedule');
     const adjBtn = document.getElementById('routineViewAdjustment');
-    const active = 'bg-blue-600 text-white';
-    const inactive = 'bg-white text-slate-500 hover:bg-slate-50';
-    if (schedBtn) schedBtn.className = `flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all ${!_routineShowAdjustments ? active : inactive}`;
-    if (adjBtn) adjBtn.className = `flex-1 px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all ${_routineShowAdjustments ? active : inactive}`;
+    const active = 'rtb on';
+    const inactive = 'rtb';
+    if (schedBtn) schedBtn.className = `flex-1 rounded-xl px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all ${!_routineShowAdjustments ? active : inactive}`;
+    if (adjBtn) adjBtn.className = `flex-1 rounded-xl px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all ${_routineShowAdjustments ? active : inactive}`;
   }
 
   // Toggles between the plain scheduled routine and the same view merged
@@ -3323,13 +3324,24 @@ let allStaffCache = [];
   const _rtSeg = on => `flex-1 min-w-0 px-2 rounded-lg text-[11px] font-black uppercase tracking-wide ${on ? 'bg-slate-800 text-white shadow' : 'text-slate-500'}`;
   function _routineSeasonHtml() {
     const winter = _routineSeason ? _routineSeason === 'winter' : (new Date().getMonth() >= 10 || new Date().getMonth() <= 2);
-    const b = on => `class="px-3 rounded-lg text-[11px] font-black uppercase ${on ? 'bg-amber-500 text-white' : 'text-slate-500'}" style="min-height:40px"`;
+    const b = on => `class="rtb px-3 rounded-lg text-[11px] font-black uppercase ${on ? 'amber' : ''}" style="min-height:40px"`;
     return `<div class="flex items-center justify-between gap-2 px-1"><span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">School period times</span><div class="flex gap-1 p-1 bg-white border border-slate-200 rounded-xl"><button onclick="_setRoutineSeason('summer')" ${b(!winter)}>Summer</button><button onclick="_setRoutineSeason('winter')" ${b(winter)}>Winter</button></div></div>`;
   }
-  const _routineLabel = t => `<p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">${t}</p>`;
+  const _routineLabel = t => `<p class="text-[11px] font-black text-slate-700 uppercase tracking-widest mb-1">${t}</p>`;
+  function _routineButtonCss() {
+    if (document.getElementById('rtbCss')) return;
+    const st = document.createElement('style'); st.id = 'rtbCss';
+    st.textContent = '.rtb{background:#fff!important;color:#0f172a!important;border:2px solid #64748b!important;cursor:pointer}'
+      + '.rtb:hover{border-color:#1d4ed8!important;background:#dbeafe!important}.rtb.today{border-color:#1d4ed8!important;color:#1d4ed8!important;background:#dbeafe!important}'
+      + '.rtb.on,.rtb.on:hover{background:#1d4ed8!important;border-color:#1d4ed8!important;color:#fff!important;box-shadow:0 4px 10px rgba(29,78,216,.35)}'
+      + '.rtb.amber,.rtb.amber:hover{background:#b45309!important;border-color:#b45309!important;color:#fff!important}'
+      + '.rtb.dark,.rtb.dark:hover{background:#0f172a!important;border-color:#0f172a!important;color:#fff!important}'
+      + '.rtg{border:0!important;gap:6px;overflow:visible!important}.rtile{border:2px solid #94a3b8!important}.rtile:hover{border-color:#1d4ed8!important}';
+    document.head.appendChild(st);
+  }
   const _adjustBtn = (fn, icon, colour, label) => `<button type="button" onclick="${fn}" class="flex items-center justify-center gap-2 px-2 rounded-xl text-white text-[11px] font-black uppercase tracking-wide hover:opacity-90" style="min-height:48px;background:${colour}"><i data-lucide="${icon}" class="h-4 w-4 shrink-0"></i><span>${label}</span></button>`;
   // One tool of the Routine page: coloured icon, name and what it does.
-  const _routineTile = (fn, icon, colour, title, hint) => `<button type="button" onclick="${fn}" class="flex items-center gap-3 text-left bg-white border border-slate-200 rounded-2xl p-3 shadow-sm hover:shadow-md hover:border-slate-400 transition-all focus-visible:ring-2 focus-visible:ring-blue-600" style="min-height:64px"><span class="shrink-0 flex items-center justify-center rounded-xl text-white" style="width:40px;height:40px;background:${colour}"><i data-lucide="${icon}" class="h-5 w-5"></i></span><span class="min-w-0"><b class="block text-sm font-black text-slate-800">${title}</b><small class="block text-[11px] font-semibold text-slate-500 leading-snug">${hint}</small></span></button>`;
+  const _routineTile = (fn, icon, colour, title, hint) => `<button type="button" onclick="${fn}" class="rtile flex items-center gap-3 text-left bg-white rounded-2xl p-3 shadow-sm hover:shadow-md hover:border-slate-400 transition-all focus-visible:ring-2 focus-visible:ring-blue-600" style="min-height:64px"><span class="shrink-0 flex items-center justify-center rounded-xl text-white" style="width:40px;height:40px;background:${colour}"><i data-lucide="${icon}" class="h-5 w-5"></i></span><span class="min-w-0"><b class="block text-sm font-black text-slate-800">${title}</b><small class="block text-[11px] font-semibold text-slate-500 leading-snug">${hint}</small></span></button>`;
   // Phone windows (full week, class routine): full screen, a labelled Back button and one part at a time.
   function _routinePhoneWindow(modal) {
     if (!_routinePhone()) return;
@@ -3363,7 +3375,7 @@ let allStaffCache = [];
     const act = (fn, icon, label) => `<button type="button" onclick="${fn}" class="flex-1 min-w-0 flex flex-col items-center justify-center gap-1 bg-white border border-slate-200 rounded-2xl text-[10px] font-black text-slate-600" style="min-height:54px"><i data-lucide="${icon}" class="h-4 w-4 text-indigo-600"></i><span class="truncate max-w-full px-1">${label}</span></button>`;
     return `
       <div class="space-y-2.5">
-        ${secs.length > 1 ? `<div class="flex gap-1 p-1 bg-slate-100 rounded-xl">${secs.map(x => `<button onclick="_setRoutineSection('${x.key}')" class="${_rtSeg(_routineSection === x.key)}" style="min-height:40px">${x.label}</button>`).join('')}</div>` : ''}
+        ${secs.length > 1 ? `<div class="flex gap-1 p-1 bg-slate-100 rounded-xl">${secs.map(x => `<button onclick="_setRoutineSection('${x.key}')" class="rtb ${_rtSeg(_routineSection === x.key)} ${_routineSection === x.key ? 'dark' : ''}" style="min-height:42px">${x.label}</button>`).join('')}</div>` : ''}
         <div class="flex gap-2">
           ${act('_openClassRoutine()', 'layout-grid', 'Class routine')}
           ${act('_openWeeklyRoutineModal()', 'calendar-range', 'Full week')}
@@ -3379,7 +3391,7 @@ let allStaffCache = [];
               <p class="text-sm font-black text-slate-800 truncate">${c.myEntry ? _escHtml(c.myEntry.fullName) : 'Teacher routine'}</p>
               ${c.myEntry ? `<p class="text-[10px] font-black text-slate-400 uppercase">${_escHtml(c.myEntry.shortname)}</p>` : ''}
             </div>
-            ${c.isOv ? '' : `<div class="shrink-0 flex rounded-xl border border-slate-200 overflow-hidden" style="width:128px;min-height:40px">
+            ${c.isOv ? '' : `<div class="rtg shrink-0 flex" style="width:136px;min-height:42px">
               <button id="routineModeSelf" onclick="_setRoutineMode('self')">Me</button><button id="routineModeOther" onclick="_setRoutineMode('other')">Others</button>
             </div>`}
           </div>
@@ -3393,7 +3405,7 @@ let allStaffCache = [];
               <span id="routineDayLabel" class="text-xs font-black text-slate-800 leading-tight"></span>
               <input type="date" id="routineDateInput" value="${c.todayIso}" aria-label="Routine date" onclick="try{this.showPicker()}catch(e){}" onchange="this.dataset.userPicked='1'; _loadMyRoutinePeriods()" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer">
             </label>
-            <div class="shrink-0 flex rounded-xl border border-slate-200 overflow-hidden" style="width:148px;min-height:40px" title="Show today's covers or the plain routine">
+            <div class="rtg shrink-0 flex" style="width:156px;min-height:42px" title="Show today's covers or the plain routine">
               <button id="routineViewSchedule" onclick="_setRoutineViewMode(false)">Plan</button><button id="routineViewAdjustment" onclick="_setRoutineViewMode(true)">Covers</button>
             </div>
           </div>
@@ -3406,12 +3418,12 @@ let allStaffCache = [];
     const box = document.getElementById('routineDayStrip'); if (!box) return;
     const sel = new Date(dateStr + 'T00:00:00'); if (isNaN(sel)) return;
     const today = _isoPlus(0), count = Math.max(5, sel.getDay() + 1);
-    const arrow = (step, ch, label) => `<button type="button" onclick="_routineStepWeek(${step})" aria-label="${label}" class="shrink-0 rounded-lg bg-slate-50 text-slate-500 font-black" style="width:30px;min-height:46px">${ch}</button>`;
+    const arrow = (step, ch, label) => `<button type="button" onclick="_routineStepWeek(${step})" aria-label="${label}" class="rtb dark shrink-0 rounded-lg font-black" style="width:34px;min-height:48px;font-size:20px">${ch}</button>`;
     let days = '';
     for (let i = 0; i < count; i++) {
       const d = new Date(sel); d.setDate(sel.getDate() - sel.getDay() + i);
       const iso = _rtIso(d), on = iso === dateStr;
-      days += `<button type="button" onclick="_routinePickDay('${iso}')" aria-pressed="${on}" class="flex-1 min-w-0 rounded-lg flex flex-col items-center justify-center leading-none ${on ? 'bg-blue-600 text-white shadow' : iso === today ? 'bg-blue-50 text-blue-700' : 'bg-slate-50 text-slate-600'}" style="min-height:46px"><span class="text-[9px] font-black uppercase">${DAY_ORDER[i].slice(0, 3)}</span><span class="text-sm font-black mt-1">${d.getDate()}</span></button>`;
+      days += `<button type="button" onclick="_routinePickDay('${iso}')" aria-pressed="${on}" class="rtb ${on ? 'on' : iso === today ? 'today' : ''} flex-1 min-w-0 rounded-lg flex flex-col items-center justify-center leading-none" style="min-height:48px"><span class="text-[9px] font-black uppercase">${DAY_ORDER[i].slice(0, 3)}</span><span class="text-sm font-black mt-1">${d.getDate()}</span></button>`;
     }
     box.innerHTML = arrow(-1, '‹', 'Previous week') + days + arrow(1, '›', 'Next week');
   }
