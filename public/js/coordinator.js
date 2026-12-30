@@ -164,7 +164,7 @@
     css(); close();
     var p = document.createElement('div'); p.id = 'coPage';
     var mineText = me.classes.map(function (c) { return c.class + (c.section ? '-' + c.section : ''); }).join(', ');
-    var names = ['Nursery', 'KG', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
+    var names = ['Nursery', 'KG', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'BBA', 'Mgt'];
     if (me.all && !me.classes.length && !pick) pick = 'Six';
     p.innerHTML = '<header><h2>My Classes' + (mineText ? ' · ' + esc(mineText) : '') + '</h2>'
       + (me.all ? '<select id="coPick" aria-label="Class">' + (me.classes.length ? '<option value="">My classes</option>' : '') + names.map(function (n) { return '<option' + (n === pick ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' : '')

@@ -1,8 +1,10 @@
 import { guarded } from '../../../lib/staff-session.mjs';
+import { canon } from '../../../lib/coordinator.mjs';
+import { bookNames } from '../../../lib/book-map.mjs';
+import { subjectParts } from '../../../lib/distribute-core.mjs';
 // Syllabus: the chapter-and-lesson breakdown of each book (teacher_staff.lesson_curricula, which also
 // feeds the Chapter & Lesson picker in My Lesson Plan).
-// Importing is allowed only for a teacher assigned to that class and subject (exam.subject_teachers,
-// the same list that decides who can enter marks). Everyone with the screen can look.
+// Importing is allowed only for a teacher assigned to that class and subject (the current routine). Everyone with the screen can look.
 import { NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +26,7 @@ async function sb(path, { schema = 'public', method = 'GET', body, prefer } = {}
   return text ? JSON.parse(text) : [];
 }
 
-const CLASS_ORDER = ['Nursery', 'KG', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine-Ten'];
+const CLASS_ORDER = ['Nursery', 'KG', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine-Ten', 'Eleven', 'Twelve', 'BBA-1', 'BBA-2', 'BBA-3', 'BBA-5', 'BBA-7', 'Mgt-1', 'Mgt-2', 'Mgt-3', 'Mgt-4'];
 const VERSIONS = ['Bangla Version', 'English Version'];
 // Nine and Ten (science and commerce) read from the same NCTB books.
 const classKey = name => (/^(Nine|Ten)\b/i.test(String(name || '')) ? 'Nine-Ten' : String(name || '').trim());
@@ -51,29 +53,28 @@ const BOOKS = {
 const booksFor = subject => BOOKS[loose(subject)] || [String(subject).trim()];
 
 let cache = null;
+// Who teaches what comes from the current routine (school, college and honours), not from last year's lists.
+const GRADE_WORDS = { nursery: 'Nursery', kg: 'KG', one: 'One', two: 'Two', three: 'Three', four: 'Four', five: 'Five', six: 'Six', seven: 'Seven', eight: 'Eight', nine: 'Nine-Ten', ten: 'Nine-Ten', eleven: 'Eleven', twelve: 'Twelve' };
+const bookClass = r => (r.section === 'honours' ? String(r.class_name).replace(/\(.*\)$/, '') : GRADE_WORDS[canon(String(r.class_name).split('-')[0])]);
 async function assignments() {
   if (cache && Date.now() - cache.at < 60e3) return cache.value;
-  const e = { schema: 'exam' };
-  const [patterns, subjects, map, teach, staff] = await Promise.all([
-    sb('class_patterns?select=id,name', e), sb('subjects?select=id,name', e),
-    sb('subject_pattern_map?select=pattern_id,subject_id&limit=5000', e),
-    sb('subject_teachers?select=pattern_id,subject_id,teacher_id&limit=10000', e),
-    sb('users_profile?select=teacher_id,full_name,shortname&limit=2000', { schema: 'teacher_staff' }),
-  ]);
-  const pName = new Map(patterns.map(p => [p.id, p.name])), sName = new Map(subjects.map(s => [s.id, s.name]));
-  const who = new Map(staff.map(t => [String(t.teacher_id), t.shortname || t.full_name]));
-  const byKey = new Map();   // "class|subject" -> { class_name, name, books, ids:Set }
-  const get = (pid, sid) => {
-    const p = pName.get(pid), s = sName.get(sid);
-    if (!p || !s) return null;
-    const cls = classKey(p);
-    if (!CLASS_ORDER.includes(cls)) return null;
-    const key = `${cls}|${loose(s)}`;
-    if (!byKey.has(key)) byKey.set(key, { class_name: cls, name: s, books: booksFor(s), ids: new Set() });
-    return byKey.get(key);
-  };
-  map.forEach(m => get(m.pattern_id, m.subject_id));
-  teach.forEach(t => { const x = get(t.pattern_id, t.subject_id); if (x) x.ids.add(String(t.teacher_id)); });
+  const rows = [];
+  for (let offset = 0; offset < 20000; offset += 1000) {
+    const page = await sb(`routine_slots?select=section,class_name,subject,teacher_ids,teacher_shortnames&order=class_name.asc,day_of_week.asc,period_label.asc&limit=1000&offset=${offset}`, { schema: 'teacher_staff' });
+    rows.push(...page);
+    if (page.length < 1000) break;
+  }
+  const who = new Map(), byKey = new Map();
+  for (const r of rows) {
+    const cls = bookClass(r);
+    if (!cls) continue;
+    (r.teacher_ids || []).forEach((t, i) => { if (t && (r.teacher_shortnames || [])[i]) who.set(String(t), r.teacher_shortnames[i]); });
+    for (const p of subjectParts(r.subject, r.teacher_ids, r.teacher_shortnames, null)) {
+      const key = `${cls}|${loose(p.part)}`;
+      if (!byKey.has(key)) byKey.set(key, { class_name: cls, name: p.part, books: [...new Set([...booksFor(p.part), ...bookNames(p.part, cls)])], ids: new Set() });
+      (p.teacher_ids || []).filter(Boolean).forEach(t => byKey.get(key).ids.add(String(t)));
+    }
+  }
   cache = { at: Date.now(), value: { list: [...byKey.values()], who } };
   return cache.value;
 }

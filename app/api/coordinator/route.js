@@ -67,15 +67,27 @@ async function materials(scope) {
   return rows.sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1));
 }
 
+// School, college and honours routines, read in pages (the database answers at most 1000 rows at once).
+async function routine(select) {
+  const out = [];
+  for (let offset = 0; offset < 20000; offset += 1000) {
+    const rows = list(await db(`routine_slots?select=section,${select}&order=class_name.asc,day_of_week.asc,period_label.asc&limit=1000&offset=${offset}`));
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out;
+}
+
 async function distribution(scope) {
-  const rows = list(await db('routine_slots?section=eq.school&select=class_name,subject,teacher_ids,teacher_shortnames&limit=10000'));
+  const [rows, versions] = await Promise.all([routine('class_name,subject,teacher_ids,teacher_shortnames'), db('system_settings?key=eq.class_versions&select=value')]);
+  const english = versions[0]?.value || {};
   const found = new Map();
   for (const r of rows) {
     const { grade, section } = splitRoutineClass(r.class_name);
     if (!covers(scope, grade, section)) continue;
     for (const p of core.subjectParts(r.subject, r.teacher_ids, r.teacher_shortnames, null)) {
       const key = `${r.class_name}|${core.normKey(p.part)}`;
-      const e = found.get(key) || { class_name: r.class_name, grade, subject: p.part, key: core.normKey(p.part), teachers: new Set(), periods: 0 };
+      const e = found.get(key) || { class_name: r.class_name, grade: r.section === 'honours' ? r.class_name.replace(/\(.*\)$/, '') : grade, subject: p.part, key: core.normKey(p.part), teachers: new Set(), periods: 0 };
       (p.teacher_ids || []).forEach(id => { const i = list(r.teacher_ids).map(String).indexOf(String(id)); e.teachers.add(list(r.teacher_shortnames)[i] || String(id)); });
       e.periods++; found.set(key, e);
     }
@@ -86,18 +98,18 @@ async function distribution(scope) {
   ]);
   const planned = new Set(list(made).map(s => `${s.class_name}|${core.normKey(s.subject_part)}`));
   const status = new Map(list(syl).map(s => [`${s.grade}|${s.subject_key}`, s.status]));
-  return [...found.values()].map(e => ({ class_name: e.class_name, subject: e.subject, teachers: [...e.teachers].join(', '), periods: e.periods, planned: planned.has(`${e.class_name}|${e.key}`), syllabus: status.get(`${e.grade}|${e.key}`) || 'none' }))
+  return [...found.values()].map(e => ({ class_name: e.class_name, subject: e.subject, teachers: [...e.teachers].join(', '), periods: e.periods, planned: planned.has(`${e.class_name}|${e.key}`), syllabus: status.get(`${e.grade}|${e.key}${english[e.class_name] === 'English Version' ? '@en' : ''}`) || 'none' }))
     .sort((a, b) => a.class_name.localeCompare(b.class_name, undefined, { numeric: true }) || a.subject.localeCompare(b.subject));
 }
 
 async function setup() {
-  const [rows, staff, routine] = await Promise.all([
+  const [rows, staff, slots] = await Promise.all([
     db('class_coordinators?select=id,user_id,class,section&order=class.asc,section.asc&limit=2000'),
     db('users_profile?select=teacher_id,full_name,shortname&order=full_name.asc&limit=3000'),
-    db('routine_slots?section=eq.school&select=class_name&limit=10000'),
+    routine('class_name'),
   ]);
   const sections = {};
-  for (const r of list(routine)) {
+  for (const r of slots) {
     const { grade, section } = splitRoutineClass(r.class_name);
     const cls = CLASS_NAMES.find(n => canon(n) === canon(grade));
     if (cls && section) (sections[cls] ||= new Set()).add(sectionKey(section));

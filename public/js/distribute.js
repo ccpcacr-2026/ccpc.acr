@@ -144,14 +144,14 @@
     let list;
     try {
       const roles = boot.me.roles || [], wide = boot.me.manager || roles.includes('Class Cord');
-      list = wide ? (await call('link_list')).links.map(l => ({ grade: l.routine_class, subject_part: l.subject_part }))
+      list = wide ? (await call('link_list')).links.map(l => ({ grade: l.routine_class, subject_part: l.subject_part, version: l.for_version || '' }))
         : (await call('my_classes')).classes.map(c => ({ grade: c.grade, subject_part: c.subject_part }));
     } catch (e) { return fail(e); }
     const byGrade = new Map();
-    list.forEach(x => { const s = byGrade.get(x.grade) || new Set(); s.add(x.subject_part); byGrade.set(x.grade, s); });
+    list.forEach(x => { const s = byGrade.get(x.grade) || new Set(); s.add(x.subject_part + '|' + (x.version || '')); byGrade.set(x.grade, s); });
     const el = frame(`<p class="ds-note">Pick a class and subject to set which lessons are taught, their order and their term.</p>
-      ${byGrade.size ? [...byGrade].map(([g, subs]) => `<div class="ds-h">Class ${esc(g)}</div><div style="display:flex;gap:.5rem;flex-wrap:wrap">${[...subs].map(s => `<button type="button" class="ds-btn" data-open="${esc(g)}|${esc(s)}">${esc(s)}</button>`).join('')}</div>`).join('') : '<p class="ds-note">No class and subject to show yet.</p>'}`);
-    on(el, '[data-open]', 'click', b => { const [grade, subject_part] = b.dataset.open.split('|'); openSyllabus({ grade, subject_part }); });
+      ${byGrade.size ? [...byGrade].map(([g, subs]) => `<div class="ds-h">Class ${esc(g)}</div><div style="display:flex;gap:.5rem;flex-wrap:wrap">${[...subs].map(s => { const [name, v] = s.split('|'); return `<button type="button" class="ds-btn" data-open="${esc(g)}|${esc(s)}">${esc(name)}${v ? ' (English Version)' : ''}</button>`; }).join('')}</div>`).join('') : '<p class="ds-note">No class and subject to show yet.</p>'}`);
+    on(el, '[data-open]', 'click', b => { const [grade, subject_part, version] = b.dataset.open.split('|'); openSyllabus({ grade, subject_part, version }); });
   }
   async function openSyllabus(a) {
     tab = 'syllabus'; loading();
@@ -163,7 +163,7 @@
     const open = new Set([...root.querySelectorAll('[data-sc][open]')].map(d => d.dataset.sc));
     const edit = sy.may_edit, [label, tone] = SY[sy.status] || SY.new, dis = edit ? '' : 'disabled';
     const termOptions = v => `<option value="" ${v === null ? 'selected' : ''}>No term yet</option>${sy.terms.map(t => `<option value="${t.id}" ${v === t.id ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}<option value="0" ${v === 0 ? 'selected' : ''}>Leave out</option>`;
-    const head = `<div class="ds-bar"><button type="button" class="ds-btn sm" data-back>&larr; All syllabi</button><b style="font-size:15px;color:#0f172a">Class ${esc(sy.grade)} · ${esc(sy.subject_part)}</b><span class="ds-chip ${tone}">${label}</span>
+    const head = `<div class="ds-bar"><button type="button" class="ds-btn sm" data-back>&larr; All syllabi</button><b style="font-size:15px;color:#0f172a">Class ${esc(sy.grade)} · ${esc(sy.subject_part)}${sy.version ? ' (English Version)' : ''}</b><span class="ds-chip ${tone}">${label}</span>
       ${sy.calendars.length > 1 ? `<select aria-label="Term calendar" data-cal>${sy.calendars.map(c => `<option value="${c.id}" ${c.id === sy.calendar_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>` : ''}</div>`;
     let body;
     if (!sy.linked) body = '<div class="ds-warn">Link this subject to its book first (Subject links).</div>';
@@ -189,7 +189,7 @@
     const el = page(head + body);
     open.forEach(id => { const d = el.querySelector(`[data-sc="${id}"]`); if (d) d.open = true; });
     const again = () => { sy.dirty = true; drawSyllabus(); };
-    const here = () => ({ grade: sy.grade, subject_part: sy.subject_part, session: sy.session, calendar_id: sy.calendar_id });
+    const here = () => ({ grade: sy.grade, subject_part: sy.subject_part, session: sy.session, calendar_id: sy.calendar_id, version: sy.version });
     on(el, '[data-back]', 'click', () => go('syllabus'));
     on(el, '[data-cal]', 'change', s => openSyllabus(Object.assign(here(), { calendar_id: Number(s.value) })));
     el.querySelectorAll('summary select, summary button').forEach(n => n.addEventListener('click', e => e.stopPropagation()));
@@ -226,7 +226,7 @@
     loading();
     let r; try { r = await call('approvals_list'); } catch (e) { return fail(e); }
     const el = frame(`<div class="ds-h">Waiting for your approval</div>${r.waiting.length ? `<div class="ds-grid">${r.waiting.map((w, i) => `<div class="ds-card"><div><h4>Class ${esc(w.grade)} · ${esc(w.subject_part)}</h4><div class="ds-sub">Session ${esc(w.session)} · sent by ${esc(w.by_name)}</div></div><button type="button" class="ds-btn pri" data-look="${i}">Look and decide</button></div>`).join('')}</div>` : '<p class="ds-note">Nothing is waiting.</p>'}`);
-    on(el, '[data-look]', 'click', b => { const w = r.waiting[Number(b.dataset.look)]; openSyllabus({ grade: w.grade, subject_part: w.subject_part, session: w.session, calendar_id: w.calendar_id }); });
+    on(el, '[data-look]', 'click', b => { const w = r.waiting[Number(b.dataset.look)]; openSyllabus({ grade: w.grade, subject_part: w.subject_part, version: w.version, session: w.session, calendar_id: w.calendar_id }); });
   }
   async function drawApprovers() {
     loading();
@@ -443,7 +443,7 @@
     if (!books.length) box.querySelector('[data-linkmsg]').innerHTML = '<div class="ds-warn">No book is in the Syllabus yet. Import one in Syllabus first.</div>';
     btn.addEventListener('click', () => guard(btn, async () => {
       const b = books[Number(sel.value)];
-      await call('link_save', { routine_class: c.grade, subject_part: c.subject_part, syllabus_class: b.syllabus_class, book: b.book, version: b.version });
+      await call('link_save', { routine_class: c.grade, subject_part: c.subject_part, syllabus_class: b.syllabus_class, book: b.book, version: b.version, for_version: c.for_version });
       toast('Linked.', 'success'); openPlanner({ class_name: c.class_name, subject_part: c.subject_part }, c.session);
     }));
   }
@@ -725,7 +725,8 @@
     const day = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
     const show = async () => {
       const year = el.querySelector('[data-n=session]').value;
-      try { if (!exams || exams.year !== year) exams = { year, list: (await call('exam_search', { session: year })).exams }; }
+      const classes = [...el.querySelectorAll('[data-classes] input:checked')].map(i => i.value), wanted = classes[0] || '';
+      try { if (!exams || exams.year !== year || exams.wanted !== wanted) exams = { year, wanted, list: (await call('exam_search', { session: year, classes })).exams }; }
       catch (e) { found.innerHTML = `<div class="ds-err">${esc(e.message)}</div>`; return; }
       const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
       const list = exams.list.filter(x => words.every(w => (x.title + ' ' + x.name).toLowerCase().replace(/-/g, '').includes(w.replace(/-/g, ''))));
@@ -815,15 +816,15 @@
     const mgr = boot && boot.me.manager;
     const el = frame(`<div class="ds-note">The routine uses short names like "Math" or "Eng 1st". Each one is linked once to the real NCTB book in the Syllabus, so the system knows which lessons belong to it.</div>
       <div class="ds-h">Waiting to be linked (${l.unlinked.length})</div>
-      ${l.unlinked.length ? `<div class="ds-grid">${l.unlinked.map((u, i) => `<div class="ds-card"><h4>Class ${esc(u.routine_class)} · ${esc(u.subject_part)}</h4><select data-pick="${i}">${opt}</select><button type="button" class="ds-btn sm pri" data-link="${i}">Link</button></div>`).join('')}</div>` : '<p class="ds-note">Every subject in the routine is linked.</p>'}
+      ${l.unlinked.length ? `<div class="ds-grid">${l.unlinked.map((u, i) => `<div class="ds-card"><h4>Class ${esc(u.routine_class)} · ${esc(u.subject_part)}${u.for_version ? ' (English Version)' : ''}</h4><select data-pick="${i}">${opt}</select><button type="button" class="ds-btn sm pri" data-link="${i}">Link</button></div>`).join('')}</div>` : '<p class="ds-note">Every subject in the routine is linked.</p>'}
       <div class="ds-h">Linked (${l.links.length})</div>
-      <div class="ds-grid">${l.links.map(k => `<div class="ds-card"><h4>Class ${esc(k.routine_class)} · ${esc(k.subject_part)}</h4><div class="ds-sub">${esc(k.book)} · Class ${esc(k.syllabus_class)} · ${esc(String(k.version).replace(' Version', ''))}</div>
+      <div class="ds-grid">${l.links.map(k => `<div class="ds-card"><h4>Class ${esc(k.routine_class)} · ${esc(k.subject_part)}${k.for_version ? ' (English Version)' : ''}</h4><div class="ds-sub">${esc(k.book)} · Class ${esc(k.syllabus_class)} · ${esc(String(k.version).replace(' Version', ''))}</div>
         ${mgr ? `<button type="button" class="ds-btn sm bad" data-unlink="${k.id}">Remove the link</button>` : ''}</div>`).join('') || '<p class="ds-note">None yet.</p>'}</div>`);
     on(el, '[data-link]', 'click', b => guard(b, async () => {
       const i = Number(b.dataset.link), u = l.unlinked[i], pick = el.querySelector(`[data-pick="${i}"]`).value;
       if (pick === '') { toast('Choose a book first.', 'error'); return; }
       const bk = o.books[Number(pick)];
-      await call('link_save', { routine_class: u.routine_class, subject_part: u.subject_part, syllabus_class: bk.syllabus_class, book: bk.book, version: bk.version });
+      await call('link_save', { routine_class: u.routine_class, subject_part: u.subject_part, syllabus_class: bk.syllabus_class, book: bk.book, version: bk.version, for_version: u.for_version });
       toast('Linked.', 'success'); drawLinks();
     }));
     on(el, '[data-unlink]', 'click', b => guard(b, async () => { if (!window.confirm('Remove this link? Plans that use it keep their lessons.')) return; await call('link_delete', { id: Number(b.dataset.unlink) }); drawLinks(); }));
