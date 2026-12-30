@@ -1,5 +1,6 @@
 -- Value of the day: an ordered list; every working day (school or college open, by the calendar)
--- takes the next one and the list starts again when it ends. Run as supabase_admin. Additive.
+-- takes the next one and the list starts again when it ends,
+-- and from number 1 every January. Run as supabase_admin. Additive.
 CREATE TABLE IF NOT EXISTS teacher_staff.institution_values (
   id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   position   int  NOT NULL,
@@ -43,7 +44,8 @@ BEGIN
   d := CASE WHEN last.value_date IS NULL THEN t ELSE greatest(last.value_date + 1, t - 200) END;
   WHILE d <= t LOOP
     IF is_working_day('school', d) OR is_working_day('college', d) THEN
-      SELECT * INTO v FROM institution_values WHERE position > coalesce(last.position, -2147483648) ORDER BY position, id LIMIT 1;
+      -- a new year starts at the top of the list
+      SELECT * INTO v FROM institution_values WHERE position > CASE WHEN extract(year FROM last.value_date) = extract(year FROM d) THEN last.position ELSE -2147483648 END ORDER BY position, id LIMIT 1;
       IF NOT FOUND THEN SELECT * INTO v FROM institution_values ORDER BY position, id LIMIT 1; END IF;
       INSERT INTO institution_value_days VALUES (d, v.id, v.position) RETURNING * INTO last;
     END IF;
@@ -61,7 +63,7 @@ BEGIN
     upcoming := true;
     SELECT g::date INTO show FROM generate_series(t + 1, t + 60, interval '1 day') g
       WHERE is_working_day('school', g::date) OR is_working_day('college', g::date) ORDER BY g LIMIT 1;
-    SELECT * INTO v FROM institution_values WHERE position > coalesce(last.position, -2147483648) ORDER BY position, id LIMIT 1;
+    SELECT * INTO v FROM institution_values WHERE position > CASE WHEN extract(year FROM last.value_date) = extract(year FROM show) THEN last.position ELSE -2147483648 END ORDER BY position, id LIMIT 1;
     IF NOT FOUND THEN SELECT * INTO v FROM institution_values ORDER BY position, id LIMIT 1; END IF;
   END IF;
 
