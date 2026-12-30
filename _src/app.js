@@ -3642,6 +3642,15 @@ let allStaffCache = [];
       if (!weekRes || weekRes.error || !weekRes.periods) { el.innerHTML = `<div class="p-8 text-center text-red-400 text-xs font-bold">${(weekRes && weekRes.error) || 'Could not load routine.'}</div>`; return; }
       const dayData = weekRes.days[weekday] || {};
 
+      // A holiday has no running classes: say so instead of painting the weekday's periods.
+      google.script.run.withSuccessHandler(r => paintDay(r && r.off)).withFailureHandler(() => paintDay(null)).getDayOff(window.APP_USER && window.APP_USER.user_id, _routineSection, dateStr);
+      function paintDay(off) {
+      if (dateInput && dateInput.value !== dateStr) return;
+      if (off) {
+        el.style.minHeight = '';
+        el.innerHTML = `<div class="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center"><p class="text-[11px] font-black uppercase tracking-widest text-amber-700">Holiday</p><p class="text-base font-black text-slate-800 mt-1">${_escHtml(off)}</p><p class="text-xs font-bold text-slate-500 mt-1">No classes on this day. “Full week” shows the usual routine.</p></div>`;
+        return;
+      }
       if (wantAdjustments) {
         // "Selected" only ever holds ONE live working day (board.isoDate,
         // set via Setup New Day — not necessarily the browser's today()).
@@ -3668,6 +3677,7 @@ let allStaffCache = [];
         });
       } else {
         _paintRoutine(el, weekRes.periods, dayData, null);
+      }
       }
     }).withFailureHandler(function () {
       el.innerHTML = '<div class="p-8 text-center text-red-400 text-xs font-bold">Network error loading routine.</div>';

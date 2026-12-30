@@ -5626,6 +5626,17 @@ const handlers = {
 
   // The days of a range with their working-day status for one section (weekly holiday, calendar holiday or vacation, make-up day),
   // the classes of the section's routine and the periods — for the Setup New Day box and the Postpone dialog.
+  // Why one date has no classes (calendar holiday or weekly holiday), or null. Any signed-in staff may ask.
+  async getDayOff([callerId, section, date]) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return { off: null };
+    const [events, overrides] = await Promise.all([
+      supabaseRequest(`calendar_events?event_type=eq.holiday&event_date=lte.${date}&or=(event_date.eq.${date},end_date.gte.${date})&select=title,event_date,end_date,event_type,is_observance,audience`),
+      supabaseRequest(`working_day_overrides?${_rs.sectionFilter(section)}&work_date=eq.${date}&select=section,work_date,follow_dow`),
+    ]);
+    const ev = Array.isArray(events) ? events : [], ov = Array.isArray(overrides) ? overrides : [];
+    return { off: _rs.slotSections(section).map(k => _duty.dayOffReason(k, date, ev, ov)).reduce((all, r) => all && r) || null };
+  },
+
   async getWorkingDays([callerId, { section, from_date, to_date }]) {
     if (!(await _canRunSection(callerId, section))) return { result: 'error', message: _SECTION_DENIED };
     const ok = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
@@ -8610,7 +8621,7 @@ function _forCaller(fn, result, session) {
 const CALLER_ARG = {
   getLiveClasses: 0, getLiveReport: 0, getLiveClassStudents: 0, getTeacherCards: 0, saveTeacherCard: 0,
   hrSaveCircular: 0, feedApi: 0, getCommitteeActivity: 0, getMyHrAreas: 0, getHrCommittee: 0, saveHrCommitteeMember: 0, removeHrCommitteeMember: 0, pullHrCommitteeMembers: 0,
-  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, countClassesInRange: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
+  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, getDayOff: 0, countClassesInRange: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,
   markAllNotificationsRead: 0, updateLastActive: 0, getProfileCompletionList: 0, getStudentMessageThreads: 0, getStudentMessageThread: 0,
