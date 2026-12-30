@@ -178,7 +178,7 @@ const RESERVED = [
   '_rbCsvFileChange','_rbPullCsvClick','_rbDownloadCsv',
   '_setRoutineMode','_selectAdjustTeacher','_toggleAdjustmentsList','_loadMyRoutinePeriods',
   '_confirmDailySetup','_openWeeklyRoutineModal','_setRoutineViewMode','_openPdfHistoryModal',
-  '_setRoutineSection','_openArchiveModal','_openClassRoutine','_classRoutinePick','_printClassRoutine','_loadArchiveDay','saveRoutineSettings','_setRoutineTopTab',
+  '_setRoutineSection','_openArchiveModal','_openClassRoutine', '_routinePickDay', '_routineStepWeek','_classRoutinePick','_printClassRoutine','_loadArchiveDay','saveRoutineSettings','_setRoutineTopTab',
   'saveModuleVisibility',
   // lesson plan (My Lesson Plan) — list/form/curriculum/favorites/excel
   'loadSyllabusView','loadMarksEntryView','loadHrAdminView', '_lpMathPreviewSoon','loadDistributionView','loadLessonPlanView','_lpSetScope','_lpLoadList','_openLessonPlanForm',

@@ -3122,7 +3122,8 @@ let allStaffCache = [];
     const todayIso = _isoPlus(0);
 
     _routineTopTab = 'my';
-    container.innerHTML = `
+    const isPhone = _routinePhone();
+    const top = isPhone ? _routinePhoneTopHtml({ isCoord, showBoard, isOv, myEntry, options, todayIso }) : `
       <div class="space-y-5">
         <div>
           <h2 class="text-2xl font-black text-slate-800 tracking-tight">Routine</h2>
@@ -3197,7 +3198,8 @@ let allStaffCache = [];
           <div id="routinePeriodBlocks" class="space-y-1.5">
             <div class="text-center py-8 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div>
           </div>
-        </div>
+        </div>`;
+    container.innerHTML = top + `
 
         ${showBoard ? `
         <div id="routineAdjustPanel" class="hidden bg-white rounded-3xl border border-slate-200 shadow-sm p-5 space-y-4">
@@ -3227,6 +3229,7 @@ let allStaffCache = [];
             <div id="routineTeacherPeriods"></div>
           </div>`}
         </div>` : ''}
+        ${isPhone && isCoord && _routineSection === 'school' ? _routineSeasonHtml() : ''}
       </div>`;
     lucide.createIcons();
     _updateRoutineModeButtons();
@@ -3268,8 +3271,9 @@ let allStaffCache = [];
     const adjBtn = document.getElementById('routineTopTabAdjust');
     const active = 'bg-blue-600 text-white shadow-lg shadow-blue-500/20';
     const inactive = 'bg-white text-slate-400 border border-slate-200 hover:bg-slate-50';
-    if (myBtn) myBtn.className = `flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${_routineTopTab === 'my' ? active : inactive}`;
-    if (adjBtn) adjBtn.className = `flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${_routineTopTab === 'adjust' ? active : inactive}`;
+    const base = _routinePhone() ? 'flex-1 flex items-center justify-center px-2 py-3 rounded-xl text-[11px] font-black uppercase tracking-wide' : 'flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all';
+    if (myBtn) myBtn.className = `${base} ${_routineTopTab === 'my' ? active : inactive}`;
+    if (adjBtn) adjBtn.className = `${base} ${_routineTopTab === 'adjust' ? active : inactive}`;
   }
 
   function _updateRoutineModeButtons() {
@@ -3323,6 +3327,109 @@ let allStaffCache = [];
     _loadMyRoutinePeriods();
   }
 
+  // ── Routine on a phone: its own compact layout (the desktop markup stays in _drawRoutineShell) ──
+  const _routinePhone = () => window.matchMedia('(max-width: 767px)').matches;
+  const _rtSeg = on => `flex-1 min-w-0 px-2 rounded-lg text-[11px] font-black uppercase tracking-wide ${on ? 'bg-slate-800 text-white shadow' : 'text-slate-500'}`;
+  function _routineSeasonHtml() {
+    const winter = _routineSeason ? _routineSeason === 'winter' : (new Date().getMonth() >= 10 || new Date().getMonth() <= 2);
+    const b = on => `class="px-3 rounded-lg text-[11px] font-black uppercase ${on ? 'bg-amber-500 text-white' : 'text-slate-500'}" style="min-height:40px"`;
+    return `<div class="flex items-center justify-between gap-2 px-1"><span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">School period times</span><div class="flex gap-1 p-1 bg-white border border-slate-200 rounded-xl"><button onclick="_setRoutineSeason('summer')" ${b(!winter)}>Summer</button><button onclick="_setRoutineSeason('winter')" ${b(winter)}>Winter</button></div></div>`;
+  }
+  function _routinePhoneTopHtml(c) {
+    const secs = _routineVisibleSections();
+    const act = (fn, icon, label) => `<button type="button" onclick="${fn}" class="flex-1 min-w-0 flex flex-col items-center justify-center gap-1 bg-white border border-slate-200 rounded-2xl text-[10px] font-black text-slate-600" style="min-height:54px"><i data-lucide="${icon}" class="h-4 w-4 text-indigo-600"></i><span class="truncate max-w-full px-1">${label}</span></button>`;
+    return `
+      <div class="space-y-2.5">
+        ${secs.length > 1 ? `<div class="flex gap-1 p-1 bg-slate-100 rounded-xl">${secs.map(x => `<button onclick="_setRoutineSection('${x.key}')" class="${_rtSeg(_routineSection === x.key)}" style="min-height:40px">${x.label}</button>`).join('')}</div>` : ''}
+        <div class="flex gap-2">
+          ${act('_openClassRoutine()', 'layout-grid', 'Class routine')}
+          ${act('_openWeeklyRoutineModal()', 'calendar-range', 'Full week')}
+          ${act('_openArchiveModal()', 'history', 'History')}
+          ${c.showBoard ? act('_rbOpenRoutinePrintTool()', 'printer', 'Print') : ''}
+        </div>
+        ${c.showBoard ? `<div class="flex gap-2"><button id="routineTopTabMy" onclick="_setRoutineTopTab('my')">${c.isOv ? 'Teachers' : 'My routine'}</button><button id="routineTopTabAdjust" onclick="_setRoutineTopTab('adjust')">Adjustment board</button></div>` : ''}
+
+        <div id="routineMyPanel" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 space-y-2.5">
+          ${c.myEntry || c.isOv ? '' : `<div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] font-bold text-amber-800">Your account is not matched to the routine. Pick your name under "Other's" and ask an Admin to fix your Short Name.</div>`}
+          <div class="flex items-center gap-2">
+            <div class="flex-1 min-w-0">
+              <p class="text-sm font-black text-slate-800 truncate">${c.myEntry ? _escHtml(c.myEntry.fullName) : 'Teacher routine'}</p>
+              ${c.myEntry ? `<p class="text-[10px] font-black text-slate-400 uppercase">${_escHtml(c.myEntry.shortname)}</p>` : ''}
+            </div>
+            ${c.isOv ? '' : `<div class="shrink-0 flex rounded-xl border border-slate-200 overflow-hidden" style="width:128px;min-height:40px">
+              <button id="routineModeSelf" onclick="_setRoutineMode('self')">Self</button><button id="routineModeOther" onclick="_setRoutineMode('other')">Other's</button>
+            </div>`}
+          </div>
+          <div id="routineOtherPicker" class="${_routineMode === 'other' ? '' : 'hidden'}">
+            <select id="routineShortnameSelect" onchange="_onRoutineShortnameChange()" class="w-full px-3 bg-white border border-slate-200 rounded-xl text-sm font-bold outline-none" style="min-height:44px">${c.options || '<option value="">No teachers found</option>'}</select>
+          </div>
+          <div id="routineDayStrip" class="flex items-stretch gap-1"></div>
+          <div class="flex items-center gap-2">
+            <label class="relative flex-1 min-w-0 flex items-center gap-1.5 cursor-pointer" style="min-height:44px" title="Pick a date">
+              <i data-lucide="calendar" class="h-4 w-4 text-slate-500 shrink-0"></i>
+              <span id="routineDayLabel" class="text-xs font-black text-slate-800 leading-tight"></span>
+              <input type="date" id="routineDateInput" value="${c.todayIso}" aria-label="Routine date" onclick="try{this.showPicker()}catch(e){}" onchange="this.dataset.userPicked='1'; _loadMyRoutinePeriods()" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer">
+            </label>
+            <div class="shrink-0 flex rounded-xl border border-slate-200 overflow-hidden" style="width:148px;min-height:40px" title="Show today's covers or the plain routine">
+              <button id="routineViewSchedule" onclick="_setRoutineViewMode(false)">Routine</button><button id="routineViewAdjustment" onclick="_setRoutineViewMode(true)">Adjust</button>
+            </div>
+          </div>
+          <div id="routinePeriodBlocks" class="space-y-1.5"><div class="text-center py-8 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div></div>
+        </div>`;
+  }
+  const _rtIso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // Sunday to Thursday of the chosen week, one tap each, with arrows for the week before and after.
+  function _routineDayStrip(dateStr) {
+    const box = document.getElementById('routineDayStrip'); if (!box) return;
+    const sel = new Date(dateStr + 'T00:00:00'); if (isNaN(sel)) return;
+    const today = _isoPlus(0), count = Math.max(5, sel.getDay() + 1);
+    const arrow = (step, ch, label) => `<button type="button" onclick="_routineStepWeek(${step})" aria-label="${label}" class="shrink-0 rounded-lg bg-slate-50 text-slate-500 font-black" style="width:30px;min-height:46px">${ch}</button>`;
+    let days = '';
+    for (let i = 0; i < count; i++) {
+      const d = new Date(sel); d.setDate(sel.getDate() - sel.getDay() + i);
+      const iso = _rtIso(d), on = iso === dateStr;
+      days += `<button type="button" onclick="_routinePickDay('${iso}')" aria-pressed="${on}" class="flex-1 min-w-0 rounded-lg flex flex-col items-center justify-center leading-none ${on ? 'bg-blue-600 text-white shadow' : iso === today ? 'bg-blue-50 text-blue-700' : 'bg-slate-50 text-slate-600'}" style="min-height:46px"><span class="text-[9px] font-black uppercase">${DAY_ORDER[i].slice(0, 3)}</span><span class="text-sm font-black mt-1">${d.getDate()}</span></button>`;
+    }
+    box.innerHTML = arrow(-1, '‹', 'Previous week') + days + arrow(1, '›', 'Next week');
+  }
+  function _routinePickDay(iso) {
+    const di = document.getElementById('routineDateInput'); if (!di) return;
+    di.value = iso; di.dataset.userPicked = '1'; _loadMyRoutinePeriods();
+  }
+  function _routineStepWeek(step) {
+    const di = document.getElementById('routineDateInput'); if (!di || !di.value) return;
+    const d = new Date(di.value + 'T00:00:00'); d.setDate(d.getDate() + 7 * step); _routinePickDay(_rtIso(d));
+  }
+  // True while a period such as "12:45-1:30" is running (hours below 7 are after noon).
+  function _rtIsNow(timeText) {
+    const m = String(timeText || '').match(/(\d+):(\d+)-(\d+):(\d+)/); if (!m) return false;
+    const mins = (h, mi) => ((+h < 7 ? +h + 12 : +h) * 60) + +mi;
+    const n = new Date(), now = n.getHours() * 60 + n.getMinutes();
+    return now >= mins(m[1], m[2]) && now < mins(m[3], m[4]);
+  }
+  function _renderPeriodCardsHtml(periods, dayData, adjustedPeriods, dateStr) {
+    const today = dateStr === _isoPlus(0);
+    let taken = 0;
+    const rows = periods.map((p, i) => {
+      const color = PERIOD_COLORS[i % PERIOD_COLORS.length];
+      const value = (adjustedPeriods && adjustedPeriods[p]) || dayData[p] || '';
+      const [main, sub] = String(p).split('/');
+      const tm = _periodTimeText(_routineSection, p, dateStr);
+      const now = today && _rtIsNow(tm);
+      if (!value) return `<div class="rtm-free${now ? ' now' : ''}"><i style="background:${color}"></i><b>${_escHtml(main)}</b><span>${_escHtml(tm)}</span><em>${now ? 'Free now' : 'Free'}</em></div>`;
+      taken++;
+      const v = _rtParse(value), l = v.cls ? _rtLesson(v.cls, p, v.subj) : null;
+      let more = '';
+      if (l) {
+        const st = _rtState[l.state] || _rtState.noplan, first = (l.lessons || [])[0];
+        more = `<div class="rtm-l"><span class="rt-chip" style="color:${st[1]};background:${st[2]}">${st[0]}</span>${l.adjusted ? `<span class="rt-chip" style="color:#9a3412;background:#ffedd5">Adjusted${l.for ? ' for ' + _escHtml(l.for) : ''}</span>` : ''}${first ? `<span class="t">${_escHtml(first.topic || 'Lesson')}${_rtPortion(first)}${l.lessons.length > 1 ? ` +${l.lessons.length - 1} more` : ''}</span>` : ''}</div>`;
+      }
+      return `<button type="button" class="rtm-r${now ? ' now' : ''}" data-rt-row="${_escHtml(p)}" aria-label="${_escHtml(p)} ${_escHtml(value)}"><div class="rtm-p" style="background:${color}"><b>${_escHtml(main)}</b>${tm ? `<small>${_escHtml(tm)}</small>` : ''}</div><div class="rtm-c">${now ? '<span class="rtm-now">Now</span>' : ''}<b>${_escHtml(v.cls || v.raw)}</b>${v.cls ? `<span>${_escHtml(v.subj)}${sub ? ' · ' + _escHtml(sub) : ''}</span>` : ''}${more}</div></button>`;
+    }).join('');
+    const free = periods.length - taken;
+    return `<p class="text-[11px] font-black text-slate-400 uppercase tracking-widest">${taken} ${taken === 1 ? 'class' : 'classes'} · ${free} free</p><div class="rtm">${rows}</div>`;
+  }
+
   // ── Routine as 3 columns: period | class and subject | lesson to teach ─────────────────────
   // Lessons come from /api/distribute (action "day"). Tapping a row opens the options for that class.
   const _rtCtx = { key: '', lessons: {}, args: null, loaded: false };
@@ -3348,6 +3455,18 @@ let allStaffCache = [];
 .rt-l{background:#fff;border:1px solid #e2e8f0}.rt-l .t{font-weight:700;color:#0f172a}.rt-l .ch{font-size:10px;font-weight:600;color:#64748b}
 .rt-chip{display:inline-block;align-self:flex-start;font-size:10px;font-weight:800;border-radius:999px;padding:1px 8px;margin-bottom:3px}
 .rt-r:focus-visible>div{outline:2px solid #2563eb}
+.rtm{display:flex;flex-direction:column;gap:6px}
+.rtm-r{display:flex;width:100%;text-align:left;font:inherit;padding:0;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;background:#fff;cursor:pointer}
+.rtm-r.now{border:2px solid #2563eb;box-shadow:0 4px 12px rgba(37,99,235,.18)}
+.rtm-p{width:74px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#0f172a;padding:8px 2px}
+.rtm-p b{font-size:16px;font-weight:900;font-style:italic}.rtm-p small{font-size:9px;font-weight:800;white-space:nowrap}
+.rtm-c{flex:1;min-width:0;padding:8px 10px;display:flex;flex-direction:column;justify-content:center;min-height:58px;overflow-wrap:anywhere}
+.rtm-c>b{font-size:16px;font-weight:900;color:#0f172a}.rtm-c>span{font-size:13px;font-weight:700;color:#475569}
+.rtm-c>.rtm-now{align-self:flex-start;font-size:9px;font-weight:900;text-transform:uppercase;background:#2563eb;color:#fff;border-radius:999px;padding:1px 8px;margin-bottom:2px}
+.rtm-l{margin-top:5px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}.rtm-l .rt-chip{margin:0}.rtm-l .t{font-size:12px;font-weight:700;color:#0f172a;width:100%}
+.rtm-free{display:flex;align-items:center;gap:8px;padding:7px 10px 7px 0;border-radius:10px;background:#f8fafc;font-size:11px;font-weight:700;color:#94a3b8}
+.rtm-free i{align-self:stretch;width:5px;margin:-7px 0;border-radius:10px 0 0 10px}.rtm-free b{font-weight:900;font-style:italic;color:#64748b;width:30px}.rtm-free em{margin-left:auto;font-style:normal;font-weight:900;text-transform:uppercase}
+.rtm-free.now{outline:2px solid #2563eb;color:#2563eb}
 .rt-sheet{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:95;display:flex;align-items:flex-end;justify-content:center}
 .rt-sheet>div{background:#fff;width:100%;max-width:460px;border-radius:20px 20px 0 0;padding:16px;max-height:88vh;overflow:auto}
 .rt-sheet h3{margin:0;font-size:16px;font-weight:900;color:#0f172a}.rt-sheet p{margin:2px 0 0;font-size:12px;font-weight:600;color:#64748b}
@@ -3369,6 +3488,7 @@ let allStaffCache = [];
   function _renderPeriodBlocksHtml(periods, dayData, adjustedPeriods) {
     _rtInjectCss();
     const _di = document.getElementById('routineDateInput'), _dv = _di ? _di.value : '';
+    if (_routinePhone()) return _renderPeriodCardsHtml(periods, dayData, adjustedPeriods, _dv);
     const rows = periods.map((p, i) => {
       const color = PERIOD_COLORS[i % PERIOD_COLORS.length];
       const value = (adjustedPeriods && adjustedPeriods[p]) || dayData[p] || '';
@@ -3467,6 +3587,7 @@ let allStaffCache = [];
     if (dayLabelEl) dayLabelEl.textContent = weekday + ', ' + _formatRoutineDate(dateStr);
     const dateTextEl = document.getElementById('routineDateText');
     if (dateTextEl) dateTextEl.textContent = _shortRoutineDate(dateStr);
+    _routineDayStrip(dateStr);
 
     // Keep the block's height while it reloads, otherwise the page gets shorter for a moment and the browser
     // scrolls it back up after every cover that is given.
