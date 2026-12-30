@@ -2,6 +2,7 @@ import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import * as Q from '../../../lib/quiz-core.mjs';
 import { reviewScope, covers } from '../../../lib/review-scope.mjs';
+import { covers as coordinates } from '../../../lib/coordinator.mjs';
 import { isOverseer, READ_ONLY_MESSAGE } from '../../../lib/overseer.mjs';
 
 // Study Zone, teacher side: adding study material, and checking the flashcards,
@@ -135,12 +136,15 @@ async function loadUser(userId) {
   ]);
   const roles = String(rows[0]?.role || '').split(',').map(r => r.trim()).filter(Boolean);
   if (!rows[0] || !roles.length) throw new HttpError('You do not have access to student reviews.', 403);
+  // A class coordinator reviews students' work and materials of their classes too.
+  const coordinating = await sb('teacher_staff', `class_coordinators?user_id=eq.${enc(userId)}&select=class,section`).catch(() => []);
   return {
+    coordinating,
     id: rows[0].user_id,
     name: profile[0]?.full_name || rows[0].email || rows[0].user_id,
     seesAll: roles.some(r => SEE_ALL_ROLES.includes(r)),
     readOnly: isOverseer(roles),
-    reviews: reviewScope(reviewing),
+    reviews: reviewScope(reviewing.concat(coordinating.flatMap(c => ['card', 'question'].map(role => ({ role, class_name: c.class }))))),
   };
 }
 
@@ -268,7 +272,7 @@ function materialTags(input) {
 async function loadMaterial(id, user) {
   const [row] = await sb('student', `materials?id=eq.${Number(id) || 0}&select=*`);
   if (!row) throw new HttpError('That item no longer exists.', 404);
-  if (row.teacher_id !== user.id && !user.seesAll) throw new HttpError('Another teacher looks after this one.', 403);
+  if (row.teacher_id !== user.id && !user.seesAll && !coordinates(user.coordinating, row.class_name)) throw new HttpError('Another teacher looks after this one.', 403);
   return row;
 }
 

@@ -509,7 +509,7 @@ test('the approver the Admin chose decides; a returned syllabus keeps the approv
   const s = await t.run('syllabus_get', { grade: 'VI', subject_part: 'Math', session: '2027' }, T10);
   const sent = await t.run('syllabus_save', { grade: 'VI', subject_part: 'Math', session: '2027', items: s.items.slice().reverse(), submit: true }, T10);
   assert.equal(sent.status, 'submitted');
-  assert.match((await t.run('syllabus_decide', { id: sent.id, approve: true }, CORD)).error, /not the approver/);
+  assert.match((await t.run('syllabus_decide', { id: sent.id, approve: true }, who('13', ['Teacher', 'Class Cord']))).error, /not the approver/);   // Cord and VP may; another Class Cord may not
   assert.equal((await t.run('approvals_list', {}, CLASS_CORD)).waiting.length, 1);
   assert.match((await t.run('syllabus_decide', { id: sent.id, approve: false }, CLASS_CORD)).error, /Write what/);
   await t.run('syllabus_decide', { id: sent.id, approve: false, note: 'Order' }, CLASS_CORD);
