@@ -75275,10 +75275,41 @@ ${floorCardHtml}
       .updateSystemSettings({ theme_gradient: window.APP_THEME || DEFAULT_THEME });
   }
 
+  // Sub-committees are rows that share a committee name. They sit folded inside one heading for that committee.
+  function _commFold(grid, rows, card, open) {
+    const esc = v => _escHtml(String(v || ''));
+    const byName = new Map();
+    rows.forEach(g => {
+      const k = String(g.committee_name || '').trim().toLowerCase();
+      if (!byName.has(k)) byName.set(k, []);
+      byName.get(k).push(g);
+    });
+    return [...byName].map(([k, list]) => {
+      if (!list.some(g => String(g.sub_committee || '').trim())) return list.map(g => card(g, false)).join('');
+      list.sort((a, b) => String(a.sub_committee || '').localeCompare(String(b.sub_committee || ''), undefined, { numeric: true }));
+      const subs = list.filter(g => String(g.sub_committee || '').trim());
+      const people = new Set(list.flatMap(g => (g.members_list || []).map(m => m.user_id))).size;
+      const chips = subs.map(g => `<span class="px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full text-[10px] font-bold">${esc(g.sub_committee)}</span>`).join('');
+      return `<details data-fold="${esc(k)}"${open.has(k) ? ' open' : ''} class="group col-span-full bg-white rounded-2xl border border-slate-200 shadow-sm">
+        <summary class="list-none cursor-pointer select-none p-4 flex flex-col md:flex-row md:items-center gap-2 md:gap-4" style="min-height:56px">
+          <span class="flex items-center gap-2 min-w-0">
+            <span class="shrink-0 w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center transition-transform group-open:rotate-90">▸</span>
+            <span class="font-black text-slate-800 text-sm">${esc(list[0].committee_name)}</span>
+          </span>
+          <span class="flex flex-wrap gap-1 md:flex-1">${chips}</span>
+          <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">${subs.length} sub-committee${subs.length === 1 ? '' : 's'} · ${people} member${people === 1 ? '' : 's'}</span>
+        </summary>
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 p-2 md:p-4 bg-slate-50 rounded-b-2xl border-t border-slate-100">${list.map(g => card(g, true)).join('')}</div>
+      </details>`;
+    }).join('');
+  }
+  const _commOpenFolds = grid => new Set([...grid.querySelectorAll('details[data-fold][open]')].map(d => d.dataset.fold));
+
   // ── COMMITTEE CARDS (Teacher's "My Assignments" view) ────────────────────────
   function renderMyCommitteeCards() {
     const grid = document.getElementById('committeeCards');
     if (!grid) return;
+    const open = _commOpenFolds(grid);
     grid.innerHTML = `<div class="col-span-3 text-center py-12 text-slate-400"><div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-3"></div><p class="text-xs font-black uppercase tracking-widest">Loading...</p></div>`;
     google.script.run.withSuccessHandler(groups => {
       if (!Array.isArray(groups) || !groups.length) {
@@ -75292,7 +75323,7 @@ ${floorCardHtml}
         grid.innerHTML = `<div class="col-span-3 flex flex-col items-center py-16 text-slate-400"><i data-lucide="shield-off" class="h-12 w-12 opacity-20 mb-3"></i><p class="font-black uppercase tracking-widest text-xs">Not assigned to any committee</p></div>`;
         lucide.createIcons(); return;
       }
-      grid.innerHTML = myGroups.map(g => {
+      grid.innerHTML = _commFold(grid, myGroups, (g, inside) => {
         const members = g.members_list||[];
         const isChairman = members.length && members[0].user_id === myId;
         const safeMembers = JSON.stringify(members).replace(/"/g,'&quot;');
@@ -75302,8 +75333,8 @@ ${floorCardHtml}
         return `<div class="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm hover:shadow-xl transition-all duration-300 hover:-translate-y-1">
           <div class="flex items-start justify-between mb-5">
             <div>
-              <h3 class="font-black text-slate-800 text-lg">${g.committee_name}</h3>
-              ${g.sub_committee?`<p class="text-[10px] text-slate-400 font-bold uppercase mt-1">${g.sub_committee}</p>`:''}
+              <h3 class="font-black text-slate-800 text-lg">${inside ? (g.sub_committee || 'Main committee') : g.committee_name}</h3>
+              ${!inside && g.sub_committee?`<p class="text-[10px] text-slate-400 font-bold uppercase mt-1">${g.sub_committee}</p>`:''}
               ${g.description?`<p class="text-[10px] text-slate-500 mt-1">${g.description}</p>`:''}
               ${g.date_of_creation?`<p class="text-[9px] text-slate-400 font-bold mt-1">Est. ${g.date_of_creation}</p>`:''}
             </div>
@@ -75319,7 +75350,7 @@ ${floorCardHtml}
             ${isChairman && !ov ? `<button onclick="openCommitteeEdit(${g.id})" class="flex items-center gap-1.5 justify-center px-4 py-3 bg-slate-100 text-slate-700 text-[10px] font-black rounded-2xl hover:bg-black hover:text-white transition-all uppercase tracking-widest"><i data-lucide="pencil" class="h-3.5 w-3.5"></i></button>` : ''}
           </div>
         </div>`;
-      }).join('');
+      }, open);
       lucide.createIcons();
     }).withFailureHandler(()=>{ if (grid) grid.innerHTML=''; showToast('Failed to load committees','error'); })
       .getUserCommittees();
@@ -75506,7 +75537,7 @@ ${floorCardHtml}
       const canEditAll = ['Admin','HR','VP'].includes(myRole) || _hrCan('committees', 'edit');
       const archivedList  = groups.filter(g => g.status === 'archived');
       const visibleGroups = _showArchived ? groups : groups.filter(g => g.status !== 'archived');
-      let cardsHtml = visibleGroups.map(g => {
+      let cardsHtml = _commFold(grid, visibleGroups, (g, inside) => {
         const m   = g.members_list || [];
         const ch  = m[0];
         const isChairman   = myId && ch && ch.user_id === myId;
@@ -75526,8 +75557,8 @@ ${floorCardHtml}
         return `<div class="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition-all p-4 flex flex-col gap-3" style="border-left:3px solid ${accent}">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
-              <p class="font-black text-slate-800 text-sm truncate">${g.committee_name}</p>
-              ${g.sub_committee ? `<p class="text-[10px] text-slate-400 font-bold mt-0.5 truncate">${g.sub_committee}</p>` : ''}
+              <p class="font-black text-slate-800 text-sm truncate">${inside ? (g.sub_committee || 'Main committee') : g.committee_name}</p>
+              ${!inside && g.sub_committee ? `<p class="text-[10px] text-slate-400 font-bold mt-0.5 truncate">${g.sub_committee}</p>` : ''}
             </div>
             ${statusBadge}
           </div>
@@ -75568,7 +75599,7 @@ ${floorCardHtml}
             </button>` : ''}
           </div>
         </div>`;
-      }).join('');
+      }, _commOpenFolds(grid));
       if (archivedList.length) {
         cardsHtml += `<button onclick="toggleArchivedView()" class="col-span-full flex items-center justify-center gap-1.5 py-3 text-[10px] font-black text-slate-500 hover:text-slate-800 uppercase tracking-widest bg-slate-50 rounded-2xl">
           <i data-lucide="${_showArchived ? 'eye-off' : 'archive'}" class="h-3 w-3"></i> ${_showArchived ? 'Hide' : 'Show'} ${archivedList.length} archived
