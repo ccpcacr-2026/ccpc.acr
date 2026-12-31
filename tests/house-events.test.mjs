@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canRun, houseOf, isChairman, isHelper, isTeaching, parseRolls, pointsOf, tally } from '../lib/house-events.mjs';
+import { canRun, chainOf, houseOf, isChairman, isHelper, isTeaching, parseRolls, pointsOf, tally } from '../lib/house-events.mjs';
 
 const comp = { id: 1, points_first: 3, points_second: 2, points_third: 1, points_participation: 0.5 };
 
@@ -36,26 +36,23 @@ test('places, participation and reserve', () => {
   assert.equal(pointsOf(comp, { status: 'reserve' }, true), 0);
 });
 
-test('house totals, with students of no house counted apart', () => {
-  const t = tally([comp], [{ id: 10, competition_id: 1 }, { id: 11, competition_id: 1 }], [
-    { event_id: 10, house: 'Nazrul', position: 1, status: 'selected' },
-    { event_id: 10, house: 'Jahangir', position: 2, status: 'selected' },
-    { event_id: 10, house: 'Jahangir', position: 3, status: 'selected' },
-    { event_id: 10, house: '--', position: 3, status: 'selected' },
-    { event_id: 10, house: 'Nazrul', status: 'listed' },
-    { event_id: 11, house: 'Jahangir', status: 'listed' },   // event not held yet
+test('house totals from competitions only, with students of no house counted apart', () => {
+  const t = tally([comp, { id: 2, kind: 'event', points_participation: 5 }], [
+    { node_id: 1, house: 'Nazrul', position: 1, status: 'selected' },
+    { node_id: 1, house: 'Jahangir', position: 2, status: 'selected' },
+    { node_id: 1, house: 'Jahangir', position: 3, status: 'selected' },
+    { node_id: 1, house: '--', position: 3, status: 'selected' },
+    { node_id: 1, house: 'Nazrul', status: 'listed' },
+    { node_id: 1, house: 'Nazrul', status: 'reserve' },
+    { node_id: 2, house: 'Jahangir', status: 'listed' },
   ]);
   assert.deepEqual(t.houses.map(h => [h.house, h.points]), [['Nazrul', 3.5], ['Jahangir', 3]]);
   assert.equal(t.noHouse, 1);
 });
 
-test('members of a committee and of its main committee may run a sub-committee', () => {
-  const all = [
-    { committee_name: 'Cultural', sub_committee: null, members_list: [{ user_id: 'a' }] },
-    { committee_name: 'Cultural', sub_committee: 'Music', members_list: [{ user_id: 'b' }] },
-  ];
-  assert.ok(canRun(all, all[1], 'a'));
-  assert.ok(canRun(all, all[1], 'b'));
-  assert.ok(!canRun(all, all[0], 'b'));
-  assert.ok(!canRun(all, all[1], 'c'));
+test('the items above one are found, and a loop does not run for ever', () => {
+  const a = { id: 1, parent_id: null }, b = { id: 2, parent_id: 1 };
+  assert.deepEqual(chainOf(new Map([[1, a], [2, b]]), b).map(n => n.id), [2, 1]);
+  a.parent_id = 2;
+  assert.equal(chainOf(new Map([[1, a], [2, b]]), b).length, 2);
 });
