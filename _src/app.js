@@ -2033,6 +2033,7 @@ let allStaffCache = [];
       <div id="adm-committees" class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
         <div class="p-6 border-b border-slate-100">
           <p class="font-black text-slate-800 text-sm mb-4">New Committee</p>
+          ${_isSuperAdmin() ? `<button type="button" onclick="CCPC_COMMIMPORT.open()" class="mb-4 w-full md:w-auto px-5 py-3 rounded-2xl bg-indigo-50 text-indigo-700 font-black text-xs uppercase tracking-widest hover:bg-indigo-600 hover:text-white transition-all">Read from PDF / photo</button>` : ''}
           <form id="createCommForm" class="space-y-4">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -2116,6 +2117,7 @@ let allStaffCache = [];
     // (_committeeDisplayName) -- must run after the staff cache is actually
     // populated, not in parallel with it, or its first render can still show
     // raw ids if that network call hasn't resolved yet.
+    window.ccpcReloadCommittees = () => loadCommitteeData();
     _ensureStaffCache(() => {
       loadUserData_forSystem();
       initCommitteeForm();
