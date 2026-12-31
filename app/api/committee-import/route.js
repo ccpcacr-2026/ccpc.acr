@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { sessionFrom, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 import { isSuperAdmin } from '../../../lib/super-admin.mjs';
 import { checkFiles, committeeKey, memberList, parseAnswer, prompt } from '../../../lib/committee-import.mjs';
+import { readPages } from '../../../lib/gemini-read.mjs';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 180;
@@ -27,35 +28,12 @@ class Refused extends Error {}
 const refuse = m => { throw new Refused(m); };
 
 async function askGemini(files, question) {
-  let apiKey = process.env.GOOGLE_AI_API_KEY || '';
+  let savedKey = '';
   try {
     const [row] = await db('system_settings?key=eq.ai_provider_keys&select=value');
-    if (row && row.value && row.value['gemini-flash']) apiKey = String(row.value['gemini-flash']).trim();
+    savedKey = (row && row.value && row.value['gemini-flash']) || '';
   } catch { /* use the server key */ }
-  if (!apiKey) refuse('No Gemini key is set. Add it in AI settings first.');
-  let res;
-  try {
-    res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent', {
-      method: 'POST',
-      headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [...files.flatMap((f, i) => [{ text: `Page ${i + 1}:` }, { inline_data: { mime_type: f.type, data: f.data } }]), { text: question }] }],
-        generationConfig: { temperature: 0, maxOutputTokens: 32768, responseMimeType: 'application/json' },
-      }),
-      signal: AbortSignal.timeout(150000),
-    });
-  } catch (e) {
-    console.error('[committee-import] Gemini', e.message);
-    refuse('Gemini did not answer in time. Try fewer pages.');
-  }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    console.error('[committee-import] Gemini', res.status, data.error && data.error.message);
-    refuse(res.status === 429 ? 'Gemini is busy or its daily limit is used up. Try again later.' : `Gemini could not read the files (error ${res.status}).`);
-  }
-  const first = data.candidates && data.candidates[0];
-  if (first && first.finishReason === 'MAX_TOKENS') refuse('The list is too long to read at once. Send fewer pages.');
-  return ((first && first.content && first.content.parts) || []).map(p => p.text || '').join('');
+  return readPages({ savedKey, files, question, tag: 'committee-import', refuse });
 }
 
 const ACTIONS = {

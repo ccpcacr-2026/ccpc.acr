@@ -5,6 +5,7 @@
 import { NextResponse } from 'next/server';
 import { sessionFrom, signInRequired, unavailable } from '../../../lib/staff-session.mjs';
 import { isOverseer, READ_ONLY_MESSAGE } from '../../../lib/overseer.mjs';
+import { isSuperAdmin } from '../../../lib/super-admin.mjs';
 import { HEAD_TITLES, canRun, chainOf, houseOf, isChairman, isHelper, isTeaching, parseRolls, tally } from '../../../lib/house-events.mjs';
 
 export const dynamic = 'force-dynamic';
@@ -82,6 +83,9 @@ function itemOf(ctx, id, { change, input, open } = {}) {
   return { ...n, ...a };
 }
 
+// What is inside an item, in the order it happens.
+const inOrder = (ctx, id) => ctx.items.filter(x => x.parent_id === id).sort((a, b) => String(a.held_on).localeCompare(String(b.held_on)) || a.id - b.id);
+
 // One card in a list.
 async function cards(ctx, nodes) {
   if (!nodes.length) return [];
@@ -98,7 +102,7 @@ async function cards(ctx, nodes) {
 
 async function detail(ctx, id) {
   const n = itemOf(ctx, id);
-  const [parts, who, inside] = await Promise.all([partsOf([n.id]), names([n.head_user_id, ...list(n.helpers)]), cards(ctx, ctx.items.filter(x => x.parent_id === n.id))]);
+  const [parts, who, inside] = await Promise.all([partsOf([n.id]), names([n.head_user_id, ...list(n.helpers)]), cards(ctx, inOrder(ctx, n.id))]);
   return {
     ...n, committee: label(ctx.byId.get(Number(n.committee_id))), head: who[n.head_user_id] || '',
     helpers: n.grant ? list(n.helpers).map(i => ({ id: String(i), name: who[i] || String(i) })) : [],
@@ -149,13 +153,13 @@ async function copyTree(ctx, source, parentId, name, people, by, depth = 0) {
     const parts = await partsOf([source.id], 'student_id,student_name,class,section,roll,group_name,house,status,tags');
     if (parts.length) await db('house_event_participants', { method: 'POST', prefer: 'return=minimal', body: parts.map(x => ({ ...x, node_id: made[0].id, added_by: by })) });
   }
-  if (depth < 6) for (const child of ctx.items.filter(x => x.parent_id === source.id)) await copyTree(ctx, child, made[0].id, child.name, people, by, depth + 1);
+  if (depth < 6) for (const child of inOrder(ctx, source.id)) await copyTree(ctx, child, made[0].id, child.name, people, by, depth + 1);
   return made[0].id;
 }
 
 const ACTIONS = {
   async me(ctx) {
-    return { show: true, can_add: ctx.committees.some(g => ctx.mayRun(g) && g.status === 'active') || ctx.everything, view_only: ctx.viewOnly };
+    return { show: true, can_add: ctx.committees.some(g => ctx.mayRun(g) && g.status === 'active') || ctx.everything, view_only: ctx.viewOnly, from_file: isSuperAdmin(ctx.userId) };
   },
   async home(ctx) { return { items: await cards(ctx, ctx.items.filter(n => !n.parent_id)) }; },
   async board(ctx, p) { return { board: await board(ctx, p.year) }; },

@@ -67,7 +67,7 @@
     }).join('') + '</div>';
   }
   function listView() {
-    var head = me.can_add ? '<div class="ev-row" style="margin-bottom:10px">' + btn('+ New event / competition', 'newItem', '', 'go') + '</div>' : '';
+    var head = me.can_add || me.from_file ? '<div class="ev-row" style="margin-bottom:10px">' + (me.can_add ? btn('+ New event / competition', 'newItem', '', 'go') : '') + (me.from_file ? btn('📄 From PDF / photo', 'fromFile', '') : '') + '</div>' : '';
     return head + (items.length ? cardsHtml(items) : '<div class="ev-empty">Nothing here yet.</div>');
   }
   function boardView() {
@@ -90,7 +90,7 @@
     if (c.grant) head += helpersCard(c);
     else if (!c.edit && !me.view_only) head += '<div class="ev-muted" style="margin-bottom:10px">You can look. To enter anything, ask this committee for permission.</div>';
     if (comp && c.board.houses.length) head += houses(c.board.houses) + '<div style="height:10px"></div>';
-    var inside = (c.inside.length || can) ? '<div class="ev-row" style="margin:6px 0"><b style="font-size:14px;margin-right:auto">Inside this</b>' + (can ? btn('+ Event / competition inside', 'newInside', '', 'go') : '') + '</div>' + (c.inside.length ? cardsHtml(c.inside) : '') : '';
+    var inside = (c.inside.length || can) ? '<div class="ev-row" style="margin:6px 0"><b style="font-size:14px;margin-right:auto">Inside this</b>' + (can ? btn('+ Event / competition inside', 'newInside', '', 'go') + (me.from_file ? btn('📄 From PDF / photo', 'fromFile', cur.id) : '') : '') + '</div>' + (c.inside.length ? cardsHtml(c.inside) : '') : '';
     return crumbs + head + inside
       + '<div class="ev-row" style="margin:14px 0 6px"><b style="font-size:14px;margin-right:auto">Participants (' + c.participants.length + ')</b></div>'
       + (can ? addPanel() : '') + filterBar() + '<div id="evList">' + listHtml() + '</div>';
@@ -388,6 +388,10 @@
     back: function () { go(cur.path.length ? cur.path[cur.path.length - 1].id : null); },
     newItem: function () { itemForm(null, null); },
     newInside: function () { itemForm(null, cur); },
+    fromFile: function (id) {
+      if (!window.CCPC_EVENTIMPORT || !window.CCPC_COMMIMPORT) { toast('Reload the page to use this', 'error'); return; }
+      window.CCPC_EVENTIMPORT.open(id ? { id: id, name: cur.name } : null, function () { go(curId); });
+    },
     editItem: function (id) { api('detail', { id: id }).then(function (j) { itemForm(j.item, null); }).catch(fail); },
     copyItem: function (id) { copyForm(id); },
     closeItem: function (id) { if (window.confirm('Close it? Nothing can be changed until it is reopened.')) api('status', { id: id, closed: true }).then(refresh).catch(fail); },

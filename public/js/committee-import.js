@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   if (window.CCPC_COMMIMPORT) return;
-  var found = null, staff = [], existing = [], busy = false, pages = [];
+  var found = null, staff = [], existing = [], busy = false, pages = [], other = null;
   var el = function (id) { return document.getElementById(id); };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var phone = function () { return window.innerWidth < 768; };
@@ -49,13 +49,13 @@
       var nums = pages.map(function (x, n) { return '<option value="' + n + '"' + (n === i ? ' selected' : '') + '>Page ' + (n + 1) + '</option>'; }).join('');
       return '<div class="ci-tile">' + pic + '<div class="ci-row" style="flex-wrap:nowrap;gap:4px"><select data-page="' + i + '" aria-label="Page number" style="flex:1">' + nums + '</select><button type="button" class="ci-b warn" data-unpick="' + i + '" aria-label="Remove page ' + (i + 1) + '">✕</button></div></div>';
     }).join('');
-    el('ciBody').innerHTML = '<div class="ci-wrap"><div class="ci-card"><p style="margin:0 0 8px"><b>Choose the committee list: a PDF, or photos of the pages.</b></p>'
+    el('ciBody').innerHTML = '<div class="ci-wrap"><div class="ci-card"><p style="margin:0 0 8px"><b>' + (other ? other.ask : 'Choose the committee list: a PDF, or photos of the pages.') + '</b></p>'
       + '<label class="ci-b" style="display:inline-flex;align-items:center">' + (pages.length ? '+ Add files' : 'Choose files') + '<input type="file" id="ciFiles" accept="application/pdf,image/*" multiple style="display:none"></label> '
       + '<button type="button" class="ci-b" id="ciCam">📷 Take photos</button><input type="file" id="ciShot" accept="image/*" capture="environment" style="display:none">'
       + (pages.length ? '<div class="ci-pages">' + tiles + '</div>' + (pages.length > 1 ? '<p class="ci-muted">Check the order. Change a page number to move that page.</p>' : '') : '')
       + '<p class="ci-muted" style="margin:10px 0">The files, and the staff names (English and Bangla) and designations, are sent to Google Gemini to be read. Nothing is saved until you check the result and press Save.</p>'
       + (message ? '<p class="ci-chip r" style="white-space:normal">' + esc(message) + '</p>' : '')
-      + '<div><button type="button" class="ci-b go" id="ciRead"' + (pages.length ? '' : ' disabled') + '>Read the list</button></div></div></div>';
+      + '<div><button type="button" class="ci-b go" id="ciRead"' + (pages.length ? '' : ' disabled') + '>' + (other ? 'Read it' : 'Read the list') + '</button></div></div></div>';
     el('ciRead').onclick = read;
     el('ciCam').onclick = camera;
     el('ciShot').onchange = function () { if (this.files[0]) addPage(this.files[0]); pickScreen(); };
@@ -145,9 +145,10 @@
     el('ciBody').innerHTML = '<div class="ci-wrap"><div class="ci-card" style="text-align:center;padding:40px"><b>Gemini is reading…</b><p class="ci-muted">This can take a minute or two.</p></div></div>';
     Promise.all(files.map(packed)).then(function (list) {
       if (list.reduce(function (n, f) { return n + f.data.length * 3 / 4; }, 0) > 7 * 1024 * 1024) throw new Error('The files are too big together (7 MB at most). Send fewer pages.');
-      return api({ action: 'read', files: list });
+      return other ? other.read(list) : api({ action: 'read', files: list });
     }).then(function (j) {
       if (!el('ciPage')) return;
+      if (other) { found = true; other.show(j, { body: el('ciBody'), foot: el('ciFoot'), page: el('ciPage'), close: close, again: function () { found = null; pickScreen(); } }); return; }
       staff = j.staff; existing = j.existing;
       found = j.found.map(function (c) {
         var old = existing.filter(function (g) { return k(g.name) === k(c.name) && k(g.sub) === k(c.sub); })[0];
@@ -222,16 +223,17 @@
     }).catch(function (e) { busy = false; toast(e.message, 'error'); if (el('ciSave')) el('ciSave').disabled = false; });
   }
 
-  function open() {
-    css(); close(); found = null; busy = false; pages = [];
+  // `reader`: { title, ask, read(files) -> Promise, show(answer, parts) } for another kind of list.
+  function open(reader) {
+    css(); close(); found = null; busy = false; pages = []; other = reader || null;
     var p = document.createElement('div'); p.id = 'ciPage';
-    p.innerHTML = '<header><h2>Committees from PDF / photo</h2><button type="button" class="ci-b" id="ciClose">Close</button></header><div id="ciBody"></div><div id="ciFoot"></div>';
+    p.innerHTML = '<header><h2>' + (other ? other.title : 'Committees from PDF / photo') + '</h2><button type="button" class="ci-b" id="ciClose">Close</button></header><div id="ciBody"></div><div id="ciFoot"></div>';
     document.body.appendChild(p);
     el('ciClose').onclick = function () { if (!found || window.confirm('Close without saving?')) close(); };
     p.addEventListener('change', function (e) {
       var t = e.target, at = function (a) { return found[Number(t.getAttribute(a))]; };
       if (t.hasAttribute('data-page')) { pages.splice(Number(t.value), 0, pages.splice(Number(t.getAttribute('data-page')), 1)[0]); pickScreen(); return; }
-      if (!found) return;
+      if (!found || other) return;
       if (t.hasAttribute('data-use')) at('data-use').use = t.checked;
       else if (t.hasAttribute('data-target')) at('data-target').target = t.value;
       else if (t.hasAttribute('data-mode')) at('data-mode').mode = t.value;
@@ -249,6 +251,7 @@
     p.addEventListener('click', function (e) {
       var d = e.target.closest('[data-drop]'), a = e.target.closest('[data-add]');
       var z = e.target.closest('[data-zoom]'), u = e.target.closest('[data-unpick]');
+      if (other && !z && !u) return;
       if (z) zoom(Number(z.getAttribute('data-zoom')));
       else if (u) { dropPages(pages.splice(Number(u.getAttribute('data-unpick')), 1)); pickScreen(); }
       else if (d) { found[Number(d.getAttribute('data-drop'))].members.splice(Number(d.getAttribute('data-m')), 1); review(); }
