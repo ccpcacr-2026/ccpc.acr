@@ -6,6 +6,8 @@
 (function () {
   var root = document.documentElement;
   var css = 'html{scroll-padding-top:calc(var(--mh-h,0px) + 12px);scroll-padding-bottom:calc(var(--kb,0px) + 16px)}' +
+    // a phone browser's address bar makes 100vh taller than what can be seen
+    '@supports(height:100dvh){#app-screen{height:100dvh}}' +
     'html.kb-open .content-area{padding-bottom:calc(var(--kb,0px) + 24px)!important}';
   var st = document.createElement('style'); st.id = 'ccpc-mobile-fit-css'; st.textContent = css; (document.head || root).appendChild(st);
 

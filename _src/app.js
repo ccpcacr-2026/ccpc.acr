@@ -671,10 +671,28 @@ let allStaffCache = [];
     if (backFn) backFn();
   }
 
-  window.addEventListener('popstate', () => {
+  // Back on the first screen must not close the app: an extra history entry sits above the first one and
+  // is put back each time Back reaches the bottom.
+  let _backHash = location.hash;
+  function _armExitGuard() {
+    if (window.innerWidth >= 768) return;
+    history.replaceState({ _base: true }, '');
+    history.pushState({ _exitGuard: true }, '');
+  }
+  if (!history.state) _armExitGuard();
+  // again at the first tap: a browser skips entries that were added before anyone touched the page
+  document.addEventListener('pointerup', _armExitGuard, { once: true, capture: true });
+
+  window.addEventListener('popstate', e => {
+    const atStart = !!(e.state && e.state._base) && window.innerWidth < 768;
+    if (atStart) history.pushState({ _exitGuard: true }, '', _backHash || location.href);
     if (_modalBackStack.length) { _genericCloseModal(_modalBackStack.pop().el); return; }
     if (_invNavStack.length) { _invGoBackOneLevel(); return; }
-    if (_mobileHomeGuardActive) { _mobileHomeGuardActive = false; _mobileTopBarNavClick(); }
+    if (_mobileHomeGuardActive) { _mobileHomeGuardActive = false; _mobileTopBarNavClick(); return; }
+    if (!atStart) return;
+    const key = location.hash.slice(1).split('?')[0];
+    if (key && key !== 'home') _mobileTopBarNavClick();
+    else if (!document.getElementById('app-screen')?.classList.contains('hidden')) showToast('You are on the first screen', 'info', 1800);
   });
 
   (function () {
@@ -756,6 +774,7 @@ let allStaffCache = [];
   };
 
   function _setViewHash(key) {
+    _backHash = '#' + key;
     history.replaceState(null, '', '#' + key);
   }
 
@@ -932,7 +951,7 @@ let allStaffCache = [];
     if (_lpNav) _lpNav.textContent = _isOverseer() ? 'Lesson Plans' : 'My Lesson Plan';
     // Principal, VP, Cord: no class or assignments of their own, so these two pages open on everyone's.
     const _mcNav = document.querySelector('#nav-my-class .nav-text');
-    if (_mcNav) _mcNav.textContent = _myClassCanPick() ? 'Classes' : 'My Class';
+    if (_mcNav) _mcNav.textContent = 'Class Teacher';
     const _cmNav = document.querySelector('#nav-my-committees .nav-text');
     if (_cmNav) _cmNav.textContent = _isOverseer() ? 'Committees' : 'My Assignments';
     _ensureDashboardNav();
@@ -6317,7 +6336,7 @@ let allStaffCache = [];
   function loadMyClassView() {
     _setViewHash('myclass');
     setActiveNavLink('nav-my-class');
-    setContentHeader(_myClassCanPick() ? 'Classes' : 'My Class', 'graduation-cap');
+    setContentHeader('Class Teacher', 'graduation-cap');
     const container = document.getElementById('view-container');
     if (!container) return;
     const myId = window.APP_USER && window.APP_USER.user_id;
@@ -6379,7 +6398,7 @@ let allStaffCache = [];
 
     container.innerHTML = `<div class="pt-4 max-w-5xl mx-auto pb-10">
       <div class="flex items-center justify-between flex-wrap gap-2 mb-4">
-        <button onclick="loadMyClassView()" class="flex items-center gap-1.5 text-[10px] font-black text-slate-500 uppercase tracking-widest hover:text-blue-600 transition-all"><i data-lucide="arrow-left" class="h-3.5 w-3.5"></i>My Class</button>
+        <button onclick="loadMyClassView()" class="flex items-center gap-1.5 text-[10px] font-black text-slate-500 uppercase tracking-widest hover:text-blue-600 transition-all"><i data-lucide="arrow-left" class="h-3.5 w-3.5"></i>Class Teacher</button>
         <label class="flex items-center gap-2 text-[10px] font-black text-slate-400 uppercase tracking-widest">Sort by
           <select id="myClassRosterSort" onchange="_myClassSetRosterSort(this.value)" class="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-black text-[10px] text-slate-700 uppercase tracking-widest">
             ${Object.entries(MY_CLASS_ROSTER_SORTS).map(([k, s]) => `<option value="${k}" ${k === _myClassRosterSort ? 'selected' : ''}>${s.label}</option>`).join('')}
