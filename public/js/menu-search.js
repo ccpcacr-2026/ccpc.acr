@@ -32,6 +32,8 @@
       ['Module Access', hub('sys-modules'), { if: activeAdmin, words: 'permission role' }],
       ['Per-Person Access', hub('sys-user-perms'), { if: activeAdmin, words: 'permission grant' }],
       ['Who has access', hub('sys-access-map'), { if: activeAdmin, words: 'permission view edit' }],
+      ['SMS Gateway', hub('sys-sms-gateway'), { if: superAdmin, words: 'message provider password reset' }],
+      ['Payment Gateway', hub('sys-payment-gateway'), { if: superAdmin, words: 'sslcommerz online fee' }],
       ['Profile Privacy', hub('sys-profile-fields'), { if: activeAdmin }],
       ['View as user', hub('sys-view-as'), { if: activeAdmin, words: 'impersonate check' }],
     ],
@@ -149,6 +151,8 @@
   // Options inside a module (buttons and actions). A step starting with > is not clicked: the person is
   // taken to it and it is highlighted, so searching never creates, saves or deletes anything.
   const OPTIONS = {
+    'nav-db-backup': [['Backup Now', ['>[onclick="_dbBackupTriggerNow()"]'], { words: 'database' }]],
+    'nav-registration-admin': [['Download photos as ZIP', ['>#regAdminDownloadBtn'], { words: 'picture' }]],
     'nav-lesson-plan': [['New Lesson Plan', ['>New Lesson Plan'], { words: 'add create write' }]],
     'nav-quizzes': [['New quiz', ['>[data-act="new"]'], { words: 'add create test' }]],
     'nav-question-bank': [['New questions', ['>[data-act="new"]'], { words: 'add create' }], ['Import questions from Excel', ['>[data-act="import"]'], { words: 'upload' }]],
