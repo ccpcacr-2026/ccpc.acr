@@ -22,6 +22,9 @@
       ['Lesson plans', ['#coTabs [data-tab="plans"]'], { words: 'class coordinator approve' }], ['Materials', ['#coTabs [data-tab="materials"]'], { words: 'class coordinator approve' }],
       ['Distribution', ['#coTabs [data-tab="distribution"]'], { words: 'class coordinator syllabus' }], ['Coordinators', ['#coTabs [data-tab="setup"]'], { if: isAdmin, words: 'add assign class coordinator' }],
     ],
+    'nav-events': [
+      ['New competition', ['#evPage [data-act="newComp"]'], { words: 'event committee contest' }], ['House points', ['#evPage [data-tab="board"]'], { words: 'winner result score' }],
+    ],
     'nav-marks-entry': [
       ['Progress', ['[data-a="tab"][data-v="progress"]'], { if: () => has(['Admin', 'VP', 'Cord']), words: 'marks remind' }], ['Exams', ['[data-a="tab"][data-v="exams"]'], { if: () => has(['Admin', 'VP', 'Cord']), words: 'new exam open close entry' }],
     ],
@@ -175,7 +178,7 @@
   // Extra words that find a whole menu item.
   const WORDS = {
     'nav-payroll': 'salary', 'nav-my-payslips': 'salary pay', 'nav-accounts-admin': 'money finance fees', 'nav-routine': 'class schedule timetable',
-    'nav-calendar': 'holiday event', 'nav-my-classes': 'class coordinator cord monitor', 'nav-distribution': 'syllabus term plan college honours', 'nav-live-classes': 'running period teacher punch', 'nav-hr-admin': 'recruitment job circular applicant', 'nav-marks-entry': 'exam number result', 'nav-system': 'staff accounts permission', 'nav-users-directory': 'staff teachers list phone',
+    'nav-calendar': 'holiday event', 'nav-my-classes': 'class coordinator cord monitor', 'nav-events': 'competition committee house points winner participant', 'nav-distribution': 'syllabus term plan college honours', 'nav-live-classes': 'running period teacher punch', 'nav-hr-admin': 'recruitment job circular applicant', 'nav-marks-entry': 'exam number result', 'nav-system': 'staff accounts permission', 'nav-users-directory': 'staff teachers list phone',
     'nav-textbooks': 'book pdf curriculum', 'nav-sms-export': 'phone numbers message', 'nav-bus-tracker': 'gps location',
     'nav-erp-students': 'pupil roll', 'nav-erp-attendance': 'present absent', 'nav-erp-exams': 'result marks', 'nav-erp-photo': 'picture image',
   };

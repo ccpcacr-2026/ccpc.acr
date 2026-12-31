@@ -70141,6 +70141,7 @@ ${floorCardHtml}
     if (byPerson && last && last.onClose) { try { last.onClose(); } catch (e) {} }
   }
   function _scanCamRetry() { if (_scanCamLast) _scanCamOpen(_scanCamLast); }
+  window.CCPC_SCAN = opts => _scanCamOpen(opts);   // for the pages in public/js
   async function _scanCamOpen(opts) {
     _scanCamClose(false);
     _scanCamLast = opts;
