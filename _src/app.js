@@ -523,9 +523,19 @@ let allStaffCache = [];
     document.body.classList.remove('sb-open');
   }
 
-  // Phone: the round account picture opens the notifications, with the person's own strip on top of them.
+  // Phone: the round account picture opens the notifications, with the person's own strip on top of them;
+  // tapping it again goes back to the screen they were on.
+  let _beforeNotif = 'home';
   function toggleMobileAccountMenu() {
     closeMobileSidebar();
+    if (document.getElementById('notifList')) {
+      if (_beforeNotif === 'home') { loadMainDashboard(); return; }
+      _setViewHash(_beforeNotif);
+      _routeByHash();
+      return;
+    }
+    const here = location.hash.slice(1).split('?')[0];
+    _beforeNotif = here && here !== 'notifications' ? here : 'home';
     openNotificationsPanel();
   }
   // Name, ID, change password and log out in one compact line (phones only).
