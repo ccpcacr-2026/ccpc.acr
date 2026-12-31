@@ -70554,6 +70554,17 @@ ${floorCardHtml}
     if (n > 1) return { text: `In ${n} days`, kind: n <= 3 ? 'soon' : 'later' };
     return { text: n === -1 ? 'Yesterday' : `${-n} days ago`, kind: 'past' };
   }
+  // The phone dashboard's narrow card: date, title, how soon.
+  function _calMiniCardHtml(e, today) {
+    const sf = CAL_SOFT[_calEffectiveType(e)] || CAL_SOFT.other, w = _calWhen(e, today), range = e.end_date && e.end_date > e.date;
+    const short = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+    const day = iso => new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    return `<div onclick="_calOpenEventDetail('${e.id}')" class="bg-white border border-slate-100 shadow-sm" style="flex:0 0 128px;scroll-snap-align:start;border-radius:13px;overflow:hidden;cursor:pointer;display:flex;flex-direction:column">
+      <div style="padding:3px 8px;font-size:9.5px;font-weight:900;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap;color:${sf[2]};background:linear-gradient(135deg,${sf[0]},${sf[1]})">${range ? day(e.date) + ' – ' + day(e.end_date) : short(e.date)}</div>
+      <p class="text-slate-800" style="margin:5px 8px 3px;font-size:11.5px;font-weight:800;line-height:1.3;height:30px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${_escHtml(e.title)}</p>
+      <p style="margin:0 8px 6px;font-size:9.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${{ now: '#15803d', soon: '#b45309', later: '#64748b', past: '#94a3b8' }[w.kind]}">${w.text}</p>
+    </div>`;
+  }
   function _calCardHtml(e, today) {
     const type = _calEffectiveType(e), m = _calTypeMeta(type), sf = CAL_SOFT[type] || CAL_SOFT.other;
     const d = new Date(e.date + 'T00:00:00'), range = e.end_date && e.end_date > e.date, w = _calWhen(e, today);
@@ -70729,6 +70740,19 @@ ${floorCardHtml}
     _calEvents = events || [];
     if (!events.length) {
       host.innerHTML = `<div class="bg-white rounded-2xl border border-slate-100 p-6 text-center text-xs font-bold text-slate-400">Nothing coming up in the next two weeks.</div>`;
+      return;
+    }
+    // A phone gets one row of small cards to swipe through instead of a tall list.
+    if (window.innerWidth < 768) {
+      const today = _calToday();
+      host.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px">
+          <span class="text-[10px] font-black uppercase tracking-widest text-slate-400">Upcoming · ${events.length}</span>
+          <span onclick="loadCalendarView()" class="text-[10px] font-black uppercase tracking-widest text-indigo-600" style="cursor:pointer;padding:6px 0 6px 12px">Calendar →</span>
+        </div>
+        <div style="display:flex;gap:7px;overflow-x:auto;scroll-snap-type:x mandatory;padding:1px 1px 6px;scrollbar-width:none">
+          ${events.slice(0, 12).map(e => _calMiniCardHtml(e, today)).join('')}
+        </div>`;
       return;
     }
     host.innerHTML = `
