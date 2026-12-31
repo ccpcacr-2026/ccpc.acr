@@ -9780,7 +9780,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             const fromStudent = m.sender_id === sid;
             return `<div class="flex ${fromStudent ? 'justify-start' : 'justify-end'}">
               <div class="max-w-[75%] px-3 py-2 rounded-2xl ${fromStudent ? 'bg-slate-100 text-slate-700' : 'bg-blue-500 text-white'}">
-                <p class="text-xs font-bold whitespace-pre-wrap">${_escHtml(m.message || '')}</p>
+                ${m.deleted ? '<p class="text-xs font-bold italic opacity-60">🚫 This message was deleted</p>' : `${window.CCPC_FILES ? CCPC_FILES.html(m.attachment) : ''}<p class="text-xs font-bold whitespace-pre-wrap">${_escHtml(m.message || '')}</p>`}
                 <p class="text-[9px] mt-1 opacity-60">${new Date(m.created_at).toLocaleString('en-BD', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true })}</p>
               </div>
             </div>`;
@@ -76171,6 +76171,10 @@ ${floorCardHtml}
           <div id="chatMentionDrop" style="display:none;position:absolute;bottom:100%;left:0;right:0;background:#fff;border:1px solid #e2e8f0;border-radius:.75rem .75rem 0 0;overflow:hidden;box-shadow:0 -6px 20px rgba(0,0,0,.1);max-height:11rem;overflow-y:auto;z-index:1;">
           </div>
           <div style="display:flex;align-items:flex-end;gap:.5rem;padding:.65rem .9rem;">
+            <button onclick="attachCommitteeFile()" title="Send a file or picture" aria-label="Send a file or picture"
+              style="flex-shrink:0;width:2.4rem;height:2.4rem;border-radius:.8rem;background:#f1f5f9;color:#475569;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;">
+              <i data-lucide="paperclip" style="width:.9rem;height:.9rem;"></i>
+            </button>
             <textarea id="chatInput" rows="2"
               placeholder="Type a message… Enter sends · Shift+Enter new line · @ to mention"
               style="flex:1;resize:none;padding:.55rem .8rem;background:#f1f5f9;border:none;border-radius:.9rem;font-size:.8rem;font-weight:600;color:#1e293b;outline:none;line-height:1.5;font-family:inherit;"
@@ -76303,7 +76307,7 @@ ${floorCardHtml}
     }
     const myId = window.APP_USER && window.APP_USER.user_id;
     let myLastIdx = -1;
-    msgs.forEach((m, i) => { if (m.user_id === myId) myLastIdx = i; });
+    msgs.forEach((m, i) => { if (m.user_id === myId && !m.deleted) myLastIdx = i; });
 
     area.innerHTML = msgs.map((msg, idx) => {
       const isMe     = msg.user_id === myId;
@@ -76313,6 +76317,10 @@ ${floorCardHtml}
       const align    = isMe ? 'flex-end' : 'flex-start';
       const bgBubble = isMe ? '#dbeafe' : '#ffffff';
       const bdBubble = isMe ? '#bfdbfe' : '#e2e8f0';
+
+      if (msg.deleted) return `<div id="msg-${_escHtml(msg.id)}" style="display:flex;flex-direction:column;align-items:${align};max-width:80%;">
+        <div style="border:1px dashed #cbd5e1;border-radius:.9rem;padding:.5rem .75rem;color:#94a3b8;font-size:.7rem;font-weight:700;font-style:italic;">🚫 ${_escHtml(dname)}: this message was deleted <span style="font-size:.58rem;">${_chatFmt(msg.ts)}</span></div>
+      </div>`;
 
       // Reply quote
       const replyHtml = msg.reply_to ? (() => {
@@ -76332,6 +76340,7 @@ ${floorCardHtml}
       </div>`;
 
       return `<div id="msg-${_escHtml(msg.id)}" style="display:flex;flex-direction:column;align-items:${align};max-width:80%;"
+        onclick="if(!event.target.closest('a,button'))this.querySelector('.chat-actions').style.display='flex';"
         onmouseenter="this.querySelector('.chat-actions').style.display='flex';"
         onmouseleave="this.querySelector('.chat-actions').style.display='none';">
         <div style="background:${bgBubble};border:1px solid ${bdBubble};border-radius:.9rem;padding:.5rem .75rem;box-shadow:0 1px 3px rgba(0,0,0,.05);max-width:100%;">
@@ -76340,6 +76349,7 @@ ${floorCardHtml}
             <span style="color:${color};font-weight:900;font-size:.7rem;">${_escHtml(dname)}</span>
             <span style="color:#94a3b8;font-size:.58rem;font-weight:600;white-space:nowrap;">${_chatFmt(msg.ts)}</span>
           </div>
+          ${window.CCPC_FILES ? CCPC_FILES.html(msg.attachment) : ''}
           <p style="font-size:.78rem;color:#1e293b;line-height:1.55;white-space:pre-wrap;word-break:break-word;margin:0;">${_renderText(msg.text||'')}</p>
         </div>
         ${actions}
@@ -76450,10 +76460,27 @@ ${floorCardHtml}
       .sendCommitteeMessage(_chatCommId, msg, uniqMentions, _displayName(me.user_id));
   }
 
+  // ── File or picture ───────────────────────────────────────────
+  function attachCommitteeFile() {
+    const me = window.APP_USER, committeeId = _chatCommId;
+    if (!me || !committeeId || !window.CCPC_FILES) return;
+    CCPC_FILES.send(me.user_id, file => {
+      const input = document.getElementById('chatInput');
+      const text = input && _chatCommId === committeeId ? input.value.trim() : '';
+      google.script.run
+        .withSuccessHandler(res => {
+          if (res && (res.error === 'closed' || res.result === 'error')) { showToast(res.message || 'Could not send', 'error'); return; }
+          if (input && _chatCommId === committeeId) { input.value = ''; _loadChatMessages(); }
+        })
+        .withFailureHandler(() => showToast('Failed to send the file', 'error'))
+        .sendCommitteeMessage(committeeId, { id: me.user_id + '-' + Date.now(), user_id: me.user_id, text, ts: Date.now(), reply_to: null, attachment: file }, [], _displayName(me.user_id));
+    });
+  }
+
   // ── Delete ────────────────────────────────────────────────────
   function deleteMyChatMessage() {
     if (!_chatCommId || !window.APP_USER) return;
-    if (!confirm('Delete your last message?')) return;
+    if (!confirm('Delete your last message? Members will see that a message was deleted.')) return;
     google.script.run
       .withSuccessHandler(() => _loadChatMessages())
       .withFailureHandler(() => showToast('Failed to delete','error'))
@@ -78889,6 +78916,7 @@ ${floorCardHtml}
         <span class="text-xs text-slate-400 italic">typing…</span>
       </div>
       <div class="p-3 border-t border-slate-100 shrink-0 flex items-end gap-2 bg-white">
+        <button onclick="attachDirectFile()" title="Send a file or picture" aria-label="Send a file or picture" class="w-10 h-10 flex items-center justify-center bg-slate-100 text-slate-600 rounded-2xl hover:bg-blue-600 hover:text-white transition-all shrink-0"><i data-lucide="paperclip" class="h-4 w-4"></i></button>
         <textarea id="msgComposerInput" rows="1" placeholder="Type a message…" maxlength="2000"
           oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,120)+'px';_broadcastTyping();"
           onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessageInThread();}"
@@ -78965,10 +78993,12 @@ ${floorCardHtml}
       }
       const isMine = m.sender_id === myId;
       const time = d.toLocaleTimeString('en-BD',{hour:'2-digit',minute:'2-digit',hour12:true});
+      if (m.deleted) return `${sep}<div class="flex ${isMine ? 'justify-end' : 'justify-start'}"><div class="max-w-[78%] px-3.5 py-2 rounded-2xl border border-dashed border-slate-300 text-slate-400"><p class="text-xs font-bold italic">🚫 This message was deleted</p><p class="text-[9px] mt-1 font-bold text-right">${time}</p></div></div>`;
       const receipt = isMine ? `<i data-lucide="${m.is_read ? 'check-check' : 'check'}" class="h-3 w-3 ${m.is_read ? 'text-sky-300' : 'text-blue-200'} inline-block ml-1 align-middle"></i>` : '';
-      const del = isMine ? `<button onclick="deleteDirectMsg('${m.id}')" class="opacity-0 group-hover/msg:opacity-100 transition-opacity text-blue-200 hover:text-white ml-1" title="Delete"><i data-lucide="trash-2" class="h-3 w-3"></i></button>` : '';
+      const del = isMine ? `<button onclick="deleteDirectMsg('${m.id}')" class="text-blue-200 hover:text-white ml-2 p-1" title="Delete" aria-label="Delete message"><i data-lucide="trash-2" class="h-3 w-3"></i></button>` : '';
       return `${sep}<div class="flex ${isMine ? 'justify-end' : 'justify-start'} group/msg">
         <div class="max-w-[78%] px-3.5 py-2 rounded-2xl ${isMine ? 'bg-blue-600 text-white rounded-br-md' : 'bg-white border border-slate-100 text-slate-800 rounded-bl-md shadow-sm'}">
+          ${window.CCPC_FILES ? CCPC_FILES.html(m.attachment) : ''}
           <p class="text-sm font-medium leading-snug whitespace-pre-wrap break-words">${_escHtml(m.message)}</p>
           <p class="text-[9px] mt-1 ${isMine ? 'text-blue-200' : 'text-slate-400'} font-bold flex items-center justify-end gap-0.5">${time}${receipt}${del}</p>
         </div>
@@ -79016,13 +79046,37 @@ ${floorCardHtml}
     if (!(box && box.value.trim())) _renderConversationList();
   }
 
+  function attachDirectFile() {
+    const myId = window.APP_USER && window.APP_USER.user_id;
+    const partnerId = _activePartnerId;
+    if (!myId || !partnerId || !window.CCPC_FILES) return;
+    CCPC_FILES.send(myId, file => {
+      const input = document.getElementById('msgComposerInput');
+      const caption = input && _activePartnerId === partnerId ? input.value.trim() : '';
+      google.script.run
+        .withSuccessHandler(r => {
+          if (r && r.result === 'error') { showToast(r.message, 'error'); return; }
+          if (input && _activePartnerId === partnerId) input.value = '';
+          _refreshThread(partnerId, false); _loadConversations(true);
+        })
+        .withFailureHandler(() => showToast('Failed to send the file', 'error'))
+        .sendDirectMessage(myId, partnerId, caption, file);
+    });
+  }
+
   function deleteDirectMsg(msgId) {
     const myId = window.APP_USER && window.APP_USER.user_id;
     if (!myId) return;
-    google.script.run
-      .withSuccessHandler(() => { if (_activePartnerId) _refreshThread(_activePartnerId, false); })
-      .withFailureHandler(() => showToast('Failed to delete', 'error'))
-      .deleteDirectMessage(msgId, myId);
+    showConfirm('Delete this message? Both of you will see that a message was deleted.', () => {
+      google.script.run
+        .withSuccessHandler(r => {
+          if (r && r.result === 'error') showToast(r.message, 'error');
+          if (_activePartnerId) _refreshThread(_activePartnerId, false);
+          _loadConversations(true);
+        })
+        .withFailureHandler(() => showToast('Failed to delete', 'error'))
+        .deleteDirectMessage(msgId, myId);
+    });
   }
 
   // Entry point from the Users Directory "Message" button — jumps to the center

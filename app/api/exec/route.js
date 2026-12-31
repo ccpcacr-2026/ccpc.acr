@@ -2,6 +2,7 @@ import { handleFeed } from '../../../lib/feed-core.mjs';
 import { rolesOf as _feedRolesOf } from '../../../lib/staff-session.mjs';
 import { issueToken, sessionFrom, rolesOf, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
 import { isSuperAdmin } from '../../../lib/super-admin.mjs';
+import { present, previewOf, cleanAttachment, uploadAddress, DELETED_TEXT } from '../../../lib/chat-files.mjs';
 import { cleanFields as _hrCleanFields, TEACHER_TEMPLATE as _HR_TEMPLATE } from '../../../lib/hr-form.mjs';
 import { addEvent, statusText } from '../../../lib/hr-account.mjs';
 import { signedUrls } from '../../../lib/hr-files.mjs';
@@ -2106,6 +2107,13 @@ async function _birthdayStudents() {
 
 // ─── All handler functions ────────────────────────────────────────────────────
 
+// A committee's chat as stored (files without addresses), for reading and for writing back.
+async function _rawCommitteeChat(committeeId) {
+  const res = await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(committeeId)}&select=chat_messages,member_aliases,members_list,status`);
+  if (!Array.isArray(res) || !res.length) return { chat_messages: [], member_aliases: {}, members_list: [], status: 'active' };
+  return res[0];
+}
+
 const handlers = {
 
   // ── AUTH & USER MANAGEMENT ─────────────────────────────────────────────────
@@ -3698,13 +3706,17 @@ const handlers = {
   },
 
   async getCommitteeChat([committeeId]) {
-    const res = await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(committeeId)}&select=chat_messages,member_aliases,members_list,status`);
-    if (!Array.isArray(res) || !res.length) return { chat_messages: [], member_aliases: {}, members_list: [], status: 'active' };
-    return res[0];
+    const chat = await _rawCommitteeChat(committeeId);
+    return { ...chat, chat_messages: await present(chat.chat_messages) };
   },
 
   async sendCommitteeMessage([committeeId, msg, mentions, senderName]) {
-    const data = await handlers.getCommitteeChat([committeeId]);
+    const file = cleanAttachment(msg && msg.attachment, msg && msg.user_id);
+    if (msg && msg.attachment && !file) return { result: 'error', message: 'The file did not upload properly. Please choose it again.' };
+    const { deleted, deleted_at, attachment, ...clean } = msg || {};
+    msg = { ...clean, ...(file ? { attachment: file } : {}) };
+    if (!String(msg.text || '').trim() && !file) return { result: 'error', message: 'Write a message first.' };
+    const data = await _rawCommitteeChat(committeeId);
     // Chat is read-only once the committee is closed or archived
     if (data.status === 'closed' || data.status === 'archived') {
       return { error: 'closed', message: 'This committee activity is closed — chat is read-only.' };
@@ -3721,7 +3733,7 @@ const handlers = {
         const c = await supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(committeeId)}&select=committee_name`);
         const commName = (Array.isArray(c) && c[0]) ? c[0].committee_name : 'a committee';
         const who = senderName || senderId || 'Someone';
-        const preview = String((msg && msg.text) || '').slice(0, 120);
+        const preview = previewOf(msg).slice(0, 120);
         const notifs = recips.map(uid => ({
           user_id: uid,
           type: 'mention',
@@ -3738,10 +3750,14 @@ const handlers = {
   },
 
   async deleteLastOwnMessage([committeeId, userId]) {
-    const data = await handlers.getCommitteeChat([committeeId]);
+    const data = await _rawCommitteeChat(committeeId);
     const msgs = Array.isArray(data.chat_messages) ? data.chat_messages : [];
     for (let i = msgs.length - 1; i >= 0; i--) {
-      if (msgs[i].user_id === userId) { msgs.splice(i, 1); break; }
+      if (msgs[i].user_id !== userId || msgs[i].deleted) continue;
+      const { id, user_id, ts } = msgs[i];
+      msgs[i] = { id, user_id, ts, text: '', deleted: true, deleted_at: Date.now() };   // the place stays
+      for (const m of msgs) if (m.reply_to && m.reply_to.id === id) m.reply_to = { ...m.reply_to, text: DELETED_TEXT };
+      break;
     }
     return supabaseRequest(`committee_groups?id=eq.${encodeURIComponent(committeeId)}`, 'patch', { chat_messages: msgs });
   },
@@ -3989,7 +4005,7 @@ const handlers = {
       if (!String(studentSide || '').startsWith('student:')) return;
       const studentId = studentSide.slice('student:'.length);
       if (studentIdFilter && !studentIdFilter.has(studentId)) return;
-      if (!seen.has(studentId)) seen.set(studentId, { student_id: studentId, last_message: m.message, last_at: m.created_at, unread: 0 });
+      if (!seen.has(studentId)) seen.set(studentId, { student_id: studentId, last_message: previewOf(m), last_at: m.created_at, unread: 0 });
       if (!m.is_read && m.recipient_id !== studentSide) seen.get(studentId).unread++;
     });
     const studentIds = [...seen.keys()];
@@ -4018,7 +4034,7 @@ const handlers = {
     const sid = 'student:' + studentId;
     const msgs = await supabaseRequest(`direct_messages?or=(sender_id.eq.${encodeURIComponent(sid)},recipient_id.eq.${encodeURIComponent(sid)})&order=created_at.asc&limit=500`);
     if (msgs?.error) return { result: 'error', message: msgs.details || msgs.error };
-    return { result: 'success', messages: Array.isArray(msgs) ? msgs : [] };
+    return { result: 'success', messages: await present(msgs) };
   },
 
   // ── STUDENT DIARY ────────────────────────────────────────────────────────
@@ -4990,8 +5006,18 @@ const handlers = {
 
   // ── DIRECT MESSAGING ──────────────────────────────────────────────────────────
 
-  async sendDirectMessage([senderId, recipientId, message]) {
-    const row = { sender_id: senderId, recipient_id: recipientId, message, is_read: false, created_at: new Date().toISOString() };
+  // Where to upload a file or picture before sending it in a chat.
+  async getChatUploadUrl([callerId, file]) {
+    if (!callerId) return { result: 'error', message: 'Not signed in.' };
+    return uploadAddress(callerId, file || {});
+  },
+
+  async sendDirectMessage([senderId, recipientId, message, attachment]) {
+    const file = cleanAttachment(attachment, senderId);
+    if (attachment && !file) return { result: 'error', message: 'The file did not upload properly. Please choose it again.' };
+    message = String(message || '');
+    if (!message.trim() && !file) return { result: 'error', message: 'Write a message first.' };
+    const row = { sender_id: senderId, recipient_id: recipientId, message, is_read: false, created_at: new Date().toISOString(), ...(file ? { attachment: file } : {}) };
     const res = await supabaseRequest('direct_messages', 'post', row);
     // Push a real-time ping to the recipient so their browser updates instantly
     _rtBroadcast(recipientId, 'new_message', { from: senderId });
@@ -5006,11 +5032,11 @@ const handlers = {
       try {
         const senderProfRows = await supabaseRequest(`users_profile?teacher_id=eq.${encodeURIComponent(senderId)}&select=full_name`);
         const senderName = (Array.isArray(senderProfRows) && senderProfRows[0]?.full_name) || senderId;
-        const text = String(message || '');
+        const text = previewOf(row);
         const preview = text.length > 100 ? text.slice(0, 100) + '…' : text;
         await supabaseRequest('notifications', 'post', [{
           user_id: recipientId, type: 'direct_message', title: `New message from ${senderName}`,
-          message: preview, data: { teacher_id: senderId, teacher_name: senderName },
+          message: preview, data: { teacher_id: senderId, teacher_name: senderName, dm_id: Array.isArray(res) && res[0] ? res[0].id : null },
           is_read: false, created_at: new Date().toISOString(),
         }]);
       } catch (e) {
@@ -5023,9 +5049,9 @@ const handlers = {
   async getConversation([userId, otherId]) {
     if (![userId, otherId].every(v => /^[\w:.@-]+$/.test(String(v || '')))) return [];
     const res = await supabaseRequest(
-      `direct_messages?or=(and(sender_id.eq.${userId},recipient_id.eq.${otherId}),and(sender_id.eq.${otherId},recipient_id.eq.${userId}))&order=created_at.asc&limit=100`
+      `direct_messages?or=(and(sender_id.eq.${userId},recipient_id.eq.${otherId}),and(sender_id.eq.${otherId},recipient_id.eq.${userId}))&order=created_at.desc&limit=200`
     );
-    return Array.isArray(res) ? res : [];
+    return Array.isArray(res) ? present(res.reverse()) : [];   // the latest 200, oldest first
   },
 
   async getMyDmInbox([userId]) {
@@ -5039,7 +5065,7 @@ const handlers = {
       const other = m.sender_id === userId ? m.recipient_id : m.sender_id;
       if (!seen.has(other)) seen.set(other, m);
     });
-    return Array.from(seen.values());
+    return present(Array.from(seen.values()));
   },
 
   async markDmRead([myId, otherId]) {
@@ -5050,7 +5076,7 @@ const handlers = {
   },
 
   async countUnreadDms([userId]) {
-    const res = await supabaseRequest(`direct_messages?recipient_id=eq.${encodeURIComponent(userId)}&is_read=eq.false&select=id`);
+    const res = await supabaseRequest(`direct_messages?recipient_id=eq.${encodeURIComponent(userId)}&is_read=eq.false&deleted_at=is.null&select=id`);
     return Array.isArray(res) ? res.length : 0;
   },
 
@@ -5075,14 +5101,14 @@ const handlers = {
         if (!convMap.has(partner)) {
           convMap.set(partner, {
             partner_id: partner,
-            last_message: m.message,
+            last_message: previewOf(m),
             last_message_at: m.created_at,
             last_sender_id: m.sender_id,
             unread: 0
           });
         }
         const c = convMap.get(partner);
-        if (m.recipient_id === userId && !m.is_read) { c.unread++; totalUnread++; }
+        if (m.recipient_id === userId && !m.is_read && !m.deleted_at) { c.unread++; totalUnread++; }
       }
     }
     // A student partner's id carries the 'student:<id>' prefix (same
@@ -5130,8 +5156,15 @@ const handlers = {
   },
 
   async deleteDirectMessage([msgId, userId]) {
-    // only the sender can delete their own message
-    return supabaseRequest(`direct_messages?id=eq.${encodeURIComponent(msgId)}&sender_id=eq.${encodeURIComponent(userId)}`, 'delete');
+    // Only the sender can delete their own message. The row stays, marked, so both sides see that it was there.
+    const rows = await supabaseRequest(`direct_messages?id=eq.${encodeURIComponent(msgId)}&sender_id=eq.${encodeURIComponent(userId)}&deleted_at=is.null&select=id,recipient_id`);
+    const row = Array.isArray(rows) && rows[0];
+    if (!row) return { result: 'error', message: 'That message cannot be deleted.' };
+    await supabaseRequest(`direct_messages?id=eq.${row.id}`, 'patch', { deleted_at: new Date().toISOString(), deleted_by: userId });
+    // the bell notice a student got must not keep the words either
+    await supabaseRequest(`notifications?type=eq.direct_message&data->>dm_id=eq.${encodeURIComponent(row.id)}`, 'patch', { message: DELETED_TEXT }).catch(() => {});
+    _rtBroadcast(row.recipient_id, 'new_message', { from: userId });
+    return { result: 'success' };
   },
 
   // ── ROUTINE / CLASS ADJUSTMENT ("Cut & Toss") ───────────────────────────────
@@ -8619,6 +8652,7 @@ function _forCaller(fn, result, session) {
 // but an Admin they are overwritten with the id from the signed token (Admin keeps theirs: View as user).
 // A new function that takes the caller's id as an argument must be added here.
 const CALLER_ARG = {
+  getChatUploadUrl: 0,
   getLiveClasses: 0, getLiveReport: 0, getLiveClassStudents: 0, getTeacherCards: 0, saveTeacherCard: 0,
   hrSaveCircular: 0, feedApi: 0, getCommitteeActivity: 0, getMyHrAreas: 0, getHrCommittee: 0, saveHrCommitteeMember: 0, removeHrCommitteeMember: 0, pullHrCommitteeMembers: 0,
   getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, getDayOff: 0, countClassesInRange: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,

@@ -156,7 +156,7 @@ const RESERVED = [
   'handlePhotoSelect','removePhotoPreview',
   // notifications + users directory + committee extras
   'openNotificationsPanel','loadNotificationsView','loadUsersDirectory',
-  'markAllNotificationsRead','markNotifRead','duplicateCommittee','deleteCommittee','closeCommitteeActivity',
+  'markAllNotificationsRead','markNotifRead','duplicateCommittee','attachDirectFile','attachCommitteeFile','deleteCommittee','closeCommitteeActivity',
   // direct messaging + user directory extras
   'filterUserDirectory','setUserDirSort','openDirectMessage','closeDirectMessage','sendDirectMessage',
   // messaging center
