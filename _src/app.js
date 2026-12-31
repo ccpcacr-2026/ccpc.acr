@@ -545,11 +545,13 @@ let allStaffCache = [];
     const row = (id, label, color, bg) => '<button type="button" id="' + id + '" role="menuitem" style="display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin-top:8px;border:0;border-radius:14px;font-size:13px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:' + color + ';background:' + bg + '">' + label + '</button>';
     menu.innerHTML = '<p style="margin:0;font-size:14px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escHtml(text('side-user-name') || 'My account') + '</p>'
       + '<p style="margin:2px 0 0;font-size:11px;font-weight:700;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escHtml(text('side-user-meta')) + '</p>'
+      + row('mobileAccountBell', 'Notifications' + (document.getElementById('mobileAccountBtn')?.dataset.n ? ' (' + _escHtml(document.getElementById('mobileAccountBtn').dataset.n) + ')' : ''), '#92400e', '#fef3c7')
       + row('mobileAccountPass', 'Change password', '#4338ca', '#eef2ff')
       + row('mobileAccountOut', 'Log out', '#b91c1c', '#fef2f2');
     document.body.appendChild(back);
     document.body.appendChild(menu);
     document.getElementById('mobileAccountBtn')?.setAttribute('aria-expanded', 'true');
+    document.getElementById('mobileAccountBell').addEventListener('click', () => { closeMobileAccountMenu(); openNotificationsPanel(); });
     document.getElementById('mobileAccountPass').addEventListener('click', () => { closeMobileAccountMenu(); openChangeMyPassModal(); });
     document.getElementById('mobileAccountOut').addEventListener('click', () => { closeMobileAccountMenu(); logout(); });
   }
@@ -79667,16 +79669,17 @@ ${floorCardHtml}
         grp.className = 'hm-right';
         p.acct.parentNode.insertBefore(grp, p.acct);
       }
-      ['[data-dark-toggle]', '#msgBell', '#notifBell'].forEach(function (s) {
+      ['#msgBell', '#notifBell'].forEach(function (s) {
         var e = p.right.querySelector(s) || grp.querySelector(s);
         if (e && e.parentNode !== grp) grp.appendChild(e);
       });
       p.ch.classList.add('hm-merged');
+      mirrorUnread();
     } else {
       var title = document.getElementById('hmTitle');
       if (title && title.parentNode !== p.ch) { title.classList.remove('hm-title'); p.ch.insertBefore(title, p.ch.firstChild); }
       if (grp) {
-        ['[data-dark-toggle]', '#msgBell', '#notifBell'].forEach(function (s) {
+        ['#msgBell', '#notifBell'].forEach(function (s) {
           var e = grp.querySelector(s);
           if (e) p.right.insertBefore(e, p.right.querySelector('#content-header-role'));
         });
@@ -79684,6 +79687,19 @@ ${floorCardHtml}
       }
       p.ch.classList.remove('hm-merged');
     }
+  }
+  // the phone has no bell of its own: the unread number sits on the account picture
+  var mirrored = false;
+  function mirrorUnread() {
+    var badge = document.getElementById('notifBadge'), acct = document.getElementById('mobileAccountBtn');
+    if (mirrored || !badge || !acct) return;
+    mirrored = true;
+    function copy() {
+      var n = badge.textContent.trim();
+      if (badge.classList.contains('hidden') || !n || n === '0') acct.removeAttribute('data-n'); else acct.setAttribute('data-n', n);
+    }
+    new MutationObserver(copy).observe(badge, { attributes: true, childList: true, characterData: true, subtree: true });
+    copy();
   }
   function start() { fold(); setTimeout(fold, 1500); }
   if (mq.addEventListener) mq.addEventListener('change', fold); else if (mq.addListener) mq.addListener(fold);

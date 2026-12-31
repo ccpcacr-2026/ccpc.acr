@@ -1746,21 +1746,28 @@ details.adm-more > summary{list-style:none}
 
 /* ════ Phone polish (all screens): bigger top-bar icons, smaller screen text, less empty space, some life ════ */
 @media (max-width: 767px) {
-  /* top bar: row 1 = menu, search, page name, actions; row 2 = status and XP (hidden while scrolled down) */
-  #mobileTopBar { flex-wrap: wrap !important; row-gap: 5px !important; column-gap: 5px !important; padding: 6px 7px !important; }
+  /* top bar: one line, 30px buttons. Search floats just under it at the right; dark mode is in the side menu;
+     notifications are a count on the account picture. */
+  #mobileTopBar { position: relative; z-index: 20; flex-wrap: nowrap !important; column-gap: 5px !important; padding: 6px 7px !important; }
   #mobileTopBar > div:last-child { display: contents !important; }
   #mobileTopBar #mobileTopBarNavBtn ~ div:has(> h1) { display: none !important; }
-  #mobileTopBar #mobileTopBarNavBtn, #mobileTopBar #ms-phone-btn, #mobileTopBar #mobileAccountBtn { width: 36px; height: 36px; border-radius: 11px; }
-  #mobileTopBar #mobileTopBarNavBtn svg, #mobileTopBar #ms-phone-btn svg { width: 20px !important; height: 20px !important; }
-  #mobileTopBar .hm-title span { font-size: 13px !important; text-transform: none; letter-spacing: 0 !important; }
-  #mobileTopBar .hm-right { gap: 4px; }
-  #mobileTopBar .hm-right button { width: 35px; height: 35px; border-radius: 11px; }
-  #mobileTopBar .hm-right svg { width: 19px !important; height: 19px !important; }
-  #mobileTopBar::after { content: ''; order: 5; flex-basis: 100%; height: 0; margin-top: -5px; }
-  #mobileTopBar .vps-chip, #mobileTopBar #xpCounterSlotPhone { order: 6; zoom: 1; }
-  #mobileTopBar #xpCounterSlotPhone { margin-left: auto; }
-  #mobileTopBar .vps-chip { padding: 0 10px; }
-  body.hdr-tight #mobileTopBar .vps-chip, body.hdr-tight #mobileTopBar #xpCounterSlotPhone { display: none !important; }
+  #mobileTopBar #mobileTopBarNavBtn, #mobileTopBar #mobileAccountBtn { width: 30px; height: 30px; flex-shrink: 0; border-radius: 9px; }
+  #mobileTopBar #mobileTopBarNavBtn svg { width: 18px !important; height: 18px !important; }
+  #mobileTopBar .hm-title span { display: block !important; font-size: 12px !important; text-transform: none; letter-spacing: 0 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #mobileTopBar .hm-title > div { min-width: 0; }
+  #mobileTopBar .hm-right button { width: 30px; height: 30px; border-radius: 9px; }
+  #mobileTopBar .hm-right svg { width: 17px !important; height: 17px !important; }
+  #mobileTopBar .hm-right #notifBell, #mobileTopBar [data-dark-toggle] { display: none !important; }
+  #mobileTopBar .vps-chip { zoom: .85; padding: 0 7px; flex-shrink: 0; }
+  #mobileTopBar #xpCounterSlotPhone { zoom: .82; flex-shrink: 0; }
+  #mobileTopBar #mobileAccountBtn { position: relative; overflow: visible !important; }
+  #mobileTopBar #mobileAccountBtn > * { border-radius: 7px; overflow: hidden; }
+  #mobileAccountBtn[data-n]::after { content: attr(data-n); position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 99px;
+    background: #ef4444; color: #fff; font: 900 9px/16px sans-serif; text-align: center; }
+  #mobileTopBar #ms-phone-btn { position: absolute; right: 8px; top: calc(100% + 4px); width: 30px; height: 30px; border-radius: 10px;
+    background: #fff !important; color: #4f46e5 !important; box-shadow: 0 3px 10px rgba(79, 70, 229, .28); }
+  #mobileTopBar #ms-phone-btn svg { width: 17px !important; height: 17px !important; }
+  body.hdr-tight #mobileTopBar #ms-phone-btn { display: none; }
 
   /* more width and room for the content */
   #app-screen main { padding: 0 !important; }
