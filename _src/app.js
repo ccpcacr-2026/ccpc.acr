@@ -523,37 +523,27 @@ let allStaffCache = [];
     document.body.classList.remove('sb-open');
   }
 
-  // Phone: the round account picture in the top bar opens a small menu with
-  // Change password and Log out, so they never depend on opening the side menu.
-  function closeMobileAccountMenu() {
-    document.getElementById('mobileAccountMenu')?.remove();
-    document.getElementById('mobileAccountBack')?.remove();
-    document.getElementById('mobileAccountBtn')?.setAttribute('aria-expanded', 'false');
-  }
+  // Phone: the round account picture opens the notifications, with the person's own strip on top of them.
   function toggleMobileAccountMenu() {
-    if (document.getElementById('mobileAccountMenu')) { closeMobileAccountMenu(); return; }
     closeMobileSidebar();
-    const text = id => (document.getElementById(id) && document.getElementById(id).textContent || '').trim();
-    const back = document.createElement('div');
-    back.id = 'mobileAccountBack';
-    back.style.cssText = 'position:fixed;inset:0;z-index:9998;background:rgba(2,6,23,.45)';
-    back.addEventListener('click', closeMobileAccountMenu);
-    const menu = document.createElement('div');
-    menu.id = 'mobileAccountMenu';
-    menu.setAttribute('role', 'menu');
-    menu.style.cssText = 'position:fixed;top:46px;right:8px;z-index:9999;width:min(300px,calc(100vw - 16px));border-radius:18px;background:#fff;color:#0f172a;box-shadow:0 24px 48px -12px rgba(0,0,0,.55);padding:12px;font-family:inherit';
-    const row = (id, label, color, bg) => '<button type="button" id="' + id + '" role="menuitem" style="display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin-top:8px;border:0;border-radius:14px;font-size:13px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:' + color + ';background:' + bg + '">' + label + '</button>';
-    menu.innerHTML = '<p style="margin:0;font-size:14px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escHtml(text('side-user-name') || 'My account') + '</p>'
-      + '<p style="margin:2px 0 0;font-size:11px;font-weight:700;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _escHtml(text('side-user-meta')) + '</p>'
-      + row('mobileAccountBell', 'Notifications' + (document.getElementById('mobileAccountBtn')?.dataset.n ? ' (' + _escHtml(document.getElementById('mobileAccountBtn').dataset.n) + ')' : ''), '#92400e', '#fef3c7')
-      + row('mobileAccountPass', 'Change password', '#4338ca', '#eef2ff')
-      + row('mobileAccountOut', 'Log out', '#b91c1c', '#fef2f2');
-    document.body.appendChild(back);
-    document.body.appendChild(menu);
-    document.getElementById('mobileAccountBtn')?.setAttribute('aria-expanded', 'true');
-    document.getElementById('mobileAccountBell').addEventListener('click', () => { closeMobileAccountMenu(); openNotificationsPanel(); });
-    document.getElementById('mobileAccountPass').addEventListener('click', () => { closeMobileAccountMenu(); openChangeMyPassModal(); });
-    document.getElementById('mobileAccountOut').addEventListener('click', () => { closeMobileAccountMenu(); logout(); });
+    openNotificationsPanel();
+  }
+  // Name, ID, change password and log out in one compact line (phones only).
+  function _accountStripHtml() {
+    if (window.innerWidth >= 768) return '';
+    const text = id => (document.getElementById(id)?.textContent || '').trim();
+    const img = document.getElementById('mobileUserAvatar');
+    const photo = img && !img.classList.contains('hidden') && img.getAttribute('src');
+    const act = (call, icon, label, fg, bg) => `<button type="button" onclick="${call}" aria-label="${label}" style="flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:54px;min-height:40px;border:0;border-radius:11px;font-size:9px;font-weight:900;color:${fg};background:${bg}"><i data-lucide="${icon}" style="width:16px;height:16px"></i>${label}</button>`;
+    return `<div class="bg-white border border-slate-100 shadow-sm" style="display:flex;align-items:center;gap:8px;padding:6px;border-radius:15px">
+      ${photo ? `<img src="${_escHtml(photo)}" alt="" style="flex:none;width:40px;height:40px;border-radius:11px;object-fit:cover">` : '<span style="flex:none;width:40px;height:40px;border-radius:11px;background:linear-gradient(135deg,#2563eb,#6366f1)"></span>'}
+      <div style="flex:1;min-width:0">
+        <p class="text-slate-800" style="font-size:12.5px;font-weight:900;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${_escHtml(text('side-user-name') || 'My account')}</p>
+        <p class="text-slate-400" style="font-size:10px;font-weight:800">${_escHtml(text('side-user-meta'))}</p>
+      </div>
+      ${act('openChangeMyPassModal()', 'lock-keyhole', 'Password', '#4338ca', '#eef2ff')}
+      ${act('logout()', 'log-out', 'Log out', '#b91c1c', '#fef2f2')}
+    </div>`;
   }
 
   function toggleSidebar() {
@@ -78034,7 +78024,8 @@ ${floorCardHtml}
     lucide.createIcons();
 
     container.innerHTML = `
-      <div class="pt-6 space-y-4">
+      <div class="${window.innerWidth < 768 ? 'pt-1 space-y-3' : 'pt-6 space-y-4'}">
+        ${_accountStripHtml()}
         <div class="flex items-center justify-between mb-4">
           <p class="font-black text-slate-800 text-sm uppercase tracking-widest">Your Notifications</p>
           <button onclick="markAllNotificationsRead()" class="flex items-center gap-1.5 px-4 py-2 bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">

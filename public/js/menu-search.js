@@ -351,7 +351,7 @@
       #main-sidebar.sidebar-collapsed nav{display:block !important}}
   `;
 
-  // ── on a phone: a search button in the top bar, opening a full-screen list ──
+  // ── on a phone: a search button, opening a small pop-up of icons and results ──
   const GLASS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>';
   // the id ends in "Overlay" on purpose: the app closes anything named so on the
   // phone's Back button (see _modalBackStack in app.js), so there is no history code here
@@ -371,19 +371,26 @@
     sheet.id = 'menuSearchOverlay';
     sheet.setAttribute('role', 'dialog');
     sheet.setAttribute('aria-label', 'Search the menu');
-    sheet.innerHTML = `<div class="ms-top">
-        <button type="button" class="ms-back" aria-label="Close search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
-        <label>${GLASS}<input type="search" placeholder="Search menu, pages, settings…" aria-label="Search menu" autocomplete="off" spellcheck="false" enterkeyhint="search" name="ccpc-menu-search-phone"></label>
-      </div><div class="ms-body"></div>`;
+    sheet.innerHTML = `<div class="ms-card">
+        <div class="ms-top">
+          <label>${GLASS}<input type="search" placeholder="Search menus and settings…" aria-label="Search menu" autocomplete="off" spellcheck="false" enterkeyhint="search" name="ccpc-menu-search-phone"></label>
+          <button type="button" class="ms-back" aria-label="Close search">&#10005;</button>
+        </div><div class="ms-body"></div></div>`;
     document.body.appendChild(sheet);
     const box = sheet.querySelector('input'), body = sheet.querySelector('.ms-body');
     let shown = [];
+    // the menu's own icon where there is one, otherwise the first letter, on a tint that repeats down the list
+    const icon = (it, i) => {
+      const own = it.link && it.link.querySelector('svg, i, [aria-hidden="true"]');
+      return `<span class="ms-ic t${i % 6}" aria-hidden="true">${own ? own.outerHTML : esc(String(it.label).charAt(0))}</span>`;
+    };
     const paint = () => {
       const q = box.value.trim();
       shown = (q ? search(q) : buildIndex().filter(it => it.link && !it.steps)).filter(it => !it.expand);
-      body.innerHTML = (q ? '' : '<p class="ms-head">All menus</p>') + (shown.length
-        ? shown.map((r, i) => `<button type="button" class="ms-item" data-i="${i}"><span>${esc(r.label)}</span>${r.path ? `<small>${esc(r.path)}</small>` : ''}</button>`).join('')
-        : '<p class="ms-none">Nothing found. Try another word.</p>');
+      body.className = 'ms-body' + (q ? '' : ' ms-grid');
+      body.innerHTML = shown.length
+        ? shown.map((r, i) => `<button type="button" class="ms-item" data-i="${i}">${icon(r, i)}<span class="ms-t"><b>${esc(r.label)}</b>${q && r.path ? `<small>${esc(r.path)}</small>` : ''}</span></button>`).join('')
+        : '<p class="ms-none">Nothing found. Try another word.</p>';
       body.scrollTop = 0;
     };
     box.addEventListener('input', paint);
@@ -391,12 +398,12 @@
       if (e.key === 'Enter' && !e.isComposing && box.value.trim() && shown[0]) { e.preventDefault(); const it = shown[0]; closeSheet(() => open(it)); }
     });
     sheet.addEventListener('click', e => {
-      if (e.target.closest('.ms-back')) { closeSheet(); return; }
+      if (e.target === sheet || e.target.closest('.ms-back')) { closeSheet(); return; }
       const b = e.target.closest('.ms-item');
       if (b) { const it = shown[Number(b.dataset.i)]; closeSheet(() => open(it)); }
     });
     paint();
-    box.focus();
+    // the keyboard stays down until the box is tapped, so the whole grid can be seen first
   }
 
   function addPhoneButton() {
@@ -414,21 +421,35 @@
     style.textContent = `
       #ms-phone-btn svg{width:17px;height:17px}
       @media (max-width:419px){#mobileTopBarNavBtn ~ div:has(> h1){display:none !important}}
-      #menuSearchOverlay{position:fixed;inset:0;z-index:2147483100;display:flex;flex-direction:column;background:#f8fafc}
-      #menuSearchOverlay .ms-top{display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 10px 10px;background:#fff;border-bottom:1px solid #e2e8f0}
-      #menuSearchOverlay .ms-back{width:44px;height:44px;flex-shrink:0;display:flex;align-items:center;justify-content:center;border-radius:12px;background:#f1f5f9;color:#334155}
-      #menuSearchOverlay .ms-back svg{width:20px;height:20px}
+      #menuSearchOverlay{position:fixed;inset:0;z-index:2147483100;display:flex;align-items:flex-start;justify-content:center;padding:calc(52px + env(safe-area-inset-top)) 10px 10px;background:rgba(15,23,42,.5)}
+      #menuSearchOverlay .ms-card{display:flex;flex-direction:column;width:100%;max-width:420px;max-height:min(68vh,520px);background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 24px 50px -12px rgba(15,23,42,.55);animation:ms-in .16s ease-out}
+      @keyframes ms-in{from{opacity:0;transform:translateY(-8px) scale(.97)}}
+      #menuSearchOverlay .ms-top{display:flex;align-items:center;gap:6px;padding:8px;border-bottom:1px solid #eef2f7}
+      #menuSearchOverlay .ms-back{width:34px;height:34px;min-width:34px;min-height:34px;flex-shrink:0;border:0;border-radius:10px;background:#f1f5f9;color:#475569;font-size:13px;font-weight:900}
       #menuSearchOverlay label{position:relative;flex:1;min-width:0;margin:0}
-      #menuSearchOverlay label svg{position:absolute;left:13px;top:14px;width:17px;height:17px;color:#64748b;pointer-events:none}
-      #menuSearchOverlay input{width:100%;height:45px;padding:0 12px 0 40px !important;border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc;color:#0f172a;font-size:16px;font-weight:600;outline:none}
-      #menuSearchOverlay input:focus{border-color:#2563eb;background:#fff}
-      #menuSearchOverlay .ms-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px 10px calc(24px + env(safe-area-inset-bottom))}
-      #menuSearchOverlay .ms-head{margin:4px 6px 8px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8}
-      #menuSearchOverlay .ms-none{padding:40px 10px;text-align:center;font-size:14px;font-weight:600;color:#94a3b8}
-      #menuSearchOverlay .ms-item{display:flex;flex-direction:column;justify-content:center;width:100%;min-height:50px;margin-bottom:6px;padding:8px 14px;text-align:left;background:#fff;border:1px solid #e2e8f0;border-radius:12px}
-      #menuSearchOverlay .ms-item:active{background:#eff6ff;border-color:#93c5fd}
-      #menuSearchOverlay .ms-item span{font-size:14.5px;font-weight:700;color:#1e293b;line-height:1.3}
-      #menuSearchOverlay .ms-item small{font-size:11.5px;font-weight:600;color:#2563eb;margin-top:2px}`;
+      #menuSearchOverlay label svg{position:absolute;left:11px;top:10px;width:15px;height:15px;color:#6366f1;pointer-events:none}
+      #menuSearchOverlay input{width:100%;height:36px;min-height:36px !important;padding:0 8px 0 32px !important;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;color:#0f172a;font-size:16px !important;font-weight:600;outline:none}
+      #menuSearchOverlay input::placeholder{font-size:13px;font-weight:500}
+      #menuSearchOverlay input:focus{border-color:#6366f1;background:#fff}
+      #menuSearchOverlay .ms-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:6px}
+      #menuSearchOverlay .ms-none{padding:24px 10px;text-align:center;font-size:12px;font-weight:600;color:#94a3b8}
+      #menuSearchOverlay .ms-item{display:flex;align-items:center;gap:9px;width:100%;min-height:38px;padding:4px 6px;text-align:left;border:0;background:none;border-radius:10px}
+      #menuSearchOverlay .ms-item:active{background:#eef2ff}
+      #menuSearchOverlay .ms-t{min-width:0;line-height:1.25}
+      #menuSearchOverlay .ms-t b{display:block;font-size:12.5px;font-weight:700;color:#1e293b}
+      #menuSearchOverlay .ms-t small{display:block;font-size:10px;font-weight:600;color:#6366f1}
+      #menuSearchOverlay .ms-ic{display:flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;border-radius:9px;font-size:14px;font-weight:900;overflow:hidden}
+      #menuSearchOverlay .ms-ic svg,#menuSearchOverlay .ms-ic i{width:16px !important;height:16px !important;color:inherit !important}
+      #menuSearchOverlay .ms-ic *{margin:0}
+      #menuSearchOverlay .t0{background:#e0e7ff;color:#4338ca}#menuSearchOverlay .t1{background:#fce7f3;color:#be185d}#menuSearchOverlay .t2{background:#dcfce7;color:#15803d}
+      #menuSearchOverlay .t3{background:#ffedd5;color:#c2410c}#menuSearchOverlay .t4{background:#e0f2fe;color:#0369a1}#menuSearchOverlay .t5{background:#f3e8ff;color:#7e22ce}
+      #menuSearchOverlay .ms-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;align-content:start}
+      #menuSearchOverlay .ms-grid .ms-item{flex-direction:column;justify-content:flex-start;gap:4px;padding:7px 2px;text-align:center}
+      #menuSearchOverlay .ms-grid .ms-ic{width:38px;height:38px;border-radius:12px}
+      #menuSearchOverlay .ms-grid .ms-ic svg,#menuSearchOverlay .ms-grid .ms-ic i{width:19px !important;height:19px !important}
+      #menuSearchOverlay .ms-grid .ms-t{width:100%}
+      #menuSearchOverlay .ms-grid .ms-t b{font-size:10px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+      #menuSearchOverlay .ms-grid .ms-none{grid-column:1/-1}`;
     document.head.appendChild(style);
   }
 
