@@ -75663,6 +75663,9 @@ ${floorCardHtml}
             ${canEditAll && isArchived ? `<button onclick="unarchiveCommittee(${g.id})" class="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-700 hover:text-white text-slate-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
               <i data-lucide="archive-restore" class="h-3 w-3"></i> Restore
             </button>` : ''}
+            ${canEditAll ? `<button onclick="duplicateCommittee(${g.id})" class="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-indigo-600 hover:text-white text-slate-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
+              <i data-lucide="copy" class="h-3 w-3"></i> Duplicate
+            </button>` : ''}
             ${canEditAll ? `<button onclick="showConfirm('Delete this committee? This cannot be undone.',()=>deleteCommittee(${g.id}))" class="flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-600 hover:text-white text-red-500 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
               <i data-lucide="trash-2" class="h-3 w-3"></i> Delete
             </button>` : ''}
@@ -75681,6 +75684,18 @@ ${floorCardHtml}
   }
 
   let _showArchived = false;
+  // A new active committee with the same people; chat, evaluations and rules stay with the original.
+  function duplicateCommittee(id) {
+    const g = (_committeeCache || []).find(x => x.id === id);
+    if (!g) return;
+    showConfirm('Make a copy of this committee with the same members?', () => {
+      showLoading(true);
+      google.script.run
+        .withSuccessHandler(() => { showLoading(false); showToast('Committee copied. Rename it with Edit.'); loadCommitteeData(); })
+        .withFailureHandler(() => { showLoading(false); showToast('Could not copy the committee', 'error'); })
+        .createCommittee({ committee_name: g.sub_committee ? g.committee_name : `${g.committee_name} (copy)`, sub_committee: g.sub_committee ? `${g.sub_committee} (copy)` : null, members_list: g.members_list || [], description: g.description || null, date_of_creation: new Date().toISOString().slice(0, 10), status: 'active' });
+    });
+  }
   function toggleArchivedView() { _showArchived = !_showArchived; loadCommitteeData(); }
 
   function archiveCommittee(id) {

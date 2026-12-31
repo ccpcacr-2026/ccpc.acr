@@ -54,12 +54,13 @@
 
   // ── the three screens ──
   function listView() {
-    var head = me.can_add ? '<div class="ev-row" style="margin-bottom:10px">' + btn('+ New competition', 'newComp', '', 'go') + '</div>' : '';
+    var head = me.can_add ? '<div class="ev-row" style="margin-bottom:10px">' + btn('+ New event / competition', 'newComp', '', 'go') + '</div>' : '';
     if (!comps.length) return head + '<div class="ev-empty">No competition yet.</div>';
     return head + '<div class="ev-grid">' + comps.map(function (c) {
-      return '<button type="button" class="ev-card" style="margin:0;text-align:left;cursor:pointer" data-act="openComp" data-id="' + c.id + '"><div style="font-weight:900;font-size:15px">' + esc(c.name) + '</div>'
+      return '<div class="ev-card" style="margin:0;text-align:left;cursor:pointer" role="button" tabindex="0" data-act="openComp" data-id="' + c.id + '"><div style="font-weight:900;font-size:15px">' + esc(c.name) + '</div>'
         + '<div class="ev-muted">' + esc(c.committee) + '</div>' + (c.head ? '<div>' + esc(c.head_title) + ': <b>' + esc(c.head) + '</b></div>' : '')
-        + '<div class="ev-row" style="margin-top:8px">' + chip(day(c.held_on)) + chip(c.events + ' event(s)') + chip(c.participants + ' participant(s)') + (c.winners ? chip(c.winners + ' winner(s)', 'g') : '') + (c.status === 'closed' ? chip('Closed', 'r') : '') + '</div></button>';
+        + '<div class="ev-row" style="margin-top:8px">' + chip(day(c.held_on)) + chip(c.events + ' event(s)') + chip(c.participants + ' participant(s)') + (c.winners ? chip(c.winners + ' winner(s)', 'g') : '') + (c.status === 'closed' ? chip('Closed', 'r') : '') + '</div>'
+        + (c.manage ? '<div class="ev-row" style="margin-top:8px">' + (c.status !== 'closed' ? btn('Edit', 'editFromList', c.id) : '') + btn('Duplicate', 'copyComp', c.id) + btn('Delete', 'delComp', c.id, 'warn') + '</div>' : '') + '</div>';
     }).join('') + '</div>';
   }
   function boardView() {
@@ -72,7 +73,7 @@
     var c = comp, can = c.edit && c.status !== 'closed';
     var head = '<div class="ev-card"><div class="ev-row">' + btn('← Back', 'back', '') + '<div style="margin-right:auto"><div style="font-weight:900;font-size:16px">' + esc(c.name) + '</div><div class="ev-muted">' + esc(c.committee) + ' · ' + day(c.held_on) + '</div>'
       + (c.head ? '<div>' + esc(c.head_title) + ': <b>' + esc(c.head) + '</b></div>' : '') + '</div>' + (c.status === 'closed' ? chip('Results closed', 'r') : '')
-      + (c.manage ? (c.status !== 'closed' ? btn('Edit', 'editComp', c.id) + btn('Close results', 'closeComp', c.id) + btn('Delete', 'delComp', c.id, 'warn') : btn('Reopen', 'reopenComp', c.id)) : '') + '</div>'
+      + (c.manage ? (c.status !== 'closed' ? btn('Edit', 'editComp', c.id) + btn('Close results', 'closeComp', c.id) : btn('Reopen', 'reopenComp', c.id)) + btn('Duplicate', 'copyComp', c.id) + btn('Delete', 'delComp', c.id, 'warn') : '') + '</div>'
       + (c.description ? '<p style="white-space:pre-wrap;margin:8px 0 0">' + esc(c.description) + '</p>' : '')
       + '<div class="ev-muted" style="margin-top:8px">Points: 1st ' + c.points_first + ', 2nd ' + c.points_second + ', 3rd ' + c.points_third + (Number(c.points_participation) ? ', taking part ' + c.points_participation : '') + '</div></div>';
     if (c.grant) head += helpersCard(c);
@@ -99,7 +100,7 @@
     var wins = P.filter(function (p) { return p.position; }).sort(function (a, b) { return a.position - b.position; });
     var out = '<details class="ev-card" data-ev="' + e.id + '"' + (openEv[e.id] ? ' open' : '') + '><summary><b style="font-size:14px">' + esc(e.name) + '</b>' + (e.category ? chip(e.category) : '') + '<span class="ev-muted">' + P.length + ' participant(s)</span>'
       + wins.map(function (p) { return chip(PLACE[p.position] + ' ' + p.student_name, 'g'); }).join('') + '</summary>';
-    if (can) out += addPanel(e) + '<div class="ev-row" style="margin:8px 0">' + btn('Edit event', 'editEvent', e.id) + (comp.manage ? btn('Delete event', 'delEvent', e.id, 'warn') : '') + '</div>';
+    if (can) out += addPanel(e) + '<div class="ev-row" style="margin:8px 0">' + btn('Edit event', 'editEvent', e.id) + btn('Copy event', 'copyEvent', e.id) + (comp.manage ? btn('Delete event', 'delEvent', e.id, 'warn') : '') + '</div>';
     out += '<div class="ev-row" style="margin:8px 0">' + [['all', 'All ' + P.length], ['selected', 'Selected ' + n('selected')], ['reserve', 'Reserve ' + n('reserve')], ['winners', 'Winners ' + wins.length]]
       .map(function (x) { return btn(x[1], 'filter', e.id, (filt[e.id] || 'all') === x[0] ? 'on' : '', 'data-v="' + x[0] + '"'); }).join('') + '</div>';
     var rows = shown(e), sel = pick[e.id] || {};
@@ -167,7 +168,7 @@
       if (c.id && !mine.some(function (g) { return g.id === Number(c.committee_id); })) mine = mine.concat({ id: Number(c.committee_id), name: c.committee });
       var who = function (id) { var s = j.staff.filter(function (x) { return x.id === String(id); })[0]; return s ? s.name + ' (' + s.id + ')' : ''; };
       var points = function (id, label, v) { return '<label class="ev-f" style="width:100px">' + label + '<input type="number" min="0" max="100" step="0.5" id="' + id + '" value="' + v + '"></label>'; };
-      var o = over('<b>' + (c.id ? 'Edit competition' : 'New competition') + '</b>'
+      var o = over('<b>' + (c.id ? 'Edit event / competition' : 'New event / competition') + '</b>'
         + field('Committee / sub-committee', '<select id="evC">' + mine.map(function (g) { return option(g.id, g.name, c.committee_id); }).join('') + '</select>')
         + field('Competition name', '<input id="evN" maxlength="150" value="' + esc(c.name || '') + '">')
         + field('Head’s title', '<select id="evT">' + j.titles.map(function (t) { return option(t, t, c.head_title); }).join('') + '</select>')
@@ -197,6 +198,27 @@
       api('event_save', { id: e && e.id, competition_id: comp.id, name: o.querySelector('#evEN').value, category: o.querySelector('#evEC').value })
         .then(function (r) { o.remove(); openEv[r.id] = true; refresh(); }).catch(fail);
     };
+  }
+  var people = '<label class="ev-row" style="margin-top:10px"><input type="checkbox" id="evPeople"> Copy the student lists too (winners are not copied)</label>';
+  var copyRow = '<div class="ev-row" style="margin-top:12px"><button type="button" class="ev-b go" data-save>Duplicate</button><button type="button" class="ev-b" data-close>Cancel</button></div>';
+  function compCopyForm(id) {
+    var o = over('<b>Duplicate with all its events</b>' + people + copyRow);
+    o.querySelector('[data-save]').onclick = function () {
+      this.disabled = true;
+      api('competition_copy', { id: id, people: o.querySelector('#evPeople').checked }).then(function (r) { o.remove(); toast('Copied'); comp = { id: r.id }; load(); }).catch(function (e) { o.remove(); fail(e); });
+    };
+  }
+  function eventCopyForm(e) {
+    api('home').then(function (j) {
+      var into = j.competitions.filter(function (c) { return c.edit && c.status === 'open'; });
+      if (!into.length) { toast('There is no open competition you can copy into', 'error'); return; }
+      var o = over('<b>Copy “' + esc(e.name) + '”</b>' + field('Into', '<select id="evInto">' + into.map(function (c) { return option(c.id, c.name, comp.id); }).join('') + '</select>') + people + copyRow);
+      o.querySelector('[data-save]').onclick = function () {
+        this.disabled = true;
+        api('event_copy', { id: e.id, competition_id: Number(o.querySelector('#evInto').value), people: o.querySelector('#evPeople').checked })
+          .then(function (r) { o.remove(); toast('Copied'); openEv[r.id] = true; comp = { id: r.competition_id }; load(); }).catch(function (x) { o.remove(); fail(x); });
+      };
+    }).catch(fail);
   }
   function chooser(eventId, choose) {
     var o = over('<b>More than one student has this roll. Tick the right one.</b>' + choose.map(function (c) {
@@ -241,7 +263,10 @@
     editComp: function () { compForm(comp); },
     closeComp: function (id) { if (window.confirm('Close the results? Nothing can be changed until it is reopened.')) api('competition_status', { id: id, closed: true }).then(refresh).catch(fail); },
     reopenComp: function (id) { api('competition_status', { id: id, closed: false }).then(refresh).catch(fail); },
-    delComp: function (id) { if (window.confirm('Delete "' + comp.name + '" with all its events, lists and points? This cannot be undone.')) api('competition_delete', { id: id }).then(function () { comp = null; load(); }).catch(fail); },
+    editFromList: function (id) { api('detail', { id: id }).then(function (j) { compForm(j.competition); }).catch(fail); },
+    copyComp: function (id) { compCopyForm(id); },
+    copyEvent: function (id) { eventCopyForm(eventBy(id)); },
+    delComp: function (id) { var name = (comp && comp.id === id ? comp : comps.filter(function (c) { return c.id === id; })[0] || {}).name; if (window.confirm('Delete "' + name + '" with all its events, lists and points? This cannot be undone.')) api('competition_delete', { id: id }).then(function () { comp = null; load(); }).catch(fail); },
     newEvent: function () { eventForm(null); },
     editEvent: function (id) { eventForm(eventBy(id)); },
     delEvent: function (id) { var e = eventBy(id); if (window.confirm('Delete "' + e.name + '" with its ' + e.participants.length + ' participant(s) and their points?')) api('event_delete', { id: id }).then(refresh).catch(fail); },
@@ -290,6 +315,7 @@
     p.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter') return;
       var t = e.target;
+      if (t.getAttribute('role') === 'button') { t.click(); return; }
       if (t.hasAttribute('data-code') && t.value.trim()) { var id = Number(t.getAttribute('data-code')), v = t.value.trim(); t.value = ''; byCode(id, v).then(function () { var i = document.querySelector('[data-code="' + id + '"]'); if (i) i.focus(); }); }
       else if (t.getAttribute('data-f') === 'rolls') byRoll(Number(t.getAttribute('data-ev2')));
     });

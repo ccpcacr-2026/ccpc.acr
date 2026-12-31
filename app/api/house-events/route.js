@@ -92,7 +92,8 @@ async function home(ctx) {
   return comps.map(c => {
     const ev = new Set(events.filter(e => e.competition_id === c.id).map(e => e.id));
     const p = parts.filter(x => ev.has(x.event_id));
-    return { id: c.id, name: c.name, committee: label(ctx.byId.get(Number(c.committee_id))), head_title: c.head_title, head: who[c.head_user_id] || '', held_on: c.held_on, status: c.status, events: ev.size, participants: p.length, winners: p.filter(x => x.position).length };
+    const a = access(ctx, c);
+    return { manage: a.manage, edit: a.edit, id: c.id, name: c.name, committee: label(ctx.byId.get(Number(c.committee_id))), head_title: c.head_title, head: who[c.head_user_id] || '', held_on: c.held_on, status: c.status, events: ev.size, participants: p.length, winners: p.filter(x => x.position).length };
   });
 }
 
@@ -111,6 +112,16 @@ async function board(year) {
   const events = comps.length ? await all(`house_events?competition_id=in.(${comps.map(c => c.id).join(',')})&select=id,competition_id&order=id.asc`) : [];
   const parts = events.length ? await all(`house_event_participants?event_id=in.(${events.map(e => e.id).join(',')})&select=event_id,house,position,status&order=id.asc`) : [];
   return { year: y, ...tally(comps, events, parts), competitions: comps.map(c => ({ name: c.name, houses: tally([c], events, parts).houses })).filter(c => c.houses.length) };
+}
+
+// The events of one competition copied into another; the students too if asked, but never the places.
+async function copyEvent(event, competitionId, name, people, by) {
+  const made = await db('house_events', { method: 'POST', body: { competition_id: competitionId, name, category: event.category, created_by: by }, prefer: 'return=representation' });
+  if (people) {
+    const parts = await all(`house_event_participants?event_id=eq.${event.id}&select=student_id,student_name,class,section,roll,group_name,house,status&order=id.asc`);
+    if (parts.length) await db('house_event_participants', { method: 'POST', prefer: 'return=minimal', body: parts.map(p => ({ ...p, event_id: made[0].id, added_by: by })) });
+  }
+  return made[0].id;
 }
 
 async function addStudents(eventId, rows, by) {
@@ -168,7 +179,7 @@ const ACTIONS = {
     return { id: c.id };
   },
   async competition_delete(ctx, p) {
-    const c = await competitionOf(ctx, p.id, { change: true, open: true });
+    const c = await competitionOf(ctx, p.id, { change: true });
     await db(`house_competitions?id=eq.${c.id}`, { method: 'DELETE', prefer: 'return=minimal' });
     return {};
   },
@@ -185,6 +196,24 @@ const ACTIONS = {
     }
     await db(`house_competitions?id=eq.${c.id}`, { method: 'PATCH', body: { helpers }, prefer: 'return=minimal' });
     return {};
+  },
+  async competition_copy(ctx, p, session) {
+    const c = await competitionOf(ctx, p.id, { change: true });
+    if (!ctx.mayRun(ctx.byId.get(Number(c.committee_id)))) refuse('Only the committee can copy this.');
+    const made = await db('house_competitions', { method: 'POST', prefer: 'return=representation', body: {
+      committee_id: c.committee_id, name: clip(`${c.name} (copy)`, 150), head_title: c.head_title, head_user_id: c.head_user_id, description: c.description,
+      points_first: c.points_first, points_second: c.points_second, points_third: c.points_third, points_participation: c.points_participation, created_by: session.id,
+    } });
+    const events = list(await db(`house_events?competition_id=eq.${c.id}&select=*&order=id.asc`));
+    for (const e of events) await copyEvent(e, made[0].id, e.name, !!p.people, session.id);
+    return { id: made[0].id };
+  },
+  // Into the same competition (named “copy”) or into another one the person may enter things in.
+  async event_copy(ctx, p, session) {
+    const { event } = await eventOf(ctx, p.id);
+    const target = await competitionOf(ctx, p.competition_id, { change: true, input: true, open: true });
+    const name = target.id === event.competition_id ? clip(`${event.name} (copy)`, 150) : event.name;
+    return { id: await copyEvent(event, target.id, name, !!p.people, session.id), competition_id: target.id };
   },
   async event_save(ctx, p, session) {
     const name = clip(p.name, 150), category = clip(p.category, 80);
