@@ -70565,6 +70565,17 @@ ${floorCardHtml}
       <p style="margin:0 8px 6px;font-size:9.5px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:${{ now: '#15803d', soon: '#b45309', later: '#64748b', past: '#94a3b8' }[w.kind]}">${w.text}</p>
     </div>`;
   }
+  // The phone dashboard's narrow row: date, title, how soon.
+  function _calMiniRowHtml(e, today) {
+    const sf = CAL_SOFT[_calEffectiveType(e)] || CAL_SOFT.other, w = _calWhen(e, today), range = e.end_date && e.end_date > e.date;
+    const d = new Date(e.date + 'T00:00:00');
+    const soon = w.kind === 'now' && range ? 'On now' : w.text.replace('Starts in ', 'In ').replace('Starts tomorrow', 'Tomorrow');
+    return `<div onclick="_calOpenEventDetail('${e.id}')" class="bg-white border border-slate-100 shadow-sm" style="display:flex;align-items:center;gap:8px;min-height:34px;padding:3px 8px 3px 3px;border-radius:10px;cursor:pointer">
+      <span style="flex:0 0 46px;text-align:center;border-radius:8px;padding:6px 0;font-size:10px;font-weight:900;line-height:1;text-transform:uppercase;color:${sf[2]};background:linear-gradient(135deg,${sf[0]},${sf[1]})">${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'short' })}</span>
+      <span class="text-slate-800" style="flex:1;min-width:0;font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_escHtml(e.title)}</span>
+      <span style="flex:none;font-size:9.5px;font-weight:900;color:${{ now: '#15803d', soon: '#b45309', later: '#64748b', past: '#94a3b8' }[w.kind]}">${soon}</span>
+    </div>`;
+  }
   function _calCardHtml(e, today) {
     const type = _calEffectiveType(e), m = _calTypeMeta(type), sf = CAL_SOFT[type] || CAL_SOFT.other;
     const d = new Date(e.date + 'T00:00:00'), range = e.end_date && e.end_date > e.date, w = _calWhen(e, today);
@@ -70733,6 +70744,11 @@ ${floorCardHtml}
     }).withFailureHandler(() => {}).getMyExamDuties(myId);
   }
 
+  function _setUpcomingView(mode) {
+    try { localStorage.setItem('ccpc_upcoming_view', mode); } catch (_) { /* not remembered */ }
+    _renderDashboardUpcoming(_calEvents);
+  }
+
   function _renderDashboardUpcoming(events) {
     _loadMyExamDuties();
     const host = document.getElementById('dashUpcoming');
@@ -70742,17 +70758,22 @@ ${floorCardHtml}
       host.innerHTML = `<div class="bg-white rounded-2xl border border-slate-100 p-6 text-center text-xs font-bold text-slate-400">Nothing coming up in the next two weeks.</div>`;
       return;
     }
-    // A phone gets one row of small cards to swipe through instead of a tall list.
+    // A phone chooses: one row of small cards to swipe, or the next five as thin lines.
     if (window.innerWidth < 768) {
       const today = _calToday();
+      let list = false;
+      try { list = localStorage.getItem('ccpc_upcoming_view') === 'list'; } catch (_) { /* private mode: the card row */ }
+      const pick = (mode, on, icon, label) => `<span role="button" aria-label="${label}" aria-pressed="${on}" onclick="_setUpcomingView('${mode}')" style="display:flex;align-items:center;justify-content:center;width:32px;height:26px;border-radius:7px;cursor:pointer;${on ? 'background:#4f46e5;color:#fff' : 'color:#64748b'}"><i data-lucide="${icon}" style="width:15px;height:15px"></i></span>`;
       host.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px">
-          <span class="text-[10px] font-black uppercase tracking-widest text-slate-400">Upcoming · ${events.length}</span>
-          <span onclick="loadCalendarView()" class="text-[10px] font-black uppercase tracking-widest text-indigo-600" style="cursor:pointer;padding:6px 0 6px 12px">Calendar →</span>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px">
+          <span class="text-[10px] font-black uppercase tracking-widest text-slate-400" style="margin-right:auto">Upcoming · ${events.length}</span>
+          <span class="bg-white border border-slate-200" style="display:flex;gap:2px;padding:2px;border-radius:9px">${pick('cards', !list, 'gallery-horizontal', 'One row of cards')}${pick('list', list, 'list', 'Five lines')}</span>
+          <span onclick="loadCalendarView()" class="text-[10px] font-black uppercase tracking-widest text-indigo-600" style="cursor:pointer;padding:6px 0 6px 4px">Calendar →</span>
         </div>
-        <div style="display:flex;gap:7px;overflow-x:auto;scroll-snap-type:x mandatory;padding:1px 1px 6px;scrollbar-width:none">
-          ${events.slice(0, 12).map(e => _calMiniCardHtml(e, today)).join('')}
-        </div>`;
+        ${list
+          ? `<div style="display:flex;flex-direction:column;gap:4px">${events.slice(0, 5).map(e => _calMiniRowHtml(e, today)).join('')}</div>`
+          : `<div style="display:flex;gap:7px;overflow-x:auto;scroll-snap-type:x mandatory;padding:1px 1px 6px;scrollbar-width:none">${events.slice(0, 12).map(e => _calMiniCardHtml(e, today)).join('')}</div>`}`;
+      lucide.createIcons();
       return;
     }
     host.innerHTML = `
