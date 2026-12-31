@@ -351,7 +351,7 @@
       #main-sidebar.sidebar-collapsed nav{display:block !important}}
   `;
 
-  // ── on a phone: a search button, opening a small pop-up of icons and results ──
+  // ── on a phone: a search button, opening a small pop-up list ──
   const GLASS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>';
   // the id ends in "Overlay" on purpose: the app closes anything named so on the
   // phone's Back button (see _modalBackStack in app.js), so there is no history code here
@@ -387,9 +387,8 @@
     const paint = () => {
       const q = box.value.trim();
       shown = (q ? search(q) : buildIndex().filter(it => it.link && !it.steps)).filter(it => !it.expand);
-      body.className = 'ms-body' + (q ? '' : ' ms-grid');
       body.innerHTML = shown.length
-        ? shown.map((r, i) => `<button type="button" class="ms-item" data-i="${i}">${icon(r, i)}<span class="ms-t"><b>${esc(r.label)}</b>${q && r.path ? `<small>${esc(r.path)}</small>` : ''}</span></button>`).join('')
+        ? shown.map((r, i) => `<button type="button" class="ms-item" data-i="${i}">${icon(r, i)}<span class="ms-t"><b>${esc(r.label)}</b>${r.path ? `<small>${esc(r.path)}</small>` : ''}</span></button>`).join('')
         : '<p class="ms-none">Nothing found. Try another word.</p>';
       body.scrollTop = 0;
     };
@@ -442,14 +441,7 @@
       #menuSearchOverlay .ms-ic svg,#menuSearchOverlay .ms-ic i{width:16px !important;height:16px !important;color:inherit !important}
       #menuSearchOverlay .ms-ic *{margin:0}
       #menuSearchOverlay .t0{background:#e0e7ff;color:#4338ca}#menuSearchOverlay .t1{background:#fce7f3;color:#be185d}#menuSearchOverlay .t2{background:#dcfce7;color:#15803d}
-      #menuSearchOverlay .t3{background:#ffedd5;color:#c2410c}#menuSearchOverlay .t4{background:#e0f2fe;color:#0369a1}#menuSearchOverlay .t5{background:#f3e8ff;color:#7e22ce}
-      #menuSearchOverlay .ms-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;align-content:start}
-      #menuSearchOverlay .ms-grid .ms-item{flex-direction:column;justify-content:flex-start;gap:4px;padding:7px 2px;text-align:center}
-      #menuSearchOverlay .ms-grid .ms-ic{width:38px;height:38px;border-radius:12px}
-      #menuSearchOverlay .ms-grid .ms-ic svg,#menuSearchOverlay .ms-grid .ms-ic i{width:19px !important;height:19px !important}
-      #menuSearchOverlay .ms-grid .ms-t{width:100%}
-      #menuSearchOverlay .ms-grid .ms-t b{font-size:10px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-      #menuSearchOverlay .ms-grid .ms-none{grid-column:1/-1}`;
+      #menuSearchOverlay .t3{background:#ffedd5;color:#c2410c}#menuSearchOverlay .t4{background:#e0f2fe;color:#0369a1}#menuSearchOverlay .t5{background:#f3e8ff;color:#7e22ce}`;
     document.head.appendChild(style);
   }
 
