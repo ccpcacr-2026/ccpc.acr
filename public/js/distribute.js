@@ -84,6 +84,7 @@
   .ds-pr-desk{display:block}.ds-pr-phone{display:none}
   .ds-pr-card{border:1px solid #e2e8f0;border-radius:14px;background:#fff;padding:.65rem .75rem;margin-bottom:.5rem}
   .ds-pr-card b{color:#0f172a;font-size:14px} .ds-pr-card .m{font-size:12px;font-weight:600;color:#64748b;margin:.15rem 0}
+  .ds-more{display:none}
   .ds-partners{margin-top:1.4rem;font-size:13px;line-height:1.7;color:#334155}
   @media(max-width:900px){.ds-split{grid-template-columns:1fr}.ds-side{position:static}}
   @media(max-width:767px){
@@ -92,6 +93,16 @@
     .ds-btn{min-height:46px}
     .ds-sheet>div{max-width:none}
     .ds-pr-desk{display:none}.ds-pr-phone{display:block}
+    .ds-seg{flex-wrap:wrap;overflow:visible}#view-container .ds-seg button{flex:1 0 auto;min-height:44px}
+    #view-container .ds .ds-btn.sm{min-height:44px;min-width:44px}
+    #view-container .ds .ds-btn:not(.sm){min-height:46px}
+    #view-container .ds select,#view-container .ds input:not([type=checkbox]):not([type=radio]),#view-container .ds textarea{font-size:16px!important;min-height:44px}
+    .ds-stats{grid-template-columns:repeat(4,minmax(0,1fr))}.ds-stat{padding:.45rem .4rem}.ds-stat b{font-size:17px}
+    .ds-split{display:flex;flex-direction:column;align-items:stretch}.ds-split>[data-main]{display:contents}.ds-split [data-result]{order:-1}
+    .ds-more{display:inline-flex}.ds-cell .bt{display:none}.ds-cell.open .bt{display:grid}
+    .ds-sylch>summary{flex-wrap:wrap}.ds-sylch>summary .nm{flex-basis:100%}.ds-sylch>summary select{flex:1}
+    .ds-ls.ds-syls>span:first-child{flex-basis:100%!important}
+    .ds-cell .st{align-self:center}.ds-ls.ds-syls>select{flex:1;min-width:0}
   }`;
 
   let root = null, boot = null, tab = 'mine', mine = null, links = null, busy = false;
@@ -176,10 +187,10 @@
         ${sy.status === 'approved' ? `<div class="ds-good">Approved by ${esc(sy.decided_by)}. A change needs a new approval; until then this version stays in use.</div>` : ''}
         <div class="ds-stats">${sy.terms.map(t => { const n = sy.items.filter(i => i.t === t.id).length; return `<div class="ds-stat"><b>${n}</b><span>${esc(t.name)} · ${plural(t.classes, 'class', 'classes')}${n > t.classes ? ' · too many' : ''}</span></div>`; }).join('')}</div>
         <div class="ds-note" style="margin:.5rem 0">Lessons are taught from top to bottom. Approver: ${sy.approvers.length ? esc(sy.approvers.join(', ')) : 'any Cord'}, or Admin.</div>
-        ${chapters.map((list, ci) => { const terms = new Set(list.map(i => i.t)); return `<details class="ds-ch" data-sc="${list[0].c}"><summary>
+        ${chapters.map((list, ci) => { const terms = new Set(list.map(i => i.t)); return `<details class="ds-ch ds-sylch" data-sc="${list[0].c}"><summary>
             <span class="nm">${ci + 1}. ${esc(list[0].chapter)}<br><span class="ds-note">${plural(list.length, 'lesson')}${list.some(i => i.options && !i.by) ? ' · <b style="color:#991b1b">choose a plan</b>' : ''}</span></span>
             <select data-cterm="${list[0].c}" aria-label="Term for the chapter" ${dis}>${terms.size > 1 ? '<option selected disabled>Several terms</option>' : ''}${termOptions(terms.size > 1 ? undefined : list[0].t)}</select>${arrows('cmove', list[0].c, ci, chapters.length)}
-          </summary><div class="ls">${list.map((i, li) => `<div class="ds-ls" style="flex-wrap:wrap"><span style="flex:1;min-width:180px">${li + 1}. ${esc(i.topic)}</span>
+          </summary><div class="ls">${list.map((i, li) => `<div class="ds-ls ds-syls" style="flex-wrap:wrap"><span style="flex:1;min-width:180px">${li + 1}. ${esc(i.topic)}</span>
             ${i.options ? `<select data-by="${i.c}:${i.n}" aria-label="Whose lesson plan" ${dis}><option value="" ${i.by ? '' : 'selected'} disabled>Two plans: choose</option>${i.options.map(o => `<option value="${esc(o.by)}" ${i.by === o.by ? 'selected' : ''}>${esc(o.name)}: ${esc(o.topic)}</option>`).join('')}</select>` : ''}
             <select data-lterm="${i.c}:${i.n}" aria-label="Term for the lesson" ${dis}>${termOptions(i.t)}</select>${arrows('lmove', i.c + ':' + i.n, li, list.length)}</div>`).join('')}</div></details>`; }).join('')}
         <div class="ds-foot">
@@ -345,7 +356,7 @@
   function termBar() {
     const c = pl.ctx, t = termOf(), lost = t.lost || {};
     return `<div class="ds-panel"><div class="ds-f" style="margin:0 0 .6rem"><label>Term<select data-term>${c.terms.map(x => `<option value="${x.id}" ${x.id === pl.term ? 'selected' : ''}>${esc(x.name)} · ${esc(x.calendar)}</option>`).join('')}</select></label>
-      <div><div class="ds-sub">${dtl(t.start_date)} to ${dtl(t.end_date)}${t.exam_name ? `<br>${esc(t.exam_name)}: ${dtl(t.exam_start)} to ${dtl(t.exam_end)}` : ''}</div></div></div>
+      <div><div class="ds-sub">${dtl(t.start_date)} to ${dtl(t.end_date)}${t.exam_name ? `<br>${esc(t.exam_name)}${t.exam_start ? `: ${dtl(t.exam_start)}${t.exam_end ? ' to ' + dtl(t.exam_end) : ''}` : ''}` : ''}</div></div></div>
       <div class="ds-stats"><div class="ds-stat"><b>${t.classes}</b><span>real classes</span></div><div class="ds-stat"><b>${lost.holiday || 0}</b><span>lost to holidays</span></div><div class="ds-stat"><b>${lost.exam || 0}</b><span>lost to exams</span></div><div class="ds-stat"><b>${lost.off || 0}</b><span>other days off</span></div></div>
       <div class="ds-note">Holidays come from the academic calendar and are the same for the whole institution. Only classes that fall in the routine for ${esc(c.class_name)} are counted.</div></div>`;
   }
@@ -388,7 +399,7 @@
     const kind = { shared: 'Whole subject taught together', partial: 'Partly shared, partly divided', split: 'All chapters divided', mine: 'One teacher\'s own chapters' }[x.summary.scope] || x.summary.scope;
     const waiting = x.approvals.filter(a => !a.done);
     box.innerHTML = `<div class="ds-panel" style="border-color:#fcd34d;background:#fffdf5"><h3>${x.mine ? 'Your OK is needed' : 'Waiting for agreement'}</h3>
-      <div class="ds-sub">Proposed by ${esc(x.by_name)} on ${dt(String(x.at).slice(0, 10))} · ${esc(kind)} · ${plural(x.summary.reserve, 'reserve class', 'reserve classes')}. The routine does not change until every partner accepts.</div>
+      <div class="ds-sub">Proposed by ${esc(x.by_name)} on ${dt(new Date(x.at).toLocaleDateString('en-CA'))} · ${esc(kind)} · ${plural(x.summary.reserve, 'reserve class', 'reserve classes')}. The routine does not change until every partner accepts.</div>
       <div style="display:flex;gap:.35rem;flex-wrap:wrap;margin:.6rem 0">${x.approvals.map(a => `<span class="ds-chip ${a.done ? 'ok' : 'warn'}">${esc(a.name)}: ${a.done ? 'accepted' + (a.by_name ? ' by ' + esc(a.by_name) : '') : 'waiting'}</span>`).join('')}</div>
       ${x.summary.chapters.map(ch => `<details class="ds-ch"><summary><span class="nm">${esc(ch.chapter)}<br><span class="ds-note">${plural(ch.lessons, 'lesson')}</span></span><span class="ds-chip info">${esc(ch.teacher)}</span></summary><div class="ls">${ch.topics.map(n => `<div class="ds-ls"><span style="width:20px"></span><span>${esc(n)}</span></div>`).join('')}</div></details>`).join('')}
       <div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.7rem">
@@ -543,7 +554,7 @@
       const sv = box.querySelector('[data-save]'); if (sv) sv.addEventListener('click', () => guard(sv, async () => {
         const r = await call('save', payload()); toast(r.pending ? 'Sent to ' + r.waiting.join(', ') + '. It starts when they accept.' : 'Plan saved.', 'success');
         const ctx = await call('plan_context', { class_name: pl.ctx.class_name, subject_part: pl.ctx.subject_part, session: pl.ctx.session });
-        pl.ctx = ctx; pl.preview = null; pl.plan = null; drawPlanner(); const n = termOf(), id = r.schedule_id || (n && n.schedule && n.schedule.id); if (id) await loadPlan(id);
+        pl.ctx = ctx; pl.plan = null; initSel(); drawPlanner(); const n = termOf(), id = r.schedule_id || (n && n.schedule && n.schedule.id); if (id) await loadPlan(id);
       }));
       return;
     }
@@ -559,8 +570,8 @@
       const head = c.date !== last ? `<div class="ds-day">${dt(c.date)}</div>` : ''; last = c.date;
       const can = !readonly && floor != null && i >= floor;
       const text = c.lessons.length ? c.lessons.map(l => `${esc(l.topic || l.key && l.key.lecture_number || 'Lesson')}${portionText(l)}${l.chapter ? `<i>${esc(l.chapter)}</i>` : ''}`).join('<hr style="border:0;border-top:1px dashed #e2e8f0;margin:.3rem 0">') : `<span class="ds-note">${c.state === 'held' ? 'Held, lesson moved to the next class' : c.state === 'reserve' ? 'Reserve class' : 'Spare class'}</span>`;
-      return `${head}<div class="ds-cell ${floor != null && i < floor ? 'past' : ''} ${c.date === today ? 'today' : ''}"><div class="when">${esc(period(c.period))}<small>${dt(c.date)}</small></div><div class="what">${text}</div>
-        <div class="act st"><span class="ds-chip ${tone}">${label}</span></div>
+      return `${head}<div data-day="${c.date}" class="ds-cell ${floor != null && i < floor ? 'past' : ''} ${c.date === today ? 'today' : ''}"><div class="when">${esc(period(c.period))}<small>${dt(c.date)}</small></div><div class="what">${text}</div>
+        <div class="act st"><span class="ds-chip ${tone}">${label}</span>${can ? '<button type="button" class="ds-btn sm ds-more" data-more aria-expanded="false">Change</button>' : ''}</div>
         ${can ? `<div class="act bt">${c.lessons.length ? `<button type="button" class="ds-btn sm warn" data-hold="${trackId}|${c.date}|${esc(c.period)}">Hold</button>` : ''}<button type="button" class="ds-btn sm" data-next="${trackId}|${c.date}|${esc(c.period)}">Add next lesson</button><button type="button" class="ds-btn sm" data-nextpart="${trackId}|${c.date}|${esc(c.period)}">Add next lesson partly</button>${c.lessons.length ? `<button type="button" class="ds-btn sm" data-move="${trackId}|${c.date}|${esc(c.period)}">Move</button>` : ''}<button type="button" class="ds-btn sm" data-redo="${trackId}|${c.date}|${esc(c.period)}">Re-distribute from here</button></div>` : ''}</div>`;
     }).join('');
   }
@@ -573,6 +584,7 @@
     const a = pl.plan, s = a.schedule, canEdit = a.can;
     box.innerHTML = `<div class="ds-panel"><h3>${esc(s.class_name)} · ${esc(s.subject_part)} · ${esc(s.term)}</h3>
       <div class="ds-sub">${plural(a.tracks.length, 'track')} · reserve ${s.reserve} · today is ${dtl(a.today)}</div>
+      <button type="button" class="ds-btn sm" data-today style="margin-top:.5rem">Go to today's class</button>
       ${a.tracks.map(t => {
         const ld = t.load || {}, who = t.teacher_id ? ((pl.ctx.partners.find(p => String(p.id) === String(t.teacher_id)) || {}).name || 'Partner') : 'Everyone teaching this subject';
         return `<div style="margin-top:.9rem"><b style="font-size:13px;color:#0f172a">${esc(who)}</b>
@@ -584,6 +596,11 @@
         <button type="button" class="ds-btn sm" data-history>Past classes</button>
         ${canEdit ? `<button type="button" class="ds-btn sm" data-hide>${s.hidden ? 'Show to students' : 'Hide from students'}</button>` : ''}</div></div>`;
     bindActions(box);
+    box.querySelectorAll('[data-more]').forEach(b => b.addEventListener('click', () => { const open = b.closest('.ds-cell').classList.toggle('open'); b.setAttribute('aria-expanded', open); b.textContent = open ? 'Close' : 'Change'; }));
+    box.querySelector('[data-today]').addEventListener('click', () => {
+      const next = [...box.querySelectorAll('[data-day]')].find(n => n.dataset.day >= a.today);
+      if (next) next.scrollIntoView({ behavior: 'smooth', block: 'center' }); else toast('There are no more classes in this term.');
+    });
     const hi = box.querySelector('[data-history]'); if (hi) hi.addEventListener('click', () => guard(hi, () => showHistory(pl.ctx.class_name, pl.ctx.subject_part)));
     const hb = box.querySelector('[data-hide]'); if (hb) hb.addEventListener('click', () => guard(hb, async () => { await call('set_hidden', { schedule_id: s.id, hidden: !s.hidden }); await loadPlan(s.id); }));
   }
