@@ -1,9 +1,11 @@
 // Events & House Points. A committee (or sub-committee) runs a competition; its members add events, choose
-// participants from the student list and enter the places. Admin, VP and Cord may run any; the Principal looks.
+// participants from the student list and enter the places. Admin, VP and Cord may run any. Teachers of the committee
+// and its chairman run its competitions. Non-teaching users, and everyone outside the committee, only look unless
+// the committee gives them permission to enter things in one competition.
 import { NextResponse } from 'next/server';
-import { sessionFrom, signInRequired, forbidden, unavailable } from '../../../lib/staff-session.mjs';
+import { sessionFrom, signInRequired, unavailable } from '../../../lib/staff-session.mjs';
 import { isOverseer, READ_ONLY_MESSAGE } from '../../../lib/overseer.mjs';
-import { HEAD_TITLES, canRun, houseOf, parseRolls, tally } from '../../../lib/house-events.mjs';
+import { HEAD_TITLES, canRun, houseOf, isChairman, isHelper, isTeaching, parseRolls, tally } from '../../../lib/house-events.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -53,26 +55,30 @@ async function context(session) {
   const everything = session.has(ALL);
   const viewOnly = !everything && isOverseer(session.roles);
   const headed = new Set(list(await db(`house_competitions?head_user_id=eq.${enc(session.id)}&select=id`)).map(r => r.id));
-  const mayRun = g => !viewOnly && !!g && (everything || canRun(committees, g, session.id));
+  const profile = list(await db(`users_profile?teacher_id=eq.${enc(session.id)}&select=category`))[0];
+  const teaching = isTeaching(session.roles, profile && profile.category);
+  const mayRun = g => !viewOnly && !!g && (everything || (canRun(committees, g, session.id) && (teaching || isChairman(committees, g, session.id))));
   const byId = new Map(committees.map(g => [g.id, g]));
-  return { committees, byId, everything, viewOnly, headed, mayRun };
+  return { userId: session.id, committees, byId, everything, viewOnly, headed, mayRun };
 }
 // Who may see one competition, and who may change it.
 const access = (ctx, c) => {
   const g = ctx.byId.get(Number(c.committee_id));
   const head = ctx.headed.has(c.id) && !ctx.viewOnly;
-  const manage = (ctx.mayRun(g) || head) && !(g && g.status !== 'active' && !ctx.everything);
-  return { see: ctx.everything || ctx.viewOnly || head || ctx.mayRun(g), manage };
+  const live = !(g && g.status !== 'active' && !ctx.everything);
+  const manage = (ctx.mayRun(g) || head) && live;                                  // the whole competition
+  const edit = manage || (live && !ctx.viewOnly && isHelper(c, ctx.userId));      // events, participants, places
+  return { manage, edit, grant: ctx.mayRun(g) && live };
 };
 
-async function competitionOf(ctx, id, { change, open } = {}) {
+// `input`: a change that a person with permission may also make.
+async function competitionOf(ctx, id, { change, input, open } = {}) {
   const c = list(await db(`house_competitions?id=eq.${int(id)}&select=*`))[0];
   if (!c) refuse('That competition is not there any more.');
   const a = access(ctx, c);
-  if (!a.see) refuse('This competition belongs to another committee.');
-  if (change && !a.manage) refuse(ctx.viewOnly ? READ_ONLY_MESSAGE : 'Only this committee can change it.');
+  if (change && !(input ? a.edit : a.manage)) refuse(ctx.viewOnly ? READ_ONLY_MESSAGE : 'You need permission from this committee to do that.');
   if (open && c.status === 'closed') refuse('The results are closed. Reopen the competition first.');
-  return { ...c, manage: a.manage };
+  return { ...c, ...a };
 }
 async function eventOf(ctx, id, opts) {
   const e = list(await db(`house_events?id=eq.${int(id)}&select=*`))[0];
@@ -82,9 +88,8 @@ async function eventOf(ctx, id, opts) {
 
 async function home(ctx) {
   const [comps, events, parts] = await Promise.all([competitionRows(), all('house_events?select=id,competition_id&order=id.asc'), all('house_event_participants?select=event_id,position,status&order=id.asc')]);
-  const mine = comps.filter(c => access(ctx, c).see);
-  const who = await names(mine.map(c => c.head_user_id));
-  return mine.map(c => {
+  const who = await names(comps.map(c => c.head_user_id));
+  return comps.map(c => {
     const ev = new Set(events.filter(e => e.competition_id === c.id).map(e => e.id));
     const p = parts.filter(x => ev.has(x.event_id));
     return { id: c.id, name: c.name, committee: label(ctx.byId.get(Number(c.committee_id))), head_title: c.head_title, head: who[c.head_user_id] || '', held_on: c.held_on, status: c.status, events: ev.size, participants: p.length, winners: p.filter(x => x.position).length };
@@ -95,8 +100,8 @@ async function detail(ctx, id) {
   const c = await competitionOf(ctx, id);
   const events = list(await db(`house_events?competition_id=eq.${c.id}&select=*&order=id.asc`));
   const parts = events.length ? await all(`house_event_participants?event_id=in.(${events.map(e => e.id).join(',')})&select=*&order=class.asc,section.asc,roll.asc,id.asc`) : [];
-  const who = await names([c.head_user_id]);
-  return { ...c, committee: label(ctx.byId.get(Number(c.committee_id))), head: who[c.head_user_id] || '', events: events.map(e => ({ ...e, participants: parts.filter(p => p.event_id === e.id) })), board: tally([c], events, parts) };
+  const who = await names([c.head_user_id, ...list(c.helpers)]);
+  return { ...c, helpers: c.grant ? list(c.helpers).map(i => ({ id: String(i), name: who[i] || String(i) })) : [], committee: label(ctx.byId.get(Number(c.committee_id))), head: who[c.head_user_id] || '', events: events.map(e => ({ ...e, participants: parts.filter(p => p.event_id === e.id) })), board: tally([c], events, parts) };
 }
 
 // The house totals are for everyone on the page, whichever committee they are in.
@@ -121,8 +126,7 @@ const brief = s => ({ student_id: s.student_id, name: s.student_name, class: s.c
 const ACTIONS = {
   async me(ctx, p, session) {
     const run = ctx.committees.filter(g => ctx.mayRun(g) && (g.status === 'active' || (ctx.everything && g.status !== 'archived')));
-    const show = ctx.everything || ctx.viewOnly || ctx.headed.size > 0 || ctx.committees.some(g => g.status !== 'archived' && canRun(ctx.committees, g, session.id));
-    return { show, can_add: run.length > 0, view_only: ctx.viewOnly };
+    return { show: true, can_add: run.length > 0, view_only: ctx.viewOnly };
   },
   async home(ctx) { return { competitions: await home(ctx) }; },
   async board(ctx, p) { return { board: await board(p.year) }; },
@@ -168,15 +172,29 @@ const ACTIONS = {
     await db(`house_competitions?id=eq.${c.id}`, { method: 'DELETE', prefer: 'return=minimal' });
     return {};
   },
+  // The committee gives or takes back permission to enter things in one competition.
+  async helper_set(ctx, p) {
+    const c = await competitionOf(ctx, p.id);
+    if (!c.grant) refuse(ctx.viewOnly ? READ_ONLY_MESSAGE : 'Only the committee can give permission.');
+    const id = clip(p.user_id, 40);
+    if (!id) refuse('Pick a person from the list.');
+    const helpers = list(c.helpers).map(String).filter(i => i !== id);
+    if (p.allow) {
+      if (!(await names([id]))[id]) refuse('Pick a person from the staff list.');
+      helpers.push(id);
+    }
+    await db(`house_competitions?id=eq.${c.id}`, { method: 'PATCH', body: { helpers }, prefer: 'return=minimal' });
+    return {};
+  },
   async event_save(ctx, p, session) {
     const name = clip(p.name, 150), category = clip(p.category, 80);
     if (!name) refuse('Give the event a name.');
     if (p.id) {
-      const { event } = await eventOf(ctx, p.id, { change: true, open: true });
+      const { event } = await eventOf(ctx, p.id, { change: true, input: true, open: true });
       await db(`house_events?id=eq.${event.id}`, { method: 'PATCH', body: { name, category }, prefer: 'return=minimal' });
       return { id: event.id };
     }
-    const c = await competitionOf(ctx, p.competition_id, { change: true, open: true });
+    const c = await competitionOf(ctx, p.competition_id, { change: true, input: true, open: true });
     const made = await db('house_events', { method: 'POST', body: { competition_id: c.id, name, category, created_by: session.id }, prefer: 'return=representation' });
     return { id: made[0].id };
   },
@@ -187,7 +205,7 @@ const ACTIONS = {
   },
   // A student ID card: its code is comma separated and the first value is the student ID.
   async add_by_code(ctx, p, session) {
-    const { event } = await eventOf(ctx, p.event_id, { change: true, open: true });
+    const { event } = await eventOf(ctx, p.event_id, { change: true, input: true, open: true });
     const id = clip(String(p.code ?? '').split(',')[0], 40);
     if (!id) refuse('Could not read a student ID from that code.');
     const s = (await students(`student_id=eq.${enc(id)}`))[0];
@@ -198,7 +216,7 @@ const ACTIONS = {
   // Class + section + roll (+ group). One student per roll is added at once; where several share a roll,
   // they are sent back so the person picks.
   async add_by_roll(ctx, p, session) {
-    const { event } = await eventOf(ctx, p.event_id, { change: true, open: true });
+    const { event } = await eventOf(ctx, p.event_id, { change: true, input: true, open: true });
     const cls = clip(p.class, 40), rolls = parseRolls(p.rolls);
     if (!cls || !rolls.length) refuse('Choose the class and type a roll number.');
     let query = `class=eq.${enc(cls)}`;
@@ -214,7 +232,7 @@ const ACTIONS = {
     return { added, already: sure.length - added, choose, missing };
   },
   async add_students(ctx, p, session) {
-    const { event } = await eventOf(ctx, p.event_id, { change: true, open: true });
+    const { event } = await eventOf(ctx, p.event_id, { change: true, input: true, open: true });
     const ids = list(p.student_ids).map(i => clip(i, 40)).filter(Boolean).slice(0, 60);
     if (!ids.length) refuse('Pick a student.');
     return { added: await addStudents(event.id, await students(`student_id=${quoted(ids)}`), session.id) };
@@ -223,7 +241,7 @@ const ACTIONS = {
   async participant_set(ctx, p) {
     const row = list(await db(`house_event_participants?id=eq.${int(p.id)}&select=id,event_id,student_id,house,position,status`))[0];
     if (!row) refuse('That student is not on the list any more.');
-    await eventOf(ctx, row.event_id, { change: true, open: true });
+    await eventOf(ctx, row.event_id, { change: true, input: true, open: true });
     const body = {};
     if (['listed', 'selected', 'reserve'].includes(p.status)) { body.status = p.status; if (p.status === 'reserve') body.position = null; }
     if (p.position !== undefined) {
@@ -241,7 +259,7 @@ const ACTIONS = {
   async participant_remove(ctx, p) {
     const row = list(await db(`house_event_participants?id=eq.${int(p.id)}&select=id,event_id`))[0];
     if (!row) return {};
-    await eventOf(ctx, row.event_id, { change: true, open: true });
+    await eventOf(ctx, row.event_id, { change: true, input: true, open: true });
     await db(`house_event_participants?id=eq.${row.id}`, { method: 'DELETE', prefer: 'return=minimal' });
     return {};
   },
@@ -256,8 +274,6 @@ export async function POST(request) {
     const run = Object.prototype.hasOwnProperty.call(ACTIONS, p.action) && ACTIONS[p.action];
     if (!run) return NextResponse.json({ result: 'error', message: 'Unknown action.' }, { status: 400 });
     const ctx = await context(session);
-    // The page (house totals and staff list) is for committee people, heads, Admin, VP, Cord and the Principal.
-    if (p.action !== 'me' && !(await ACTIONS.me(ctx, {}, session)).show) return forbidden('Events are run by committee members.');
     return NextResponse.json({ result: 'success', ...(await run(ctx, p, session)) });
   } catch (e) {
     if (e instanceof Refused) return NextResponse.json({ result: 'error', message: e.message });

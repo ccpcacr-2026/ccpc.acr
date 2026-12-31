@@ -30,6 +30,7 @@
       + '.ci-pages{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:10px}.ci-tile{border:1px solid #e2e8f0;border-radius:12px;padding:6px}'
       + '.ci-tile img,.ci-pdf{width:100%;height:170px;object-fit:contain;background:#f1f5f9;border-radius:8px;margin-bottom:6px;cursor:zoom-in}.ci-pdf{display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:900;cursor:default;overflow:hidden;text-align:center}'
       + '.ci-zoom{position:fixed;inset:0;z-index:95;background:rgba(15,23,42,.93);color:#fff;overflow:auto;padding:12px;text-align:center}.ci-zoom img{max-width:100%;margin-top:8px}'
+      + '.ci-cam{position:fixed;inset:0;z-index:96;background:#000;color:#fff;display:flex;flex-direction:column;gap:8px;padding:10px;text-align:center;font-weight:800}.ci-cam video{flex:1;min-height:0;width:100%;object-fit:contain}'
       + '.ci-m{border-top:1px solid #e2e8f0;padding:8px 0}.ci-m input.ci-p{width:100%;margin:4px 0}'
       + '#ciFoot{padding:10px 14px;background:#fff;border-top:1px solid #e2e8f0;display:flex;gap:10px;align-items:center;justify-content:flex-end;flex-wrap:wrap}';
     document.head.appendChild(s);
@@ -49,12 +50,15 @@
       return '<div class="ci-tile">' + pic + '<div class="ci-row" style="flex-wrap:nowrap;gap:4px"><select data-page="' + i + '" aria-label="Page number" style="flex:1">' + nums + '</select><button type="button" class="ci-b warn" data-unpick="' + i + '" aria-label="Remove page ' + (i + 1) + '">✕</button></div></div>';
     }).join('');
     el('ciBody').innerHTML = '<div class="ci-wrap"><div class="ci-card"><p style="margin:0 0 8px"><b>Choose the committee list: a PDF, or photos of the pages.</b></p>'
-      + '<label class="ci-b" style="display:inline-flex;align-items:center">' + (pages.length ? '+ Add more pages' : 'Choose files') + '<input type="file" id="ciFiles" accept="application/pdf,image/*" multiple style="display:none"></label>'
+      + '<label class="ci-b" style="display:inline-flex;align-items:center">' + (pages.length ? '+ Add files' : 'Choose files') + '<input type="file" id="ciFiles" accept="application/pdf,image/*" multiple style="display:none"></label> '
+      + '<button type="button" class="ci-b" id="ciCam">📷 Take photos</button><input type="file" id="ciShot" accept="image/*" capture="environment" style="display:none">'
       + (pages.length ? '<div class="ci-pages">' + tiles + '</div>' + (pages.length > 1 ? '<p class="ci-muted">Check the order. Change a page number to move that page.</p>' : '') : '')
-      + '<p class="ci-muted" style="margin:10px 0">The files and the staff names and designations are sent to Google Gemini to be read. Nothing is saved until you check the result and press Save.</p>'
+      + '<p class="ci-muted" style="margin:10px 0">The files, and the staff names (English and Bangla) and designations, are sent to Google Gemini to be read. Nothing is saved until you check the result and press Save.</p>'
       + (message ? '<p class="ci-chip r" style="white-space:normal">' + esc(message) + '</p>' : '')
       + '<div><button type="button" class="ci-b go" id="ciRead"' + (pages.length ? '' : ' disabled') + '>Read the list</button></div></div></div>';
     el('ciRead').onclick = read;
+    el('ciCam').onclick = camera;
+    el('ciShot').onchange = function () { if (this.files[0]) addPage(this.files[0]); pickScreen(); };
     el('ciFiles').onchange = function () {
       var more = [].slice.call(this.files || []).map(function (f) { return { file: f, url: f.type === 'application/pdf' ? '' : URL.createObjectURL(f) }; });
       // camera and scanner names usually run in page order
@@ -63,6 +67,45 @@
       if (pages.length > 12) { dropPages(pages.splice(12)); toast('At most 12 files at a time', 'error'); }
       pickScreen();
     };
+  }
+  function addPage(file) {
+    if (pages.length >= 12) { toast('At most 12 pages at a time', 'error'); return false; }
+    pages.push({ file: file, url: URL.createObjectURL(file) });
+    return true;
+  }
+  // Pages photographed one after another; each shot becomes the next page number.
+  var stream = null;
+  function stopCamera() {
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stream = null;
+    var o = el('ciCamera'); if (o) o.remove();
+  }
+  function camera() {
+    var fallback = function () { el('ciShot').click(); };
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { fallback(); return; }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 2560 }, height: { ideal: 1920 } }, audio: false }).then(function (s) {
+      if (!el('ciPage')) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+      stopCamera(); stream = s;
+      var o = document.createElement('div'); o.id = 'ciCamera'; o.className = 'ci-cam';
+      o.innerHTML = '<div id="ciShotInfo" aria-live="polite"></div><video autoplay playsinline muted></video><div class="ci-row" style="justify-content:center"><button type="button" class="ci-b go" id="ciSnap">📷 Capture</button><button type="button" class="ci-b" id="ciUndo">Retake last</button><button type="button" class="ci-b" id="ciDone">Done</button></div>';
+      el('ciPage').appendChild(o);
+      var v = o.querySelector('video'), shots = 0, info = function () { el('ciShotInfo').textContent = 'Next: page ' + (pages.length + 1) + (shots ? ' · ' + shots + ' taken' : ''); el('ciUndo').disabled = !shots; };
+      v.srcObject = s; info();
+      el('ciSnap').onclick = function () {
+        if (!v.videoWidth) return;
+        var f = Math.min(1, 2000 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+        c.width = Math.round(v.videoWidth * f); c.height = Math.round(v.videoHeight * f);
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        el('ciSnap').disabled = true;
+        c.toBlob(function (b) {
+          if (!el('ciCamera')) return;
+          el('ciSnap').disabled = false;
+          if (b && addPage(new File([b], 'camera-' + (pages.length + 1) + '.jpg', { type: 'image/jpeg' }))) { shots += 1; info(); v.style.opacity = '.2'; setTimeout(function () { v.style.opacity = '1'; }, 150); }
+        }, 'image/jpeg', 0.9);
+      };
+      el('ciUndo').onclick = function () { if (shots) { dropPages(pages.splice(pages.length - 1)); shots -= 1; info(); } };
+      el('ciDone').onclick = function () { stopCamera(); pickScreen(); };
+    }).catch(function () { toast('Could not open the camera here', 'error'); fallback(); });
   }
   function dropPages(list) { list.forEach(function (p) { if (p.url) URL.revokeObjectURL(p.url); }); }
   function zoom(i) {
@@ -213,6 +256,6 @@
     });
     pickScreen();
   }
-  function close() { var p = el('ciPage'); if (p) p.remove(); dropPages(pages); pages = []; }
+  function close() { stopCamera(); var p = el('ciPage'); if (p) p.remove(); dropPages(pages); pages = []; }
   window.CCPC_COMMIMPORT = { open: open };
 })();

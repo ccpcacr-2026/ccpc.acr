@@ -19,8 +19,8 @@ async function db(path, { method = 'GET', body, prefer } = {}) {
   const t = await res.text();
   return t ? JSON.parse(t) : [];
 }
-const staffList = async () => (await db('users_profile?select=teacher_id,full_name,designation&order=full_name.asc&limit=1000'))
-  .filter(s => s.full_name).map(s => ({ id: String(s.teacher_id), name: s.full_name, designation: s.designation || '' }));
+const staffList = async () => (await db('users_profile?select=teacher_id,full_name,name_bengali,designation&order=full_name.asc&limit=1000'))
+  .filter(s => s.full_name).map(s => ({ id: String(s.teacher_id), name: s.full_name, bangla: s.name_bengali || '', designation: s.designation || '' }));
 const committees = () => db('committee_groups?select=id,committee_name,sub_committee,members_list,status,description,date_of_creation&order=committee_name.asc,sub_committee.asc&limit=1000');
 
 class Refused extends Error {}

@@ -13,7 +13,7 @@ test('only PDFs and pictures within the size limit are sent', () => {
 
 test('the AI is given names by line number, not staff ids', () => {
   const p = prompt(staff);
-  assert.ok(p.includes('1 | Md. Alpha | Lecturer'));
+  assert.ok(p.includes('1 | Md. Alpha |  | Lecturer'));
   assert.ok(!p.includes('T1'));
 });
 
@@ -41,6 +41,11 @@ test('namesakes are told apart by designation, and two people never share one st
   const read = members => parseAnswer(JSON.stringify({ committees: [{ committee_name: 'X', members }] }), two)[0].members;
   assert.equal(read([{ name: 'Delta', designation: 'Teacher', staff_no: 1, sure: true }])[0].id, 'B');
   assert.deepEqual(read([{ name: 'ডেল্টা', staff_no: 1, sure: true }, { name: 'ডেলটা', staff_no: 1, sure: true }]).map(m => m.id), ['A', '']);
+});
+
+test('a Bangla name saved in the profile matches by itself', () => {
+  const m = parseAnswer(JSON.stringify({ committees: [{ committee_name: 'X', members: [{ name: 'আলফা' }] }] }), [{ id: 'Z', name: 'Alpha', bangla: 'আলফা' }])[0].members[0];
+  assert.deepEqual([m.id, m.check], ['Z', false]);
 });
 
 const nameOf = id => id;

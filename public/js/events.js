@@ -69,17 +69,26 @@
       + b.competitions.map(function (c) { return '<div class="ev-card" style="margin-top:10px"><b>' + esc(c.name) + '</b><div class="ev-row" style="margin-top:6px">' + c.houses.map(function (h) { return chip(h.house + ': ' + h.points, 'g'); }).join('') + '</div></div>'; }).join('');
   }
   function compView() {
-    var c = comp, can = c.manage && c.status !== 'closed';
+    var c = comp, can = c.edit && c.status !== 'closed';
     var head = '<div class="ev-card"><div class="ev-row">' + btn('← Back', 'back', '') + '<div style="margin-right:auto"><div style="font-weight:900;font-size:16px">' + esc(c.name) + '</div><div class="ev-muted">' + esc(c.committee) + ' · ' + day(c.held_on) + '</div>'
       + (c.head ? '<div>' + esc(c.head_title) + ': <b>' + esc(c.head) + '</b></div>' : '') + '</div>' + (c.status === 'closed' ? chip('Results closed', 'r') : '')
-      + (c.manage ? (can ? btn('Edit', 'editComp', c.id) + btn('Close results', 'closeComp', c.id) + btn('Delete', 'delComp', c.id, 'warn') : btn('Reopen', 'reopenComp', c.id)) : '') + '</div>'
+      + (c.manage ? (c.status !== 'closed' ? btn('Edit', 'editComp', c.id) + btn('Close results', 'closeComp', c.id) + btn('Delete', 'delComp', c.id, 'warn') : btn('Reopen', 'reopenComp', c.id)) : '') + '</div>'
       + (c.description ? '<p style="white-space:pre-wrap;margin:8px 0 0">' + esc(c.description) + '</p>' : '')
       + '<div class="ev-muted" style="margin-top:8px">Points: 1st ' + c.points_first + ', 2nd ' + c.points_second + ', 3rd ' + c.points_third + (Number(c.points_participation) ? ', taking part ' + c.points_participation : '') + '</div></div>';
+    if (c.grant) head += helpersCard(c);
+    else if (!c.edit && !me.view_only) head += '<div class="ev-muted" style="margin-bottom:10px">You can look. To enter anything, ask this committee for permission.</div>';
     if (c.board.houses.length) head += houses(c.board.houses) + '<div style="height:10px"></div>';
     if (c.board.noHouse) head += '<div style="margin-bottom:10px">' + chip(c.board.noHouse + ' winner(s) or participant(s) have no house, so no house gets those points', 'a') + '</div>';
     if (can) head += '<div class="ev-row" style="margin-bottom:10px">' + btn('+ Add event', 'newEvent', '', 'go') + '</div>';
     if (!c.events.length) return head + '<div class="ev-empty">No event yet.</div>';
     return head + c.events.map(function (e) { return eventView(e, can); }).join('');
+  }
+  // The committee lets other staff enter events, participants and places here.
+  function helpersCard(c) {
+    return '<div class="ev-card"><b>Who can enter</b><div class="ev-muted">The committee can already. Add anyone else who should help.</div><div class="ev-row" style="margin-top:6px">'
+      + c.helpers.map(function (h) { return '<span class="ev-chip g">' + esc(h.name) + ' <button type="button" data-act="unhelp" data-id="' + esc(h.id) + '" aria-label="Take back permission from ' + esc(h.name) + '" style="border:0;background:none;cursor:pointer;min-width:28px;min-height:28px;font-weight:900">✕</button></span>'; }).join('')
+      + '</div><div class="ev-row" style="margin-top:6px"><input id="evHelp" list="evHelpList" placeholder="Type a name" style="flex:1;min-width:180px">' + btn('Give permission', 'help', c.id, 'go') + '</div>'
+      + '<datalist id="evHelpList">' + opts.staff.map(function (s) { return '<option value="' + esc(s.name + ' (' + s.id + ')') + '">' + esc(s.designation) + '</option>'; }).join('') + '</datalist></div>';
   }
   function shown(e) {
     var f = filt[e.id] || 'all';
@@ -90,7 +99,7 @@
     var wins = P.filter(function (p) { return p.position; }).sort(function (a, b) { return a.position - b.position; });
     var out = '<details class="ev-card" data-ev="' + e.id + '"' + (openEv[e.id] ? ' open' : '') + '><summary><b style="font-size:14px">' + esc(e.name) + '</b>' + (e.category ? chip(e.category) : '') + '<span class="ev-muted">' + P.length + ' participant(s)</span>'
       + wins.map(function (p) { return chip(PLACE[p.position] + ' ' + p.student_name, 'g'); }).join('') + '</summary>';
-    if (can) out += addPanel(e) + '<div class="ev-row" style="margin:8px 0">' + btn('Edit event', 'editEvent', e.id) + btn('Delete event', 'delEvent', e.id, 'warn') + '</div>';
+    if (can) out += addPanel(e) + '<div class="ev-row" style="margin:8px 0">' + btn('Edit event', 'editEvent', e.id) + (comp.manage ? btn('Delete event', 'delEvent', e.id, 'warn') : '') + '</div>';
     out += '<div class="ev-row" style="margin:8px 0">' + [['all', 'All ' + P.length], ['selected', 'Selected ' + n('selected')], ['reserve', 'Reserve ' + n('reserve')], ['winners', 'Winners ' + wins.length]]
       .map(function (x) { return btn(x[1], 'filter', e.id, (filt[e.id] || 'all') === x[0] ? 'on' : '', 'data-v="' + x[0] + '"'); }).join('') + '</div>';
     var rows = shown(e), sel = pick[e.id] || {};
@@ -250,7 +259,13 @@
       if (!window.CCPC_SCAN) { toast('Reload the page to use the scanner', 'error'); return; }
       window.CCPC_SCAN({ title: 'Scan the student ID cards', onCode: function (v) { return byCode(id, v); } });
     },
-    addRoll: function (id) { byRoll(id); }
+    addRoll: function (id) { byRoll(id); },
+    help: function (id) {
+      var m = /\(([^()]*)\)\s*$/.exec(el('evHelp').value.trim());
+      if (!m) { toast('Pick the person from the list', 'error'); return; }
+      api('helper_set', { id: id, user_id: m[1], allow: true }).then(function () { toast('Permission given'); refresh(); }).catch(fail);
+    },
+    unhelp: function (id, b) { if (window.confirm('Take back the permission?')) api('helper_set', { id: comp.id, user_id: b.getAttribute('data-id'), allow: false }).then(refresh).catch(fail); }
   };
 
   function open() {
@@ -285,7 +300,7 @@
   function close() { var p = el('evPage'); if (p) p.remove(); }
   window.CCPC_EVENTS = { open: open };
 
-  // The menu entry appears only for committee people, heads, Admin, VP, Cord and the Principal.
+  // The menu entry appears for all staff; what each person may change is decided by the server.
   var asked = '';
   setInterval(function () {
     var app = el('app-screen'), id = uid(), on = !!id && !!app && !app.classList.contains('hidden');

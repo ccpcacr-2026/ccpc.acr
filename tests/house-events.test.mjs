@@ -1,12 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canRun, houseOf, parseRolls, pointsOf, tally } from '../lib/house-events.mjs';
+import { canRun, houseOf, isChairman, isHelper, isTeaching, parseRolls, pointsOf, tally } from '../lib/house-events.mjs';
 
 const comp = { id: 1, points_first: 3, points_second: 2, points_third: 1, points_participation: 0.5 };
 
 test('house names: dashes and blanks are no house', () => {
   assert.equal(houseOf(' Nazrul '), 'Nazrul');
   for (const v of ['--', '', null, 'null']) assert.equal(houseOf(v), '');
+});
+
+test('a non-teaching user is not a teacher by membership; the chairman is known', () => {
+  assert.ok(isTeaching(['Teacher', 'Cord'], ''));
+  assert.ok(isTeaching(['Staff'], 'Teaching'));
+  assert.ok(!isTeaching(['Staff'], 'Non-Teaching'));
+  const rows = [{ committee_name: 'A', sub_committee: '', members_list: [{ user_id: '1' }, { user_id: '2' }] }, { committee_name: 'A', sub_committee: 'B', members_list: [{ user_id: '3' }] }];
+  assert.ok(isChairman(rows, rows[1], '3') && isChairman(rows, rows[1], '1'));
+  assert.ok(!isChairman(rows, rows[1], '2'));
+});
+
+test('only the people the committee added are helpers', () => {
+  assert.ok(isHelper({ helpers: ['7'] }, 7));
+  assert.ok(!isHelper({ helpers: ['7'] }, '8'));
+  assert.ok(!isHelper({}, '7'));
 });
 
 test('rolls are read from free text', () => {
