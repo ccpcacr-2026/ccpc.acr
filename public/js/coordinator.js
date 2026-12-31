@@ -190,7 +190,7 @@
     var before = el('nav-marks-entry');
     if (me && (me.all || me.classes.length) && before && !el('nav-my-classes')) {
       var a = document.createElement('a'); a.href = 'javascript:void(0)'; a.className = 'nav-link'; a.id = 'nav-my-classes';
-      a.innerHTML = '<span aria-hidden="true" style="display:inline-block;width:20px;text-align:center">👥</span><span>My Classes</span>';
+      a.innerHTML = '<span aria-hidden="true" style="display:inline-block;width:20px;text-align:center">👥</span><span class="nav-text">My Classes</span>';
       a.onclick = function () { open(); if (window.closeMobileSidebar) window.closeMobileSidebar(); };
       before.parentNode.insertBefore(a, before);
     }

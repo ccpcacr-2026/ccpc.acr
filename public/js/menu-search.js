@@ -17,6 +17,15 @@
   //        anything else is the text on the tab. A function is run instead of opening the module.
   // options: { if: () => bool, words: 'extra words to match' }
   const INNER = {
+    'nav-my-classes': [
+      ['Diary & homework', ['#coTabs [data-tab="diary"]'], { words: 'class coordinator check' }], ['Discipline', ['#coTabs [data-tab="discipline"]'], { words: 'class coordinator remark' }],
+      ['Lesson plans', ['#coTabs [data-tab="plans"]'], { words: 'class coordinator approve' }], ['Materials', ['#coTabs [data-tab="materials"]'], { words: 'class coordinator approve' }],
+      ['Distribution', ['#coTabs [data-tab="distribution"]'], { words: 'class coordinator syllabus' }], ['Coordinators', ['#coTabs [data-tab="setup"]'], { if: isAdmin, words: 'add assign class coordinator' }],
+    ],
+    'nav-marks-entry': [
+      ['Progress', ['[data-a="tab"][data-v="progress"]'], { if: () => has(['Admin', 'VP', 'Cord']), words: 'marks remind' }], ['Exams', ['[data-a="tab"][data-v="exams"]'], { if: () => has(['Admin', 'VP', 'Cord']), words: 'new exam open close entry' }],
+    ],
+    'nav-syllabus': [['Import many at once', ['>[data-bulk]'], { words: 'csv excel chapters lessons upload' }]],
     'nav-dashboard': [
       ['Users', hub('sys-users'), { words: 'staff accounts' }],
       ['Register', hub('sys-register'), { if: () => ['HR', 'VP', 'Admin'].includes(window.ACTIVE_ROLE), words: 'add new teacher staff' }],
@@ -80,6 +89,9 @@
     ],
     'nav-distribution': [
       ['Syllabus', ['[data-tab="syllabus"]']], ['Print plan', ['[data-tab="print"]'], { words: 'lesson distribution' }],
+      ['My classes', ['[data-tab="mine"]']], ['Subject links', ['[data-tab="links"]'], { words: 'book' }],
+      ['Approvals', ['[data-tab="approvals"]'], { words: 'approve syllabus' }], ['Approvers', ['[data-tab="approvers"]'], { if: isAdmin }],
+      ['Term calendars', ['[data-tab="calendars"]'], { if: () => has(['Admin', 'VP', 'Cord']) }], ['Student groups', ['[data-tab="groups"]'], { if: () => has(['Admin', 'VP', 'Cord']) }],
     ],
     'nav-id-card-process': [
       ['Teacher / Staff cards', ['[data-kind="teacher"]'], { if: () => has(['Admin', 'VP', 'Cord']), words: 'nfc tag add' }],
@@ -142,7 +154,7 @@
     'nav-question-bank': [['New questions', ['>[data-act="new"]'], { words: 'add create' }], ['Import questions from Excel', ['>[data-act="import"]'], { words: 'upload' }]],
     'nav-challenges': [['New challenge round', ['>+ New round'], { words: 'add create' }]],
     'nav-rewards': [['New reward', ['[data-tab="rewards"]', '>[data-new]'], { words: 'add create item' }]],
-    'nav-routine': [['Print Routines', ['>Print Routines'], { if: () => has(['Admin', 'Cord']) }]],
+    'nav-routine': [['Class routine', ['[onclick="_openClassRoutine()"]'], { words: 'any class full week' }], ['Print Routines', ['>Print Routines'], { if: () => has(['Admin', 'Cord']) }]],
     'nav-calendar': [['Add event', ['Manage', '>Add Event'], { if: () => has(['Admin', 'VP', 'Cord']), words: 'new holiday' }]],
     'nav-admission-admin': [['Export templates', ['#adm-top-tabs [data-id="applist"]', 'details.adm-more summary', '>Export templates'], { words: 'excel print' }]],
     'nav-erp-students': [
@@ -159,7 +171,7 @@
   // Extra words that find a whole menu item.
   const WORDS = {
     'nav-payroll': 'salary', 'nav-my-payslips': 'salary pay', 'nav-accounts-admin': 'money finance fees', 'nav-routine': 'class schedule timetable',
-    'nav-calendar': 'holiday event', 'nav-system': 'staff accounts permission', 'nav-users-directory': 'staff teachers list phone',
+    'nav-calendar': 'holiday event', 'nav-my-classes': 'class coordinator cord monitor', 'nav-distribution': 'syllabus term plan college honours', 'nav-live-classes': 'running period teacher punch', 'nav-hr-admin': 'recruitment job circular applicant', 'nav-marks-entry': 'exam number result', 'nav-system': 'staff accounts permission', 'nav-users-directory': 'staff teachers list phone',
     'nav-textbooks': 'book pdf curriculum', 'nav-sms-export': 'phone numbers message', 'nav-bus-tracker': 'gps location',
     'nav-erp-students': 'pupil roll', 'nav-erp-attendance': 'present absent', 'nav-erp-exams': 'result marks', 'nav-erp-photo': 'picture image',
   };
@@ -196,6 +208,7 @@
         out.push({ label: name, path: path ? path + ' › ' + label : label, link, steps, words: (opt && opt.words) || '' });
       });
     });
+    if (window.CCPC_VALUE) out.push({ label: 'Value of the day', path: '', steps: () => window.CCPC_VALUE.show(), words: 'quote moving line' });
     if (window.CCPCSetup && window.CCPC_APP) window.CCPCSetup.items().forEach(s => {
       out.push({ label: s.label, path: 'Setup › ' + s.group, steps: () => window.CCPCSetup.go(s.id), words: 'setup settings ' + s.words });
     });
