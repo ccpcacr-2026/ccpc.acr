@@ -51,5 +51,12 @@
       setTimeout(function () { if (document.activeElement === t) reveal(t); }, 350); // wait for the keyboard to finish opening
     });
   }
+  // the status row of the phone's top bar tucks away while reading further down, and comes back at the top
+  document.addEventListener('scroll', function (e) {
+    var t = e.target;
+    if (!t || t.id !== 'main-scroll-area') return;
+    if (t.scrollTop > 90) document.body.classList.add('hdr-tight'); else if (t.scrollTop < 8) document.body.classList.remove('hdr-tight');
+  }, true);
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
