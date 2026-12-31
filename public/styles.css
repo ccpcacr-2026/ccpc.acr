@@ -1767,7 +1767,7 @@ details.adm-more > summary{list-style:none}
   #mobileTopBar #ms-phone-btn { position: absolute; right: 8px; top: calc(100% + 4px); width: 30px; height: 30px; border-radius: 10px;
     background: #fff !important; color: #4f46e5 !important; box-shadow: 0 3px 10px rgba(79, 70, 229, .28); }
   #mobileTopBar #ms-phone-btn svg { width: 17px !important; height: 17px !important; }
-  body.hdr-tight #mobileTopBar #ms-phone-btn { display: none; }
+  body.ms-docked #mobileTopBar #ms-phone-btn { position: static; flex-shrink: 0; background: rgba(255, 255, 255, .1) !important; color: #fff !important; box-shadow: none; }
 
   /* more width and room for the content */
   #app-screen main { padding: 0 !important; }
