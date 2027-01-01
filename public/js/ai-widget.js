@@ -141,6 +141,7 @@
   function atBottom() { return body.scrollHeight - body.scrollTop - body.clientHeight < 60; }
 
   const modelName = m => (MODEL_LABEL[m] || m || '').split(' · ')[0];
+  const by = j => (j.engine === 'agy' ? 'Antigravity ' : 'Claude ') + modelName(j.model);
   const diffHtml = t => esc(t).split('\n').map(l => l.startsWith('+++') || l.startsWith('---') || l.startsWith('=====') || l.startsWith('@@') || l.startsWith('diff ') ? `<span class="h">${l}</span>` : l.startsWith('+') ? `<span class="p">${l}</span>` : l.startsWith('-') ? `<span class="m">${l}</span>` : l).join('\n');
 
   function changeCard(j) {
@@ -148,7 +149,7 @@
     const cl = j.checks || {};
     const files = Object.entries(j.changes || {}).flatMap(([repo, list]) => list.filter(f => !/^public\/(app\.(js|html)|styles\.css|shim\.js)$/.test(f.path)).map(f => ({ repo, ...f })));
     const notes = Object.values(cl).filter(v => v && typeof v === 'object').flatMap(v => v.notes || []);
-    let h = `<div class="aiw-card"><h5>Proposed change · ${esc(modelName(j.model))}</h5><div class="sum">${fmt(j.result || '')}</div>`;
+    let h = `<div class="aiw-card"><h5>Proposed change · ${esc(by(j))}</h5><div class="sum">${fmt(j.result || '')}</div>`;
     if (files.length) h += `<ul class="aiw-files">${files.map(f => `<li><span>${esc(f.repo === 'students' ? 'students: ' : '')}${esc(f.path)}</span><span><span class="ad">+${f.added}</span> <span class="rm">−${f.removed}</span></span></li>`).join('')}</ul>`;
     h += cl.ok ? '<div class="aiw-chk ok">✓ It builds without errors.</div>' : `<div class="aiw-chk bad">✗ ${esc(cl.reason || notes[0] || 'The checks did not pass.')}${notes.length > 1 ? '<br>' + notes.slice(1).map(esc).join('<br>') : ''}</div>`;
     if (st.diff) h += `<pre class="aiw-pre">${diffHtml(st.diff)}</pre>`;
@@ -175,13 +176,13 @@
       out.push(`<div class="aiw-m u">${esc(j.prompt)}${(j.attachment_names || []).map(n => '<br>📎 ' + esc(n)).join('')}</div>`);
       const st = ui[j.id] || {};
       if (j.mode === 'change' && j.status === 'ready') out.push(changeCard(j));
-      else if (j.status === 'ready') out.push(`<div class="aiw-m a">${fmt(j.result || '(no answer)')}<small class="mt">${esc(modelName(j.model))}</small></div>`);
+      else if (j.status === 'ready') out.push(`<div class="aiw-m a">${fmt(j.result || '(no answer)')}<small class="mt">${esc(by(j))}</small></div>`);
       else if (j.status === 'failed') out.push(`<div class="aiw-m e">${esc(j.error || 'Failed.')}</div>`);
       else if (j.status === 'cancelled') out.push('<div class="aiw-m p">Stopped.</div>');
       else if (j.status === 'rejected') out.push('<div class="aiw-m p">Change rejected. Nothing was published.</div>');
       else if (j.status === 'deployed') out.push(`<div class="aiw-card"><h5>Published</h5><div class="sum">✓ Published. It goes live in about 4 minutes. If it looks wrong, undo it.</div>${st.ask === 'undo' ? `<div class="aiw-pw"><input type="password" data-pw="${j.id}" placeholder="Password to confirm" autocomplete="current-password"><button data-confirm="${j.id}" style="border:0;border-radius:10px;padding:0 .9rem;font-weight:900;font-size:11px;color:#fff;background:#dc2626">Undo</button></div>${st.err ? `<div class="aiw-err">${esc(st.err)}</div>` : ''}` : ''}<div class="aiw-btns"><button data-diff="${j.id}">${st.diff ? 'Hide changes' : 'View changes'}</button><button class="no" data-ask="undo:${j.id}">Undo this change</button></div>${st.diff ? `<pre class="aiw-pre">${diffHtml(st.diff)}</pre>` : ''}</div>`);
       else if (j.status === 'reverted') out.push('<div class="aiw-m p">Undone. The site returns to how it was in about 4 minutes.</div>');
-      else out.push(`<div class="aiw-m p">${j.status === 'queued' ? (worker.online ? 'Waiting in line…' : 'Waiting for your PC — start the worker there.') : esc(j.progress || 'Working…')}${['queued', 'running'].includes(j.status) ? `<span class="st" data-stop="${j.id}">Stop</span>` : ''}</div>`);
+      else out.push(`<div class="aiw-m p"><b>${esc(by(j))}:</b> ${j.status === 'queued' ? (worker.online ? 'Waiting in line…' : 'Waiting for your PC — start the worker there.') : esc(j.progress || 'Working…')}${['queued', 'running'].includes(j.status) ? `<span class="st" data-stop="${j.id}">Stop</span>` : ''}</div>`);
     }
     body.innerHTML = out.join('');
     body.querySelectorAll('[data-sug]').forEach(b => b.onclick = () => { input.value = b.dataset.sug; send(); });

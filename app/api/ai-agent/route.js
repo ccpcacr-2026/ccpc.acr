@@ -149,8 +149,10 @@ const PANEL = {
     const repos = [...new Set((Array.isArray(p.repos) ? p.repos : ['teachers']).filter(r => REPOS.includes(r)))];
     if (!repos.length) throw new HttpError('Choose teachers, students, or both.');
 
-    const active = await sb(`ai_jobs?requester=eq.${enc(user)}&status=in.(queued,running)&select=id&limit=1`);
-    if (active.length) throw new HttpError('One request is still running. Wait for it, or cancel it first.');
+    // Claude and Antigravity work side by side; each does one request at a time.
+    const engine = p.engine === 'agy' ? 'agy' : 'claude';
+    const active = await sb(`ai_jobs?requester=eq.${enc(user)}&engine=eq.${engine}&status=in.(queued,running)&select=id&limit=1`);
+    if (active.length) throw new HttpError(`${engine === 'agy' ? 'Antigravity' : 'Claude'} is still working on a request. Wait for it, cancel it, or ask ${engine === 'agy' ? 'Claude' : 'Antigravity'} instead.`);
     const limit = Number((await setting('daily_limit'))?.jobs) || 10;
     const since = new Date(Date.now() - 24 * 3600e3).toISOString();
     const today = await sb(`ai_jobs?requester=eq.${enc(user)}&created_at=gte.${enc(since)}&select=id`);
@@ -158,7 +160,6 @@ const PANEL = {
 
     const context = clip(p.context, CONTEXT_MAX).trim() || null;
     const files = filesOf(p.files);
-    const engine = p.engine === 'agy' ? 'agy' : 'claude';
     const model = (engine === 'agy' ? AGY_MODELS : MODELS).includes(p.model) ? p.model : (engine === 'agy' ? AGY_DEFAULT : DEFAULT_MODEL)[mode];
     const [job] = await sb('ai_jobs', { method: 'POST', body: { requester: user, engine, mode, model, prompt, repos, context, ...(files.length ? { attachments: files, attachment_names: files.map(f => f.name) } : {}) } });
     await logEvent(job.id, user, 'created', `${mode} · ${engine} ${model} · ${repos.join('+')}`);
@@ -225,18 +226,19 @@ const WORKER = {
     await saveSetting('worker_heartbeat', { at: new Date().toISOString(), host: clip(p.host, 60), version: clip(p.version, 20) });
     if (p.hold) return { job: null }; // the PC is short of memory: stay online but take nothing
     const stamp = new Date().toISOString();
+    const lane = ['claude', 'agy'].includes(p.lane) ? `&engine=eq.${p.lane}` : '';   // a worker with two lanes asks for each engine's work separately
     // 1. publishing an approved change, 2. undoing one, 3. a new request. Each claim only succeeds while the row still has the old status.
-    const [appr] = await sb('ai_jobs?status=eq.approved&order=id.asc&limit=1&select=id');
+    const [appr] = await sb(`ai_jobs?status=eq.approved${lane}&order=id.asc&limit=1&select=id`);
     if (appr) {
       const won = await sb(`ai_jobs?id=eq.${appr.id}&status=eq.approved`, { method: 'PATCH', body: { status: 'deploying', progress: 'Publishing…' } });
-      if (won.length) { await logEvent(appr.id, 'worker', 'deploying', null); return { job: { id: won[0].id, action: 'deploy', repos: won[0].repos, branch: won[0].branch, prompt: won[0].prompt } }; }
+      if (won.length) { await logEvent(appr.id, 'worker', 'deploying', null); return { job: { id: won[0].id, action: 'deploy', engine: won[0].engine, repos: won[0].repos, branch: won[0].branch, prompt: won[0].prompt } }; }
     }
-    const [rev] = await sb('ai_jobs?status=eq.revert_requested&order=id.asc&limit=1&select=id');
+    const [rev] = await sb(`ai_jobs?status=eq.revert_requested${lane}&order=id.asc&limit=1&select=id`);
     if (rev) {
       const won = await sb(`ai_jobs?id=eq.${rev.id}&status=eq.revert_requested`, { method: 'PATCH', body: { status: 'reverting', progress: 'Undoing…' } });
-      if (won.length) { await logEvent(rev.id, 'worker', 'reverting', null); return { job: { id: won[0].id, action: 'revert', repos: won[0].repos, commit_sha: won[0].commit_sha, prompt: won[0].prompt } }; }
+      if (won.length) { await logEvent(rev.id, 'worker', 'reverting', null); return { job: { id: won[0].id, action: 'revert', engine: won[0].engine, repos: won[0].repos, commit_sha: won[0].commit_sha, prompt: won[0].prompt } }; }
     }
-    const [next] = await sb('ai_jobs?status=eq.queued&order=id.asc&limit=1&select=id');
+    const [next] = await sb(`ai_jobs?status=eq.queued${lane}&order=id.asc&limit=1&select=id`);
     if (!next) return { job: null };
     const won = await sb(`ai_jobs?id=eq.${next.id}&status=eq.queued`, { method: 'PATCH', body: { status: 'running', started_at: stamp, progress: 'Starting…' } });
     if (!won.length) return { job: null };
@@ -252,6 +254,12 @@ const WORKER = {
       return { job: null };
     }
     return { job: { id: won[0].id, action: 'run', engine: won[0].engine, mode: won[0].mode, model: won[0].model, prompt: won[0].prompt, repos: won[0].repos, context: won[0].context || '', attachments } };
+  },
+
+  // What both engines are doing and have done lately, so each can be told about the other.
+  async board() {
+    const rows = await sb('ai_jobs?status=in.(queued,running,ready,approved,deploying,deployed,revert_requested,reverting,reverted)&order=id.desc&limit=14&select=id,engine,mode,status,prompt,result,changes,repos,created_at');
+    return { jobs: rows.map(j => ({ ...j, prompt: clip(j.prompt, 300), result: clip(j.result, 500) })) };
   },
 
   async update(p) {
