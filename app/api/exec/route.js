@@ -8500,7 +8500,7 @@ const _OVERSEER_BLOCKED = new Set([
 async function _execRefusal(fn, args, session) {
   // Role Access belongs to the Super Admin alone, even against another Admin.
   if (_SUPER_ONLY.has(fn) && !isSuperAdmin(session.id)) return 'Only the Super Admin can change role access.';
-  if (fn === 'updateSystemSettings' && !isSuperAdmin(session.id) && Object.keys((args && args[0]) || {}).some(k => k === 'role_permissions' || k === 'custom_roles')) return 'Only the Super Admin can change role access.';
+  if (fn === 'updateSystemSettings' && !isSuperAdmin(session.id) && Object.keys((args && args[0]) || {}).some(k => k === 'role_permissions' || k === 'custom_roles' || k === 'gemini_agent_users')) return 'Only the Super Admin can change role access.';
   if (session.isAdmin) return null;
   if (_HR_ONLY.has(fn)) return 'Only an Admin can manage the HR committee.';
   if (_HR_ADMIN_READ.has(fn) || _HR_ADMIN_WRITE.has(fn)) {

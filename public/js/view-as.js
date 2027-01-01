@@ -94,7 +94,7 @@
         const name = body ? (body.fn || body.action || body.op || '') : '';
 
         // always blocked (both modes)
-        if (sameOrigin && (path === '/api/help-chat' || path === '/api/ai-agent')) return deny('Chat and AI helpers are switched off while viewing as someone else.', path);
+        if (sameOrigin && (path === '/api/help-chat' || path === '/api/ai-agent' || path === '/api/gemini-agent')) return deny('Chat and AI helpers are switched off while viewing as someone else.', path);
         if (sameOrigin && path === '/api/xp' && !['status', 'details', 'history'].includes(String(name))) return deny('XP is not changed while viewing as someone else.', name);
         if (ALWAYS.test(String(name))) return deny('Activity tracking is paused while viewing as someone else.', name);
         if (sameOrigin && name === 'feedApi') {
