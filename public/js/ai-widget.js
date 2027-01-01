@@ -10,9 +10,11 @@
   const token = () => sessionStorage.getItem(KEY) || '';
   const fmt = t => esc(t).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/`([^`\n]+)`/g, '<code>$1</code>');
   let win, btn, body, input, timer = null, jobs = [], worker = { online: false }, scope = ['teachers'], unread = false, sending = false, startAfter = 0, files = [];
+  let engine = 'claude', agyModels = ['hydrogen', 'neon', 'carbon'], agyDefaults = { ask: 'hydrogen', change: 'neon' };
   let mode = 'ask', gyany = false, modelPick = null, models = ['haiku', 'sonnet', 'opus'], defaults = { ask: 'haiku', change: 'sonnet' };
   const ui = {};   // per request: { diff, ask: 'approve'|'undo', err }
-  const MODEL_LABEL = { haiku: 'Haiku · fast', sonnet: 'Sonnet · balanced', opus: 'Opus · strongest' };
+  const MODEL_LABEL = { haiku: 'Haiku · fast', sonnet: 'Sonnet · balanced', opus: 'Opus · strongest', hydrogen: 'Hydrogen · fast', neon: 'Neon · balanced', carbon: 'Carbon · strongest' };
+  const choices = () => engine === 'agy' ? [agyModels, agyDefaults] : [models, defaults];
   const BUSY = ['queued', 'running', 'approved', 'deploying', 'revert_requested', 'reverting'];
 
   const css = `
@@ -210,6 +212,7 @@
       const d = await call('status');
       const before = jobs.map(j => j.id + j.status).join();
       jobs = d.jobs.slice().reverse().filter(j => j.id > startAfter).slice(-12); worker = d.worker;
+      if (d.agy_models) { agyModels = d.agy_models; agyDefaults = d.agy_default || agyDefaults; }
       if (d.models) { models = d.models; defaults = d.default_model || defaults; fillModels(); }
       const busy = jobs.some(j => BUSY.includes(j.status));
       if (!win.classList.contains('open') && before && before !== jobs.map(j => j.id + j.status).join() && !busy) { unread = true; btn.classList.add('unread'); }
@@ -231,7 +234,7 @@
     }
     sending = true; win.querySelector('#aiw-send').disabled = true;
     try {
-      await call('create_job', { prompt: text, mode, model: modelPick || defaults[mode], repos: scope, context: pageContext(), files });
+      await call('create_job', { prompt: text, mode, engine, model: modelPick || choices()[1][mode], repos: scope, context: pageContext(), files });
       input.value = ''; input.style.height = 'auto'; files = []; showFiles();
       await refresh();
     } catch (e) {
@@ -274,8 +277,8 @@
 
   function fillModels() {
     const sel = win && win.querySelector('#aiw-model'); if (!sel || mode === 'help') return;
-    const want = modelPick || defaults[mode];
-    sel.innerHTML = models.map(m => `<option value="${m}" ${m === want ? 'selected' : ''}>${esc(MODEL_LABEL[m] || m)}${m === defaults[mode] ? ' (default)' : ''}</option>`).join('');
+    const [list, def] = choices(), want = modelPick || def[mode];
+    sel.innerHTML = list.map(m => `<option value="${m}" ${m === want ? 'selected' : ''}>${esc(MODEL_LABEL[m] || m)}${m === def[mode] ? ' (default)' : ''}</option>`).join('');
   }
   function applyMode() {
     win.querySelectorAll('[data-mode]').forEach(m => m.classList.toggle('on', m.dataset.mode === mode));
@@ -392,6 +395,7 @@
         <div id="aiw-body"></div>
         <div id="aiw-foot">
           <div id="aiw-modes">
+            <select id="aiw-engine" aria-label="Claude or Antigravity"><option value="claude">Claude</option><option value="agy">Antigravity</option></select>
             <select id="aiw-model" aria-label="Which AI model"></select>
             <select id="aiw-scope" aria-label="Which app to look at" style="margin-left:0"><option value="t">Teachers app</option><option value="ts">Teachers + Students</option></select></div>
           <div id="aiw-files"></div>
@@ -425,6 +429,7 @@
     }
     win.querySelectorAll('[data-mode]').forEach(m => m.onclick = () => { mode = m.dataset.mode; modelPick = null; applyMode(); show(); });
     win.querySelector('#aiw-model').onchange = e => { modelPick = e.target.value; };
+    win.querySelector('#aiw-engine').onchange = e => { engine = e.target.value; modelPick = null; fillModels(); };
     applyMode(); fillModels();
     win.querySelector('#aiw-scope').onchange = e => { scope = e.target.value === 'ts' ? ['teachers', 'students'] : ['teachers']; };
     input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 639) { e.preventDefault(); send(); } };

@@ -18,6 +18,9 @@ const MODES = ['ask', 'change'];
 const MODELS = ['haiku', 'sonnet', 'opus'];
 const DEFAULT_MODEL = { ask: 'haiku', change: 'sonnet' };
 const REPOS = ['teachers', 'students'];
+// Antigravity, the second engine on the same PC. The worker turns these names into agy's own.
+const AGY_MODELS = ['hydrogen', 'neon', 'carbon'];
+const AGY_DEFAULT = { ask: 'hydrogen', change: 'neon' };
 
 class HttpError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -135,7 +138,7 @@ const PANEL = {
       workerState(),
       sb(`ai_jobs?requester=eq.${enc(user)}&order=id.desc&limit=20&select=${jobFields}`),
     ]);
-    return { worker, modes: MODES, models: MODELS, default_model: DEFAULT_MODEL, jobs };
+    return { worker, modes: MODES, models: MODELS, default_model: DEFAULT_MODEL, agy_models: AGY_MODELS, agy_default: AGY_DEFAULT, jobs };
   },
 
   async create_job(p, user) {
@@ -155,9 +158,10 @@ const PANEL = {
 
     const context = clip(p.context, CONTEXT_MAX).trim() || null;
     const files = filesOf(p.files);
-    const model = MODELS.includes(p.model) ? p.model : DEFAULT_MODEL[mode];
-    const [job] = await sb('ai_jobs', { method: 'POST', body: { requester: user, mode, model, prompt, repos, context, ...(files.length ? { attachments: files, attachment_names: files.map(f => f.name) } : {}) } });
-    await logEvent(job.id, user, 'created', `${mode} · ${model} · ${repos.join('+')}`);
+    const engine = p.engine === 'agy' ? 'agy' : 'claude';
+    const model = (engine === 'agy' ? AGY_MODELS : MODELS).includes(p.model) ? p.model : (engine === 'agy' ? AGY_DEFAULT : DEFAULT_MODEL)[mode];
+    const [job] = await sb('ai_jobs', { method: 'POST', body: { requester: user, engine, mode, model, prompt, repos, context, ...(files.length ? { attachments: files, attachment_names: files.map(f => f.name) } : {}) } });
+    await logEvent(job.id, user, 'created', `${mode} · ${engine} ${model} · ${repos.join('+')}`);
     return { job, worker: await workerState() };
   },
 
@@ -243,7 +247,11 @@ const WORKER = {
       await sb(`ai_jobs?id=eq.${next.id}`, { method: 'PATCH', body: { status: 'failed', finished_at: stamp, progress: null, attachments: null, error: 'The worker on your PC is an older one and cannot read files. Close it, start it again, then send this once more.' } });
       return { job: null };
     }
-    return { job: { id: won[0].id, action: 'run', mode: won[0].mode, model: won[0].model, prompt: won[0].prompt, repos: won[0].repos, context: won[0].context || '', attachments } };
+    if (won[0].engine === 'agy' && !p.agy) {
+      await sb(`ai_jobs?id=eq.${next.id}`, { method: 'PATCH', body: { status: 'failed', finished_at: stamp, progress: null, attachments: null, error: 'The worker on your PC cannot use Antigravity yet. Close it, start it again, then send this once more.' } });
+      return { job: null };
+    }
+    return { job: { id: won[0].id, action: 'run', engine: won[0].engine, mode: won[0].mode, model: won[0].model, prompt: won[0].prompt, repos: won[0].repos, context: won[0].context || '', attachments } };
   },
 
   async update(p) {
