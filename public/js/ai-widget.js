@@ -9,7 +9,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const token = () => sessionStorage.getItem(KEY) || '';
   const fmt = t => esc(t).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/`([^`\n]+)`/g, '<code>$1</code>');
-  let win, btn, body, input, timer = null, jobs = [], worker = { online: false }, scope = ['teachers'], unread = false, sending = false, startAfter = 0;
+  let win, btn, body, input, timer = null, jobs = [], worker = { online: false }, scope = ['teachers'], unread = false, sending = false, startAfter = 0, files = [];
   let mode = 'ask', gyany = false, modelPick = null, models = ['haiku', 'sonnet', 'opus'], defaults = { ask: 'haiku', change: 'sonnet' };
   const ui = {};   // per request: { diff, ask: 'approve'|'undo', err }
   const MODEL_LABEL = { haiku: 'Haiku · fast', sonnet: 'Sonnet · balanced', opus: 'Opus · strongest' };
@@ -73,6 +73,8 @@
   #aiw-in{flex:1;resize:none;border:1px solid #cbd5e1;border-radius:14px;padding:.6rem .75rem;font-size:14px;font-weight:600;max-height:120px;background:#f8fafc;font-family:inherit}
   #aiw-send{width:44px;height:44px;border-radius:14px;border:0;background:#2563eb;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:none}
   #aiw-send:disabled{opacity:.5}
+  #aiw-row .aiw-add{width:38px;height:44px;flex:none;border:0;border-radius:12px;background:#f1f5f9;cursor:pointer;font-size:17px;padding:0}
+  #aiw-files{font-size:12px;font-weight:700;color:#475569}#aiw-files div{margin-bottom:.35rem}#aiw-files span{color:#b91c1c;font-weight:900;cursor:pointer;margin:0 .6rem 0 .3rem}
   #aiw-login{padding:1.1rem;display:flex;flex-direction:column;gap:.55rem;background:#f8fafc;flex:1}
   #aiw-login input{border:1px solid #cbd5e1;border-radius:12px;padding:.7rem .8rem;font-size:14px;font-weight:700;background:#fff}
   #aiw-login button{border:0;border-radius:12px;padding:.8rem;background:#2563eb;color:#fff;font-weight:900;font-size:12px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
@@ -168,7 +170,7 @@
       out.push('<div class="aiw-sug">' + (mode === 'change' ? ['Make the main button on this page green', 'Add a short help line under the page title'] : ['What can I do on this page?', 'Explain the buttons on this page', 'Where is the code for this page?']).map(t => `<button data-sug="${esc(t)}">${esc(t)}</button>`).join('') + '</div>');
     }
     for (const j of jobs) {
-      out.push(`<div class="aiw-m u">${esc(j.prompt)}</div>`);
+      out.push(`<div class="aiw-m u">${esc(j.prompt)}${(j.attachment_names || []).map(n => '<br>📎 ' + esc(n)).join('')}</div>`);
       const st = ui[j.id] || {};
       if (j.mode === 'change' && j.status === 'ready') out.push(changeCard(j));
       else if (j.status === 'ready') out.push(`<div class="aiw-m a">${fmt(j.result || '(no answer)')}<small class="mt">${esc(modelName(j.model))}</small></div>`);
@@ -221,7 +223,7 @@
   }
 
   async function send() {
-    const text = input.value.trim();
+    const text = input.value.trim() || (files.length ? 'Look at the attached file.' : '');
     if (sending) return;
     if (text.length < 3) {   // say so instead of doing nothing
       const keep = input.placeholder; input.placeholder = 'Type a few words first…'; input.focus();
@@ -229,13 +231,25 @@
     }
     sending = true; win.querySelector('#aiw-send').disabled = true;
     try {
-      await call('create_job', { prompt: text, mode, model: modelPick || defaults[mode], repos: scope, context: pageContext() });
-      input.value = ''; input.style.height = 'auto';
+      await call('create_job', { prompt: text, mode, model: modelPick || defaults[mode], repos: scope, context: pageContext(), files });
+      input.value = ''; input.style.height = 'auto'; files = []; showFiles();
       await refresh();
     } catch (e) {
       if (e.status === 401) { sessionStorage.removeItem(KEY); showLogin(e.message); }
       else { jobs = jobs.concat([{ id: -1, prompt: text, status: 'failed', error: e.message }]); render(); jobs = jobs.filter(j => j.id !== -1); }
     } finally { sending = false; win.querySelector('#aiw-send').disabled = false; }
+  }
+
+  function showFiles(problem) {
+    const box = win.querySelector('#aiw-files');
+    box.innerHTML = (files.length ? `<div>${files.map((f, i) => `📎 ${esc(f.name)}<span data-drop="${i}">✕</span>`).join('')}</div>` : '') + (problem ? `<div class="aiw-err">${esc(problem)}</div>` : '');
+    box.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => { files.splice(Number(b.dataset.drop), 1); showFiles(); });
+  }
+  // the file reader is shared with the Gemini chat; fetched the first time it is needed
+  const attacher = () => window.CCPC_ATTACH ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = '/js/attach-files.js?v=1'; s.onload = ok; s.onerror = no; document.head.appendChild(s); });
+  function attach(picked) {
+    const list = [...picked];
+    attacher().then(() => window.CCPC_ATTACH.add(files, list)).then(showFiles, () => showFiles('Could not attach just now. Try again.'));
   }
 
   function showLogin(note) {
@@ -380,14 +394,20 @@
           <div id="aiw-modes">
             <select id="aiw-model" aria-label="Which AI model"></select>
             <select id="aiw-scope" aria-label="Which app to look at" style="margin-left:0"><option value="t">Teachers app</option><option value="ts">Teachers + Students</option></select></div>
-          <div id="aiw-row"><textarea id="aiw-in" rows="1" placeholder="Ask about this page…"></textarea><button id="aiw-send" aria-label="Send">${SEND}</button></div>
+          <div id="aiw-files"></div>
+          <input id="aiw-file" type="file" multiple hidden><input id="aiw-cam" type="file" accept="image/*" capture="environment" hidden>
+          <div id="aiw-row"><button type="button" class="aiw-add" id="aiw-clip" aria-label="Attach a photo or file" title="Attach a photo or file">📎</button><button type="button" class="aiw-add" id="aiw-snap" aria-label="Take a photo" title="Take a photo">📷</button><textarea id="aiw-in" rows="1" placeholder="Ask about this page…"></textarea><button id="aiw-send" aria-label="Send">${SEND}</button></div>
         </div></div>`;
     document.body.appendChild(btn); document.body.appendChild(win); document.body.classList.add('aiw-on');
     body = win.querySelector('#aiw-body'); input = win.querySelector('#aiw-in');
     fabMove(btn, 'aiw-fab-pos');
     btn.onclick = () => (win.classList.contains('open') ? close() : open());
     win.querySelector('#aiw-x').onclick = close;
-    win.querySelector('#aiw-new').onclick = () => { if (mode === 'help') return window.GYANY.clear(); startAfter = jobs.reduce((m, j) => Math.max(m, j.id), startAfter); jobs = []; render(); };   // fresh chat; past requests stay on the server
+    win.querySelector('#aiw-new').onclick = () => { if (mode === 'help') return window.GYANY.clear(); startAfter = jobs.reduce((m, j) => Math.max(m, j.id), startAfter); jobs = []; files = []; showFiles(); render(); };   // fresh chat; past requests stay on the server
+    win.querySelector('#aiw-clip').onclick = () => win.querySelector('#aiw-file').click();
+    win.querySelector('#aiw-snap').onclick = () => win.querySelector('#aiw-cam').click();
+    ['#aiw-file', '#aiw-cam'].forEach(id => { win.querySelector(id).onchange = e => { attach(e.target.files); e.target.value = ''; }; });
+    input.onpaste = e => { if (e.clipboardData && e.clipboardData.files.length) { e.preventDefault(); attach(e.clipboardData.files); } };
     const sendBtn = win.querySelector('#aiw-send');
     sendBtn.onclick = send;
     // Tapping Send must not pull focus off the text box: on a phone that closes the keyboard,

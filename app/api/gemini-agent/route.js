@@ -12,7 +12,7 @@ export const maxDuration = 200;
 
 const USERS_KEY = 'gemini_agent_users';
 const PER_HOUR = 60;
-const FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+const FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'text/plain'];
 const list = v => (Array.isArray(v) ? v : []);
 class Refused extends Error {}
 const refuse = m => { throw new Refused(m); };
@@ -63,7 +63,7 @@ function limit(id) {
 
 function filesOf(v) {
   const files = list(v).slice(0, 4).map(f => ({ type: String(f?.type || ''), data: String(f?.data || '') }));
-  if (files.some(f => !FILE_TYPES.includes(f.type) || !f.data)) refuse('Only PDF files and photos can be attached.');
+  if (files.some(f => !FILE_TYPES.includes(f.type) || !f.data)) refuse('Only photos, PDF and text files can be attached.');
   if (files.reduce((n, f) => n + f.data.length, 0) > 12e6) refuse('Those files are too big. Send fewer or smaller ones.');
   return files;
 }

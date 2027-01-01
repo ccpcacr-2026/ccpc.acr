@@ -99,12 +99,7 @@
   }
 
   function attach(picked) {
-    Array.prototype.slice.call(picked).forEach(function (f) {
-      if (files.length >= 4) return;
-      var r = new FileReader();
-      r.onload = function () { files.push({ name: f.name, type: f.type, data: String(r.result).split(',')[1] }); render(); };
-      r.readAsDataURL(f);
-    });
+    window.CCPC_ATTACH.add(files, picked).then(function (problem) { if (problem) chat.push({ role: 'err', text: problem }); render(); });
   }
 
   function build() {
@@ -112,8 +107,8 @@
     btn = document.createElement('button'); btn.id = 'gm-btn'; btn.title = 'Gemini assistant'; btn.setAttribute('aria-label', 'Open Gemini assistant'); btn.textContent = '✨';
     win = document.createElement('div'); win.id = 'gm-win'; win.setAttribute('role', 'dialog'); win.setAttribute('aria-label', 'Gemini assistant');
     win.innerHTML = '<header><b>✨ Gemini</b><button id="gm-people" type="button"></button><button id="gm-new" type="button">New</button><button id="gm-x" type="button" aria-label="Close">✕</button></header>'
-      + '<div id="gm-body"></div><div id="gm-foot"><div id="gm-files"></div><div id="gm-line"><input id="gm-file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" multiple hidden>'
-      + '<button id="gm-clip" type="button" aria-label="Attach a PDF or photo">📎</button><textarea id="gm-in" rows="1" placeholder="Ask or tell Gemini…"></textarea><button id="gm-send" type="button" aria-label="Send">➤</button></div></div>';
+      + '<div id="gm-body"></div><div id="gm-foot"><div id="gm-files"></div><div id="gm-line"><input id="gm-file" type="file" multiple hidden><input id="gm-cam" type="file" accept="image/*" capture="environment" hidden>'
+      + '<button id="gm-clip" type="button" aria-label="Attach a photo or file" title="Attach a photo or file">📎</button><button id="gm-snap" type="button" aria-label="Take a photo" title="Take a photo">📷</button><textarea id="gm-in" rows="1" placeholder="Ask or tell Gemini…"></textarea><button id="gm-send" type="button" aria-label="Send">➤</button></div></div>';
     document.body.appendChild(btn); document.body.appendChild(win);
     var input = win.querySelector('#gm-in');
     btn.onclick = function () { win.classList.add('open'); btn.style.display = 'none'; render(); };
@@ -127,7 +122,10 @@
     };
     win.querySelector('#gm-send').onclick = send;
     win.querySelector('#gm-clip').onclick = function () { win.querySelector('#gm-file').click(); };
-    win.querySelector('#gm-file').onchange = function (e) { attach(e.target.files); e.target.value = ''; };
+    win.querySelector('#gm-file').accept = window.CCPC_ATTACH.accept;
+    win.querySelector('#gm-snap').onclick = function () { win.querySelector('#gm-cam').click(); };
+    ['#gm-file', '#gm-cam'].forEach(function (id) { win.querySelector(id).onchange = function (e) { attach(e.target.files); e.target.value = ''; }; });
+    input.onpaste = function (e) { if (e.clipboardData && e.clipboardData.files.length) { e.preventDefault(); attach(e.clipboardData.files); } };
     input.oninput = function () { input.style.height = 'auto'; input.style.height = Math.min(120, input.scrollHeight) + 'px'; };
     input.onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey && window.innerWidth > 767) { e.preventDefault(); send(); } };
   }

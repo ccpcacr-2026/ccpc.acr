@@ -112,8 +112,15 @@ async function requireWorker(request) {
 }
 
 const clip = (v, n) => String(v ?? '').slice(0, n);
-const jobFields = 'id,created_at,requester,engine,mode,model,prompt,repos,status,progress,result,error,branch,changes,checks,commit_sha,started_at,finished_at,approved_at,deployed_at,cancel_requested';
+const jobFields = 'id,created_at,requester,engine,mode,model,prompt,attachment_names,repos,status,progress,result,error,branch,changes,checks,commit_sha,started_at,finished_at,approved_at,deployed_at,cancel_requested';
 const CONTEXT_MAX = 4000;
+const FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'text/plain'];
+function filesOf(v) {
+  const files = (Array.isArray(v) ? v : []).slice(0, 4).map(f => ({ name: clip(f?.name, 80), type: String(f?.type || ''), data: String(f?.data || '') }));
+  if (files.some(f => !FILE_TYPES.includes(f.type) || !/^[A-Za-z0-9+/]+=*$/.test(f.data))) throw new HttpError('Only photos, PDF and text files can be attached.');
+  if (files.reduce((n, f) => n + f.data.length, 0) > 8e6) throw new HttpError('Those files are too big.');
+  return files;
+}
 
 async function workerState() {
   const hb = await setting('worker_heartbeat');
@@ -147,8 +154,9 @@ const PANEL = {
     if (today.length >= limit) throw new HttpError(`Daily limit of ${limit} requests reached. Try again tomorrow.`, 429);
 
     const context = clip(p.context, CONTEXT_MAX).trim() || null;
+    const files = filesOf(p.files);
     const model = MODELS.includes(p.model) ? p.model : DEFAULT_MODEL[mode];
-    const [job] = await sb('ai_jobs', { method: 'POST', body: { requester: user, mode, model, prompt, repos, context } });
+    const [job] = await sb('ai_jobs', { method: 'POST', body: { requester: user, mode, model, prompt, repos, context, ...(files.length ? { attachments: files, attachment_names: files.map(f => f.name) } : {}) } });
     await logEvent(job.id, user, 'created', `${mode} · ${model} · ${repos.join('+')}`);
     return { job, worker: await workerState() };
   },
@@ -195,7 +203,7 @@ const PANEL = {
     const [job] = await sb(`ai_jobs?id=eq.${id}&requester=eq.${enc(user)}&select=id,status`);
     if (!job) throw new HttpError('Request not found.', 404);
     if (job.status === 'queued') {
-      await sb(`ai_jobs?id=eq.${id}&status=eq.queued`, { method: 'PATCH', body: { status: 'cancelled', finished_at: new Date().toISOString() } });
+      await sb(`ai_jobs?id=eq.${id}&status=eq.queued`, { method: 'PATCH', body: { status: 'cancelled', finished_at: new Date().toISOString(), attachments: null } });
     } else if (job.status === 'running') {
       await sb(`ai_jobs?id=eq.${id}`, { method: 'PATCH', body: { cancel_requested: true } });
     } else {
@@ -229,7 +237,13 @@ const WORKER = {
     const won = await sb(`ai_jobs?id=eq.${next.id}&status=eq.queued`, { method: 'PATCH', body: { status: 'running', started_at: stamp, progress: 'Starting…' } });
     if (!won.length) return { job: null };
     await logEvent(next.id, 'worker', 'claimed', clip(p.host, 60));
-    return { job: { id: won[0].id, action: 'run', mode: won[0].mode, model: won[0].model, prompt: won[0].prompt, repos: won[0].repos, context: won[0].context || '' } };
+    const attachments = won[0].attachments || [];
+    // an older worker would run the request without looking at the files
+    if (attachments.length && !p.files) {
+      await sb(`ai_jobs?id=eq.${next.id}`, { method: 'PATCH', body: { status: 'failed', finished_at: stamp, progress: null, attachments: null, error: 'The worker on your PC is an older one and cannot read files. Close it, start it again, then send this once more.' } });
+      return { job: null };
+    }
+    return { job: { id: won[0].id, action: 'run', mode: won[0].mode, model: won[0].model, prompt: won[0].prompt, repos: won[0].repos, context: won[0].context || '', attachments } };
   },
 
   async update(p) {
@@ -263,7 +277,7 @@ const WORKER = {
     await sb(`ai_jobs?id=eq.${id}`, {
       method: 'PATCH',
       body: {
-        status, finished_at: now, progress: null,
+        status, finished_at: now, progress: null, attachments: null,
         ...(p.kind === 'deploy' || p.kind === 'revert' ? {} : { result: p.result ? clip(p.result, 60000) : null }),  // the change summary stays after publishing
         error: p.error ? clip(p.error, 2000) : null,
         ...extra,
