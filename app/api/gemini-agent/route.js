@@ -3,12 +3,41 @@
 import { NextResponse } from 'next/server';
 import { sessionFrom, signInRequired, unavailable } from '../../../lib/staff-session.mjs';
 import { isSuperAdmin } from '../../../lib/super-admin.mjs';
-import { converse, describe, failure, instructions, redeem, runTool } from '../../../lib/gemini-agent.mjs';
+import { converse, describe, failure, fit, instructions, redeem, runTool } from '../../../lib/gemini-agent.mjs';
+import { actionList } from '../../../lib/agent-actions.mjs';
+import ALL_ACTIONS from '../../../lib/agent-actions.json';
 import { POST as execRoute } from '../exec/route.js';
 import { POST as eventsRoute } from '../house-events/route.js';
 
 export const dynamic = 'force-dynamic';
-export const maxDuration = 200;
+export const maxDuration = 300;
+
+// The Super Admin's assistant can use every admin page's own route.
+const ROUTES = {
+  exec: async () => ({ POST: execRoute }),
+  'house-events': async () => ({ POST: eventsRoute }),
+  'student-admin': () => import('../student-admin/route.js'),
+  'payroll-admin': () => import('../payroll-admin/route.js'),
+  'accounts-admin': () => import('../accounts-admin/route.js'),
+  'inventory-admin': () => import('../inventory-admin/route.js'),
+  'admission-admin': () => import('../admission-admin/route.js'),
+  'admission-candidates': () => import('../admission-candidates/route.js'),
+  'quiz-admin': () => import('../quiz-admin/route.js'),
+  'study-admin': () => import('../study-admin/route.js'),
+  'challenge-admin': () => import('../challenge-admin/route.js'),
+  'rewards-admin': () => import('../rewards-admin/route.js'),
+  'announcements-admin': () => import('../announcements-admin/route.js'),
+  'canteen-admin': () => import('../canteen-admin/route.js'),
+  'help-admin': () => import('../help-admin/route.js'),
+  coordinator: () => import('../coordinator/route.js'),
+  'daily-value': () => import('../daily-value/route.js'),
+  distribute: () => import('../distribute/route.js'),
+  'setup-access': () => import('../setup-access/route.js'),
+  syllabus: () => import('../syllabus/route.js'),
+  xp: () => import('../xp/route.js'),
+  'db-backup': () => import('../db-backup/route.js'),
+};
+const ACTIONS_LIST = actionList(ALL_ACTIONS.actions), AREAS = ALL_ACTIONS.areas;
 
 const USERS_KEY = 'gemini_agent_users';
 const PER_HOUR = 60;
@@ -39,12 +68,20 @@ function portal(request, session) {
   const token = request.headers.get('x-ccpc-session') || '';
   const post = async (route, path, body) => {
     const res = await route(new Request(new URL(path, request.url), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-ccpc-session': token }, body: JSON.stringify(body) }));
-    const data = await res.json();
+    const data = await res.json().catch(() => { throw new Error('That one makes a file. Open its own screen for it.'); });
     if (!res.ok) throw new Error(data?.message || data?.error || 'The portal refused that.');
     return data;
   };
   return {
     me: session.id,
+    ...(isSuperAdmin(session.id) ? {
+      actions: ACTIONS_LIST, areas: AREAS,
+      api: async (x, input) => {
+        const { POST: route } = await ROUTES[x.area]();
+        const body = x.area === 'exec' ? { fn: x.name, args: input } : x.flat ? { ...input, action: x.name } : { action: x.name, payload: input, user_id: session.id };
+        return post(route, `/api/${x.area}`, body);
+      },
+    } : {}),
     exec: (fn, args) => post(execRoute, '/api/exec', { fn, args }),
     events: async body => {
       const out = await post(eventsRoute, '/api/house-events', body);
@@ -80,7 +117,7 @@ const ACTIONS = {
     const me = list(await db(`users_profile?teacher_id=eq.${encodeURIComponent(session.id)}&select=full_name`))[0];
     await log(session.id, 'ask', null, history[history.length - 1].text);
     try {
-      return await converse({ apiKey, system: instructions({ name: me?.full_name || session.id, roles: session.roles, today: today() }), history, files, c, secret: process.env.SUPABASE_SERVICE_KEY });
+      return await converse({ apiKey, system: instructions({ name: me?.full_name || session.id, roles: session.roles, today: today(), all: !!c.actions }), history, files, c, secret: process.env.SUPABASE_SERVICE_KEY });
     } catch (e) {
       console.error('[gemini-agent]', e.message);
       return refuse(e.name === 'TimeoutError' ? 'Gemini did not answer in time. Try again.' : e.message.startsWith('Gemini') ? e.message : 'Something went wrong. Try again.');
@@ -89,12 +126,15 @@ const ACTIONS = {
   async confirm(p, session, c) {
     const got = redeem(process.env.SUPABASE_SERVICE_KEY, session.id, p.token);
     if (!got) refuse('This one has expired or was already used. Ask again.');
-    const { title, rows } = await describe(got.tool, got.args, c);
-    let error = '';
-    try { error = failure(await runTool(got.tool, got.args, c)); } catch (e) { error = String(e.message).slice(0, 300); }
-    await log(session.id, error ? 'failed' : 'done', got.tool, error || rows.map(r => r.join(': ')).join('; '));
+    const { title, rows, danger } = await describe(got.tool, got.args, c);
+    if (danger && p.sure !== true) refuse('Tick the box first, then ask for this again.');
+    let error = '', result;
+    try { result = await runTool(got.tool, got.args, c); error = failure(result); } catch (e) { error = String(e.message).slice(0, 300); }
+    const name = got.tool === 'change' ? `${got.args.area}/${got.args.action}` : got.tool;
+    await log(session.id, error ? 'failed' : 'done', name, error || rows.map(r => r.join(': ')).join('; '));
     if (error) refuse(error);
-    return { done: title };
+    // What came back (a new id, a count), so that the next step can use it. Private fields are left out.
+    return { done: title, note: c.actions && result ? JSON.stringify(fit(result, 1500)).slice(0, 1500) : '' };
   },
   // Who may use it: chosen by the Super Admin only.
   async people(p, session) {

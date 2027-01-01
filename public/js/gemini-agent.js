@@ -21,6 +21,7 @@
     + '.gm-m.user{align-self:flex-end;background:#1d4ed8;color:#fff}.gm-m.model{align-self:flex-start;background:#fff;border:1px solid #e2e8f0}.gm-m.err{align-self:flex-start;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c}'
     + '.gm-card{background:#fff;border:1px solid #99f6e4;border-radius:14px;padding:.65rem .75rem;font-size:13px;flex:none}.gm-card h5{margin:0 0 .35rem;font-size:12.5px;color:#115e59}'
     + '.gm-card dl{display:grid;grid-template-columns:auto 1fr;gap:.15rem .6rem;margin:0}.gm-card dt{color:#64748b;text-transform:capitalize}.gm-card dd{margin:0;white-space:pre-wrap;word-break:break-word;font-weight:600}'
+    + '.gm-card.bad{border:2px solid #dc2626}.gm-card.bad h5{color:#b91c1c}.gm-card.bad button.go{background:#dc2626}.gm-card button:disabled{opacity:.45}.gm-sure{display:flex;align-items:center;gap:.4rem;min-height:38px;font-weight:700;width:100%}.gm-sure input{width:20px;height:20px}.gm-row{flex-wrap:wrap}'
     + '.gm-row{display:flex;gap:.45rem;margin-top:.55rem;align-items:center}.gm-card button{border:0;border-radius:9px;min-height:38px;padding:0 .9rem;font-weight:800;cursor:pointer;background:#f1f5f9;color:#475569}.gm-card button.go{background:#0f766e;color:#fff}'
     + '#gm-foot{border-top:1px solid #e2e8f0;padding:.55rem;background:#fff}#gm-files{font-size:12px;color:#475569;margin-bottom:.3rem}#gm-files span{cursor:pointer;color:#b91c1c;font-weight:800;margin-left:.4rem}'
     + '#gm-line{display:flex;gap:.4rem;align-items:flex-end}#gm-in{flex:1;resize:none;border:1px solid #cbd5e1;border-radius:12px;padding:.55rem .7rem;font-size:14px;max-height:120px;font-family:inherit;background:#f8fafc;color:#0f172a}'
@@ -34,19 +35,20 @@
     foot.style.display = people ? 'none' : '';
     win.querySelector('#gm-people').textContent = people ? 'Back' : 'Who can use';
     if (people) return renderPeople(box);
-    var h = chat.length ? '' : '<div class="gm-m model">Ask me about staff, students, classes, routine, committees, the calendar or events, or ask me to prepare something. I can also read a PDF or photo you attach. Nothing changes until you press Confirm.</div>';
+    var h = chat.length ? '' : '<div class="gm-m model">Ask me about staff, students, classes, routine, committees, the calendar or events, or ask me to prepare something. I can also read a PDF or photo you attach. ' + (isSuper ? 'I can do nearly everything you can do in the portal, except passwords, keys and database restores. ' : '') + 'Nothing changes until you press Confirm.</div>';
     chat.forEach(function (m, i) {
       if (m.hidden) return;
       if (m.card) {
-        h += '<div class="gm-card"><h5>' + esc(m.card.title) + '</h5><dl>' + m.card.rows.map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl><div class="gm-row">'
+        h += '<div class="gm-card' + (m.card.danger ? ' bad' : '') + '"><h5>' + esc(m.card.title) + '</h5><dl>' + m.card.rows.map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl><div class="gm-row">'
           + (m.state === 'done' ? '<b style="color:#15803d">✓ Done</b>' : m.state === 'no' ? '<span style="color:#64748b">Cancelled</span>' : m.state === 'busy' ? 'Working…'
-            : (m.error ? '<span style="color:#b91c1c">' + esc(m.error) + '</span>' : '<button class="go" data-yes="' + i + '">Confirm</button><button data-no="' + i + '">Cancel</button>')) + '</div></div>';
+            : (m.error ? '<span style="color:#b91c1c">' + esc(m.error) + '</span>' : (m.card.danger ? '<label class="gm-sure"><input type="checkbox" data-sure="' + i + '"' + (m.sure ? ' checked' : '') + '> I have checked this</label>' : '') + '<button class="go" data-yes="' + i + '"' + (m.card.danger && !m.sure ? ' disabled' : '') + '>Confirm</button><button data-no="' + i + '">Cancel</button>')) + '</div></div>';
       } else h += '<div class="gm-m ' + m.role + '">' + fmt(m.text) + '</div>';
     });
     if (busy) h += '<div class="gm-m model">Thinking…</div>';
     box.innerHTML = h;
     box.scrollTop = box.scrollHeight;
     box.querySelectorAll('[data-yes]').forEach(function (b) { b.onclick = function () { confirmCard(chat[b.dataset.yes]); }; });
+    box.querySelectorAll('[data-sure]').forEach(function (b) { b.onchange = function () { chat[b.dataset.sure].sure = b.checked; box.querySelector('[data-yes="' + b.dataset.sure + '"]').disabled = !b.checked; }; });
     box.querySelectorAll('[data-no]').forEach(function (b) { b.onclick = function () { chat[b.dataset.no].state = 'no'; render(); }; });
     win.querySelector('#gm-files').innerHTML = files.map(function (f, i) { return '📎 ' + esc(f.name) + '<span data-drop="' + i + '">✕</span> '; }).join('');
     win.querySelectorAll('[data-drop]').forEach(function (s) { s.onclick = function () { files.splice(s.dataset.drop, 1); render(); }; });
@@ -76,8 +78,8 @@
 
   function confirmCard(m) {
     m.state = 'busy'; render();
-    call({ action: 'confirm', token: m.card.token }).then(function () {
-      m.state = 'done'; chat.push({ role: 'user', text: '(I confirmed: ' + m.card.title + '. It is done.)', hidden: true });
+    call({ action: 'confirm', token: m.card.token, sure: !!m.sure }).then(function (d) {
+      m.state = 'done'; chat.push({ role: 'user', text: '(I confirmed: ' + m.card.title + '. It is done.' + (d.note ? ' The portal answered: ' + d.note : '') + ')', hidden: true });
     }, function (e) { m.state = ''; m.error = e.message; }).then(render);
   }
 
@@ -87,10 +89,10 @@
     var attached = files, mine = who;
     chat.push({ role: 'user', text: text || 'Read the attached file.' });
     input.value = ''; input.style.height = 'auto'; files = []; busy = true; render();
-    var history = chat.filter(function (m) { return m.role === 'user' || m.role === 'model'; }).map(function (m) { return { role: m.role, text: m.text }; });
+    var history = chat.filter(function (m) { return m.role === 'user' || m.role === 'model'; }).map(function (m) { return { role: m.role, text: m.said || m.text }; });
     call({ action: 'ask', history: history, files: attached.map(function (f) { return { type: f.type, data: f.data }; }) }).then(function (d) {
       if (mine !== who) return;
-      chat.push({ role: 'model', text: d.text });
+      chat.push({ role: 'model', text: d.text, said: d.said });
       d.proposals.forEach(function (p) { chat.push({ card: p }); });
     }, function (e) {
       if (mine !== who) return;

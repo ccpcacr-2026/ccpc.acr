@@ -7,3 +7,6 @@ node_modules/
 
 # Local Android SDK installed by sdkmanager - large, machine-specific, never committed
 android-sdk/
+
+# Written before each build by scripts/agent-actions.mjs
+lib/agent-actions.json

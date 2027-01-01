@@ -68,4 +68,8 @@ const nextConfig = {
     ];
   },
 };
-module.exports = nextConfig;
+// Before a build (or dev), list the portal's actions for the Gemini agent.
+module.exports = async phase => {
+  if (/build|development/.test(phase)) (await import('./scripts/agent-actions.mjs')).writeActions();
+  return nextConfig;
+};
