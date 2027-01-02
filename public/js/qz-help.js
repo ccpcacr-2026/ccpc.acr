@@ -7,7 +7,7 @@
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = (m, t) => (typeof showToast === 'function' ? showToast(esc(m), t || 'success') : console.log(m));
   const SOURCE = {
-    suggestion: ['Idea', 'bg-violet-50 text-violet-700'], faq: ['Saved answer', 'bg-emerald-50 text-emerald-700'], ai: ['AI', 'bg-indigo-50 text-indigo-700'], general: ['Web answer', 'bg-cyan-50 text-cyan-800'], topic: ['Help topic', 'bg-sky-50 text-sky-700'],
+    suggestion: ['Idea', 'bg-violet-50 text-violet-700'], faq: ['Saved answer', 'bg-emerald-50 text-emerald-700'], ai: ['AI', 'bg-indigo-50 text-indigo-700'], general: ['Web answer', 'bg-cyan-50 text-cyan-800'], topic: ['Help topic', 'bg-sky-50 text-sky-700'], result: ['Result', 'bg-teal-50 text-teal-700'],
     chat: ['Small talk', 'bg-slate-100 text-slate-600'], unknown: ['Not answered', 'bg-amber-50 text-amber-800'], refused: ['Not allowed', 'bg-rose-50 text-rose-700'], limit: ['Too many', 'bg-slate-100 text-slate-600'], error: ['Error', 'bg-slate-100 text-slate-600'],
   };
   const STATUS = { auto: ['Learned', 'bg-sky-50 text-sky-700'], approved: ['Approved', 'bg-emerald-50 text-emerald-700'], blocked: ['Blocked', 'bg-rose-50 text-rose-700'] };
