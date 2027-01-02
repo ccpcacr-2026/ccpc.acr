@@ -40,7 +40,7 @@
     xp_settings:     { kind: 'roles', roles: [A, SZ], text: 'Only Admin and Study Zone Admin can save these settings.' },
     forum:           { kind: 'own', roles: [A, 'Cord'], text: 'Each person edits their own posts. Admin and Cord can delete anybody\'s; VP can also pin posts.' },
     student_message_history: { kind: 'none', text: 'Read only.' },
-    textbooks:       { kind: 'none', text: 'Read only.' },
+    textbooks:       { kind: 'roles', roles: [A], text: 'Everyone reads. Only Admin can update the links from NCTB.' },
     bus_tracker:     { kind: 'none', text: 'Read only. The tracker\'s login details are kept to the super admin.' },
     transport:       { kind: 'roles', tab: 'transport', text: 'Editing follows the Student Portal "transport" tab access.' },
     messages:        { kind: 'own', text: 'Each person has their own conversations.' },

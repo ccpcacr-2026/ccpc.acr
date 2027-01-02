@@ -13162,6 +13162,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // have already typed into past lesson plans, so nothing already in use is
   // ever lost. Every dropdown also has a manual "Other" escape hatch.
   function _lpClassOptionsList() {
+    _tbReadList();
     return [...new Set([...NCTB_CLASS_ORDER, ..._lpFieldOptions.class_name])];
   }
   function _lpSubjectOptionsList(className) {
@@ -13827,6 +13828,32 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     document.body.style.overflow = '';
   }
 
+  // The saved list (an Admin renews it with one button, public/js/nctb-books.js) takes the place of the built-in one,
+  // which stays as the list to fall back on.
+  let _tbSessions = { Eleven: '2026-27', Twelve: '2025-26' }, _tbYear = 2027, _tbScript = null, _tbListed = null;
+  function _tbUseList(s) {
+    Object.keys(NCTB_BOOKS).forEach(k => { delete NCTB_BOOKS[k]; });
+    Object.assign(NCTB_BOOKS, s.books);
+    _tbSessions = s.sessions || {}; _tbYear = s.year;
+    const y = document.getElementById('tbYear');
+    if (y) { y.textContent = _tbYear; _tbSetClass(_tbActiveClass); }
+  }
+  function _tbLoadScript() {
+    if (!_tbScript) _tbScript = new Promise((resolve, reject) => {
+      const appScript = document.querySelector('script[src^="/app.js"]');
+      const sc = document.createElement('script');
+      sc.src = '/js/nctb-books.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+      sc.onload = resolve;
+      sc.onerror = () => { sc.remove(); _tbScript = null; reject(new Error('Could not load the book list.')); };
+      document.head.appendChild(sc);
+    });
+    return _tbScript;
+  }
+  // For screens that only need the links (lesson plans): read once, quietly.
+  function _tbReadList() {
+    _tbListed = _tbListed || _tbLoadScript().then(() => window.CCPCBooks.list()).then(s => { if (s.books) _tbUseList(s); }).catch(() => { _tbListed = null; });
+  }
+
   function loadTextbooksView() {
     _setViewHash('textbooks');
     setActiveNavLink('nav-textbooks');
@@ -13837,8 +13864,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       <div class="pt-4 max-w-4xl mx-auto pb-10">
         <div>
           <h2 class="text-2xl font-black text-slate-800 tracking-tight">NCTB Books</h2>
-          <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Official NCTB 2027 books, Class One to Twelve — each link opens the official PDF from NCTB</p>
+          <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">Official NCTB <span id="tbYear">${_tbYear}</span> books, Class One to Twelve — each link opens the official PDF from NCTB</p>
         </div>
+        <div id="tbUpdate"></div>
         <div id="tbClassTabs" class="flex flex-wrap gap-2 my-5"></div>
         <div id="tbSubjectList" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
 
@@ -13857,6 +13885,8 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       </div>`;
     _tbRenderClassTabs();
     _tbSetClass(_tbActiveClass);
+    const updateHost = document.getElementById('tbUpdate');
+    _tbLoadScript().then(() => window.CCPCBooks.mount(updateHost, _tbUseList)).catch(e => console.warn(e.message));
     _sylRenderLevelTabs();
     _sylSetLevel(_sylActiveLevel);
     _tbRenderPublications();
@@ -13918,7 +13948,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const list = document.getElementById('tbSubjectList');
     if (!list) return;
     const subjects = NCTB_BOOKS[className] || [];
-    const session = { 'Eleven': 'Books for the 2026-27 session.', 'Twelve': 'Books for the 2025-26 session.' }[className];
+    const session = _tbSessions[className] ? `Books for the ${_escHtml(_tbSessions[className])} session.` : '';
     list.innerHTML = (session ? `<p class="sm:col-span-2 text-xs font-semibold text-slate-500">${session} NCTB publishes only these books for higher secondary. The other subjects use approved books from private publishers.</p>` : '') + subjects.map(([name, bnUrl, enUrl], idx) => `
       <div class="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl px-4 py-3 hover:border-blue-300 transition-all">
         <span class="text-xs font-bold text-slate-700">${_escHtml(name)}</span>
