@@ -14,3 +14,14 @@ test('the open page shows names, class, reason and duties in period order, and n
     { period: '5th', cls: 'V-A · Bangla', teacher: { code: 'AA', name: 'Example One' }, reason: 'Duty in campus', by: { code: 'BB', name: 'Example Two' }, seen: 'seen' }]);
   assert.deepEqual(r.duties, [{ teacher: { code: 'aa', name: 'Example One' }, duty: 'Exam', where: 'In campus', place: 'Room 1', periods: ['5th'], time: '10:00–11:00' }]);
 });
+
+test('routine of a weekday: classes in routine order, only teachers with a class, nothing private', async () => {
+  const { dayRoutine } = await import('../lib/public-adjust.mjs');
+  const r = (class_name, day_of_week, period_label, subject, teacher_shortnames) => ({ class_name, day_of_week, period_label, subject, teacher_shortnames, teacher_ids: ['x1'] });
+  const out = dayRoutine([r('KG-A', 0, '1st', 'Math', ['AA']), r('One-A', 0, '5th', 'Religion', ['aa', 'BB']), r('One-A', 1, 'odd', 'Math', ['DD'])],
+    [{ shortname: 'CC', fullName: 'No Class' }, { shortname: 'BB', fullName: 'Sample Two' }, { shortname: 'AA', fullName: 'Sample One' }]);
+  assert.deepEqual(out.classes, ['KG-A', 'One-A']);
+  assert.deepEqual(out.teachers, [{ code: 'BB', name: 'Sample Two' }, { code: 'AA', name: 'Sample One' }]);
+  assert.deepEqual(out.slots, [[0, 0, 0, 'Math', 'AA'], [0, 1, 5, 'Religion', 'aa/BB']]);
+  assert.ok(!JSON.stringify(out).includes('x1'));
+});

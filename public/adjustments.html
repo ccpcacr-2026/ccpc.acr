@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Today's Adjustments · CCPC</title><link rel="icon" href="/logo.jpg">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Adjustments and Routine · CCPC</title><link rel="icon" href="/logo.jpg">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#e8ecf3;color:#0f172a;font-family:"Segoe UI",Roboto,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}p,h1,h2,h3{margin:0}[hidden]{display:none!important}
 .bar{position:sticky;top:0;z-index:2;background:#1e1b4b;color:#fff;display:flex;align-items:center;gap:8px;padding:10px 16px}.bar b{flex:1;min-width:0;font-size:15px}.bar small{display:block;font-size:12px;font-weight:600;color:#c7d2fe}
@@ -10,13 +10,18 @@ button,select{font:800 13px/1 inherit;font-family:inherit;min-height:40px;border
 .hd{position:relative;text-align:center;border-bottom:1pt solid #000;padding:0 14mm 3pt;margin-bottom:4pt;min-height:13mm}.hd img{position:absolute;left:0;top:0;width:12mm;height:12mm;object-fit:contain}.hd h1{font-size:12.5pt;line-height:1.2;font-weight:900}.hd h2{font-size:9.5pt;line-height:1.25;font-weight:900}.hd p{font-size:9pt;line-height:1.25;font-weight:700;color:#b91c1c}
 h3{font-size:9.5pt;font-weight:900;margin:6pt 0 2pt}table{width:100%;border-collapse:collapse;font-size:8.5pt;line-height:1.15}th,td{border:1px solid #000;padding:1px 4px;text-align:left;vertical-align:middle;overflow-wrap:break-word}tbody td{height:5.8mm}th{height:5.5mm;background:#e5e7eb;font-weight:900;white-space:nowrap}.num{text-align:center;width:7mm}.nw{white-space:nowrap}.sg{width:24mm;min-width:24mm}.adj tbody{break-inside:avoid}thead{display:table-header-group}tr{break-inside:avoid}.nm{font-weight:800}.ft{margin-top:4pt;font-size:7.5pt;color:#475569}
 .cards{display:none}
+.tabs{display:flex;gap:6px;padding:8px 16px;background:#312e81}.tabs button{min-height:38px;background:transparent;color:#e0e7ff;border:1px solid #818cf8}.tabs button[aria-pressed=true]{background:#fff;color:#1e1b4b;border-color:#fff}#day{margin:12px auto;padding:12px;background:#fff;border-radius:12px;max-width:1500px;width:calc(100% - 24px)}
+@media screen and (max-width:820px){.tabs{padding:8px 12px}.tabs button{flex:1;padding:0 4px;font-size:12.5px}}
 @media screen and (max-width:820px){.sheet{display:none}.cards{display:block;padding:12px}.bar{padding:10px 12px;flex-wrap:wrap}.bar b{flex-basis:100%}.bar select{flex:1 1 0;min-width:0}.cards h2{font-size:16px;font-weight:900;margin:6px 2px 2px}.cards>p{font-size:13px;font-weight:700;color:#475569;margin:0 2px 10px}.cards h3{font-size:14px;margin:16px 2px 8px}
 .cd{background:#fff;border-radius:12px;padding:11px 12px;margin-bottom:8px;font-size:14px;line-height:1.45;overflow-wrap:anywhere}.cd .t{display:flex;justify-content:space-between;gap:8px;font-weight:800;color:#3730a3}.cd .r{font-size:12.5px;font-weight:800;color:#b45309;flex:none}.cd .aw{font-size:15px;font-weight:900}.cd .ln{border-top:1px solid #e2e8f0;margin-top:7px;padding-top:7px}.cd .by{font-weight:800;color:#047857}.cd .s{color:#475569;font-size:13px;font-weight:600}}
 @page{size:A4 portrait;margin:8mm}
-@media print{body{background:#fff}.bar,.msg,.cards{display:none!important}.sheet{display:block!important;width:auto;min-height:0;margin:0;padding:0;box-shadow:none}.sheet~.sheet{break-before:page}}
+@media print{body{background:#fff}.tabs,.bar,.msg,.cards{display:none!important}.sheet{display:block!important;width:auto;min-height:0;margin:0;padding:0;box-shadow:none}.sheet~.sheet{break-before:page}}
 </style></head><body>
-<div class="bar"><b>Today's Adjustments<small id="sub">Loading…</small></b><select id="sec" aria-label="Section" hidden></select><label class="sw"><input type="checkbox" id="fn" role="switch" checked><i></i>Full names</label><button type="button" id="pr" hidden>Print</button></div>
+<div class="bar"><b><span id="ttl">Today's Adjustments</span><small id="sub">Loading…</small></b><select id="sec" aria-label="Section" hidden></select><label class="sw"><input type="checkbox" id="fn" role="switch" checked><i></i>Full names</label><button type="button" id="pr" hidden>Print</button></div>
+<div class="tabs" role="group" aria-label="What to show"><button type="button" data-v="" aria-pressed="true">Adjustments</button><button type="button" data-v="teachers" aria-pressed="false">Teacher routine</button><button type="button" data-v="classes" aria-pressed="false">Class routine</button></div>
+<div id="day" hidden></div>
 <div id="out" aria-live="polite"><p class="msg">Loading…</p></div>
+<script src="/js/day-routine.js?v=1"></script>
 <script>
 (function () {
   var $ = function (i) { return document.getElementById(i); }, last = '', data = null;
@@ -40,6 +45,7 @@ h3{font-size:9.5pt;font-weight:900;margin:6pt 0 2pt}table{width:100%;border-coll
       + (s.duties.length ? '<h3>Duties of this day</h3>' + s.duties.map(function (d) { return '<div class="cd"><div class="t"><span>' + who(d.teacher) + '</span><span class="r">' + esc(d.where) + '</span></div><div>' + esc(d.duty) + (d.place ? ', ' + esc(d.place) : '') + '</div><div class="s">' + when(d) + '</div></div>'; }).join('') : '') + '</section>';
   }
   function draw() {
+    if (view) return;
     document.body.classList.toggle('short', !$('fn').checked);
     var ss = data.sections, sel = $('sec'), keep = sel.value || new URLSearchParams(location.search).get('section') || '';
     sel.innerHTML = '<option value="">All sections</option>' + ss.map(function (s) { return '<option value="' + esc(s.key) + '">' + esc(s.label) + '</option>'; }).join('');
@@ -49,15 +55,34 @@ h3{font-size:9.5pt;font-weight:900;margin:6pt 0 2pt}table{width:100%;border-coll
     $('sub').textContent = day(data.date);
     $('out').innerHTML = show.length ? show.map(function (s) { return sheet(s) + cards(s); }).join('') : '<p class="msg">Today\'s adjustment list is not ready yet.<br>It will appear here by itself.</p>';
   }
+  // the routine of a weekday, by teacher or by class: #teachers-1 in the address opens Monday
+  var view = '', panel = null, at = { day: undefined };
+  function show(v, day) {
+    view = v; if (day >= 0) at.day = day;
+    document.querySelectorAll('.tabs button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-v') === v)); });
+    $('day').hidden = !v; $('out').hidden = !!v; $('ttl').textContent = v ? (v === 'teachers' ? 'Teacher routine' : 'Class routine') : "Today's Adjustments";
+    if (!v) { history.replaceState(null, '', location.pathname + location.search); $('sub').textContent = ''; if (data) draw(); return; }
+    $('sec').hidden = true; $('pr').hidden = true; $('sub').textContent = 'Every week, as published';
+    if (panel) panel.show(at.day === undefined ? { view: v } : { view: v, day: at.day });
+    else panel = CCPC_DAY.mount($('day'), {
+      sections: [{ key: 'school', label: 'School' }, { key: 'college', label: 'College & Honours' }], section: 'school', view: v, day: at.day,
+      phone: function () { return window.matchMedia('(max-width: 820px)').matches; }, names: function () { return $('fn').checked; }, toast: function (t) { alert(t); },
+      load: function (s) { return fetch('/api/exec', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn: 'getDayRoutine', args: [s] }) }).then(function (r) { return r.json(); }); },
+      change: function (s) { at.day = s.day; history.replaceState(null, '', '#' + s.view + '-' + s.day); }
+    });
+    history.replaceState(null, '', '#' + v + (at.day === undefined ? '' : '-' + at.day));
+  }
+  document.querySelector('.tabs').onclick = function (e) { var b = e.target.closest('button'); if (b) show(b.getAttribute('data-v')); };
   function load() {
     return fetch('/api/exec', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn: 'getPublicAdjustments', args: [] }) }).then(function (r) { return r.json(); }).then(function (r) {
       if (!r || !r.success) throw new Error(); data = r;
       var k = JSON.stringify([r.date, r.sections]); if (k !== last) { last = k; draw(); } else document.querySelectorAll('.ft').forEach(function (f) { f.textContent = 'Updated ' + r.at + '. Later changes appear on the same link.'; });
-    }).catch(function () { if (!data) { $('sub').textContent = ''; $('out').innerHTML = '<p class="msg">Could not load the list. Trying again…</p>'; } });
+    }).catch(function () { if (!data && !view) { $('sub').textContent = ''; $('out').innerHTML = '<p class="msg">Could not load the list. Trying again…</p>'; } });
   }
   try { $('fn').checked = localStorage.getItem('adj_names') !== '0'; } catch (e) {}
-  $('fn').onchange = function () { try { localStorage.setItem('adj_names', this.checked ? '1' : '0'); } catch (e) {} if (data) draw(); };
+  $('fn').onchange = function () { try { localStorage.setItem('adj_names', this.checked ? '1' : '0'); } catch (e) {} if (view) panel.paint(); else if (data) draw(); };
   $('sec').onchange = draw; $('pr').onclick = function () { window.print(); };
+  var h = location.hash.match(/^#(teachers|classes)(?:-([0-4]))?$/); if (h) show(h[1], h[2] === undefined ? -1 : +h[2]);
   load(); setInterval(function () { if (!document.hidden) load(); }, 60000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
 })();

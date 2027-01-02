@@ -3145,6 +3145,8 @@ let allStaffCache = [];
           ${showBoard ? `<button id="routineTopTabMy" onclick="_setRoutineTopTab('my')"><i data-lucide="user" class="h-4 w-4"></i> ${isOv ? "Teachers' routine" : 'Daily routine'}</button>
           <button id="routineTopTabAdjust" onclick="_setRoutineTopTab('adjust')"><i data-lucide="arrow-left-right" class="h-4 w-4"></i> Adjustment board</button>
           <span style="width:1px;height:24px;background:#cbd5e1;margin:0 4px"></span>` : ''}
+          ${_routineTile("_openDayRoutine('teachers')", 'users', '#1d4ed8', 'All teachers by day', 'Every teacher on one weekday, with class counts')}
+          ${_routineTile("_openDayRoutine('classes')", 'table-2', '#7c3aed', 'All classes by day', 'Every class on one weekday')}
           ${_routineTile('_openClassRoutine()', 'layout-grid', '#4f46e5', 'Class routine', 'Any class, with subject summary')}
           ${_routineTile('_openWeeklyRoutineModal()', 'calendar-range', '#0f766e', 'Full week', 'Weekly grid, partners, class count by dates')}
           ${_routineTile('_openArchiveModal()', 'history', '#b45309', 'History', 'Past adjustments: who took whose class')}
@@ -3343,6 +3345,10 @@ let allStaffCache = [];
           ${act('_openWeeklyRoutineModal()', 'calendar-range', '#0f766e', 'Week')}
           ${act('_openArchiveModal()', 'history', '#b45309', 'History')}
           ${c.showBoard ? act('_rbOpenRoutinePrintTool()', 'printer', '#be185d', 'Print') : ''}
+        </div>
+        <div class="flex gap-2">
+          ${act("_openDayRoutine('teachers')", 'users', '#1d4ed8', 'All teachers')}
+          ${act("_openDayRoutine('classes')", 'table-2', '#7c3aed', 'All classes')}
         </div>
         ${c.showBoard ? `<div class="flex gap-2"><button id="routineTopTabMy" onclick="_setRoutineTopTab('my')">${c.isOv ? 'Teachers' : 'My routine'}</button><button id="routineTopTabAdjust" onclick="_setRoutineTopTab('adjust')">Adjustment board</button></div>` : ''}
 
@@ -3959,6 +3965,39 @@ let allStaffCache = [];
     const rank = c => { const i = ['NUR.', 'KG', 'One', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'].indexOf(String(c).split('-')[0]); return i < 0 ? 99 : i; };
     return rows.map(r => ({ ...r, label: many[r.section + '|' + r.base] > 1 ? `${r.base} · ${r.group || 'General'}` : r.base }))
       .sort((a, b) => rank(a.base) - rank(b.base) || a.label.localeCompare(b.label, undefined, { numeric: true }));
+  }
+  // Everybody's routine on one weekday, by teacher or by class: public/js/day-routine.js, the same as on the open page /adjustments.
+  let _dayScript = null;
+  function _openDayRoutine(view) {
+    document.getElementById('dayRoutineModal')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'dayRoutineModal';
+    modal.className = 'fixed inset-0 bg-black/40 z-[90] flex items-center justify-center p-3';
+    modal.innerHTML = `
+      <div class="bg-white rounded-2xl shadow-2xl w-full max-h-[90vh] overflow-y-auto p-4 space-y-3" style="max-width:1500px">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-lg font-black text-slate-800">Routine by weekday</h3>
+          <button data-close-window onclick="document.getElementById('dayRoutineModal').remove()" aria-label="Close" class="p-3 hover:bg-slate-100 rounded-xl"><i data-lucide="x" class="h-4 w-4"></i></button>
+        </div>
+        <div id="dayRoutineBody"><div class="text-center py-8 text-slate-500 text-xs font-black">Loading…</div></div>
+      </div>`;
+    document.body.appendChild(modal);
+    _routinePhoneWindow(modal);
+    lucide.createIcons();
+    if (!_dayScript) _dayScript = new Promise((resolve, reject) => {
+      const appScript = document.querySelector('script[src^="/app.js"]'), sc = document.createElement('script');
+      sc.src = '/js/day-routine.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+      sc.onload = resolve;
+      sc.onerror = () => { sc.remove(); _dayScript = null; reject(new Error('load')); };
+      document.head.appendChild(sc);
+    });
+    _dayScript.then(() => {
+      const el = document.getElementById('dayRoutineBody'); if (!el || !modal.isConnected) return;
+      window.CCPC_DAY.mount(el, {
+        sections: _routineVisibleSections(), section: _routineSection, view, switchView: true, phone: _routinePhone, names: () => true, toast: t => showToast(t, 'error'),
+        load: sec => new Promise((ok, no) => { google.script.run.withSuccessHandler(ok).withFailureHandler(no).getDayRoutine(sec); }),
+      });
+    }).catch(() => { const el = document.getElementById('dayRoutineBody'); if (el) el.innerHTML = '<div class="text-red-600 text-xs font-bold text-center py-6">Could not load. Check your connection and open it again.</div>'; });
   }
   function _openClassRoutine() {
     document.getElementById('classRoutineModal')?.remove();

@@ -16,7 +16,7 @@ import { rankSubstitutes } from '../../../lib/substitute-rank.mjs';
 import { chapterNames as _chapterNames, settlePlan as _settlePlan, matchNames as _matchChapterNames } from '../../../lib/book-chapters-db.mjs';
 import { isOverseer as _isOverseerRoles, READ_ONLY_MESSAGE as _READ_ONLY } from '../../../lib/overseer.mjs';
 import * as _duty from '../../../lib/duty-core.mjs';
-import { publicSection } from '../../../lib/public-adjust.mjs';
+import { publicSection, dayRoutine } from '../../../lib/public-adjust.mjs';
 import * as _rs from '../../../lib/routine-sections.mjs';
 import * as _exam from '../../../lib/exam-core.mjs';
 import * as _live from '../../../lib/live-classes.mjs';
@@ -1803,6 +1803,7 @@ async function _adjustSeen(board, isoDate) {
   }
   return out;
 }
+const _dayRoutine = new Map(); // section -> { t, job }: the routine shown on the Routine page and the open page
 let _openAdjust = null; // the last answer for the open adjustments page
 // The days a section has ready. The board opens on today; without it on the nearest coming day; without that on the last one.
 // Today and all coming days can be changed at any time; a day that has passed can only be looked at.
@@ -6335,6 +6336,27 @@ const handlers = {
     return _openAdjust.job;
   },
 
+  // The published week of one section, for the routine by weekday (Routine page and the open page /adjustments).
+  // Open to everybody: names, short names, classes and subjects only, no ids. Kept for a minute.
+  async getDayRoutine([sectionKey]) {
+    const key = sectionKey === 'school' ? 'school' : sectionKey === 'college' || sectionKey === 'honours' ? 'college' : '';
+    if (!key) return { success: false, message: 'Bad section' };
+    const had = _dayRoutine.get(key);
+    if (had && Date.now() - had.t < 60000) return had.job;
+    const job = (async () => {
+      const [slots, dir] = await Promise.all([
+        supabaseRequest(`routine_slots?${_rs.sectionFilter(key)}&select=class_name,day_of_week,period_label,subject,teacher_shortnames&order=id.asc&limit=10000`),
+        handlers.getRoutineDirectory([key]).catch(() => []),
+      ]);
+      if (!Array.isArray(slots)) throw new Error('Could not load the routine.');
+      return { success: true, ...dayRoutine(slots, dir) };
+    })();
+    const mine = { t: Date.now(), job };
+    _dayRoutine.set(key, mine);
+    job.catch(() => { if (_dayRoutine.get(key) === mine) _dayRoutine.delete(key); });
+    return job;
+  },
+
   // Duty types and places entered before, latest first: the two dropdowns of the duty form.
   async getDutyOptions([callerId]) {
     if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
@@ -8784,7 +8806,7 @@ const handlers = {
 
 // ── Who may call what ───────────────────────────────────────────────────────
 // Every function needs a signed-in staff member except the two that do the signing in.
-const PUBLIC_FNS = new Set(['attemptLogin', 'loginAndGetProfile', 'getLoginTheme', 'requestPasswordOtp', 'resetPasswordWithOtp', 'getPublicAdjustments']);
+const PUBLIC_FNS = new Set(['attemptLogin', 'loginAndGetProfile', 'getLoginTheme', 'requestPasswordOtp', 'resetPasswordWithOtp', 'getPublicAdjustments', 'getDayRoutine']);
 const ACCOUNT_MANAGERS = ['Admin', 'HR', 'VP'];
 const _hasAdminRole = v => String(v || '').split(',').some(r => r.trim() === 'Admin');
 
