@@ -16,6 +16,7 @@ import { rankSubstitutes } from '../../../lib/substitute-rank.mjs';
 import { chapterNames as _chapterNames, settlePlan as _settlePlan, matchNames as _matchChapterNames } from '../../../lib/book-chapters-db.mjs';
 import { isOverseer as _isOverseerRoles, READ_ONLY_MESSAGE as _READ_ONLY } from '../../../lib/overseer.mjs';
 import * as _duty from '../../../lib/duty-core.mjs';
+import { publicSection } from '../../../lib/public-adjust.mjs';
 import * as _rs from '../../../lib/routine-sections.mjs';
 import * as _exam from '../../../lib/exam-core.mjs';
 import * as _live from '../../../lib/live-classes.mjs';
@@ -1777,6 +1778,7 @@ async function _examCheck(section, parsed) {
 // (routine_slots, for that date's weekday) with whatever substitutions
 // exist for that one day (routine_adjustments) — no physical snapshot is
 // ever kept, which is also what makes a past date "the archive" for free.
+let _openAdjust = null; // the last answer for the open adjustments page
 async function _buildRoutineBoard(sectionKey, dateStr) {
   sectionKey = _rs.boardKey(sectionKey);
   let dayRow;
@@ -6205,6 +6207,27 @@ const handlers = {
     return { success: true, message: 'Saved.', id, periods: pick.periods, covering };
   },
 
+  // The open page /adjustments (no sign-in): today's list only, whatever the caller sends. Kept for 20 seconds.
+  async getPublicAdjustments() {
+    const date = _todayBdIso(), now = Date.now();
+    if (!_openAdjust || _openAdjust.date !== date || now - _openAdjust.t > 20000) {
+      const job = (async () => {
+        const days = await supabaseRequest(`routine_adjustment_days?adjustment_date=eq.${date}&select=section`);
+        if (!Array.isArray(days)) throw new Error('Could not load the adjustments.');
+        const sections = [];
+        for (const [key, label] of [['school', 'School'], ['college', 'College & Honours']]) {
+          if (!days.some(d => d.section === key)) continue;
+          const [board, dir] = await Promise.all([_buildRoutineBoard(key, date), handlers.getRoutineDirectory([key])]);
+          if (!board.error) sections.push(publicSection(key, label, board, dir));
+        }
+        return { success: true, date, at: new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Dhaka', hour: 'numeric', minute: '2-digit' }), sections };
+      })();
+      const mine = _openAdjust = { date, t: now, job };
+      job.catch(() => { if (_openAdjust === mine) _openAdjust = null; });
+    }
+    return _openAdjust.job;
+  },
+
   // Duty types and places entered before, latest first: the two dropdowns of the duty form.
   async getDutyOptions([callerId]) {
     if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
@@ -8651,7 +8674,7 @@ const handlers = {
 
 // ── Who may call what ───────────────────────────────────────────────────────
 // Every function needs a signed-in staff member except the two that do the signing in.
-const PUBLIC_FNS = new Set(['attemptLogin', 'loginAndGetProfile', 'getLoginTheme', 'requestPasswordOtp', 'resetPasswordWithOtp']);
+const PUBLIC_FNS = new Set(['attemptLogin', 'loginAndGetProfile', 'getLoginTheme', 'requestPasswordOtp', 'resetPasswordWithOtp', 'getPublicAdjustments']);
 const ACCOUNT_MANAGERS = ['Admin', 'HR', 'VP'];
 const _hasAdminRole = v => String(v || '').split(',').some(r => r.trim() === 'Admin');
 

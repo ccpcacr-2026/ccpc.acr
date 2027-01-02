@@ -4537,7 +4537,7 @@ let allStaffCache = [];
     const board = _routineBoardCache;
     if (!board || board.error) { showToast("No adjustment board loaded yet", 'error'); return; }
     const old = document.getElementById('adjPrintModal'); if (old) old.remove();
-    let on = false; try { on = localStorage.getItem('adj_print_seen') === '1'; } catch (e) {}
+    let on = false, names = true; try { on = localStorage.getItem('adj_print_seen') === '1'; names = localStorage.getItem('adj_print_names') !== '0'; } catch (e) {}
     const m = document.createElement('div');
     m.id = 'adjPrintModal';
     m.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;';
@@ -4549,30 +4549,45 @@ let allStaffCache = [];
         <span><span style="display:block;font-weight:800;font-size:13px;color:#0f172a;">Add a &ldquo;Seen&rdquo; column</span>
         <span style="display:block;font-size:11.5px;color:#475569;margin-top:2px;">Shows for each adjustment whether the covering teacher has opened his notice in the app: Seen, Not seen, or No notice (no app account).</span></span>
       </label>
+      <label style="display:flex;gap:10px;align-items:center;margin-top:8px;padding:12px;border:1.5px solid #cbd5e1;border-radius:12px;cursor:pointer;">
+        <input type="checkbox" id="adjPrintNames" ${names ? 'checked' : ''} style="width:20px;height:20px;flex-shrink:0;accent-color:#0f766e;">
+        <span><span style="display:block;font-weight:800;font-size:13px;color:#0f172a;">Full names</span>
+        <span style="display:block;font-size:11.5px;color:#475569;margin-top:2px;">Off prints only the short names.</span></span>
+      </label>
+      <div style="margin-top:12px;padding:10px 12px;border:1.5px solid #c7d2fe;background:#eef2ff;border-radius:12px;">
+        <div style="font-weight:800;font-size:12.5px;color:#312e81;">Public link for today's list</div>
+        <div style="font-size:11.5px;color:#475569;margin-top:2px;">The same link every day. Anyone can open and print it without signing in.</div>
+        <div style="display:flex;gap:8px;margin-top:8px;"><button type="button" data-copy style="flex:1;padding:9px;border:0;border-radius:10px;font-weight:800;font-size:12.5px;background:#4338ca;color:#fff;">Copy link</button><a href="/adjustments" target="_blank" rel="noopener" style="flex:1;padding:9px;border:1.5px solid #a5b4fc;border-radius:10px;font-weight:800;font-size:12.5px;text-align:center;color:#3730a3;background:#fff;">Open</a></div>
+      </div>
       <div style="display:flex;gap:8px;margin-top:16px;">
         <button onclick="_adjPrintClose()" style="flex:1;padding:12px;border:1.5px solid #cbd5e1;border-radius:12px;font-weight:800;font-size:13px;background:#fff;color:#334155;">Cancel</button>
         <button id="adjPrintGo" onclick="_adjPrintGo()" style="flex:1;padding:12px;border:0;border-radius:12px;font-weight:800;font-size:13px;background:#0f766e;color:#fff;">Print</button>
       </div></div>`;
     m.addEventListener('click', e => { if (e.target === m) m.remove(); });
+    m.querySelector('[data-copy]').onclick = () => {
+      const url = location.origin + '/adjustments';
+      Promise.resolve().then(() => navigator.clipboard.writeText(url)).then(() => showToast('Link copied', 'success')).catch(() => window.prompt('Copy this link', url));
+    };
     document.body.appendChild(m);
   }
   function _adjPrintClose() { const m = document.getElementById('adjPrintModal'); if (m) m.remove(); }
   function _adjPrintGo() {
     const box = document.getElementById('adjPrintSeen');
-    const withSeen = !!(box && box.checked);
+    const withSeen = !!(box && box.checked), nameBox = document.getElementById('adjPrintNames'), names = !nameBox || nameBox.checked;
+    try { localStorage.setItem('adj_print_names', names ? '1' : '0'); } catch (e) {}
     try { localStorage.setItem('adj_print_seen', withSeen ? '1' : '0'); } catch (e) {}
-    if (!withSeen) { _adjPrintClose(); _doPrintAdjustments(false, {}); return; }
+    if (!withSeen) { _adjPrintClose(); _doPrintAdjustments(false, {}, names); return; }
     const btn = document.getElementById('adjPrintGo'); if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
     const myId = window.APP_USER && window.APP_USER.user_id;
     const board = _routineBoardCache;
     google.script.run.withSuccessHandler(r => {
       _adjPrintClose();
       if (!r || r.result !== 'success') { showToast((r && r.message) || 'Could not check who has seen the adjustments', 'error'); return; }
-      _doPrintAdjustments(true, r.seen || {});
+      _doPrintAdjustments(true, r.seen || {}, names);
     }).withFailureHandler(() => { _adjPrintClose(); showToast('Could not check who has seen the adjustments', 'error'); }).getAdjustmentSeen(myId, _routineSection, board.isoDate);
   }
 
-  function _doPrintAdjustments(withSeen, seen) {
+  function _doPrintAdjustments(withSeen, seen, names) {
     const seenCell = a => {
       const s = (seen || {})[`${a.shortname}|${a.period}`];
       return s === 'seen' ? '<span style="font-weight:900;color:#047857;">Seen</span>' : s === 'unseen' ? '<span style="font-weight:900;color:#b91c1c;">Not seen</span>' : '<span style="color:#64748b;">No notice</span>';
@@ -4581,9 +4596,16 @@ let allStaffCache = [];
     if (!board || board.error) { showToast("No adjustment board loaded yet", 'error'); return; }
     const adj = board.adjustments || [];
     // full name with the short code; a code with no person prints as it is
-    const person = sn => { const d = (_routineDirectory || []).find(x => String(x.shortname).trim().toLowerCase() === String(sn).trim().toLowerCase()); return d && d.fullName && d.fullName !== d.shortname ? `${_escHtml(d.fullName)} (${_escHtml(sn)})` : _escHtml(sn); };
+    const person = sn => { const d = (_routineDirectory || []).find(x => String(x.shortname).trim().toLowerCase() === String(sn).trim().toLowerCase()); return names && d && d.fullName && d.fullName !== d.shortname ? `${_escHtml(d.fullName)} (${_escHtml(sn)})` : _escHtml(sn); };
     const cls = v => _escHtml(String(v || '').replace(';', ' · '));
     const duties = (board.absences || []).filter(a => a.cause === 'duty_campus' || a.cause === 'duty_outside');
+    const cell = 'border:1px solid #000;padding:3px 6px;';
+    // one block per teacher who is away: the name once, the classes below each other in period order
+    const order = p => (board.periods || []).indexOf(p), groups = [];
+    adj.slice().sort((x, y) => order(x.period) - order(y.period)).forEach(a => {
+      const k = String(a.shortname).trim().toLowerCase(), g = groups.find(x => String(x[0].shortname).trim().toLowerCase() === k);
+      if (g) g.push(a); else groups.push([a]);
+    });
     const secLabel = ((ROUTINE_SECTIONS.find(x => x.key === _routineSection) || {}).label) || '';
     const html = `
       <div style="text-align:center;font-weight:900;font-size:14pt;margin-bottom:4pt;">${_escHtml(MPO_INSTITUTION_NAME)}</div>
@@ -4591,15 +4613,13 @@ let allStaffCache = [];
       <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;">Adjustment Date: ${_escHtml(_formatRoutineDate(board.isoDate) || board.dateLabel || '')} (${_escHtml(board.weekday || '')})</div>
       <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;margin-bottom:10pt;">Total Adjustments: ${adj.length}</div>
       <table style="width:100%;border-collapse:collapse;font-size:10pt;">
-        <thead><tr><th style="border:1px solid #000;padding:3px 6px;">#</th><th style="border:1px solid #000;padding:3px 6px;">Teacher</th><th style="border:1px solid #000;padding:3px 6px;">Period &amp; Class</th><th style="border:1px solid #000;padding:3px 6px;">Reason</th><th style="border:1px solid #000;padding:3px 6px;">Taken by</th>${withSeen ? '<th style="border:1px solid #000;padding:3px 6px;">Seen</th>' : ''}</tr></thead>
-        <tbody>${adj.length ? adj.map((a, i) => `
-          <tr>
-            <td style="border:1px solid #000;padding:3px 6px;text-align:center;">${i + 1}</td>
-            <td style="border:1px solid #000;padding:3px 6px;font-weight:900;">${person(a.shortname)}</td>
-            <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(a.period)} &middot; ${cls(a.originalClass)}</td>
-            <td style="border:1px solid #000;padding:3px 6px;">${a.cause ? _escHtml(_absLabel(a.cause)) : ''}</td>
-            <td style="border:1px solid #000;padding:3px 6px;font-weight:900;">${person(a.coveredBy)}</td>${withSeen ? `<td style="border:1px solid #000;padding:3px 6px;text-align:center;">${seenCell(a)}</td>` : ''}
-          </tr>`).join('') : `<tr><td colspan="${withSeen ? 6 : 5}" style="border:1px solid #000;padding:8px;text-align:center;color:#888;">No adjustments today</td></tr>`}</tbody>
+        <thead style="display:table-header-group;"><tr>${['Teacher', 'Period &amp; Class', 'Adjusted to', 'Reason', ...(withSeen ? ['Seen'] : [])].map(h => `<th style="${cell}">${h}</th>`).join('')}</tr></thead>
+        ${groups.length ? groups.map(g => `<tbody style="break-inside:avoid;">${g.map((a, i) => `<tr>
+            ${i ? '' : `<td rowspan="${g.length}" style="${cell}font-weight:900;vertical-align:middle;">${person(a.shortname)}</td>`}
+            <td style="${cell}"><b>${_escHtml(a.period)}</b>; ${cls(a.originalClass)}</td>
+            <td style="${cell}font-weight:900;">${person(a.coveredBy)}</td>
+            <td style="${cell}">${a.cause ? _escHtml(_absLabel(a.cause)) : ''}</td>${withSeen ? `<td style="${cell}text-align:center;">${seenCell(a)}</td>` : ''}
+          </tr>`).join('')}</tbody>`).join('') : `<tbody><tr><td colspan="${withSeen ? 5 : 4}" style="${cell}text-align:center;color:#555;">No adjustments today</td></tr></tbody>`}
       </table>
       ${duties.length ? `<div style="font-weight:900;font-size:11pt;margin:14pt 0 4pt;">Duties of this day</div>
       <table style="width:100%;border-collapse:collapse;font-size:10pt;">

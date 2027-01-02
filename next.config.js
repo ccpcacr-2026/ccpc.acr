@@ -19,8 +19,15 @@ const nextConfig = {
   // FormDesigner in _src/app.js), so they're exposed to the exact same
   // stale-edge-cache bug: a deploy can land while these two keep being
   // served from a cached copy that predates it. Same fix.
+  async rewrites() {
+    return [{ source: '/adjustments', destination: '/adjustments.html' }];
+  },
   async headers() {
     return [
+      {
+        source: '/adjustments',
+        headers: [{ key: 'Cache-Control', value: 'no-store' }, { key: 'X-Robots-Tag', value: 'noindex, nofollow' }],
+      },
       {
         source: '/app.html',
         headers: [{ key: 'Cache-Control', value: 'no-store' }],
