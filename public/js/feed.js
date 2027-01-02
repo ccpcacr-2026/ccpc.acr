@@ -752,14 +752,15 @@ span.cf-eye:hover{background:none}
     host.replaceChildren(o);
     return o;
   }
-  function composer(edit, share, inline) {
-    const files = [];
+  // `draft` ({ body, files }) fills a new post, for example one prepared from an event.
+  function composer(edit, share, inline, draft) {
+    const files = draft ? (draft.files || []).map(file => ({ kind: 'photo', file, url: URL.createObjectURL(file) })) : [];
     const canFiles = !edit && !share;
     const make = inline ? (title, b, f) => inlineBox(b, f, inline.host) : sheet;
     const o = make(edit ? 'Edit post' : share ? 'Share post' : 'Create post',
       `<div class="cf-row">${avatar(boot.me, 42)}<div class="n"><b>${esc(boot.me.name)}</b><small>${boot.needs_approval ? 'Will appear after it is approved' : 'Will appear on the newsfeed now'}</small></div>
        </div>${!edit && !share ? (inline ? '<div class="cf-audin" data-audin></div>' : `<div class="cf-audline"><button type="button" class="cf-audbtn" data-aud title="Who can see this post">${icon('globe', 14)}<span>CCPC</span>${icon('chev', 12)}</button></div>`) : ''}
-       <textarea rows="5" maxlength="5000" placeholder="${share ? 'Say something about this…' : 'What’s on your mind?'}">${edit ? esc(edit.body) : ''}</textarea>
+       <textarea rows="5" maxlength="5000" placeholder="${share ? 'Say something about this…' : 'What’s on your mind?'}">${edit ? esc(edit.body) : draft ? esc(draft.body) : ''}</textarea>
        ${share ? `<div class="cf-rep"><b>${esc(share.author.name)}</b><div>${esc(String(share.body || '').slice(0, 280))}</div></div>` : ''}
        ${!canFiles && boot.can.mention ? `<div class="cf-row"><button type="button" class="cf-btn" data-tag>${icon('at', 18)} Tag people</button></div>` : ''}
        ${canFiles && boot.can.poll ? `<div class="cf-pb" data-pb hidden>
@@ -865,6 +866,7 @@ span.cf-eye:hover{background:none}
         go.disabled = false; go.textContent = edit ? 'Save' : share ? 'Share' : 'Post';
       }
     });
+    if (files.length) draw();
     if (!phone && !inline) ta.focus();
   }
 
@@ -2025,6 +2027,7 @@ span.cf-eye:hover{background:none}
     try { boot = await call('boot'); } catch (e) { root.innerHTML = `<div class="cf-empty">${esc(e.message)}</div>`; return; }
     if (!boot.me) { root.innerHTML = '<div class="cf-empty">The newsfeed is not open yet. It’s coming soon.</div>'; return; }
     if (options.post) go_('one', options.post); else go_(options.view || 'feed', options.arg);
+    if (options.draft) { if (boot.can.post) composer(null, null, null, options.draft); else toast('Posting is switched off at the moment.'); }
   }
   // A cover photo, showing the part its owner chose. The owner gets buttons to change it and to drag it
   // into place. `known` is an already loaded profile; without it, this is the signed-in person's own cover.

@@ -3137,12 +3137,13 @@ let allStaffCache = [];
     const isCoord = _isRoutineCoordinator();
     const isOv = _isOverseer();            // Principal: every teacher's routine and the adjustment board, nothing to change
     const showBoard = isCoord || isOv;
-    const options = (_routineShortname ? '' : '<option value="" disabled selected>Pick a teacher…</option>') + _routineDirectory.slice()
-      .sort((a, b) => a.fullName.localeCompare(b.fullName))
-      .map(d => `<option value="${d.shortname}" ${d.shortname === _routineShortname ? 'selected' : ''}>${d.fullName} (${d.shortname})</option>`)
-      .join('');
     const myShortname = _routineMyShortname();
     const myEntry = myShortname ? _routineDirectory.find(d => String(d.shortname).trim().toLowerCase() === myShortname) : null;
+    const isMe = d => !!myEntry && d.shortname === myEntry.shortname;
+    const options = (_routineShortname ? '' : '<option value="" disabled selected>Pick a teacher…</option>') + _routineDirectory.slice()
+      .sort((a, b) => isMe(b) - isMe(a) || String(a.fullName).localeCompare(String(b.fullName)))
+      .map(d => `<option value="${_escHtml(d.shortname)}" ${d.shortname === _routineShortname ? 'selected' : ''}>${_escHtml(d.fullName)} (${_escHtml(d.shortname)})${isMe(d) ? ' · me' : ''}</option>`)
+      .join('');
     const todayIso = _isoPlus(0);
 
     _routineTopTab = 'my';
@@ -3161,37 +3162,28 @@ let allStaffCache = [];
           </div>
         </div>
 
-        <div class="grid grid-cols-2 ${showBoard ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          ${showBoard ? `<button id="routineTopTabMy" onclick="_setRoutineTopTab('my')"><i data-lucide="user" class="h-4 w-4"></i> ${isOv ? "Teachers' routine" : 'Daily routine'}</button>
+          <button id="routineTopTabAdjust" onclick="_setRoutineTopTab('adjust')"><i data-lucide="arrow-left-right" class="h-4 w-4"></i> Adjustment board</button>
+          <span style="width:1px;height:24px;background:#cbd5e1;margin:0 4px"></span>` : ''}
           ${_routineTile('_openClassRoutine()', 'layout-grid', '#4f46e5', 'Class routine', 'Any class, with subject summary')}
-          ${_routineTile('_openWeeklyRoutineModal()', 'calendar-range', '#0f766e', 'Full week &amp; counts', 'Weekly grid, partners, count by dates')}
-          ${_routineTile('_openArchiveModal()', 'history', '#b45309', 'Past adjustments', 'Who covered whom before')}
-          ${showBoard ? _routineTile('_rbOpenRoutinePrintTool()', 'printer', '#be185d', 'Print routines', 'Class and teacher sheets') : ''}
+          ${_routineTile('_openWeeklyRoutineModal()', 'calendar-range', '#0f766e', 'Full week', 'Weekly grid, partners, class count by dates')}
+          ${_routineTile('_openArchiveModal()', 'history', '#b45309', 'History', 'Past adjustments: who took whose class')}
+          ${showBoard ? _routineTile('_rbOpenRoutinePrintTool()', 'printer', '#be185d', 'Print', 'Class and teacher sheets') : ''}
         </div>
 
-        ${showBoard ? `
-        <div class="flex gap-2 border-b border-slate-200 pb-3">
-          <button id="routineTopTabMy" onclick="_setRoutineTopTab('my')"><i data-lucide="user" class="h-4 w-4"></i> ${isOv ? "Teachers' routine" : 'Daily routine'}</button>
-          <button id="routineTopTabAdjust" onclick="_setRoutineTopTab('adjust')"><i data-lucide="arrow-left-right" class="h-4 w-4"></i> Adjustment board</button>
-        </div>` : ''}
-
         <div id="routineMyPanel" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 space-y-4">
-          ${myEntry ? `
-            <div class="flex items-center gap-3">
-              <span class="text-base font-black text-slate-800">${myEntry.fullName}</span>
-              <span class="px-2 py-0.5 bg-slate-100 rounded-full text-xs font-black text-slate-500">${myEntry.shortname}</span>
-            </div>` : isOv ? `
+          ${myEntry ? '' : isOv ? `
             <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs font-bold text-slate-600">
               Read-only view. Pick any teacher below to see their routine, or open the Adjustment Board to see who is covering whom.
             </div>` : `
             <div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs font-bold text-amber-800">
-              We couldn't automatically match your account to the routine sheet (your profile's Short Name may not match the routine sheet's short name column). Pick your name below under "Another teacher" to view your own schedule — and ask an Admin to fix your Short Name so this works automatically next time.
+              We couldn't automatically match your account to the routine sheet (your profile's Short Name may not match the routine sheet's short name column). Pick your name below to view your own schedule — and ask an Admin to fix your Short Name so this works automatically next time.
             </div>`}
 
           <div class="flex flex-wrap gap-x-6 gap-y-3">
-            ${isOv ? '' : `<div>${_routineLabel('Whose routine')}<div class="rtg flex" style="width:300px;min-height:44px">
-              <button id="routineModeSelf" onclick="_setRoutineMode('self')">My own</button><button id="routineModeOther" onclick="_setRoutineMode('other')">Another teacher</button></div></div>`}
-            <div>${_routineLabel('Show')}<div class="rtg flex" style="width:300px;min-height:44px">
-              <button id="routineViewSchedule" onclick="_setRoutineViewMode(false)">Weekly plan</button><button id="routineViewAdjustment" onclick="_setRoutineViewMode(true)">With covers</button></div></div>
+            <div style="flex:2 1 20rem;min-width:0">${_routineLabel('Teacher')}${_routineWhoHtml(options, 'px-4 text-base')}</div>
+            <div>${_routineLabel('Adjusted')}${_routineAdjustedHtml('')}</div>
             <div class="flex-1 min-w-[14rem]">${_routineLabel('Pick a date')}
               <label class="rtb relative flex items-center justify-center gap-2 px-3 rounded-xl text-sm font-black focus-within:ring-2 focus-within:ring-blue-600" style="min-height:44px" title="Pick a date">
                 <i data-lucide="calendar" class="h-4 w-4 text-slate-500 shrink-0"></i>
@@ -3200,13 +3192,6 @@ let allStaffCache = [];
                   style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer">
               </label>
             </div>
-          </div>
-
-          <div id="routineOtherPicker" class="${_routineMode === 'other' ? '' : 'hidden'}">
-            <select id="routineShortnameSelect" onchange="_onRoutineShortnameChange()"
-              class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm font-bold focus:ring-2 focus:ring-blue-600 outline-none shadow-sm">
-              ${options || '<option value="">No teachers found</option>'}
-            </select>
           </div>
 
           <div id="routineDayStrip" class="flex items-stretch gap-2"></div>
@@ -3229,7 +3214,7 @@ let allStaffCache = [];
           <div class="grid ${isPhone || isOv ? 'grid-cols-2' : 'grid-cols-4'} gap-2">
             ${isOv ? '' : `${_adjustBtn('_openDailySetupPrompt()', 'calendar-plus', '#059669', 'Set up new day')}
             ${_adjustBtn('_openPostponeDialog()', 'calendar-x', '#e11d48', 'Postpone classes')}`}
-            ${_adjustBtn('_toggleAdjustmentsList()', 'clipboard-list', '#d97706', "Today's covers")}
+            ${_adjustBtn('_toggleAdjustmentsList()', 'clipboard-list', '#d97706', "Today's adjustments")}
             ${_adjustBtn('_printAdjustmentsList()', 'printer', '#334155', 'Print list')}
           </div>
 
@@ -3287,58 +3272,55 @@ let allStaffCache = [];
     const adjBtn = document.getElementById('routineTopTabAdjust');
     const active = 'rtb on';
     const inactive = 'rtb';
-    const base = _routinePhone() ? 'flex-1 flex items-center justify-center px-2 py-3 rounded-xl text-[11px] font-black uppercase tracking-wide' : 'flex items-center gap-2 px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all';
+    const base = _routinePhone() ? 'flex-1 flex items-center justify-center px-2 rounded-xl text-xs font-black min-h-[40px]' : 'flex items-center gap-1.5 px-3 rounded-xl text-xs font-black transition-all min-h-[38px]';
     if (myBtn) myBtn.className = `${base} ${_routineTopTab === 'my' ? active : inactive}`;
     if (adjBtn) adjBtn.className = `${base} ${_routineTopTab === 'adjust' ? active : inactive}`;
   }
 
-  function _updateRoutineModeButtons() {
-    const selfBtn = document.getElementById('routineModeSelf');
-    const otherBtn = document.getElementById('routineModeOther');
-    const active = 'rtb on';
-    const inactive = 'rtb';
-    if (selfBtn) selfBtn.className = `flex-1 rounded-xl px-2 py-2 text-[11px] font-black uppercase tracking-wide transition-all ${_routineMode === 'self' ? active : inactive}`;
-    if (otherBtn) otherBtn.className = `flex-1 rounded-xl px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all ${_routineMode === 'other' ? active : inactive}`;
+  // One picker for everybody: it starts on the signed-in teacher, shows whoever is picked, and "My routine" goes back.
+  function _routineMine() {
+    const s = _routineMyShortname();
+    return s ? _routineDirectory.find(d => String(d.shortname).trim().toLowerCase() === s) || null : null;
   }
-
-  function _setRoutineMode(mode) {
-    _routineMode = mode;
-    const picker = document.getElementById('routineOtherPicker');
-    if (picker) picker.classList.toggle('hidden', mode !== 'other');
-    _updateRoutineModeButtons();
-    if (mode === 'self') {
-      const myShortname = _routineMyShortname();
-      const match = myShortname ? _routineDirectory.find(d => String(d.shortname).trim().toLowerCase() === myShortname) : null;
-      if (match) _routineShortname = match.shortname;
-    } else {
-      const sel = document.getElementById('routineShortnameSelect');
-      if (sel) _routineShortname = sel.value;
-    }
-    _loadMyRoutinePeriods();
+  function _routineWhoHtml(options, cls) {
+    return `<div class="flex items-center gap-2"><select id="routineShortnameSelect" aria-label="Whose routine" onchange="_onRoutineShortnameChange()" class="flex-1 min-w-0 bg-white border border-slate-300 rounded-xl font-black text-slate-800 outline-none focus:ring-2 focus:ring-blue-600 ${cls}" style="min-height:44px">${options || '<option value="">No teachers found</option>'}</select>
+      <button type="button" id="routineBackToMe" onclick="_routineBackToMe()" class="rtb shrink-0 rounded-xl px-3 text-xs font-black" style="min-height:44px;display:none">My routine</button></div>`;
+  }
+  function _routineAdjustedHtml(label) {
+    return `<button type="button" id="routineAdjustedSwitch" role="switch" aria-label="Adjusted" title="Show the routine with the day's adjustments" onclick="_setRoutineViewMode()" class="flex items-center gap-2 text-xs font-black text-slate-700" style="min-height:44px;background:none;border:0;cursor:pointer">${label ? `<span>${label}</span>` : ''}<span data-track style="position:relative;display:block;width:46px;height:26px;border-radius:99px;transition:background .15s"><span data-knob style="position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform .15s"></span></span></button>`;
+  }
+  function _updateRoutineModeButtons() {
+    const mine = _routineMine();
+    _routineMode = mine && mine.shortname === _routineShortname ? 'self' : 'other';
+    const back = document.getElementById('routineBackToMe');
+    if (back) back.style.display = mine && _routineMode === 'other' ? '' : 'none';
+  }
+  function _routineBackToMe() {
+    const mine = _routineMine(), sel = document.getElementById('routineShortnameSelect');
+    if (!mine || !sel) return;
+    sel.value = mine.shortname;
+    _onRoutineShortnameChange();
   }
 
   function _onRoutineShortnameChange() {
     _routineShortname = document.getElementById('routineShortnameSelect').value;
+    _updateRoutineModeButtons();
     _loadMyRoutinePeriods();
   }
 
   let _routineShowAdjustments = true;
 
   function _updateRoutineViewButtons() {
-    const schedBtn = document.getElementById('routineViewSchedule');
-    const adjBtn = document.getElementById('routineViewAdjustment');
-    const active = 'rtb on';
-    const inactive = 'rtb';
-    if (schedBtn) schedBtn.className = `flex-1 rounded-xl px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all ${!_routineShowAdjustments ? active : inactive}`;
-    if (adjBtn) adjBtn.className = `flex-1 rounded-xl px-2 py-2 text-[10px] font-black uppercase tracking-wide transition-all ${_routineShowAdjustments ? active : inactive}`;
+    const sw = document.getElementById('routineAdjustedSwitch');
+    if (!sw) return;
+    sw.setAttribute('aria-checked', _routineShowAdjustments);
+    sw.querySelector('[data-track]').style.background = _routineShowAdjustments ? '#1d4ed8' : '#94a3b8';
+    sw.querySelector('[data-knob]').style.transform = _routineShowAdjustments ? 'translateX(20px)' : '';
   }
 
-  // Toggles between the plain scheduled routine and the same view merged
-  // with today's adjustments — a segmented button pair instead of a checkbox
-  // so switching between the two feels like the same kind of choice as
-  // Self/Other's, not a buried settings switch.
-  function _setRoutineViewMode(showAdjustments) {
-    _routineShowAdjustments = showAdjustments;
+  // The "Adjusted" switch: on = the day's adjustments are shown in the routine, off = the plain weekly plan.
+  function _setRoutineViewMode() {
+    _routineShowAdjustments = !_routineShowAdjustments;
     _updateRoutineViewButtons();
     _loadMyRoutinePeriods();
   }
@@ -3360,12 +3342,12 @@ let allStaffCache = [];
       + '.rtb.on,.rtb.on:hover{background:#1d4ed8!important;border-color:#1d4ed8!important;color:#fff!important;box-shadow:0 4px 10px rgba(29,78,216,.35)}'
       + '.rtb.amber,.rtb.amber:hover{background:#b45309!important;border-color:#b45309!important;color:#fff!important}'
       + '.rtb.dark,.rtb.dark:hover{background:#0f172a!important;border-color:#0f172a!important;color:#fff!important}'
-      + '.rtg{border:0!important;gap:6px;overflow:visible!important}.rtile{border:2px solid #94a3b8!important}.rtile:hover{border-color:#1d4ed8!important}';
+      + '.rtg{border:0!important;gap:6px;overflow:visible!important}.rtile{border:1px solid #cbd5e1!important}.rtile:hover{border-color:#1d4ed8!important}';
     document.head.appendChild(st);
   }
-  const _adjustBtn = (fn, icon, colour, label) => `<button type="button" onclick="${fn}" class="flex items-center justify-center gap-2 px-2 rounded-xl text-white text-[11px] font-black uppercase tracking-wide hover:opacity-90" style="min-height:48px;background:${colour}"><i data-lucide="${icon}" class="h-4 w-4 shrink-0"></i><span>${label}</span></button>`;
+  const _adjustBtn = (fn, icon, colour, label) => `<button type="button" onclick="${fn}" class="flex items-center justify-center gap-1.5 px-2 rounded-xl text-white text-xs font-black hover:opacity-90" style="min-height:40px;background:${colour}"><i data-lucide="${icon}" class="h-4 w-4 shrink-0"></i><span>${label}</span></button>`;
   // One tool of the Routine page: coloured icon, name and what it does.
-  const _routineTile = (fn, icon, colour, title, hint) => `<button type="button" onclick="${fn}" class="rtile flex items-center gap-3 text-left bg-white rounded-2xl p-3 shadow-sm hover:shadow-md hover:border-slate-400 transition-all focus-visible:ring-2 focus-visible:ring-blue-600" style="min-height:64px"><span class="shrink-0 flex items-center justify-center rounded-xl text-white" style="width:40px;height:40px;background:${colour}"><i data-lucide="${icon}" class="h-5 w-5"></i></span><span class="min-w-0"><b class="block text-sm font-black text-slate-800">${title}</b><small class="block text-[11px] font-semibold text-slate-500 leading-snug">${hint}</small></span></button>`;
+  const _routineTile = (fn, icon, colour, title, hint) => `<button type="button" onclick="${fn}" title="${hint}" class="rtile inline-flex items-center gap-1.5 bg-white rounded-xl px-3 text-xs font-black text-slate-800 focus-visible:ring-2 focus-visible:ring-blue-600" style="min-height:38px"><i data-lucide="${icon}" class="h-4 w-4 shrink-0" style="color:${colour}"></i>${title}</button>`;
   // Phone windows (full week, class routine): full screen, a labelled Back button and one part at a time.
   function _routinePhoneWindow(modal) {
     if (!_routinePhone()) return;
@@ -3396,32 +3378,21 @@ let allStaffCache = [];
   }
   function _routinePhoneTopHtml(c) {
     const secs = _routineVisibleSections();
-    const act = (fn, icon, label) => `<button type="button" onclick="${fn}" class="flex-1 min-w-0 flex flex-col items-center justify-center gap-1 bg-white border border-slate-200 rounded-2xl text-[10px] font-black text-slate-600" style="min-height:54px"><i data-lucide="${icon}" class="h-4 w-4 text-indigo-600"></i><span class="truncate max-w-full px-1">${label}</span></button>`;
+    const act = (fn, icon, colour, label) => `<button type="button" onclick="${fn}" class="rtile flex-1 min-w-0 flex items-center justify-center gap-1.5 bg-white rounded-xl text-xs font-black text-slate-700" style="min-height:40px"><i data-lucide="${icon}" class="h-4 w-4 shrink-0" style="color:${colour}"></i><span>${label}</span></button>`;
     return `
       <div class="space-y-2.5">
         ${secs.length > 1 ? `<div class="flex gap-1 p-1 bg-slate-100 rounded-xl">${secs.map(x => `<button onclick="_setRoutineSection('${x.key}')" class="rtb ${_rtSeg(_routineSection === x.key)} ${_routineSection === x.key ? 'dark' : ''}" style="min-height:42px">${x.label}</button>`).join('')}</div>` : ''}
         <div class="flex gap-2">
-          ${act('_openClassRoutine()', 'layout-grid', 'Class routine')}
-          ${act('_openWeeklyRoutineModal()', 'calendar-range', 'Full week')}
-          ${act('_openArchiveModal()', 'history', 'History')}
-          ${c.showBoard ? act('_rbOpenRoutinePrintTool()', 'printer', 'Print') : ''}
+          ${act('_openClassRoutine()', 'layout-grid', '#4f46e5', 'Class')}
+          ${act('_openWeeklyRoutineModal()', 'calendar-range', '#0f766e', 'Week')}
+          ${act('_openArchiveModal()', 'history', '#b45309', 'History')}
+          ${c.showBoard ? act('_rbOpenRoutinePrintTool()', 'printer', '#be185d', 'Print') : ''}
         </div>
         ${c.showBoard ? `<div class="flex gap-2"><button id="routineTopTabMy" onclick="_setRoutineTopTab('my')">${c.isOv ? 'Teachers' : 'My routine'}</button><button id="routineTopTabAdjust" onclick="_setRoutineTopTab('adjust')">Adjustment board</button></div>` : ''}
 
         <div id="routineMyPanel" class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3 space-y-2.5">
-          ${c.myEntry || c.isOv ? '' : `<div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] font-bold text-amber-800">Your account is not matched to the routine. Pick your name under "Others" and ask an Admin to fix your Short Name.</div>`}
-          <div class="flex items-center gap-2">
-            <div class="flex-1 min-w-0">
-              <p class="text-sm font-black text-slate-800 truncate">${c.myEntry ? _escHtml(c.myEntry.fullName) : 'Teacher routine'}</p>
-              ${c.myEntry ? `<p class="text-[10px] font-black text-slate-400 uppercase">${_escHtml(c.myEntry.shortname)}</p>` : ''}
-            </div>
-            ${c.isOv ? '' : `<div class="rtg shrink-0 flex" style="width:136px;min-height:42px">
-              <button id="routineModeSelf" onclick="_setRoutineMode('self')">Me</button><button id="routineModeOther" onclick="_setRoutineMode('other')">Others</button>
-            </div>`}
-          </div>
-          <div id="routineOtherPicker" class="${_routineMode === 'other' ? '' : 'hidden'}">
-            <select id="routineShortnameSelect" onchange="_onRoutineShortnameChange()" class="w-full px-3 bg-white border border-slate-200 rounded-xl text-sm font-bold outline-none" style="min-height:44px">${c.options || '<option value="">No teachers found</option>'}</select>
-          </div>
+          ${c.myEntry || c.isOv ? '' : `<div class="bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-[11px] font-bold text-amber-800">Your account is not matched to the routine. Pick your name below and ask an Admin to fix your Short Name.</div>`}
+          ${_routineWhoHtml(c.options, 'px-3 text-sm')}
           <div id="routineDayStrip" class="flex items-stretch gap-1"></div>
           <div class="flex items-center gap-2">
             <label class="relative flex-1 min-w-0 flex items-center gap-1.5 cursor-pointer" style="min-height:44px" title="Pick a date">
@@ -3429,12 +3400,15 @@ let allStaffCache = [];
               <span id="routineDayLabel" class="text-xs font-black text-slate-800 leading-tight"></span>
               <input type="date" id="routineDateInput" value="${c.todayIso}" aria-label="Routine date" onclick="try{this.showPicker()}catch(e){}" onchange="this.dataset.userPicked='1'; _loadMyRoutinePeriods()" style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer">
             </label>
-            <div class="rtg shrink-0 flex" style="width:156px;min-height:42px" title="Show today's covers or the plain routine">
-              <button id="routineViewSchedule" onclick="_setRoutineViewMode(false)">Plan</button><button id="routineViewAdjustment" onclick="_setRoutineViewMode(true)">Covers</button>
-            </div>
+            ${_routineAdjustedHtml('Adjusted')}
           </div>
           <div id="routinePeriodBlocks" class="space-y-1.5"><div class="text-center py-8 text-slate-400 text-xs font-black uppercase tracking-widest">Loading…</div></div>
         </div>`;
+  }
+  // "3 Jan, 27 (Sunday)"
+  function _routineDayDate(iso) {
+    const d = new Date(String(iso) + 'T00:00:00');
+    return isNaN(d) ? '' : `${d.getDate()} ${MONTH_NAMES[d.getMonth()].slice(0, 3)}, ${String(d.getFullYear()).slice(-2)} (${DAY_ORDER[d.getDay()]})`;
   }
   const _rtIso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   // Sunday to Thursday of the chosen week, one tap each, with arrows for the week before and after.
@@ -3443,11 +3417,16 @@ let allStaffCache = [];
     const sel = new Date(dateStr + 'T00:00:00'); if (isNaN(sel)) return;
     const today = _isoPlus(0), count = Math.max(5, sel.getDay() + 1);
     const arrow = (step, ch, label) => `<button type="button" onclick="_routineStepWeek(${step})" aria-label="${label}" class="rtb dark shrink-0 rounded-lg font-black" style="width:34px;min-height:48px;font-size:20px">${ch}</button>`;
+    // "3 Jan, 27 (Sunday)"; a phone button is too narrow for that, so it shows "3 Jan (Sun)" and the full text stands under the strip
+    const small = _routinePhone();
+    const label = (d, iso) => small
+      ? `<span class="text-[11px] font-black" style="white-space:nowrap">${d.getDate()} ${MONTH_NAMES[d.getMonth()].slice(0, 3)}</span><span class="text-[10px] font-bold mt-1">(${DAY_ORDER[d.getDay()].slice(0, 3)})</span>`
+      : `<span class="text-sm font-black leading-tight text-center px-1">${_routineDayDate(iso)}</span>`;
     let days = '';
     for (let i = 0; i < count; i++) {
       const d = new Date(sel); d.setDate(sel.getDate() - sel.getDay() + i);
       const iso = _rtIso(d), on = iso === dateStr;
-      days += `<button type="button" onclick="_routinePickDay('${iso}')" aria-pressed="${on}" class="rtb ${on ? 'on' : iso === today ? 'today' : ''} flex-1 min-w-0 rounded-lg flex flex-col items-center justify-center leading-none" style="min-height:48px"><span class="text-[9px] font-black uppercase">${DAY_ORDER[i].slice(0, 3)}</span><span class="text-sm font-black mt-1">${d.getDate()}</span></button>`;
+      days += `<button type="button" onclick="_routinePickDay('${iso}')" aria-pressed="${on}" class="rtb ${on ? 'on' : iso === today ? 'today' : ''} flex-1 min-w-0 rounded-lg flex flex-col items-center justify-center leading-none" style="min-height:48px">${label(d, iso)}</button>`;
     }
     box.innerHTML = arrow(-1, '‹', 'Previous week') + days + arrow(1, '›', 'Next week');
   }
@@ -3643,7 +3622,7 @@ let allStaffCache = [];
     const wantAdjustments = _routineShowAdjustments;
     const dateObj = new Date(dateStr + 'T00:00:00');
     const weekday = DAY_ORDER[dateObj.getDay()];
-    if (dayLabelEl) dayLabelEl.textContent = weekday + ', ' + _formatRoutineDate(dateStr);
+    if (dayLabelEl) dayLabelEl.textContent = _routineDayDate(dateStr);
     const dateTextEl = document.getElementById('routineDateText');
     if (dateTextEl) dateTextEl.textContent = _shortRoutineDate(dateStr);
     _routineDayStrip(dateStr);
@@ -8887,8 +8866,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const container = document.getElementById('view-container');
     if (!container || !window.CCPCFeed) return;
     container.innerHTML = '<div id="newsfeedRoot"></div>';
-    window.CCPCFeed.mount(document.getElementById('newsfeedRoot'), { rail: _feedRail, call: _feedCall, post: typeof postId === 'string' ? postId : null, view: feedView || null, arg: window._feedOpenArg || null, details: () => openMyProfile(), spaces: _feedSpaces(true) });
+    window.CCPCFeed.mount(document.getElementById('newsfeedRoot'), { rail: _feedRail, call: _feedCall, post: typeof postId === 'string' ? postId : null, view: feedView || null, arg: window._feedOpenArg || null, draft: window._feedDraft || null, details: () => openMyProfile(), spaces: _feedSpaces(true) });
     window._feedOpenArg = null;
+    window._feedDraft = null;
   }
   // Right-hand panel beside the newsfeed, the profile and the Class / Club / Staff room screens: what is coming up in
   // the next two weeks. It also keeps the feed in the middle of the page. Remembered for five minutes.
@@ -71078,6 +71058,7 @@ ${floorCardHtml}
       <div class="flex flex-wrap items-center gap-1.5 mb-3"><span class="text-[10px] font-black text-indigo-600">${_calWhen(e, _calToday()).text}</span>${_calAudienceHtml(e)}</div>
       ${e.description ? `<p class="text-xs text-slate-600 mb-3">${_escHtml(e.description)}</p>` : ''}
       <div id="calEventAbout"></div>
+      ${window._feedOn && (window.USER_ROLES || [window.USER_ROLE]).includes('Admin') ? `<button onclick="_calEventShare('${_escHtml(String(e.id))}')" class="w-full mb-3 px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-black">Share in newsfeed</button>` : ''}
       ${isAdmin && e.source === 'manual' ? `<button onclick="_calEventDelete(${e.ref})" class="text-[10px] font-black uppercase tracking-widest text-red-600">Delete Event</button>` : ''}
     `);
     _calLoadInfo().then(() => {
@@ -71091,6 +71072,27 @@ ${floorCardHtml}
         <p class="text-[9px] text-slate-400 mt-1">Text from Wikipedia, CC BY-SA 4.0.</p>
       </div>`;
     });
+  }
+
+  // Share an event in the newsfeed (Admin). The screen is public/js/event-share.js; Events & House Points opens it too.
+  let _eventShareScript = null;
+  window.openEventShare = function (event, opt) {
+    if (!_eventShareScript) _eventShareScript = new Promise((resolve, reject) => {
+      const appScript = document.querySelector('script[src^="/app.js"]');
+      const sc = document.createElement('script');
+      sc.src = '/js/event-share.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+      sc.onload = resolve;
+      sc.onerror = () => { sc.remove(); _eventShareScript = null; reject(new Error('Could not open this screen. Check your connection and try again.')); };
+      document.head.appendChild(sc);
+    });
+    _eventShareScript.then(() => window.CCPCEventShare.open(event, opt)).catch(x => showToast(x.message, 'error'));
+  };
+  function _calEventShare(id) {
+    const e = _calEvents.find(x => String(x.id) === String(id));
+    if (!e) return;
+    document.getElementById('calOverlayWrap')?.remove();
+    window.openEventShare({ title: e.title, kind: _calTypeMeta(_calEffectiveType(e)).label, date: e.date, end_date: e.end_date || '',
+      who: (e.sections || []).map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(', '), description: _calAudienceOnly(e.description) ? '' : e.description || '' });
   }
 
   // Short notes about national and religious days (taken from Wikipedia), loaded only when an event is opened.
@@ -78184,9 +78186,15 @@ ${floorCardHtml}
     const reg = await navigator.serviceWorker.getRegistration();
     return reg ? reg.pushManager.getSubscription() : null;
   }
+  // While alerts are on, only a small "Alerts on" button stays beside "Mark All Read"; its menu holds the test and the off switch.
+  document.addEventListener('click', e => {
+    document.querySelectorAll('#pushChip details[open]').forEach(d => { if (!d.querySelector('summary').contains(e.target)) d.open = false; });
+  });
   async function _pushRender() {
     const box = document.getElementById('pushCard');
     if (!box) return;
+    const chip = document.getElementById('pushChip');
+    let chipHtml = '';
     const card = (body, tone) => `<div class="rounded-2xl border ${tone || 'border-slate-200 bg-white'} p-4 flex flex-wrap items-center gap-3">
       <div class="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0"><i data-lucide="smartphone" class="h-4 w-4"></i></div>
       <div class="flex-1 min-w-[200px]"><p class="font-black text-slate-800 text-sm">Alerts on this phone</p>${body}</div></div>`;
@@ -78199,13 +78207,16 @@ ${floorCardHtml}
     else {
       let on = false;
       try { on = !!(await _pushThisPhone()) && Notification.permission === 'granted'; } catch (e) { on = false; }
+      if (on) chipHtml = `<details class="relative"><summary aria-label="Alerts are on for this device. Open to test or turn off." class="flex items-center gap-1.5 px-4 py-2 bg-emerald-50 text-emerald-700 text-[10px] font-black rounded-xl uppercase tracking-widest cursor-pointer" style="list-style:none;white-space:nowrap${window.innerWidth < 768 ? ';min-height:44px' : ''}"><i data-lucide="bell-ring" class="h-3 w-3"></i> Alerts on</summary>
+        <div class="bg-white border border-slate-200 rounded-2xl p-3 shadow-xl" style="position:absolute;${window.innerWidth < 768 ? 'left' : 'right'}:0;top:calc(100% + 6px);width:230px;z-index:30"><p class="text-xs font-bold text-slate-500 mb-3">New notifications and messages reach this device even when the app is closed.</p>
+        <div class="flex gap-2">${btn('Send a test', '_pushTest', 'bg-white border border-emerald-200 text-emerald-700')}${btn('Turn off', '_pushToggle', 'bg-white border border-slate-200 text-slate-600')}</div></div></details>`;
       html = on
-        ? card('<p class="text-xs font-bold text-emerald-700 mt-0.5">On. New notifications and messages will reach this phone even when the app is closed.</p>', 'border-emerald-200 bg-emerald-50')
-          .replace('</div></div>', `</div><div class="flex gap-2">${btn('Send a test', '_pushTest', 'bg-white border border-emerald-200 text-emerald-700')}${btn('Turn off', '_pushToggle', 'bg-white border border-slate-200 text-slate-600')}</div></div>`)
+        ? ''
         : card('<p class="text-xs font-bold text-slate-500 mt-0.5">Get new notifications and messages on this phone, even when the app is closed.</p>')
           .replace('</div></div>', `</div>${btn('Turn on alerts', '_pushToggle')}</div>`);
     }
     box.innerHTML = html;
+    if (chip) chip.innerHTML = chipHtml;
     if (window.lucide) lucide.createIcons();
   }
   async function _pushToggle() {
@@ -78251,9 +78262,10 @@ ${floorCardHtml}
         ${_accountStripHtml()}
         <div class="flex items-center justify-between mb-4">
           <p class="font-black text-slate-800 text-sm uppercase tracking-widest">Your Notifications</p>
-          <button onclick="markAllNotificationsRead()" class="flex items-center gap-1.5 px-4 py-2 bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
-            <i data-lucide="check-check" class="h-3 w-3"></i> Mark All Read
-          </button>
+          <div class="flex items-center gap-2 shrink-0"><div id="pushChip"></div>
+          <button onclick="markAllNotificationsRead()" class="flex items-center gap-1.5 px-4 py-2 bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest" style="white-space:nowrap">
+            <i data-lucide="check-check" class="h-3 w-3"></i> ${window.innerWidth < 768 ? 'Read all' : 'Mark All Read'}
+          </button></div>
         </div>
         <div id="pushCard"></div>
         <div id="notifList" class="space-y-2">

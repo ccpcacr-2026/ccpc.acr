@@ -68,6 +68,9 @@
     .vps-who{list-style:none;margin:0 0 4px;padding:4px 8px;max-height:150px;overflow-y:auto;background:#f8fafc;border-radius:10px}
     .vps-who li{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
     .vps-who li b{font-weight:700;color:#0f172a;min-width:0;overflow-wrap:anywhere}.vps-who li small{color:#64748b;text-align:right;font-size:11px}
+    .vps-who .vps-name{border:0;background:none;padding:2px 0;margin:0;font:inherit;font-weight:700;color:#2563eb;text-align:left;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+    .vps-who .vps-name:hover{text-decoration:underline}
+    @media (max-width:767px){.vps-who li{align-items:center}.vps-who .vps-name{min-height:36px}}
     .vps-who-more{margin:0 0 4px;color:#64748b;font-size:11px}
     .vps-bar{grid-column:1 / -1;height:7px;border-radius:99px;background:#e2e8f0;overflow:hidden}
     .vps-bar i{display:block;height:100%;border-radius:99px}
@@ -162,7 +165,7 @@
   function who(label, count, list) {
     if (count == null) return '';
     const names = !count ? '' : !list ? '<p class="vps-who-more">Loading names…</p>'
-      : `<ul class="vps-who">${list.map(p => `<li><b>${esc(p.name)}</b><small>${esc(p.info)}</small></li>`).join('')}</ul>${count > list.length ? `<p class="vps-who-more">and ${count - list.length} more</p>` : ''}`;
+      : `<ul class="vps-who">${list.map(p => `<li>${p.id ? `<button type="button" class="vps-name" data-person="${esc(p.id)}" title="Open profile">${esc(p.name)}</button>` : `<b>${esc(p.name)}</b>`}<small>${esc(p.info)}</small></li>`).join('')}</ul>${count > list.length ? `<p class="vps-who-more">and ${count - list.length} more</p>` : ''}`;
     return `<div class="vps-row"><b>${label}</b><span></span><span>${count}</span></div>${names}`;
   }
 
@@ -188,6 +191,12 @@
 
   function wire() {
     const x = pop.querySelector('.vps-x'); if (x) x.onclick = closePop;
+    // a name opens that person's newsfeed profile (students are 'student:<id>' there)
+    pop.querySelectorAll('.vps-name').forEach(n => { n.onclick = () => {
+      closePop();
+      window._feedOpenArg = n.dataset.person;
+      window.loadNewsfeedView(null, 'user');
+    }; });
     const r = pop.querySelector('.vps-refresh'); if (r) r.onclick = () => { busy = false; load(); };
   }
 

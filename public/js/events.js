@@ -79,12 +79,13 @@
 
   // ── one event or competition ──
   var canEnter = function () { return cur.edit && cur.status !== 'closed'; };
+  var canShare = function () { return !!(window._feedOn && window.openEventShare && (window.USER_ROLES || [window.USER_ROLE]).indexOf('Admin') >= 0); };
   function itemView() {
     var c = cur, can = canEnter(), comp = c.kind !== 'event';
     var crumbs = '<div class="ev-row" style="margin-bottom:8px">' + btn('← Back', 'back', '') + c.path.map(function (p) { return btn(esc(p.name), 'openItem', p.id); }).join('<span class="ev-muted">›</span>') + '</div>';
     var head = '<div class="ev-card"><div class="ev-row"><div style="margin-right:auto">' + chip(KIND[c.kind], comp ? 'i' : '') + '<div style="font-weight:900;font-size:16px;margin-top:4px">' + esc(c.name) + '</div><div class="ev-muted">' + esc(c.committee) + ' · ' + day(c.held_on) + '</div>'
       + (c.head ? '<div>' + esc(c.head_title) + ': <b>' + esc(c.head) + '</b></div>' : '') + '</div>' + (c.status === 'closed' ? chip('Closed', 'r') : '')
-      + (c.manage ? (c.status !== 'closed' ? btn('Edit', 'editItem', c.id) + btn('Close', 'closeItem', c.id) : btn('Reopen', 'reopenItem', c.id)) + btn('Duplicate', 'copyItem', c.id) + btn('Delete', 'delItem', c.id, 'warn') : (can ? btn('Copy', 'copyItem', c.id) : '')) + '</div>'
+      + (c.manage ? (c.status !== 'closed' ? btn('Edit', 'editItem', c.id) + btn('Close', 'closeItem', c.id) : btn('Reopen', 'reopenItem', c.id)) + btn('Duplicate', 'copyItem', c.id) + btn('Delete', 'delItem', c.id, 'warn') : (can ? btn('Copy', 'copyItem', c.id) : '')) + (canShare() ? btn('Share in newsfeed', 'shareItem', c.id) : '') + '</div>'
       + (c.description ? '<p style="white-space:pre-wrap;margin:8px 0 0">' + esc(c.description) + '</p>' : '')
       + (comp ? '<div class="ev-muted" style="margin-top:8px">Points: 1st ' + c.points_first + ', 2nd ' + c.points_second + ', 3rd ' + c.points_third + (Number(c.points_participation) ? ', taking part ' + c.points_participation : '') + '</div>' : '') + '</div>';
     if (c.grant) head += helpersCard(c);
@@ -391,6 +392,10 @@
     fromFile: function (id) {
       if (!window.CCPC_EVENTIMPORT || !window.CCPC_COMMIMPORT) { toast('Reload the page to use this', 'error'); return; }
       window.CCPC_EVENTIMPORT.open(id ? { id: id, name: cur.name } : null, function () { go(curId); });
+    },
+    shareItem: function () {
+      var c = cur;
+      window.openEventShare({ title: c.name, kind: KIND[c.kind], date: String(c.held_on || '').slice(0, 10), committee: c.committee, head: c.head ? (c.head_title ? c.head_title + ': ' : '') + c.head : '', description: c.description }, { done: close });
     },
     editItem: function (id) { api('detail', { id: id }).then(function (j) { itemForm(j.item, null); }).catch(fail); },
     copyItem: function (id) { copyForm(id); },

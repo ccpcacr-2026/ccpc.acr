@@ -107,11 +107,11 @@ async function onlineNow(withNames) {
   const byPupil = new Map((pupils || []).map(p => [String(p.student_id), p]));
   out.staff_list = staffIds.map(id => {
     const p = byStaff.get(String(id)) || {};
-    return { name: p.full_name || String(id), info: p.designation || '' };
+    return { id: String(id), name: p.full_name || String(id), info: p.designation || '' };
   });
   out.student_list = studentIds.map(id => {
     const p = byPupil.get(String(id)) || {};
-    return { name: p.student_name || String(id), info: [p.class, p.section, p.roll && `Roll ${p.roll}`].filter(Boolean).join(' · ') };
+    return { id: 'student:' + id, name: p.student_name || String(id), info: [p.class, p.section, p.roll && `Roll ${p.roll}`].filter(Boolean).join(' · ') };
   });
   return out;
 }
