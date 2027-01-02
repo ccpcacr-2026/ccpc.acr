@@ -2052,74 +2052,26 @@ let allStaffCache = [];
     <div class="space-y-5">
       <!-- Header + Tab bar -->
       <div>
-        <h2 class="text-2xl font-black text-slate-800 tracking-tight">Administration</h2>
-        <p class="text-xs text-slate-400 font-bold uppercase tracking-widest mt-1">People, access and school/college setup</p>
         ${_hubNavHtml('adm-committees')}
       </div>
 
       <!-- ── Tab: Committees ── -->
       <div id="adm-committees" class="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
-        <div class="p-6 border-b border-slate-100">
-          <p class="font-black text-slate-800 text-sm mb-4">New Committee</p>
-          ${_isSuperAdmin() ? `<button type="button" onclick="CCPC_COMMIMPORT.open()" class="mb-4 w-full md:w-auto px-5 py-3 rounded-2xl bg-indigo-50 text-indigo-700 font-black text-xs uppercase tracking-widest hover:bg-indigo-600 hover:text-white transition-all">Read from PDF / photo</button>` : ''}
-          <form id="createCommForm" class="space-y-4">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label class="text-[10px] font-black text-slate-400 uppercase mb-1.5 block">Committee Name</label>
-                <input type="text" name="committee_name" required placeholder="e.g. Disciplinary Committee"
-                  class="w-full px-5 py-3 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-600 outline-none font-bold text-sm">
-              </div>
-              <div>
-                <label class="text-[10px] font-black text-slate-400 uppercase mb-1.5 block">Sub-Committee (Optional)</label>
-                <input type="text" name="sub_committee" placeholder="e.g. Section A"
-                  class="w-full px-5 py-3 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-600 outline-none font-bold text-sm">
-              </div>
-            </div>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label class="text-[10px] font-black text-slate-400 uppercase mb-1.5 block">Chairman</label>
-                <div class="relative">
-                  <input type="search" id="chairmanSearchInput" placeholder="Search by name or designation…" autocomplete="off"
-                    class="w-full px-5 py-3 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-600 outline-none font-bold text-sm" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-chairman-search">
-                  <input type="hidden" id="commChairman">
-                  <div id="chairmanDropdown" class="hidden absolute z-50 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden" style="max-height:220px;overflow-y:auto;"></div>
-                </div>
-              </div>
-              <div>
-                <label class="text-[10px] font-black text-slate-400 uppercase mb-1.5 block">Add Members</label>
-                <div class="relative">
-                  <input type="search" id="commMemberSearch" placeholder="Search by name or designation…" autocomplete="off"
-                    class="w-full px-5 py-3 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-600 outline-none font-bold text-sm" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-comm-member-search">
-                  <div id="memberDropdown" class="hidden absolute z-50 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden" style="max-height:220px;overflow-y:auto;"></div>
-                </div>
-              </div>
-            </div>
-            <div>
-              <label class="text-[10px] font-black text-slate-400 uppercase mb-1.5 block">Selected Members</label>
-              <div id="selectedMembers" class="flex flex-wrap gap-2 p-3 bg-slate-50 rounded-2xl min-h-[44px]">
-                <p class="text-slate-400 text-[10px] font-bold italic self-center mx-auto">No members added yet</p>
-              </div>
-            </div>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label class="text-[10px] font-black text-slate-400 uppercase mb-1.5 block">Date of Creation</label>
-                <input type="date" name="date_of_creation"
-                  class="w-full px-5 py-3 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-600 outline-none font-bold text-sm">
-              </div>
-              <div>
-                <label class="text-[10px] font-black text-slate-400 uppercase mb-1.5 block">Description (Optional)</label>
-                <textarea name="description" rows="2" placeholder="Brief description of this committee…"
-                  class="w-full px-5 py-3 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-600 outline-none font-bold text-sm resize-none"></textarea>
-              </div>
-            </div>
-            <div class="flex justify-end">
-              <button type="submit" class="bg-blue-600 text-white font-black px-8 py-3 rounded-2xl shadow-lg shadow-blue-500/20 hover:bg-black transition-all uppercase tracking-widest text-xs">
-                Create Committee
-              </button>
-            </div>
+        <details class="cm-new" id="commNew">
+          <summary><span class="cm-plus" aria-hidden="true">+</span><b>New committee</b><span class="cm-meta">Name, chairman and members</span></summary>
+          ${_isSuperAdmin() ? '<button type="button" onclick="CCPC_COMMIMPORT.open()" class="cm-b cm-read"><i data-lucide="scan-text" class="h-3.5 w-3.5"></i>Read from PDF / photo</button>' : ''}
+          <form id="createCommForm" class="cm-form">
+            <div><label class="block text-[11px] font-black text-slate-600 mb-1">Committee name</label><input type="text" name="committee_name" required placeholder="e.g. Disciplinary Committee" class="w-full px-3 border border-slate-200 bg-white rounded-xl outline-none font-bold text-sm"></div>
+            <div><label class="block text-[11px] font-black text-slate-600 mb-1">Sub-committee (optional)</label><input type="text" name="sub_committee" placeholder="e.g. Section A" class="w-full px-3 border border-slate-200 bg-white rounded-xl outline-none font-bold text-sm"></div>
+            <div><label class="block text-[11px] font-black text-slate-600 mb-1">Date (optional)</label><input type="date" name="date_of_creation" class="w-full px-3 border border-slate-200 bg-white rounded-xl outline-none font-bold text-sm"></div>
+            <div><label class="block text-[11px] font-black text-slate-600 mb-1">Chairman</label><div class="relative"><input type="search" id="chairmanSearchInput" placeholder="Search by name or designation" aria-label="Search by name or designation" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-chairman-search" class="w-full px-3 border border-slate-200 bg-white rounded-xl outline-none font-bold text-sm"><input type="hidden" id="commChairman"><div id="chairmanDropdown" class="hidden absolute z-50 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden" style="max-height:220px;overflow-y:auto;background:#fff!important"></div></div></div>
+            <div><label class="block text-[11px] font-black text-slate-600 mb-1">Add members</label><div class="relative"><input type="search" id="commMemberSearch" placeholder="Search by name or designation" aria-label="Search by name or designation" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-comm-member-search" class="w-full px-3 border border-slate-200 bg-white rounded-xl outline-none font-bold text-sm"><div id="memberDropdown" class="hidden absolute z-50 left-0 right-0 mt-1 bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden" style="max-height:220px;overflow-y:auto;background:#fff!important"></div></div></div>
+            <div><label class="block text-[11px] font-black text-slate-600 mb-1">Description (optional)</label><input type="text" name="description" placeholder="What this committee does" class="w-full px-3 border border-slate-200 bg-white rounded-xl outline-none font-bold text-sm"></div>
+            <div class="cm-pick"><div id="selectedMembers" class="flex flex-wrap gap-1.5 items-center flex-1 min-w-0"><p class="cm-meta">No members added yet</p></div>
+              <button type="submit" class="cm-b go">Create committee</button></div>
           </form>
-        </div>
-        <div id="committeeListBody" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+        </details>
+        <div id="committeeListBody" class="cm-grid p-4"></div>
       </div>
 
       <!-- ── Tab: Parameters ── -->
@@ -2231,7 +2183,7 @@ let allStaffCache = [];
             <i data-lucide="${t.icon}" class="h-4 w-4"></i>${t.label}</button>`;
         }).join('')}
       </div>`;
-    return `<div id="hub-nav" class="mt-4 space-y-3">${switcher}${tabs}</div>`;
+    return `<div id="hub-nav" class="mt-1 space-y-2">${switcher}${tabs}</div>`;
   }
 
   // Redraw the bar for the tab now on screen (the group switch and the underline move together).
@@ -4567,7 +4519,7 @@ let allStaffCache = [];
     const board = _routineBoardCache;
     if (!board || board.error) { showToast("No adjustment board loaded yet", 'error'); return; }
     const old = document.getElementById('adjPrintModal'); if (old) old.remove();
-    let on = false, names = true; try { on = localStorage.getItem('adj_print_seen') === '1'; names = localStorage.getItem('adj_print_names') !== '0'; } catch (e) {}
+    let on = true, names = true; try { on = localStorage.getItem('adj_print_seen2') !== '0'; names = localStorage.getItem('adj_print_names') !== '0'; } catch (e) {}
     const m = document.createElement('div');
     m.id = 'adjPrintModal';
     m.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;';
@@ -4605,7 +4557,7 @@ let allStaffCache = [];
     const box = document.getElementById('adjPrintSeen');
     const withSeen = !!(box && box.checked), nameBox = document.getElementById('adjPrintNames'), names = !nameBox || nameBox.checked;
     try { localStorage.setItem('adj_print_names', names ? '1' : '0'); } catch (e) {}
-    try { localStorage.setItem('adj_print_seen', withSeen ? '1' : '0'); } catch (e) {}
+    try { localStorage.setItem('adj_print_seen2', withSeen ? '1' : '0'); } catch (e) {}
     if (!withSeen) { _adjPrintClose(); _doPrintAdjustments(false, {}, names); return; }
     const btn = document.getElementById('adjPrintGo'); if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
     const myId = window.APP_USER && window.APP_USER.user_id;
@@ -4629,7 +4581,7 @@ let allStaffCache = [];
     const person = sn => { const d = (_routineDirectory || []).find(x => String(x.shortname).trim().toLowerCase() === String(sn).trim().toLowerCase()); return names && d && d.fullName && d.fullName !== d.shortname ? `${_escHtml(d.fullName)} (${_escHtml(sn)})` : _escHtml(sn); };
     const cls = v => _escHtml(String(v || '').replace(';', ' · '));
     const duties = (board.absences || []).filter(a => a.cause === 'duty_campus' || a.cause === 'duty_outside');
-    const cell = 'border:1px solid #000;padding:3px 6px;';
+    const cell = 'border:1px solid #000;padding:1px 4px;height:5.8mm;line-height:1.15;text-align:left;vertical-align:middle;';   // one line each: 30 to 40 rows fit on an A4 page
     // one block per teacher who is away: the name once, the classes below each other in period order
     const order = p => (board.periods || []).indexOf(p), groups = [];
     adj.slice().sort((x, y) => order(x.period) - order(y.period)).forEach(a => {
@@ -4638,31 +4590,30 @@ let allStaffCache = [];
     });
     const secLabel = ((ROUTINE_SECTIONS.find(x => x.key === _routineSection) || {}).label) || '';
     const html = `
-      <div style="text-align:center;font-weight:900;font-size:14pt;margin-bottom:4pt;">${_escHtml(MPO_INSTITUTION_NAME)}</div>
-      <div style="text-align:center;font-weight:900;font-size:11pt;margin-bottom:4pt;">${_escHtml(secLabel)} Section</div>
-      <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;">Adjustment Date: ${_escHtml(_formatRoutineDate(board.isoDate) || board.dateLabel || '')} (${_escHtml(board.weekday || '')})</div>
-      <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;margin-bottom:10pt;">Total Adjustments: ${adj.length}</div>
-      <table style="width:100%;border-collapse:collapse;font-size:10pt;">
-        <thead style="display:table-header-group;"><tr>${['Teacher', 'Period &amp; Class', 'Adjusted to', 'Reason', ...(withSeen ? ['Seen'] : [])].map(h => `<th style="${cell}">${h}</th>`).join('')}</tr></thead>
+      <div style="text-align:center;font-weight:900;font-size:12.5pt;line-height:1.2;">${_escHtml(MPO_INSTITUTION_NAME)}</div>
+      <div style="text-align:center;font-weight:900;font-size:9.5pt;line-height:1.25;">${_escHtml(secLabel)} Section</div>
+      <div style="text-align:center;font-weight:700;font-size:9pt;line-height:1.25;color:#b91c1c;margin-bottom:4pt;">${_escHtml(_formatRoutineDate(board.isoDate) || board.dateLabel || '')} (${_escHtml(board.weekday || '')}) · Total adjustments: ${adj.length}</div>
+      <table style="width:100%;border-collapse:collapse;font-size:8.5pt;">
+        <thead style="display:table-header-group;"><tr>${['Teacher', 'Period &amp; Class', 'Adjusted to', 'Reason', ...(withSeen ? ['Seen'] : []), 'Signature'].map(h => `<th style="${cell}">${h}</th>`).join('')}</tr></thead>
         ${groups.length ? groups.map(g => `<tbody style="break-inside:avoid;">${g.map((a, i) => `<tr>
             ${i ? '' : `<td rowspan="${g.length}" style="${cell}font-weight:900;vertical-align:middle;">${person(a.shortname)}</td>`}
             <td style="${cell}"><b>${_escHtml(a.period)}</b>; ${cls(a.originalClass)}</td>
             <td style="${cell}font-weight:900;">${person(a.coveredBy)}</td>
-            <td style="${cell}">${a.cause ? _escHtml(_absLabel(a.cause)) : ''}</td>${withSeen ? `<td style="${cell}text-align:center;">${seenCell(a)}</td>` : ''}
-          </tr>`).join('')}</tbody>`).join('') : `<tbody><tr><td colspan="${withSeen ? 5 : 4}" style="${cell}text-align:center;color:#555;">No adjustments today</td></tr></tbody>`}
+            <td style="${cell}white-space:nowrap;">${a.cause ? _escHtml(_absLabel(a.cause)) : ''}</td>${withSeen ? `<td style="${cell}white-space:nowrap;">${seenCell(a)}</td>` : ''}<td style="${cell}width:24mm;min-width:24mm;"></td>
+          </tr>`).join('')}</tbody>`).join('') : `<tbody><tr><td colspan="${withSeen ? 6 : 5}" style="${cell}text-align:center;color:#555;">No adjustments today</td></tr></tbody>`}
       </table>
-      ${duties.length ? `<div style="font-weight:900;font-size:11pt;margin:14pt 0 4pt;">Duties of this day</div>
-      <table style="width:100%;border-collapse:collapse;font-size:10pt;">
-        <thead><tr><th style="border:1px solid #000;padding:3px 6px;">#</th><th style="border:1px solid #000;padding:3px 6px;">Teacher</th><th style="border:1px solid #000;padding:3px 6px;">Duty</th><th style="border:1px solid #000;padding:3px 6px;">Where</th><th style="border:1px solid #000;padding:3px 6px;">Periods / time</th><th style="border:1px solid #000;padding:3px 6px;">Classes taken by</th></tr></thead>
+      ${duties.length ? `<div style="font-weight:900;font-size:9.5pt;margin:6pt 0 2pt;">Duties of this day</div>
+      <table style="width:100%;border-collapse:collapse;font-size:8.5pt;">
+        <thead><tr><th style="${cell}">#</th><th style="${cell}">Teacher</th><th style="${cell}">Duty</th><th style="${cell}">Where</th><th style="${cell}">Periods / time</th><th style="${cell}">Classes taken by</th></tr></thead>
         <tbody>${duties.map((d, i) => `<tr>
-          <td style="border:1px solid #000;padding:3px 6px;text-align:center;">${i + 1}</td>
-          <td style="border:1px solid #000;padding:3px 6px;font-weight:900;">${person(d.shortname)}</td>
-          <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(d.duty_type || d.description)}</td>
-          <td style="border:1px solid #000;padding:3px 6px;">${d.cause === 'duty_outside' ? 'Outside campus' : 'In campus'}${d.duty_place ? '<br><b>' + _escHtml(d.duty_place) + '</b>' : ''}</td>
-          <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(d.periods.join(', '))}${_absTimeText(d) ? '<br>' + _escHtml(_absTimeText(d)) : ''}</td>
-          <td style="border:1px solid #000;padding:3px 6px;">${adj.filter(a => a.absenceId === d.id).map(a => _escHtml(a.period) + ': ' + _escHtml(a.coveredBy)).join('<br>') || '—'}</td>
+          <td style="${cell}text-align:center;">${i + 1}</td>
+          <td style="${cell}font-weight:900;">${person(d.shortname)}</td>
+          <td style="${cell}">${_escHtml(d.duty_type || d.description)}</td>
+          <td style="${cell}">${d.cause === 'duty_outside' ? 'Outside campus' : 'In campus'}${d.duty_place ? ', <b>' + _escHtml(d.duty_place) + '</b>' : ''}</td>
+          <td style="${cell}">${_escHtml(d.periods.join(', '))}${_absTimeText(d) ? ' (' + _escHtml(_absTimeText(d)) + ')' : ''}</td>
+          <td style="${cell}">${adj.filter(a => a.absenceId === d.id).map(a => _escHtml(a.period) + ': ' + _escHtml(a.coveredBy)).join(', ') || '—'}</td>
         </tr>`).join('')}</tbody></table>` : ''}`;
-    _gfOpenPrintWindow('Adjustment Notice — ' + secLabel, html, 'table{border-collapse:collapse;} td,th{border:1px solid #000;}');
+    _gfOpenPrintWindow('Adjustment Notice — ' + secLabel, html, '@page{size:A4 portrait;margin:8mm}table{border-collapse:collapse;} td,th{border:1px solid #000;}');
   }
 
   // ════════════════════════════════════════════════════════════════════════
@@ -75230,8 +75181,27 @@ ${floorCardHtml}
   }
 
   // Sub-committees are rows that share a committee name. They sit folded inside one heading for that committee.
+  // Each committee gets its own colour (all its sub-committees share it) and a tile with its first letters.
+  const _CM_PAL = [['#4338ca', '#eef2ff'], ['#0f766e', '#f0fdfa'], ['#be185d', '#fdf2f8'], ['#b45309', '#fffbeb'], ['#0369a1', '#f0f9ff'], ['#7e22ce', '#faf5ff'], ['#15803d', '#f0fdf4'], ['#c2410c', '#fff7ed']];
+  let _cmSlot = new Map();
+  const _cmKey = name => String(name || '').trim().toLowerCase();
+  const _cmHash = k => { let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % _CM_PAL.length; };
+  // two committees share a colour only when all the colours are in use
+  const _cmAssign = names => {
+    _cmSlot = new Map(); let used = new Set();
+    [...new Set(names.map(_cmKey))].sort().forEach(k => {
+      if (used.size === _CM_PAL.length) used = new Set();
+      let n = _cmHash(k); while (used.has(n)) n = (n + 1) % _CM_PAL.length;
+      used.add(n); _cmSlot.set(k, n);
+    });
+  };
+  const _cmColor = name => { const k = _cmKey(name), [ink, tint] = _CM_PAL[_cmSlot.has(k) ? _cmSlot.get(k) : _cmHash(k)]; return `--cm:${ink};--ct:${tint}`; };
+  const _cmTile = name => `<span class="cm-tile" aria-hidden="true">${_escHtml(String(name || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/).filter(w => !/^(of|and|the|for)$/i.test(w)).slice(0, 2).map(w => [...w][0] || '').join('').toUpperCase() || '?')}</span>`;
+  const _cmDate = d => { const t = new Date(String(d).slice(0, 10) + 'T00:00:00Z'); return isNaN(t) ? String(d) : t.toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }); };
+
   function _commFold(grid, rows, card, open) {
     const esc = v => _escHtml(String(v || ''));
+    _cmAssign(rows.map(g => g.committee_name));
     const byName = new Map();
     rows.forEach(g => {
       const k = String(g.committee_name || '').trim().toLowerCase();
@@ -75243,17 +75213,11 @@ ${floorCardHtml}
       list.sort((a, b) => String(a.sub_committee || '').localeCompare(String(b.sub_committee || ''), undefined, { numeric: true }));
       const subs = list.filter(g => String(g.sub_committee || '').trim());
       const people = new Set(list.flatMap(g => (g.members_list || []).map(m => m.user_id))).size;
-      const chips = subs.map(g => `<span class="px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full text-[10px] font-bold">${esc(g.sub_committee)}</span>`).join('');
-      return `<details data-fold="${esc(k)}"${open.has(k) ? ' open' : ''} class="group col-span-full bg-white rounded-2xl border border-slate-200 shadow-sm">
-        <summary class="list-none cursor-pointer select-none p-4 flex flex-col md:flex-row md:items-center gap-2 md:gap-4" style="min-height:56px">
-          <span class="flex items-center gap-2 min-w-0">
-            <span class="shrink-0 w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center transition-transform group-open:rotate-90">▸</span>
-            <span class="font-black text-slate-800 text-sm">${esc(list[0].committee_name)}</span>
-          </span>
-          <span class="flex flex-wrap gap-1 md:flex-1">${chips}</span>
-          <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">${subs.length} sub-committee${subs.length === 1 ? '' : 's'} · ${people} member${people === 1 ? '' : 's'}</span>
-        </summary>
-        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 p-2 md:p-4 bg-slate-50 rounded-b-2xl border-t border-slate-100">${list.map(g => card(g, true)).join('')}</div>
+      const chips = subs.map(g => `<span class="cm-chip">${esc(g.sub_committee)}</span>`).join('');
+      const name = list[0].committee_name;
+      return `<details data-fold="${esc(k)}"${open.has(k) ? ' open' : ''} class="cm-fold" style="${_cmColor(name)}">
+        <summary><span class="cm-go" aria-hidden="true">▸</span>${_cmTile(name)}<span class="cm-main"><b class="cm-name">${esc(name)}</b><span class="cm-meta">${subs.length} sub-committee${subs.length === 1 ? '' : 's'} · ${people} member${people === 1 ? '' : 's'}</span></span><span class="cm-subs">${chips}</span></summary>
+        <div class="cm-in">${list.map(g => card(g, true)).join('')}</div>
       </details>`;
     }).join('');
   }
@@ -75284,26 +75248,20 @@ ${floorCardHtml}
         const safeName = (g.committee_name||'').replace(/'/g,"\\'");
         const safeSub = (g.sub_committee||'').replace(/'/g,"\\'");
         const isClosed = g.status === 'closed';
-        return `<div class="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm hover:shadow-xl transition-all duration-300 hover:-translate-y-1">
-          <div class="flex items-start justify-between mb-5">
-            <div>
-              <h3 class="font-black text-slate-800 text-lg">${inside ? (g.sub_committee || 'Main committee') : g.committee_name}</h3>
-              ${!inside && g.sub_committee?`<p class="text-[10px] text-slate-400 font-bold uppercase mt-1">${g.sub_committee}</p>`:''}
-              ${g.description?`<p class="text-[10px] text-slate-500 mt-1">${g.description}</p>`:''}
-              ${g.date_of_creation?`<p class="text-[9px] text-slate-400 font-bold mt-1">Est. ${g.date_of_creation}</p>`:''}
-            </div>
-            <div class="flex flex-col items-end gap-1">
-              ${ov ? '' : isChairman?`<span class="px-3 py-1 bg-amber-100 text-amber-600 text-[10px] font-black uppercase rounded-full">Chairman</span>`:`<span class="px-3 py-1 bg-blue-100 text-blue-600 text-[10px] font-black uppercase rounded-full">Member</span>`}
-              ${isClosed?`<span class="px-2 py-0.5 bg-red-100 text-red-600 text-[9px] font-black uppercase rounded-full">Closed</span>`:`<span class="px-2 py-0.5 bg-emerald-100 text-emerald-600 text-[9px] font-black uppercase rounded-full">Active</span>`}
-            </div>
+        const title = inside ? (g.sub_committee || 'Main committee') : g.committee_name;
+        return `<article class="cm" style="${_cmColor(g.committee_name)}">
+          ${_cmTile(title)}
+          <div class="cm-main">
+            <div class="cm-top"><h3 class="cm-name" title="${_escHtml(title)}">${_escHtml(title)}</h3>${isChairman && !ov ? '<span class="cm-chip chair">Chairman</span>' : ''}${isClosed ? '<span class="cm-chip closed">Closed</span>' : ''}</div>
+            <p class="cm-meta">${[!inside && g.sub_committee ? _escHtml(g.sub_committee) : '', `${members.length} member${members.length !== 1 ? 's' : ''}`, g.date_of_creation ? _cmDate(g.date_of_creation) : ''].filter(Boolean).join(' · ')}</p>
+            ${g.description ? `<p class="cm-desc" title="${_escHtml(g.description)}">${_escHtml(g.description)}</p>` : ''}
           </div>
-          <div class="flex items-center gap-2 mb-5 text-sm font-bold text-slate-500"><i data-lucide="users" class="h-4 w-4"></i><span>${members.length} Member${members.length!==1?'s':''}</span></div>
-          <div class="flex gap-2 mt-2">
-            ${ov ? `<button onclick="_commShowActivity(${g.id},'${safeName}')" class="flex-1 py-3 bg-blue-600 text-white text-[10px] font-black rounded-2xl hover:bg-black transition-all uppercase tracking-widest">Evaluations</button>` : `<button onclick="openCommEvalModal(${g.id},'${safeName}','${safeSub}',JSON.parse(this.dataset.members))" data-members="${safeMembers}" class="flex-1 py-3 bg-blue-600 text-white text-[10px] font-black rounded-2xl hover:bg-black transition-all uppercase tracking-widest">Evaluate</button>`}
-            <button onclick="openCommChat(${g.id},'${safeName}','${safeSub}')" class="flex items-center gap-1.5 justify-center px-4 py-3 bg-emerald-600 text-white text-[10px] font-black rounded-2xl hover:bg-black transition-all uppercase tracking-widest"><i data-lucide="message-circle" class="h-3.5 w-3.5"></i> ${ov ? 'Chat log' : 'Chat'}</button>
-            ${isChairman && !ov ? `<button onclick="openCommitteeEdit(${g.id})" class="flex items-center gap-1.5 justify-center px-4 py-3 bg-slate-100 text-slate-700 text-[10px] font-black rounded-2xl hover:bg-black hover:text-white transition-all uppercase tracking-widest"><i data-lucide="pencil" class="h-3.5 w-3.5"></i></button>` : ''}
+          <div class="cm-acts">
+            ${ov ? `<button type="button" onclick="_commShowActivity(${g.id},'${safeName}')" class="cm-b go">Evaluations</button>` : `<button type="button" onclick="openCommEvalModal(${g.id},'${safeName}','${safeSub}',JSON.parse(this.dataset.members))" data-members="${safeMembers}" class="cm-b go">Evaluate</button>`}
+            <button type="button" onclick="openCommChat(${g.id},'${safeName}','${safeSub}')" class="cm-b"><i data-lucide="message-circle" class="h-3.5 w-3.5"></i>${ov ? 'Chat log' : 'Chat'}</button>
+            ${isChairman && !ov ? `<button type="button" onclick="openCommitteeEdit(${g.id})" class="cm-b ic" aria-label="Edit this committee" title="Edit"><i data-lucide="pencil" class="h-3.5 w-3.5"></i></button>` : ''}
           </div>
-        </div>`;
+        </article>`;
       }, open);
       lucide.createIcons();
     }).withFailureHandler(()=>{ if (grid) grid.innerHTML=''; showToast('Failed to load committees','error'); })
@@ -75467,7 +75425,7 @@ ${floorCardHtml}
 
   function renderSelectedMembers(div, ids) {
     if (!div) return;
-    if (!ids.length) { div.innerHTML = `<p class="text-slate-400 text-[10px] font-bold uppercase italic self-center mx-auto">No members added yet</p>`; return; }
+    if (!ids.length) { div.innerHTML = `<p class="cm-meta">No members added yet</p>`; return; }
     div.innerHTML = ids.map(id => `<span class="flex items-center gap-2 px-3 py-1.5 bg-blue-100 text-blue-700 rounded-full text-[10px] font-black">${staffLabel(id)}<button type="button" data-rm="${id}" class="hover:text-red-500 font-black leading-none">×</button></span>`).join('');
     div.querySelectorAll('[data-rm]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -75501,61 +75459,44 @@ ${floorCardHtml}
         const safeName = (g.committee_name||'').replace(/'/g,"\\'");
         const isArchived = g.status === 'archived';
         const isClosed   = g.status === 'closed';
-        const accent = isArchived ? '#a855f7' : isClosed ? '#ef4444' : '#10b981';
-        const statusBadge = isArchived
-          ? `<span class="px-2.5 py-1 bg-purple-100 text-purple-600 rounded-full text-[10px] font-black uppercase shrink-0">Archived</span>`
-          : isClosed
-          ? `<span class="px-2.5 py-1 bg-red-100 text-red-600 rounded-full text-[10px] font-black uppercase shrink-0">Closed</span>`
-          : `<span class="px-2.5 py-1 bg-emerald-100 text-emerald-600 rounded-full text-[10px] font-black uppercase shrink-0">Active</span>`;
-        const dateStr = g.date_of_creation ? `<span class="px-2 py-0.5 bg-slate-100 text-slate-500 rounded-full text-[9px] font-bold">${g.date_of_creation}</span>` : '';
-        return `<div class="bg-white rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition-all p-4 flex flex-col gap-3" style="border-left:3px solid ${accent}">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <p class="font-black text-slate-800 text-sm truncate">${inside ? (g.sub_committee || 'Main committee') : g.committee_name}</p>
-              ${!inside && g.sub_committee ? `<p class="text-[10px] text-slate-400 font-bold mt-0.5 truncate">${g.sub_committee}</p>` : ''}
-            </div>
-            ${statusBadge}
-          </div>
-          ${g.description ? `<p class="text-[10px] text-slate-500">${g.description}</p>` : ''}
-          ${dateStr ? `<div>${dateStr}</div>` : ''}
-          <div>
-            <p class="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Chairman</p>
-            <span class="px-2.5 py-1 bg-indigo-100 text-indigo-700 rounded-full text-[10px] font-black">${ch ? _committeeDisplayName(ch) : '—'}</span>
-          </div>
-          <div class="flex-1">
-            <p class="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">${members.length} Member${members.length === 1 ? '' : 's'}</p>
-            <div class="flex flex-wrap gap-1">${members.map(x => `<span class="px-2 py-0.5 bg-slate-100 text-slate-500 rounded-full text-[10px] font-bold">${_committeeDisplayName(x)}</span>`).join('') || '<span class="text-[10px] text-slate-300">None</span>'}</div>
-          </div>
-          ${!isArchived ? `<div class="flex items-center flex-wrap gap-1.5">
-            ${canEditThis ? `<button onclick="_admCommManage(${g.id},'members','Members')" class="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase bg-slate-100 text-slate-600 hover:bg-slate-200">Members</button>` : ''}
-            ${(canEditThis || canChat) ? `<button onclick="_admCommManage(${g.id},'subtypes','Subtypes')" class="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase bg-slate-100 text-slate-600 hover:bg-slate-200">Subtypes</button>
-            <button onclick="_admCommManage(${g.id},'queue','Incoming Queue')" class="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase bg-slate-100 text-slate-600 hover:bg-slate-200">Incoming Queue</button>` : ''}
-            ${canEditThis ? `<button onclick="_admCommManage(${g.id},'rules','Assignment Rules')" class="px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase bg-slate-100 text-slate-600 hover:bg-slate-200">Assignment Rules</button>` : ''}
+        const title = inside ? (g.sub_committee || 'Main committee') : g.committee_name;
+        return `<article class="cm cm-adm" style="${_cmColor(g.committee_name)}">
+          <div class="cm-head">${_cmTile(title)}<div class="cm-main">
+            <div class="cm-top"><h3 class="cm-name" title="${_escHtml(title)}">${_escHtml(title)}</h3>${isArchived ? '<span class="cm-chip">Archived</span>' : isClosed ? '<span class="cm-chip closed">Closed</span>' : ''}</div>
+            <p class="cm-meta">${[!inside && g.sub_committee ? _escHtml(g.sub_committee) : '', g.date_of_creation ? _cmDate(g.date_of_creation) : ''].filter(Boolean).join(' · ')}</p>
+            <p class="cm-meta"><b>Chairman:</b> ${ch ? _escHtml(_committeeDisplayName(ch)) : '—'}</p>
+            ${g.description ? `<p class="cm-desc" title="${_escHtml(g.description)}">${_escHtml(g.description)}</p>` : ''}</div></div>
+          ${members.length ? `<details class="cm-mem"><summary>${members.length} member${members.length === 1 ? '' : 's'}</summary><div>${members.map(x => `<span class="cm-chip">${_escHtml(_committeeDisplayName(x))}</span>`).join('')}</div></details>` : '<p class="cm-meta">No other members</p>'}
+          ${!isArchived ? `<div class="cm-acts">
+            ${canEditThis ? `<button onclick="_admCommManage(${g.id},'members','Members')" class="cm-b sm">Members</button>` : ''}
+            ${(canEditThis || canChat) ? `<button onclick="_admCommManage(${g.id},'subtypes','Subtypes')" class="cm-b sm">Subtypes</button>
+            <button onclick="_admCommManage(${g.id},'queue','Incoming Queue')" class="cm-b sm">Incoming Queue</button>` : ''}
+            ${canEditThis ? `<button onclick="_admCommManage(${g.id},'rules','Assignment Rules')" class="cm-b sm">Assignment Rules</button>` : ''}
           </div>` : ''}
-          <div class="flex items-center flex-wrap gap-2 pt-2 border-t border-slate-100">
-            ${canChat ? `<button onclick="openCommChat(${g.id},'${safeName}')" class="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
+          <div class="cm-acts">
+            ${canChat ? `<button onclick="openCommChat(${g.id},'${safeName}')" class="cm-b sm">
               <i data-lucide="message-circle" class="h-3 w-3"></i> Chat
             </button>` : ''}
-            ${canEditThis ? `<button onclick="openCommitteeEdit(${g.id})" class="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
+            ${canEditThis ? `<button onclick="openCommitteeEdit(${g.id})" class="cm-b sm">
               <i data-lucide="pencil" class="h-3 w-3"></i> Edit
             </button>` : ''}
-            ${isChairman && !isClosed && !isArchived ? `<button onclick="showConfirm('Close activity for this committee?',()=>closeCommitteeActivity(${g.id}))" class="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-600 hover:text-white text-amber-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
+            ${isChairman && !isClosed && !isArchived ? `<button onclick="showConfirm('Close activity for this committee?',()=>closeCommitteeActivity(${g.id}))" class="cm-b sm">
               <i data-lucide="circle-x" class="h-3 w-3"></i> Close
             </button>` : ''}
-            ${canEditAll && isClosed ? `<button onclick="showConfirm('Archive this committee? It will move out of the active list.',()=>archiveCommittee(${g.id}))" class="flex items-center gap-1.5 px-3 py-1.5 bg-purple-50 hover:bg-purple-600 hover:text-white text-purple-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
+            ${canEditAll && isClosed ? `<button onclick="showConfirm('Archive this committee? It will move out of the active list.',()=>archiveCommittee(${g.id}))" class="cm-b sm">
               <i data-lucide="archive" class="h-3 w-3"></i> Archive
             </button>` : ''}
-            ${canEditAll && isArchived ? `<button onclick="unarchiveCommittee(${g.id})" class="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-700 hover:text-white text-slate-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
+            ${canEditAll && isArchived ? `<button onclick="unarchiveCommittee(${g.id})" class="cm-b sm">
               <i data-lucide="archive-restore" class="h-3 w-3"></i> Restore
             </button>` : ''}
-            ${canEditAll ? `<button onclick="duplicateCommittee(${g.id})" class="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-indigo-600 hover:text-white text-slate-600 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
+            ${canEditAll ? `<button onclick="duplicateCommittee(${g.id})" class="cm-b sm">
               <i data-lucide="copy" class="h-3 w-3"></i> Duplicate
             </button>` : ''}
-            ${canEditAll ? `<button onclick="showConfirm('Delete this committee? This cannot be undone.',()=>deleteCommittee(${g.id}))" class="flex items-center gap-1.5 px-3 py-1.5 bg-red-50 hover:bg-red-600 hover:text-white text-red-500 text-[10px] font-black rounded-xl transition-all uppercase tracking-widest">
+            ${canEditAll ? `<button onclick="showConfirm('Delete this committee? This cannot be undone.',()=>deleteCommittee(${g.id}))" class="cm-b sm red">
               <i data-lucide="trash-2" class="h-3 w-3"></i> Delete
             </button>` : ''}
           </div>
-        </div>`;
+        </article>`;
       }, _commOpenFolds(grid));
       if (archivedList.length) {
         cardsHtml += `<button onclick="toggleArchivedView()" class="col-span-full flex items-center justify-center gap-1.5 py-3 text-[10px] font-black text-slate-500 hover:text-slate-800 uppercase tracking-widest bg-slate-50 rounded-2xl">

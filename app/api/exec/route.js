@@ -1778,6 +1778,31 @@ async function _examCheck(section, parsed) {
 // (routine_slots, for that date's weekday) with whatever substitutions
 // exist for that one day (routine_adjustments) — no physical snapshot is
 // ever kept, which is also what makes a past date "the archive" for free.
+// Has each teacher who was given a class opened the notice? { 'AWAY|period': 'seen' | 'unseen' | 'none' }
+async function _adjustSeen(board, isoDate) {
+  const adjs = board.adjustments || [];
+  if (!adjs.length) return {};
+  const from = new Date(Date.parse(isoDate + 'T00:00:00Z') - 10 * 86400000).toISOString();
+  const to = new Date(Date.parse(isoDate + 'T00:00:00Z') + 2 * 86400000).toISOString();
+  const notes = await supabaseRequest(`notifications?type=eq.class_adjusted&created_at=gte.${from}&created_at=lte.${to}&select=user_id,is_read,data,created_at&order=created_at.desc&limit=3000`);
+  const list = (Array.isArray(notes) ? notes : []).filter(n => n.data && n.data.covering);   // the covering teacher's notice, not the absent teacher's
+  const low = v => String(v || '').trim().toLowerCase();
+  const out = {}, loose = [];
+  adjs.forEach(a => {
+    const key = `${a.shortname}|${a.period}`;
+    const hit = list.find(n => n.data.adj_date === isoDate && low(n.data.covering) === low(a.shortname) && n.data.period === a.period && (!n.data.substitute || low(n.data.substitute) === low(a.coveredBy)));
+    if (hit) out[key] = hit.is_read ? 'seen' : 'unseen'; else loose.push(a);
+  });
+  if (loose.length) {   // notices sent before the date was stored: match by the person and the period
+    const ids = await _resolveUserIdsByShortnames([...new Set(loose.map(a => a.coveredBy))]).catch(() => ({}));
+    loose.forEach(a => {
+      const uid = ids[a.coveredBy];
+      const hit = uid && list.find(n => !n.data.adj_date && n.user_id === uid && low(n.data.covering) === low(a.shortname) && n.data.period === a.period && String(n.created_at).slice(0, 10) <= isoDate);
+      out[`${a.shortname}|${a.period}`] = hit ? (hit.is_read ? 'seen' : 'unseen') : 'none';
+    });
+  }
+  return out;
+}
 let _openAdjust = null; // the last answer for the open adjustments page
 async function _buildRoutineBoard(sectionKey, dateStr) {
   sectionKey = _rs.boardKey(sectionKey);
@@ -5622,28 +5647,7 @@ const handlers = {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate || ''))) return { result: 'error', message: 'Bad date.' };
     const board = await _buildRoutineBoard(sectionKey, isoDate);
     if (board.error) return { result: 'error', message: board.error };
-    const adjs = board.adjustments || [];
-    if (!adjs.length) return { result: 'success', seen: {} };
-    const from = new Date(Date.parse(isoDate + 'T00:00:00Z') - 10 * 86400000).toISOString();
-    const to = new Date(Date.parse(isoDate + 'T00:00:00Z') + 2 * 86400000).toISOString();
-    const notes = await supabaseRequest(`notifications?type=eq.class_adjusted&created_at=gte.${from}&created_at=lte.${to}&select=user_id,is_read,data,created_at&order=created_at.desc&limit=3000`);
-    const list = (Array.isArray(notes) ? notes : []).filter(n => n.data && n.data.covering);   // the covering teacher's notice, not the absent teacher's
-    const low = v => String(v || '').trim().toLowerCase();
-    const out = {}, loose = [];
-    adjs.forEach(a => {
-      const key = `${a.shortname}|${a.period}`;
-      const hit = list.find(n => n.data.adj_date === isoDate && low(n.data.covering) === low(a.shortname) && n.data.period === a.period && (!n.data.substitute || low(n.data.substitute) === low(a.coveredBy)));
-      if (hit) out[key] = hit.is_read ? 'seen' : 'unseen'; else loose.push(a);
-    });
-    if (loose.length) {   // notices sent before the date was stored: match by the person and the period
-      const ids = await _resolveUserIdsByShortnames([...new Set(loose.map(a => a.coveredBy))]).catch(() => ({}));
-      loose.forEach(a => {
-        const uid = ids[a.coveredBy];
-        const hit = uid && list.find(n => !n.data.adj_date && n.user_id === uid && low(n.data.covering) === low(a.shortname) && n.data.period === a.period && String(n.created_at).slice(0, 10) <= isoDate);
-        out[`${a.shortname}|${a.period}`] = hit ? (hit.is_read ? 'seen' : 'unseen') : 'none';
-      });
-    }
-    return { result: 'success', seen: out };
+    return { result: 'success', seen: await _adjustSeen(board, isoDate) };
   },
 
   // Free-teacher candidates for a given period = every shortname in this
@@ -6223,7 +6227,7 @@ const handlers = {
         for (const [key, label] of [['school', 'School'], ['college', 'College & Honours']]) {
           if (!days.some(d => d.section === key)) continue;
           const [board, dir] = await Promise.all([_buildRoutineBoard(key, date), handlers.getRoutineDirectory([key])]);
-          if (!board.error) sections.push(publicSection(key, label, board, dir));
+          if (!board.error) sections.push(publicSection(key, label, board, dir, await _adjustSeen(board, date).catch(() => ({}))));
         }
         return { success: true, date, at: new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Dhaka', hour: 'numeric', minute: '2-digit' }), sections };
       })();
