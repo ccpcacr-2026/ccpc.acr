@@ -1804,6 +1804,37 @@ async function _adjustSeen(board, isoDate) {
   return out;
 }
 let _openAdjust = null; // the last answer for the open adjustments page
+// The days a section has ready. The board opens on today; without it on the nearest coming day; without that on the last one.
+// Today and all coming days can be changed at any time; a day that has passed can only be looked at.
+async function _readyDays(sectionKey) {
+  const r = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(_rs.boardKey(sectionKey))}&select=*&order=adjustment_date.desc&limit=200`);
+  return _duty.boardDays(Array.isArray(r) ? r : [], _todayBdIso());
+}
+// The classes that go to another teacher every week until stopped.
+async function _permanentList(sectionKey) {
+  const r = await supabaseRequest(`permanent_adjustments?section=eq.${encodeURIComponent(_rs.boardKey(sectionKey))}&stopped_at=is.null&select=*&order=day_of_week.asc,period_label.asc,class_name.asc&limit=1000`);
+  return Array.isArray(r) ? r : [];
+}
+// Put the permanent adjustments of its weekday on a ready day as normal adjustments. Returns what could not be placed, in words.
+async function _applyPermanent(sectionKey, isoDate, callerId, only) {
+  const row = ((await _readyDays(sectionKey)).open.find(x => x.date === isoDate) || {}).row;
+  const list = row ? (only || await _permanentList(sectionKey)).filter(p => WEEKDAYS[p.day_of_week] === row.weekday && String(p.started_on).slice(0, 10) <= isoDate) : [];
+  if (!list.length) return [];
+  const board = await _buildRoutineBoard(sectionKey, isoDate);
+  if (board.error) return [board.error];
+  const { place, skipped } = _duty.placePermanent(board, list);
+  for (const x of place) {
+    const res = await supabaseRequest('routine_adjustments', 'POST', { day_id: row.id, absent_teacher_shortname: x.from, period_label: x.period, original_class_name: x.cls, original_subject: x.subject, substitute_teacher_shortname: x.to, created_by: callerId, permanent_id: x.id });
+    if (res && res.error) { skipped.push(`${x.period} ${x.cls}: not saved`); continue; }
+    await _notifyAdjustment({ section: sectionKey, originalShortname: x.from, substituteShortname: x.to, periodLabel: x.period, oldValue: `${x.cls};${x.subject}`, adjDate: isoDate, permanent: true });
+  }
+  return skipped;
+}
+async function _openBoard(sectionKey, isoDate) {
+  const d = await _readyDays(sectionKey);
+  if (d.first && (isoDate ? !d.open.some(x => x.date === isoDate) : !d.open.length)) return { error: 'This day has passed or is not ready. Press Add days.' };
+  return _buildRoutineBoard(sectionKey, isoDate || null);
+}
 async function _buildRoutineBoard(sectionKey, dateStr) {
   sectionKey = _rs.boardKey(sectionKey);
   let dayRow;
@@ -1812,8 +1843,7 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
     dayRow = Array.isArray(rows) && rows[0];
     if (!dayRow) return { error: 'Could not find that date in the archive.' };
   } else {
-    const rows = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&select=*&order=adjustment_date.desc&limit=1`);
-    dayRow = Array.isArray(rows) && rows[0];
+    dayRow = (await _readyDays(sectionKey)).first;
     if (!dayRow) return { error: 'This section has not been set up yet. Use "Setup New Day".' };
   }
 
@@ -1952,7 +1982,7 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
     originalClass: `${a.original_class_name};${a.original_subject}`,
     coveredBy: a.substitute_teacher_shortname,
     lesson: lessonOf(a),
-    absenceId: a.absence_id || null,
+    absenceId: a.absence_id || null, permanent: !!a.permanent_id,
     cause: a.absence_id && absById[a.absence_id] ? absById[a.absence_id].cause : null,
   }));
 
@@ -1993,14 +2023,14 @@ async function _adjustIds(sectionKey, names) {
   return { ...(rest.length ? await _resolveUserIdsByShortnames(rest) : {}), ...Object.fromEntries(Object.entries(own || {}).filter(([, v]) => v)) };
 }
 const _adjDayText = iso => iso === _todayBdIso() ? 'today' : `on ${String(iso).split('-').reverse().join('-')}`;
-async function _notifyAdjustment({ section, originalShortname, substituteShortname, periodLabel, oldValue, cause, adjDate }) {
-  const why = cause && _duty.CAUSES[cause] ? ` (${_duty.CAUSES[cause].label.toLowerCase()})` : '';
+async function _notifyAdjustment({ section, originalShortname, substituteShortname, periodLabel, oldValue, cause, adjDate, permanent }) {
+  const why = permanent ? ' (permanent adjustment)' : cause && _duty.CAUSES[cause] ? ` (${_duty.CAUSES[cause].label.toLowerCase()})` : '';
   const cls = String(oldValue || 'scheduled class').replace(';', ', '), day = _adjDayText(adjDate);
   try {
     const ids = await _adjustIds(section, [originalShortname, substituteShortname]);
     const now = new Date().toISOString();
     const notifs = [];
-    if (ids[originalShortname]) {
+    if (ids[originalShortname] && !permanent) {   // told once, when the permanent adjustment was made
       notifs.push({
         user_id: ids[originalShortname],
         type: 'class_adjusted',
@@ -2050,12 +2080,23 @@ async function _notifyAdjustmentCancelled(section, rows, adjDate, onlySubstitute
   } catch (err) { console.error('[_notifyAdjustmentCancelled] failed:', err); }
 }
 
-// The day the adjustment board is on (the latest one set up) with its adjustment rows. isoDate = the day the person is looking at.
+// One notice for each of the two teachers when a permanent adjustment starts, stops or is deleted.
+async function _notifyPermanent(sectionKey, list, what) {
+  try {
+    const { from_shortname: from, to_shortname: to } = list[0], ids = await _adjustIds(sectionKey, [from, to]);
+    const text = list.map(p => `${WEEKDAYS[p.day_of_week].slice(0, 3)} ${p.period_label} ${p.class_name}${p.subject ? ', ' + p.subject : ''}`).join('; ');
+    const when = what === 'stop' ? 'from tomorrow' : 'from today', start = what === 'start', at = new Date().toISOString();
+    const say = { [from]: [start ? 'Permanent adjustment' : 'Permanent adjustment stopped', start ? `${to} takes these classes of yours every week until further notice: ${text}.` : `You take this class yourself again ${when}: ${text}.`],
+      [to]: [start ? 'Permanent adjustment' : 'Permanent adjustment stopped', start ? `You take these classes of ${from} every week until further notice: ${text}.` : `You do not take this class of ${from} any more ${when}: ${text}.`] };
+    const rows = Object.entries(say).filter(([sn]) => ids[sn]).map(([sn, [title, message]]) => ({ user_id: ids[sn], type: 'class_adjusted', title, message, data: { permanent: true }, is_read: false, created_at: at }));
+    if (rows.length) await supabaseRequest('notifications', 'post', rows);
+  } catch (err) { console.error('[_notifyPermanent] failed:', err); }
+}
+
+// One day of the board with its adjustment rows. isoDate = the day the person is looking at.
 async function _boardDay(sectionKey, isoDate) {
-  const d = await supabaseRequest(`routine_adjustment_days?section=eq.${encodeURIComponent(sectionKey)}&select=id,adjustment_date&order=adjustment_date.desc&limit=1`);
-  const day = Array.isArray(d) && d[0];
-  if (!day) return { error: 'No day is set up yet.' };
-  if (String(day.adjustment_date).slice(0, 10) !== String(isoDate || '').slice(0, 10)) return { error: 'The board has moved to another day. Look again and retry.' };
+  const day = ((await _readyDays(sectionKey)).open.find(x => x.date === String(isoDate || '').slice(0, 10)) || {}).row;
+  if (!day) return { error: 'This day has passed or is not ready. Look again and retry.' };
   const rows = await supabaseRequest(`routine_adjustments?day_id=eq.${day.id}&select=*`);
   if (!Array.isArray(rows)) return { error: 'Could not read the adjustments.' };
   return { id: day.id, date: String(day.adjustment_date).slice(0, 10), rows };
@@ -5617,8 +5658,10 @@ const handlers = {
   // routine_slots for that day's weekday, with any routine_adjustments rows
   // overlaid on top — which is also what makes a past date "the archive"
   // with no separate table (see getArchivedAdjustmentDay below).
-  async getTodayRoutineBoard([sectionKey]) {
-    return _buildRoutineBoard(sectionKey, null);
+  async getTodayRoutineBoard([sectionKey, isoDate]) {
+    const d = await _readyDays(sectionKey), want = d.open.some(x => x.date === isoDate) ? isoDate : null;   // a day that was deleted: back to the first one
+    const board = await _buildRoutineBoard(sectionKey, want);
+    return board.error ? board : { ...board, days: d.open.map(x => x.date), permanent: (await _permanentList(sectionKey)).map(p => ({ id: p.id, cls: p.class_name, dow: p.day_of_week, period: p.period_label, subject: p.subject || '', from: p.from_shortname, to: p.to_shortname, since: String(p.started_on).slice(0, 10) })) };
   },
 
   // One past day's board — same {periods, rows, adjustments, isoDate,
@@ -5653,12 +5696,12 @@ const handlers = {
   // Free-teacher candidates for a given period = every shortname in this
   // section's directory that has no class (and isn't already covering
   // someone else's) at that exact period in today's board.
-  async getSubstituteOptions([sectionKey, periodLabel, absentShortname]) {
+  async getSubstituteOptions([sectionKey, periodLabel, absentShortname, isoDate]) {
     sectionKey = _rs.boardKey(sectionKey);
-    const board = await _buildRoutineBoard(sectionKey, null);
+    const board = await _openBoard(sectionKey, isoDate);
     if (board.error) return { options: [], lesson: null };
     // everything each teacher has already covered, today and on earlier days
-    const history = await supabaseRequest('routine_adjustments?select=substitute_teacher_shortname&limit=50000');
+    const history = await supabaseRequest('routine_adjustments?permanent_id=is.null&select=substitute_teacher_shortname&limit=50000');
     const given = {};
     (Array.isArray(history) ? history : []).forEach(h => { const k = String(h.substitute_teacher_shortname || '').trim().toLowerCase(); if (k) given[k] = (given[k] || 0) + 1; });
     // the class being covered: its lesson, and the other teachers of that subject in that class (partners)
@@ -5707,10 +5750,10 @@ const handlers = {
   // Reassign one period to a substitute — Cord/Admin only. Postgres-backed:
   // one INSERT into routine_adjustments for today's set-up day, instead of
   // writing a Sheet cell through the (now-retired) Apps Script web app.
-  async submitClassAdjustment([sectionKey, callerId, teacherShortname, periodLabel, substituteValue, replaceOld]) {
+  async submitClassAdjustment([sectionKey, callerId, teacherShortname, periodLabel, substituteValue, replaceOld, isoDate]) {
     sectionKey = _rs.boardKey(sectionKey);
     if (!(await _canRunSection(callerId, sectionKey))) return { success: false, message: _SECTION_DENIED };
-    const board = await _buildRoutineBoard(sectionKey, null);
+    const board = await _openBoard(sectionKey, isoDate);
     if (board.error) return { success: false, message: board.error };
     const row = board.rows.find(r => r.shortname.toLowerCase() === String(teacherShortname || '').trim().toLowerCase());
     if (!row) return { success: false, message: `Could not find ${teacherShortname} in today's schedule.` };
@@ -5745,12 +5788,12 @@ const handlers = {
     // The cause: the absence of this teacher that covers this period. Once he has any cause set, only its periods can be adjusted.
     const mine = (board.absences || []).filter(a => a.shortname.toLowerCase() === row.shortname.toLowerCase());
     const abs = mine.find(a => (a.periods || []).includes(periodLabel));
-    if (mine.length && !abs) return { success: false, message: `${periodLabel} is not in the periods ${row.shortname} is away. Change the reason first.` };
+    if (mine.length && !abs && !(had && had.permanent)) return { success: false, message: `${periodLabel} is not in the periods ${row.shortname} is away. Change the reason first.` };
     if (had) {
       const old = await supabaseRequest(`routine_adjustments?day_id=eq.${dayId}&absent_teacher_shortname=eq.${encodeURIComponent(had.shortname)}&period_label=eq.${encodeURIComponent(periodLabel)}&substitute_teacher_shortname=eq.${encodeURIComponent(had.coveredBy)}&select=*`);
       const one = Array.isArray(old) && old[0];
       if (!one) return { success: false, message: 'This adjustment was changed a moment ago. Look again.' };
-      const up = await supabaseRequest(`routine_adjustments?id=eq.${one.id}`, 'PATCH', { substitute_teacher_shortname: sto, created_by: callerId, ...(abs ? { absence_id: abs.id } : {}) });
+      const up = await supabaseRequest(`routine_adjustments?id=eq.${one.id}`, 'PATCH', { substitute_teacher_shortname: sto, created_by: callerId, ...(abs && !one.permanent_id ? { absence_id: abs.id } : {}) });
       if (up && up.error) return { success: false, message: up.details || up.error };
       await _notifyAdjustmentCancelled(sectionKey, [one], board.isoDate, true);
       await _notifyAdjustment({ section: sectionKey, originalShortname: row.shortname, substituteShortname: sto, periodLabel, oldValue: current, cause: abs && abs.cause, adjDate: board.isoDate });
@@ -5790,7 +5833,7 @@ const handlers = {
     const day = await _boardDay(sectionKey, isoDate);
     if (day.error) return { success: false, message: day.error };
     const low = v => String(v || '').trim().toLowerCase();
-    const mine = day.rows.filter(a => low(a.absent_teacher_shortname) === low(teacherShortname));
+    const mine = day.rows.filter(a => !a.permanent_id && low(a.absent_teacher_shortname) === low(teacherShortname));   // a permanent adjustment does not depend on being away
     for (const a of mine) {
       const passed = day.rows.find(x => low(x.absent_teacher_shortname) === low(a.substitute_teacher_shortname) && x.period_label === a.period_label);
       if (passed) return { success: false, message: `${a.substitute_teacher_shortname} passed the ${a.period_label} class on to ${passed.substitute_teacher_shortname}. Remove that adjustment first.` };
@@ -5809,6 +5852,59 @@ const handlers = {
     return { success: true, removed: mine.length };
   },
 
+  // The permanent list's form: every class of the section's week, its teachers, and who may take which class.
+  async getPermanentAdjust([sectionKey, callerId]) {
+    sectionKey = _rs.boardKey(sectionKey);
+    if (!(await _canRunSection(callerId, sectionKey))) return { success: false, message: _SECTION_DENIED };
+    const [slots, teachers] = await Promise.all([supabaseRequest(`routine_slots?${_rs.sectionFilter(sectionKey)}&select=section,class_name,day_of_week,period_label,subject,teacher_shortnames&limit=10000`), _routineTeachersFast(sectionKey)]);
+    if (!Array.isArray(slots)) return { success: false, message: 'Could not read the routine.' };
+    const any = slots.find(x => x.section !== 'school');
+    const side = any ? await _coverSide(sectionKey, { classSection: { x: any.section } }, 'x;') : null;
+    return { success: true, teachers: (teachers || []).map(t => t.shortname), honours: side ? [...side.honours] : null,
+      slots: slots.map(x => ({ sec: x.section, cls: x.class_name, dow: x.day_of_week, period: x.period_label, subject: x.subject || '', sn: x.teacher_shortnames || [] })) };
+  },
+  // Give ticked classes of one teacher to another one every week. items: [{ dow, period }]. Days already ready get them at once.
+  async setPermanentAdjust([sectionKey, callerId, from, to, items]) {
+    sectionKey = _rs.boardKey(sectionKey);
+    const form = await handlers.getPermanentAdjust([sectionKey, callerId]);
+    if (!form.success) return form;
+    const now = await _permanentList(sectionKey), chk = _duty.checkPermanent(form, now, from, to, items);
+    if (chk.error) return { success: false, message: chk.error };
+    const made = await supabaseRequest('permanent_adjustments', 'POST', chk.rows.map(r => ({ ...r, section: sectionKey, started_on: _todayBdIso(), created_by: callerId })));
+    if (!Array.isArray(made)) return { success: false, message: (made && (made.details || made.error)) || 'Could not save.' };
+    const skipped = [];
+    for (const d of (await _readyDays(sectionKey)).open) (await _applyPermanent(sectionKey, d.date, callerId, made)).forEach(t => skipped.push(`${d.date.split('-').reverse().join('-')}: ${t}`));
+    await _notifyPermanent(sectionKey, made, 'start');
+    return { success: true, added: made.length, skipped };
+  },
+  // mode 'stop' = no more from tomorrow on; 'delete' = today's goes as well. Days that have passed keep what they had.
+  async stopPermanentAdjust([sectionKey, callerId, id, mode]) {
+    sectionKey = _rs.boardKey(sectionKey);
+    if (!(await _canRunSection(callerId, sectionKey))) return { success: false, message: _SECTION_DENIED };
+    if (!['stop', 'delete'].includes(mode)) return { success: false, message: 'Bad request.' };
+    const one = (await _permanentList(sectionKey)).find(p => String(p.id) === String(id));
+    if (!one) return { success: false, message: 'This one was already stopped.' };
+    const days = (await _readyDays(sectionKey)).open.filter(d => mode === 'delete' || d.date > _todayBdIso()), low = v => String(v || '').trim().toLowerCase();
+    const drop = [];
+    for (const d of days) {
+      const rows = await supabaseRequest(`routine_adjustments?day_id=eq.${d.row.id}&select=*`);
+      if (!Array.isArray(rows)) return { success: false, message: 'Could not read the adjustments.' };
+      for (const a of rows.filter(r => r.permanent_id === one.id)) {
+        const passed = rows.find(x => low(x.absent_teacher_shortname) === low(a.substitute_teacher_shortname) && x.period_label === a.period_label);
+        if (passed) return { success: false, message: `On ${d.date.split('-').reverse().join('-')} ${a.substitute_teacher_shortname} passed this class on to ${passed.substitute_teacher_shortname}. Remove that adjustment first.` };
+        drop.push(a.id);
+      }
+    }
+    const up = await supabaseRequest(`permanent_adjustments?id=eq.${one.id}`, 'PATCH', { stopped_at: new Date().toISOString(), stopped_by: callerId });
+    if (up && up.error) return { success: false, message: up.details || up.error };
+    if (drop.length) {
+      const del = await supabaseRequest(`routine_adjustments?id=in.(${drop.join(',')})`, 'DELETE');
+      if (del && del.error) return { success: false, message: 'Stopped, but some ready days still show it: ' + (del.details || del.error) };
+    }
+    await _notifyPermanent(sectionKey, [one], mode);
+    return { success: true };
+  },
+
   // Start the board's day again. mode 'clear' = take away every adjustment and reason, the day stays (duties that came from the
   // exam roster stay too); mode 'delete' = the day itself goes as well (set up by mistake), so the board shows the day before it.
   // Postponed classes are kept in both.
@@ -5819,13 +5915,15 @@ const handlers = {
     const day = await _boardDay(sectionKey, isoDate);
     if (day.error) return { success: false, message: day.error };
     const steps = mode === 'delete' ? [`routine_adjustment_days?id=eq.${day.id}`]
-      : [`routine_adjustments?day_id=eq.${day.id}`, `routine_absences?day_id=eq.${day.id}&source=eq.manual`];
+      : [`routine_adjustments?day_id=eq.${day.id}&permanent_id=is.null`, `routine_absences?day_id=eq.${day.id}&source=eq.manual`];
     for (const q of steps) {
       const del = await supabaseRequest(q, 'DELETE');
       if (del && del.error) return { success: false, message: del.details || del.error };
     }
-    await _notifyAdjustmentCancelled(sectionKey, day.rows, day.date);
-    return { success: true, removed: day.rows.length };
+    const gone = mode === 'delete' ? day.rows : day.rows.filter(a => !a.permanent_id);
+    await _notifyAdjustmentCancelled(sectionKey, gone, day.date);
+    if (mode === 'clear') await _applyPermanent(sectionKey, day.date, callerId);
+    return { success: true, removed: gone.length };
   },
 
   // The days of a range with their working-day status for one section (weekly holiday, calendar holiday or vacation, make-up day),
@@ -6178,10 +6276,10 @@ const handlers = {
     const duty = _duty.isDuty(cause) ? _duty.dutyParts(p) : null;
     const dutyErr = _duty.checkDuty(cause, duty && duty.type);
     if (dutyErr) return { success: false, message: dutyErr };
-    const board = await _buildRoutineBoard(section, null);
+    const board = await _openBoard(section, p.date);
     if (board.error) return { success: false, message: board.error };
     const row = board.rows.find(r => r.shortname.toLowerCase() === String(shortname || '').trim().toLowerCase());
-    if (!row) return { success: false, message: `Could not find ${shortname} in today's schedule.` };
+    if (!row) return { success: false, noClass: true, message: `${shortname} has no class on this day.` };
     // periods where he has (or had, before it was covered) a class today
     const mine = board.periods.filter(per => !(board.adjustments || []).some(a => String(a.coveredBy).toLowerCase() === row.shortname.toLowerCase() && a.period === per) && (String(row.periods[per] || '').includes(';') || (board.adjustments || []).some(a => a.shortname.toLowerCase() === row.shortname.toLowerCase() && a.period === per)));
     const pick = _duty.periodsForCause(cause, mine, { from: p.from_period, selected: p.periods });
@@ -6198,7 +6296,7 @@ const handlers = {
     };
     // a change of cause replaces the old one, as long as none of its periods was covered yet for a different reason
     const old = (board.absences || []).filter(a => a.shortname.toLowerCase() === row.shortname.toLowerCase());
-    const covered = (board.adjustments || []).filter(a => a.shortname.toLowerCase() === row.shortname.toLowerCase());
+    const covered = (board.adjustments || []).filter(a => !a.permanent && a.shortname.toLowerCase() === row.shortname.toLowerCase());
     const dropped = covered.filter(a => !pick.periods.includes(a.period));
     if (dropped.length) return { success: false, message: `${dropped.map(a => a.period).join(', ')} ${dropped.length > 1 ? 'are' : 'is'} already given to another teacher. Remove that adjustment first.` };
     let res;
@@ -6209,7 +6307,7 @@ const handlers = {
     if (res && res.error) return { success: false, message: res.details || res.error };
     const id = Array.isArray(res) && res[0] ? res[0].id : (old[0] && old[0].id);
     // covers already given belong to this cause now
-    if (id) await supabaseRequest(`routine_adjustments?day_id=eq.${dayId}&absent_teacher_shortname=ilike.${encodeURIComponent(row.shortname)}`, 'PATCH', { absence_id: id });
+    if (id) await supabaseRequest(`routine_adjustments?day_id=eq.${dayId}&permanent_id=is.null&absent_teacher_shortname=ilike.${encodeURIComponent(row.shortname)}`, 'PATCH', { absence_id: id });
     // periods the teacher was already given to cover and will now miss
     const gone = _duty.awayPeriods({ cause, periods: pick.periods });
     const covering = (board.adjustments || []).filter(a => String(a.coveredBy).toLowerCase() === row.shortname.toLowerCase() && gone.includes(a.period)).map(a => `${a.period} (for ${a.shortname})`);
@@ -6316,7 +6414,10 @@ const handlers = {
         if (rows.length) { const ins = await supabaseRequest('routine_absences', 'POST', rows); if (!(ins && ins.error)) examDuties = rows.length; }
       }
     } catch (e) { console.error('exam duties for the day failed', e && e.message); }
-    return { success: true, message: examDuties ? `Day set up. ${examDuties} exam duty entr${examDuties > 1 ? 'ies were' : 'y was'} added.` : 'Day set up.' };
+    // the permanent list fills its classes of this weekday
+    let skipped = [];
+    try { skipped = await _applyPermanent(sectionKey, date, callerId); } catch (e) { console.error('permanent adjustments for the day failed', e && e.message); skipped = ['The permanent adjustments could not be added.']; }
+    return { success: true, skipped, message: examDuties ? `Day set up. ${examDuties} exam duty entr${examDuties > 1 ? 'ies were' : 'y was'} added.` : 'Day set up.' };
   },
 
   // PDF generation (Drive-hosted, via the now-retired Apps Script) is
@@ -8716,7 +8817,7 @@ async function _maySetStaffCategories(session) {
 
 // Everything a Principal with no working role may NOT do in the routine and lesson plan screens.
 const _OVERSEER_BLOCKED = new Set([
-  'publishRoutineImport', 'setRoutineSeason', 'submitClassAdjustment', 'removeClassAdjustment', 'clearTeacherAdjustments', 'resetAdjustmentDay', 'runDailyRoutineSetup', 'savePostponement', 'removePostponement',
+  'publishRoutineImport', 'setRoutineSeason', 'submitClassAdjustment', 'removeClassAdjustment', 'clearTeacherAdjustments', 'resetAdjustmentDay', 'setPermanentAdjust', 'stopPermanentAdjust', 'runDailyRoutineSetup', 'savePostponement', 'removePostponement',
   'postClubNotice', 'deleteClubNotice', 'sendCommitteeMessage', 'saveAbsence', 'removeAbsence', 'publishExamRoutine', 'removeExamRoutine', 'saveRoomInvigilators',
   'saveLessonPlan', 'deleteLessonPlan', 'deleteLessonPlansBulk', 'bulkImportLessonPlans', 'reassignLessonPlanOwner',
   'cleanupLessonPlanReferenceNumbers', 'translateLessonPlanBatch', 'generateLessonPlanDraft', 'saveLessonCurriculum', 'deleteLessonCurriculum',
@@ -8892,7 +8993,7 @@ const CALLER_ARG = {
   deleteAssignmentRule: 0, suggestHandlersForCase: 0, getIncomingCommitteeCases: 0, triageCase: 0, referCase: 0, closeCase: 0,
   getCaseReferralTrail: 0, getCaseDetail: 0, getMyCommitteeCases: 0, addDiaryEntryReply: 0, getDiaryEntryReplies: 0, sendDirectMessage: 0,
   getConversation: 0, getMyDmInbox: 0, markDmRead: 0, countUnreadDms: 0, getMessagingOverview: 0, deleteDirectMessage: 1, publishRoutineImport: 0,
-  exportRoutineRows: 0, getMyRoutineSections: 0, setRoutineSeason: 0, submitClassAdjustment: 1, removeClassAdjustment: 1, clearTeacherAdjustments: 1, resetAdjustmentDay: 1, runDailyRoutineSetup: 1, getMyTabDataAccess: 0, getTabDataForUser: 0, getMyClassAssignments: 0,
+  exportRoutineRows: 0, getMyRoutineSections: 0, setRoutineSeason: 0, submitClassAdjustment: 1, removeClassAdjustment: 1, clearTeacherAdjustments: 1, resetAdjustmentDay: 1, getPermanentAdjust: 1, setPermanentAdjust: 1, stopPermanentAdjust: 1, runDailyRoutineSetup: 1, getMyTabDataAccess: 0, getTabDataForUser: 0, getMyClassAssignments: 0,
   getMyClassRoster: 0, listClubs: 0, saveClubBranch: 0, deleteClubBranch: 0, setClubSelfAssignLock: 0, createClub: 0, updateClub: 0, deleteClub: 0,
   assignClubTeacher: 0, removeClubTeacher: 0, getMyClubTeacherClubs: 0, listAllClubsBasic: 0, listClubNotices: 0, postClubNotice: 0,
   deleteClubNotice: 0, getClubRoster: 0, assignStudentToClub: 0, removeStudentFromClub: 0, getMyClassTodayAttendance: 0,

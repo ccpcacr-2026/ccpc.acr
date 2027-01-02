@@ -3615,15 +3615,15 @@ let allStaffCache = [];
         // set via Setup New Day — not necessarily the browser's today()).
         // Comparing the picked date against it decides where adjustments
         // for that day actually live: on it → the live sheet; before it →
-        // that day has rolled off into the archive; after it → Setup New
-        // Day hasn't run for it yet, so there's nothing adjusted to show.
+        // that day has rolled off into the archive; after it → a coming day
+        // that may have been made ready ahead. Both are read by their date.
         boardReady(function (board) {
           if (!board) { _paintRoutine(el, weekRes.periods, dayData, null); return; }
           const sheetDate = (board && !board.error) ? board.isoDate : '';
           if (sheetDate && dateStr === sheetDate) {
             const row = (board.rows || []).find(r => r.shortname.toLowerCase() === _routineShortname.trim().toLowerCase());
             _paintRoutine(el, weekRes.periods, dayData, row ? row.periods : null);
-          } else if (sheetDate && dateStr < sheetDate) {
+          } else if (sheetDate) {
             google.script.run.withSuccessHandler(function (archiveRes) {
               const arow = (archiveRes && !archiveRes.error) ? (archiveRes.rows || []).find(r => r.shortname.toLowerCase() === _routineShortname.trim().toLowerCase()) : null;
               _paintRoutine(el, weekRes.periods, dayData, arow ? arow.periods : null);
@@ -4159,15 +4159,18 @@ let allStaffCache = [];
         nameOf: sn => { const d = (_routineDirectory || []).find(x => key(x.shortname) === key(sn)); return d && key(d.fullName) !== key(sn) ? d.fullName : ''; },
         teachers: () => new Set((_routineDirectory || []).map(d => key(d.shortname))),
         timeOf: (p, iso) => _periodTimeText(section, p, iso),
+        day: iso => { _brdPick = { sec: section, date: iso }; _loadRoutineBoard(true); },
+        workingDays: (from, to) => new Promise(ok => _wdCall(from, to, r => ok(r ? r.days : null))), plus: _isoPlus,
+        ready: iso => ask('runDailyRoutineSetup', [section, me(), iso]),
         openSetup: _openDailySetupPrompt, openPostpone: _openPostponeDialog, print: _printAdjustmentsList,
         call: (fn, args) => ask(fn, [section, me(), ...args]),
         dutyOptions: () => ask('getDutyOptions', [me()]),
         saveReason: p => ask('saveAbsence', [me(), { section, ...p }]),
-        options: (p, sn) => ask('getSubstituteOptions', [section, p, sn]),
+        options: (p, sn, iso) => ask('getSubstituteOptions', [section, p, sn, iso]),
         hold: (l, date, period) => _rtCall('hold', { schedule_id: l.schedule_id, track_id: l.track_id, date, period }),
         reload: () => {
           // a request that left before the change would bring the old board, so ask once more after it
-          const old = _boardWaiters.length > 0;
+          const old = !!(_boardAsk && !_boardAsk.done);
           _loadRoutineBoard(true); _loadMyRoutinePeriods();
           if (old) setTimeout(() => _loadRoutineBoard(true), 900);
         },
@@ -4187,16 +4190,22 @@ let allStaffCache = [];
   // race it using the browser's today(), which can legitimately not match
   // the "Selected" sheet's actual working day and flash an empty routine.
   // Several parts of the page ask for today's board at the same moment; they share one request.
-  let _boardWaiters = [], _boardWaitSection = '', _routineBoardAt = 0, _routineBoardSec = '';
+  let _boardAsk = null, _routineBoardAt = 0, _routineBoardSec = '';
+  // The day chosen on the Adjustment Board ('' = the day it opens on by itself)
+  let _brdPick = { sec: '', date: '' };
+  const _brdDate = () => (_brdPick.sec === _routineSection ? _brdPick.date : '');
   function _fetchBoard(onOk, onFail) {
-    if (_boardWaiters.length && _boardWaitSection === _routineSection) { _boardWaiters.push({ onOk, onFail }); return; }
-    const mine = { onOk, onFail }, sec = _routineSection; _boardWaiters = [mine]; _boardWaitSection = sec;
-    const take = () => { const w = _boardWaiters; _boardWaiters = []; return w; };
-    google.script.run.withSuccessHandler(function (b) { _routineBoardAt = Date.now(); _routineBoardSec = sec; take().forEach(w => w.onOk(b)); })
-      .withFailureHandler(function (e) { take().forEach(w => w.onFail && w.onFail(e)); }).getTodayRoutineBoard(_routineSection);
+    const sec = _routineSection, date = _brdDate();
+    if (_boardAsk && !_boardAsk.done && _boardAsk.sec === sec && _boardAsk.date === date) { _boardAsk.list.push({ onOk, onFail }); return; }
+    const a = _boardAsk = { sec, date, done: false, list: [{ onOk, onFail }] };
+    google.script.run.withSuccessHandler(function (b) { a.done = true; a.list.forEach(w => w.onOk(b, a)); })
+      .withFailureHandler(function (e) { a.done = true; a.list.forEach(w => w.onFail && w.onFail(e)); }).getTodayRoutineBoard(sec, date);
   }
   function _loadRoutineBoard(silent, isInitial) {
-    _fetchBoard(function (board) {
+    _fetchBoard(function (board, a) {
+      if (a.sec !== _routineSection || a.date !== _brdDate()) return;   // another day was opened in the meantime
+      if (a.date && board && !board.error && board.isoDate !== a.date) _brdPick.date = '';   // that day was deleted or has passed
+      _routineBoardAt = Date.now(); _routineBoardSec = a.sec;
       _routineBoardCache = board;
       _adjustShow(board);
 
@@ -4207,7 +4216,7 @@ let allStaffCache = [];
       // trusting the browser's today(), otherwise "With Adjustments" silently
       // never finds a match and today's real adjustments never show up.
       let dateChanged = false;
-      if (board && !board.error && board.isoDate) {
+      if (board && !board.error && board.isoDate && !a.date) {
         const dateInput = document.getElementById('routineDateInput');
         if (dateInput && dateInput.dataset.userPicked !== '1' && dateInput.value !== board.isoDate) {
           dateInput.value = board.isoDate;
@@ -4468,7 +4477,7 @@ let allStaffCache = [];
       if (res && res.offDay) { if (btn) { btn.disabled = false; btn.classList.remove('opacity-60'); btn.textContent = 'Confirm'; } showToast(res.message, 'error'); _dailySetupCheck(); return; }
       const m = document.getElementById('dailySetupModal');
       if (m) m.remove();
-      if (res && res.success) { showToast('Daily setup complete', 'success'); _loadRoutineBoard(false, true); }
+      if (res && res.success) { showToast('Daily setup complete', 'success'); _brdPick = { sec: _routineSection, date: dateStr }; _loadRoutineBoard(false, true); }
       else showToast((res && res.message) || 'Setup failed', 'error');
     }).withFailureHandler(function () {
       // A dropped connection here doesn't mean the script itself failed —
@@ -4502,12 +4511,12 @@ let allStaffCache = [];
       if (board && !board.error && board.isoDate === dateStr) {
         const m = document.getElementById('dailySetupModal');
         if (m) m.remove();
-        showToast('Daily setup complete', 'success');
+        showToast('Daily setup complete', 'success'); _brdPick = { sec: _routineSection, date: dateStr };
         _loadRoutineBoard(false, true);
         return;
       }
       retryOrGiveUp();
-    }).withFailureHandler(retryOrGiveUp).getTodayRoutineBoard(_routineSection);
+    }).withFailureHandler(retryOrGiveUp).getTodayRoutineBoard(_routineSection, dateStr);
   }
 
   // Replaces the old Drive-hosted PDF (generated via the now-retired Apps
@@ -4599,7 +4608,7 @@ let allStaffCache = [];
             ${i ? '' : `<td rowspan="${g.length}" style="${cell}font-weight:900;vertical-align:middle;">${person(a.shortname)}</td>`}
             <td style="${cell}"><b>${_escHtml(a.period)}</b>; ${cls(a.originalClass)}</td>
             <td style="${cell}font-weight:900;">${person(a.coveredBy)}</td>
-            <td style="${cell}white-space:nowrap;">${a.cause ? _escHtml(_absLabel(a.cause)) : ''}</td>${withSeen ? `<td style="${cell}white-space:nowrap;">${seenCell(a)}</td>` : ''}<td style="${cell}width:24mm;min-width:24mm;"></td>
+            <td style="${cell}white-space:nowrap;">${a.permanent ? '<b>Permanent</b>' : a.cause ? _escHtml(_absLabel(a.cause)) : ''}</td>${withSeen ? `<td style="${cell}white-space:nowrap;">${seenCell(a)}</td>` : ''}<td style="${cell}width:24mm;min-width:24mm;"></td>
           </tr>`).join('')}</tbody>`).join('') : `<tbody><tr><td colspan="${withSeen ? 6 : 5}" style="${cell}text-align:center;color:#555;">No adjustments today</td></tr></tbody>`}
       </table>
       ${duties.length ? `<div style="font-weight:900;font-size:9.5pt;margin:6pt 0 2pt;">Duties of this day</div>

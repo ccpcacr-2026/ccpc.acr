@@ -62,3 +62,36 @@ test('a duty has a type and a place; text from an older page is split at the lin
   assert.equal(core.dutyParts({ duty_type: 'Books', duty_place: '' }).text, 'Books');
   assert.equal(core.dutyParts({}).type, '');
 });
+
+test('board days: opens on today, else the nearest coming day, else the last one; passed days are closed', async () => {
+  const { boardDays } = await import('../lib/duty-core.mjs');
+  const rows = ['2027-01-06', '2027-01-03', '2026-12-30', '2027-01-04'].map(d => ({ adjustment_date: d }));
+  const at = t => { const r = boardDays(rows, t); return [r.first && r.first.adjustment_date, r.open.map(x => x.date).join(' ')]; };
+  assert.deepEqual(at('2027-01-03'), ['2027-01-03', '2027-01-03 2027-01-04 2027-01-06']);
+  assert.deepEqual(at('2027-01-05'), ['2027-01-06', '2027-01-06']);
+  assert.deepEqual(at('2027-01-09'), ['2027-01-06', '']);
+  assert.deepEqual(boardDays([], '2027-01-03'), { first: null, open: [] });
+});
+
+test('permanent adjustments: placed on the day when the class is held and the taker is free; that day\'s own choice stays', async () => {
+  const { placePermanent } = await import('../lib/duty-core.mjs');
+  const row = (shortname, periods) => ({ shortname, periods }), e = (id, period_label, class_name, from_shortname, to_shortname) => ({ id, period_label, class_name, from_shortname, to_shortname });
+  const board = { adjustments: [{ shortname: 'AA', period: '5th' }], rows: [row('AA', { '1st': 'V-A;Bangla', '2nd': 'V-B;Bangla', '3rd': 'Postponed', '5th': 'CC', '6th': 'VI-A;English' }), row('BB', { '2nd': 'X-A;Physics' })] };
+  const r = placePermanent(board, [e(1, '1st', 'V-A', 'aa', 'BB'), e(2, '2nd', 'V-B', 'AA', 'BB'), e(3, '3rd', 'V-C', 'AA', 'BB'), e(4, '5th', 'V-D', 'AA', 'BB'), e(5, '6th', 'VI-C', 'AA', 'BB'), e(6, '1st', 'V-A', 'AA', 'BB')]);
+  assert.deepEqual(r.place, [{ id: 1, from: 'aa', to: 'BB', period: '1st', cls: 'V-A', subject: 'Bangla' }]);
+  assert.deepEqual(r.skipped, ['2nd V-B: BB is not free', '6th VI-C: the routine has changed', '1st V-A: BB is not free']);
+});
+test('permanent adjustments: the form is checked again on the server', async () => {
+  const { checkPermanent } = await import('../lib/duty-core.mjs');
+  const s = (cls, dow, period, subject, ...sn) => ({ sec: 'school', cls, dow, period, subject, sn });
+  const form = { teachers: ['AA', 'BB', 'CC'], honours: null, slots: [s('V-A', 1, '1st', 'Bangla/Art', 'CC', 'AA'), s('IX-A', 2, '1st', 'ICT', 'AA'), s('IX-B', 2, '1st', 'ICT', 'AA'), s('X-A', 1, '2nd', 'Art', 'AA'), s('X-B', 1, '2nd', 'Art', 'BB')] };
+  const go = (to, items, active = []) => checkPermanent(form, active, 'aa', to, items);
+  assert.deepEqual(go('bb', [{ dow: 1, period: '1st' }, { dow: 2, period: '1st' }]).rows, [
+    { class_name: 'V-A', day_of_week: 1, period_label: '1st', subject: 'Art', from_shortname: 'AA', to_shortname: 'BB' },
+    { class_name: 'IX-A + IX-B', day_of_week: 2, period_label: '1st', subject: 'ICT', from_shortname: 'AA', to_shortname: 'BB' }]);
+  assert.match(go('BB', [{ dow: 1, period: '2nd' }]).error, /not free/);
+  assert.match(go('BB', [{ dow: 3, period: '1st' }]).error, /no class/);
+  assert.match(go('ZZ', [{ dow: 1, period: '1st' }]).error, /Choose the teacher/);
+  assert.match(go('BB', [{ dow: 1, period: '1st' }], [{ day_of_week: 1, period_label: '1st', from_shortname: 'AA', to_shortname: 'CC' }]).error, /already/);
+  assert.match(go('BB', [{ dow: 1, period: '1st' }], [{ day_of_week: 1, period_label: '1st', from_shortname: 'DD', to_shortname: 'BB' }]).error, /not free/);
+});
