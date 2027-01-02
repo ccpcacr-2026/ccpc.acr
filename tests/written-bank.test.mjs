@@ -90,3 +90,18 @@ test('the password of a sent paper', async () => {
   assert.equal(L.mayTry(1, 'u', t), false); assert.equal(L.mayTry(1, 'other', t), true); assert.equal(L.mayTry(2, 'u', t), true);
   assert.equal(L.mayTry(1, 'u', t + 601e3), true);
 });
+test('the same question in both versions is one pair', () => {
+  const bn = W.cleanWritten({ ...cq(), version: 'Bangla Version', section: 'বীজগণিত' }), en = W.cleanWritten({ ...cq(), version: 'English Version' });
+  const s = W.cleanWritten({ ...sq(), version: 'Bangla Version' }), t = W.cleanWritten({ ...sq(), version: 'English Version' });
+  const back = W.readSheet([W.CQ_COLUMNS, W.toRow({ ...en, pair: 'P1' }), W.toRow({ ...bn, pair: 'p1 ' }), W.toRow(bn)]).rows.map(r => r.question);
+  const both = W.findPairs([...back, { ...s, pair: 'P1' }, { ...t, pair: 'P1' }]);   // P1 on each sheet is two pairs
+  assert.deepEqual([both.pairs.length, both.bad.length], [2, 0]);
+  assert.deepEqual(both.pairs[0].map(q => q.version), ['Bangla Version', 'English Version']);
+  const why = (...list) => W.findPairs(list.map(q => ({ ...q, pair: 'x' }))).bad[0]?.why || '';
+  assert.match(why(bn), /one Bangla/); assert.match(why(bn, bn), /one Bangla/); assert.match(why(bn, en, en), /one Bangla/);
+  assert.match(why(bn, { ...en, subject: 'Biology' }), /class and subject/); assert.match(why(bn, W.cleanWritten({ ...cq('', [2, 1, 3, 4]), version: 'English Version' })), /marks/);
+  const paper = [{ ...en, twin: bn }, s];
+  assert.deepEqual(W.inVersion(paper, 'Bangla Version').map(q => q.version), ['Bangla Version', 'Bangla Version']);
+  assert.equal(W.inVersion([{ ...bn, twin: en }], 'English Version')[0].section, 'বীজগণিত');
+  assert.deepEqual(W.bothOf(paper[0]).map(q => q.version), ['Bangla Version', 'English Version']);
+});

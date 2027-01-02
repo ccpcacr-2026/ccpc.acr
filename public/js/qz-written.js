@@ -53,9 +53,12 @@
         <span class="wq-mark" title="${esc(levelName(p.level, false))}">${bn ? W.bnNum(p.marks || 0) : p.marks || 0}</span></li>`).join('')}</ol>
     </div>`;
   }
+  // A pair shows both versions, side by side on a desktop and one under the other on a phone.
+  const pairBody = (q, opts) => (q.twin ? `<div class="wq-pair">${W.bothOf(q).map(x => `<section><p class="wq-quiet">${esc([x.version, x.chapter].join(' · '))}</p>${bodyHtml(x, opts)}</section>`).join('')}</div>` : bodyHtml(q, opts));
   const chip = (text, tone) => `<span class="qz-chip ${tone}">${esc(text)}</span>`;
   const chips = q => [
     chip(`${q.class_name} · ${q.subject}`, 'bg-indigo-50 text-indigo-700'),
+    q.twin ? chip('BV + EV', 'bg-emerald-100 text-emerald-800') : q.version ? chip(q.version, 'bg-slate-100 text-slate-600') : '',
     chip([q.chapter, q.topic].filter(Boolean).join(' › '), 'bg-sky-50 text-sky-700'),
     q.section ? chip(q.section, 'bg-teal-50 text-teal-700') : '',
     q.source ? chip(q.source, 'bg-amber-50 text-amber-800') : '',
@@ -161,7 +164,7 @@
       if (token !== S.token || !alive()) return;
       if (!r.questions.length && S.page > 0) { S.page = 0; loadList(); return; }
       S.rows = r.questions; S.total = r.total;
-      r.questions.forEach(q => S.cache.set(q.id, q));
+      r.questions.forEach(q => { S.cache.set(q.id, q); if (q.twin) S.cache.set(q.twin.id, q.twin); });
       renderList();
     } catch (err) {
       if (token !== S.token || !alive()) return;
@@ -176,20 +179,20 @@
     return [
       q.mine ? btn('share', q.id, q.is_shared ? 'lock' : 'users', q.is_shared ? 'Make private' : 'Share') : btn('copy', q.id, 'copy-plus', 'Copy to my bank'),
       q.may_archive ? btn('archive', q.id, q.archived ? 'archive-restore' : 'archive', q.archived ? 'Restore' : 'Archive') : '',
-      q.may_edit ? btn('edit', q.id, 'pencil', 'Edit') : '',
+      ...W.bothOf(q).map(x => (x.may_edit ? btn('edit', x.id, 'pencil', !q.twin ? 'Edit' : x.version === 'Bangla Version' ? 'Edit Bangla' : 'Edit English') : '')),
     ].join('');
   }
   const paperButton = q => (QZ.readOnly() || q.archived ? '' : QZ.writtenPaper.has(q.id) ? btn('paper', q.id, 'check', 'On the paper', 'qz-btn-go') : btn('paper', q.id, 'list-plus', 'Add to paper', 'qz-btn-primary'));
 
   const deskCard = q => {
-    const open = S.open.has(q.id), has = q.parts.some(p => p.answer);
-    return `<article class="wq-card" data-row="${q.id}"><div class="wq-chips">${chips(q)}</div>${bodyHtml(q, { answers: open })}
+    const open = S.open.has(q.id), has = W.bothOf(q).some(x => x.parts.some(p => p.answer));
+    return `<article class="wq-card" data-row="${q.id}"><div class="wq-chips">${chips(q)}</div>${pairBody(q, { answers: open })}
       <footer>${has ? `<button type="button" class="wq-link" data-act="answers" data-id="${q.id}" aria-expanded="${open}">${open ? 'Hide answers' : 'Show answers'}</button>` : '<span class="wq-quiet">No answer written</span>'}<span class="wq-grow"></span>${rowActions(q)}${paperButton(q)}</footer></article>`;
   };
   const phoneRow = q => {
     const on = QZ.writtenPaper.has(q.id), first = q.kind === 'sq' ? (q.parts[0] || {}).text : q.stem || (q.parts[0] || {}).text;
     return `<div class="wq-row" data-row="${q.id}"><button type="button" class="wq-row-main" data-act="view" data-id="${q.id}"><span class="wq-row-text qz-font">${mathText(first)}</span>
-      <small>${esc([q.class_name, q.subject, q.chapter].join(' · '))}</small><small>${esc([many(W.totalMarks(q), 'mark'), q.source, q.mine ? (q.is_shared ? 'Shared' : 'Private') : q.created_by_name, q.archived ? 'Archived' : ''].filter(Boolean).join(' · '))}</small></button>
+      <small>${esc([q.class_name, q.subject, q.chapter].join(' · '))}</small><small>${esc([q.twin ? 'BV + EV' : '', many(W.totalMarks(q), 'mark'), q.source, q.mine ? (q.is_shared ? 'Shared' : 'Private') : q.created_by_name, q.archived ? 'Archived' : ''].filter(Boolean).join(' · '))}</small></button>
       ${QZ.readOnly() || q.archived ? '' : `<button type="button" class="wq-row-add ${on ? 'on' : ''}" data-act="paper" data-id="${q.id}" aria-pressed="${on}" aria-label="${on ? 'Take off the paper' : 'Add to paper'}">${QZ.icon(on ? 'check' : 'plus')}</button>`}</div>`;
   };
   function renderList() {
@@ -198,14 +201,14 @@
     list.innerHTML = S.rows.length ? S.rows.map(S.phone ? phoneRow : deskCard).join('') : `<div class="wq-empty"><p class="qz-font">${filtered ? 'Nothing matches' : S.scope === 'mine' ? `No ${WORDS[S.kind].one}s yet` : 'Nothing here yet'}</p>
       <small>${filtered ? 'Try fewer filters or another word.' : S.scope === 'mine' ? 'Write the first one, or bring many at once from Excel.' : 'Questions that teachers share are listed here.'}</small>
       ${filtered ? '<button type="button" class="qz-btn qz-btn-plain" data-act="clear">Clear filters</button>' : S.scope === 'mine' && !QZ.readOnly() ? '<button type="button" class="qz-btn qz-btn-primary" data-act="new">New question</button>' : ''}</div>`;
-    S.root.querySelector('[data-head]').innerHTML = S.total ? `<p class="wq-quiet">${many(S.total, WORDS[S.kind].one)}</p>` : '';
+    S.root.querySelector('[data-head]').innerHTML = S.total ? `<p class="wq-quiet">${many(S.total, WORDS[S.kind].one)}${S.rows.some(q => q.twin) ? ' (a BV + EV pair counts once)' : ''}</p>` : '';
     const pages = Math.ceil(S.total / PAGE_SIZE);
     S.root.querySelector('[data-pager]').innerHTML = pages > 1 ? `<button type="button" class="qz-btn qz-btn-plain" data-act="page" data-v="-1" ${S.page ? '' : 'disabled'}>‹ Newer</button><span>Page ${S.page + 1} of ${pages}</span><button type="button" class="qz-btn qz-btn-plain" data-act="page" data-v="1" ${S.page < pages - 1 ? '' : 'disabled'}>Older ›</button>` : '';
     QZ.icons();
   }
 
   function viewSheet(q) {
-    const m = QZ.modal({ id: 'wqViewModal', title: q.kind === 'cq' ? 'Creative question' : 'Short-answer question', size: 'lg', html: `<div class="wq"><div class="wq-chips">${chips(q)}</div>${bodyHtml(q, { answers: true })}</div>`, footer: `<div class="wq wq-sheet-foot">${rowActions(q)}${paperButton(q)}</div>` });
+    const m = QZ.modal({ id: 'wqViewModal', title: q.kind === 'cq' ? 'Creative question' : 'Short-answer question', size: 'lg', html: `<div class="wq"><div class="wq-chips">${chips(q)}</div>${pairBody(q, { answers: true })}</div>`, footer: `<div class="wq wq-sheet-foot">${rowActions(q)}${paperButton(q)}</div>` });
     m.foot.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; if (b.dataset.act !== 'archive' && b.dataset.act !== 'share') m.close(); act(b, m.close); });
   }
 
@@ -268,6 +271,7 @@
     const seed = q ? QZ.clone(q) : { kind: S.kind, ...filters, version: '', section: S.section, source: '', difficulty: '', stem: '', image: null, is_shared: false, parts: null };
     const pattern = () => W.patternFor(seed.class_name, seed.subject, S.patterns);
     const fresh = () => (S.kind === 'sq' ? [W.blankPart('', (pattern().sq || { marks: 2 }).marks)] : W.partsFor(pattern().format));
+    delete seed.twin;
     if (!seed.parts) seed.parts = fresh();
     seed.kind = q ? q.kind : S.kind;
     let dirty = false, uploading = 0, touched = !!q, timer = null, suggest = { tags: [], classes: [] };
@@ -338,11 +342,12 @@
       Object.keys(combos).forEach(k => { const v = combos[k].input.value.trim(); if (v !== (seed[k] || '')) seed[k] = v; });
       const why = W.problem(W.cleanWritten(seed));
       if (why) { $('[data-problem]').textContent = why; $('[data-problem]').className = 'wq-warn'; return; }
-      await api('save_written', { questions: [{ ...seed, id: q ? q.id : undefined }] });
+      const r = await api('save_written', { questions: [{ ...seed, id: q ? q.id : undefined }] });
       dirty = false;
       QZ.forgetSuggest();
       if (q) QZ.writtenPaper.reload();
-      QZ.toast(again ? 'Saved. Write the next one.' : 'Saved');
+      if (r.unpaired) QZ.toast('Saved. The two versions no longer match in parts or marks, so they are not a pair now.', 'info');
+      else QZ.toast(again ? 'Saved. Write the next one.' : 'Saved');
       if (!again) { leave(); return; }
       Object.assign(seed, { stem: '', image: null, parts: seed.parts.map(p => W.blankPart(p.level, p.marks)) });
       drawBody();
@@ -415,6 +420,7 @@
   const HELP = [
     ['Sheet', 'Use "Creative" for questions with a stem and parts, "Short answer" for one-line questions. Delete the sample rows first.'],
     ['Must be filled', 'Class, Subject, Chapter and the question text. A creative question also needs its Stem and at least two parts.'],
+    ['Pair', 'For a question in both versions: write it on two rows, one Bangla Version and one English Version, with the same code on both (P1 and P1, then P2 and P2). One tick then takes both for a paper. The two rows need the same Class, Subject, number of parts and marks. Leave empty for a question in one version.'],
     ['Marks', 'Left empty, 4 parts take 1, 2, 3, 4 and 3 parts take 2, 4, 4. A short question takes 2.'],
     ['Section', 'The board group, such as বীজগণিত, জ্যামিতি, গদ্য, কবিতা. Leave empty if the subject has none.'],
     ['Maths', 'Write equations between dollar signs: $x/y$ (drawn as a fraction), $x^{2}$, $\\sqrt{x}$.'],
@@ -423,10 +429,15 @@
   ];
   const SAMPLES = {
     cq: [
+      { pair: 'P1', kind: 'cq', class_name: 'Nine', subject: 'Physics', version: 'Bangla Version', chapter: 'গতি', topic: '', section: '', stem: 'একটি গাড়ি স্থির অবস্থান থেকে $2\\text{ m/s}^{2}$ সুষম ত্বরণে চলতে শুরু করল।', parts: [{ text: 'ত্বরণ কী?', marks: 1, answer: '' }, { text: 'সরণ ও দূরত্ব এক নয় কেন?', marks: 2, answer: '' }, { text: '5 সেকেন্ড পর গাড়িটির বেগ কত?', marks: 3, answer: '$10\\text{ m/s}$' }, { text: 'প্রথম 5 সেকেন্ডে গাড়িটি 30 m পথ পার হবে কি? বিশ্লেষণ কর।', marks: 4, answer: '' }], source: '', difficulty: 'medium' },
+      { pair: 'P1', kind: 'cq', class_name: 'Nine', subject: 'Physics', version: 'English Version', chapter: 'Motion', topic: '', section: '', stem: 'A car starts from rest with a uniform acceleration of $2\\text{ m/s}^{2}$.', parts: [{ text: 'What is acceleration?', marks: 1, answer: '' }, { text: 'Why are displacement and distance not the same?', marks: 2, answer: '' }, { text: 'What is the velocity of the car after 5 seconds?', marks: 3, answer: '$10\\text{ m/s}$' }, { text: 'Will the car cover 30 m in the first 5 seconds? Analyse.', marks: 4, answer: '' }], source: '', difficulty: 'medium' },
       { kind: 'cq', class_name: 'Nine', subject: 'Mathematics', version: 'Bangla Version', chapter: 'বীজগাণিতিক রাশি', topic: '', section: 'বীজগণিত', stem: '$x+\\frac{1}{x}=4$ একটি বীজগাণিতিক সমীকরণ।', parts: [{ text: '$x^{2}-4x$ এর মান কত?', marks: 2, answer: '$-1$' }, { text: 'প্রমাণ কর যে, $x^{3}+\\frac{1}{x^{3}}=52$।', marks: 4, answer: '' }, { text: '$x^{4}+\\frac{1}{x^{4}}$ এর মান নির্ণয় কর।', marks: 4, answer: '$194$' }], source: '', difficulty: 'medium' },
       { kind: 'cq', class_name: 'Nine', subject: 'Biology', version: 'English Version', chapter: 'Cell and Tissue', topic: '', section: '', stem: 'Rafi looked at an onion peel and a cheek cell under a microscope.', parts: [{ text: 'What is a cell?', marks: 1, answer: '' }, { text: 'Why is the mitochondrion called the power house of the cell?', marks: 2, answer: '' }, { text: 'Draw and label the first cell Rafi saw.', marks: 3, answer: '' }, { text: 'Compare the two cells of the stem.', marks: 4, answer: '' }], source: '', difficulty: 'easy' },
     ],
-    sq: [{ kind: 'sq', class_name: 'Nine', subject: 'Physics', version: 'Bangla Version', chapter: 'গতি', topic: '', section: '', parts: [{ text: 'সরণ ও দূরত্বের মধ্যে দুটি পার্থক্য লেখ।', marks: 2, answer: '' }], source: '', difficulty: 'easy' }],
+    sq: [
+      { pair: 'P1', kind: 'sq', class_name: 'Nine', subject: 'Physics', version: 'Bangla Version', chapter: 'গতি', topic: '', section: '', parts: [{ text: 'সরণ ও দূরত্বের মধ্যে দুটি পার্থক্য লেখ।', marks: 2, answer: '' }], source: '', difficulty: 'easy' },
+      { pair: 'P1', kind: 'sq', class_name: 'Nine', subject: 'Physics', version: 'English Version', chapter: 'Motion', topic: '', section: '', parts: [{ text: 'Write two differences between displacement and distance.', marks: 2, answer: '' }], source: '', difficulty: 'easy' },
+    ],
   };
   async function writeBook(cqRows, sqRows, name, help) {
     await ensureXLSX();
@@ -443,7 +454,7 @@
       html: `<div class="wq"><p>Fill the template, then choose the file. Nothing is saved until you press Save.</p><div class="wq-actions"><button type="button" class="qz-btn qz-btn-plain" data-t>${QZ.icon('download')} Download template</button><button type="button" class="qz-btn qz-btn-primary" data-p>${QZ.icon('upload')} Choose Excel file</button></div><div data-out></div></div>`,
       footer: '<button type="button" class="qz-btn qz-btn-plain" data-x>Cancel</button><button type="button" class="qz-btn qz-btn-primary" data-go disabled>Save</button>',
     });
-    let good = [];
+    let good = [], units = []; // a unit is one question, or a pair that must be saved together
     const go = m.foot.querySelector('[data-go]');
     m.body.querySelector('[data-t]').addEventListener('click', e => QZ.busy(e.currentTarget, () => writeBook(SAMPLES.cq, SAMPLES.sq, 'Creative_and_short_question_template', true)));
     m.body.querySelector('[data-p]').addEventListener('click', e => QZ.busy(e.currentTarget, async () => {
@@ -452,17 +463,24 @@
       await Promise.all([ensureXLSX(), loadMath()]);
       const wb = window.XLSX.read(await file.arrayBuffer(), { type: 'array' });
       const found = wb.SheetNames.map(n => ({ name: n, ...(W.readSheet(window.XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' })) || { rows: [] }) })).filter(s => s.rows.length);
-      const rows = found.flatMap(s => s.rows.map(r => ({ ...r, sheet: s.name }))), bad = rows.filter(r => r.problem);
+      const names = window.CCPC_SUBJECTS;
+      await names.load();
+      const rows = found.flatMap(s => s.rows.map(r => ({ ...r, sheet: s.name })));
+      if (names.names('study').length) rows.forEach(r => { const x = r.question, hit = names.find(x.subject); if (hit) x.subject = hit; else if (!r.problem) r.problem = `“${x.subject}” is not on the subject list.`; });
+      const bad = rows.filter(r => r.problem);
       good = rows.filter(r => !r.problem).map(r => r.question);
       const n = k => good.filter(x => x.kind === k).length;
-      m.body.querySelector('[data-out]').innerHTML = rows.length ? `<p class="${good.length ? 'wq-ok' : 'wq-warn'}">Ready: ${many(n('cq'), 'creative question')} and ${many(n('sq'), 'short question')}.</p>
+      const { pairs, bad: loose } = W.findPairs(good), twin = new Map(pairs.map(([bn, en]) => [bn, en])), second = new Set(pairs.map(p => p[1]));
+      units = good.filter(x => !second.has(x)).map(x => (twin.has(x) ? [x, twin.get(x)] : [x]));
+      m.body.querySelector('[data-out]').innerHTML = rows.length ? `<p class="${good.length ? 'wq-ok' : 'wq-warn'}">Ready: ${many(n('cq'), 'creative question')} and ${many(n('sq'), 'short question')}.${pairs.length ? ` ${many(pairs.length, 'pair')} in both versions: one tick takes both.` : ''}</p>
+        ${loose.length ? `<div class="wq-error"><b>Saved, but not paired:</b><ul>${loose.slice(0, 30).map(x => `<li>${x.kind === 'cq' ? 'Creative' : 'Short answer'}, pair ${esc(x.code)}: ${esc(x.why)}</li>`).join('')}</ul></div>` : ''}
         ${bad.length ? `<div class="wq-error"><b>${many(bad.length, 'row')} will be left out:</b><ul>${bad.slice(0, 30).map(r => `<li>${esc(r.sheet)}, row ${r.line}: ${esc(r.problem)}</li>`).join('')}</ul></div>` : ''}
-        ${good.slice(0, 3).map(x => `<div class="wq-card">${bodyHtml(x)}</div>`).join('')}${good.length > 3 ? `<p class="wq-quiet">and ${good.length - 3} more</p>` : ''}` : '<p class="wq-warn">No questions found. Use the template’s headings.</p>';
+        ${units.slice(0, 3).map(([x, y]) => `<div class="wq-card">${pairBody({ ...x, twin: y })}</div>`).join('')}${units.length > 3 ? `<p class="wq-quiet">and ${units.length - 3} more</p>` : ''}` : '<p class="wq-warn">No questions found. Use the template’s headings.</p>';
       go.disabled = !good.length;
       go.textContent = good.length ? `Save ${good.length}` : 'Save';
     }).catch(QZ.fail));
     go.addEventListener('click', () => QZ.busy(go, async () => {
-      for (let i = 0; i < good.length; i += 100) await api('save_written', { questions: good.slice(i, i + 100) });
+      for (let i = 0; i < units.length; i += 50) await api('save_written', { questions: units.slice(i, i + 50).flat() });
       QZ.toast(`${many(good.length, 'question')} saved`); QZ.forgetSuggest(); m.close(); refresh();
     }).catch(QZ.fail));
   }
@@ -487,6 +505,7 @@
 .wq-pager button:disabled{opacity:.4}.wq-chips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:10px}.wq-card footer{margin-top:12px;gap:6px}.wq-grow{flex:1}
 .wq-q{font-size:16px;line-height:1.55;font-weight:500;overflow-wrap:anywhere}.wq-text{white-space:pre-wrap}.wq-stem{margin-bottom:8px}
 .wq-parts{display:grid;gap:5px;list-style:none;margin:0;padding:0}.wq-parts li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:6px}.wq-mark{font-weight:700;min-width:18px;text-align:right}
+.wq-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.wq-pair>section+section{border-left:1px solid #e2e8f0;padding-left:16px}.wq-pair .wq-quiet{margin-bottom:4px}@media (max-width:900px){.wq-pair{grid-template-columns:minmax(0,1fr)}.wq-pair>section+section{border-left:0;border-top:1px solid #e2e8f0;padding:12px 0 0}}
 .wq-pic{display:block;max-width:100%;max-height:220px;margin:8px 0;border-radius:8px}.wq-answer{margin-top:4px;padding:6px 10px;border-radius:10px;background:#ecfdf5;color:#065f46;font-size:14px}
 .wq-link{font-weight:800;font-size:13px;color:#4338ca;display:inline-flex;align-items:center;gap:5px;min-height:36px}.wq-quiet{color:#64748b;font-size:13px;font-weight:600}
 .wq-ok{color:#047857;font-weight:700;font-size:13px}.wq-warn{color:#b45309;font-weight:700;font-size:13px}.wq-error{background:#fef2f2;color:#991b1b;border-radius:12px;padding:10px 12px;font-size:13px;margin:8px 0}.wq-error ul{margin:4px 0 0 18px;list-style:disc}
@@ -514,7 +533,7 @@
   }
 
   QZ.written = {
-    S, api, narrow, kinds, bindKinds, lastKind, loadMath, mathText, bodyHtml, isBangla, letters, many, writeBook, renderList, refresh, alive,
+    S, api, narrow, kinds, bindKinds, lastKind, loadMath, mathText, bodyHtml, pairBody, isBangla, letters, many, writeBook, renderList, refresh, alive,
     mount(host, kind) {
       QZ.injectStyle(); style();
       if (kind === 'papers') { QZ.papers.mount(host); return; }

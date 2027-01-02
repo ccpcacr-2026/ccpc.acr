@@ -198,8 +198,34 @@
     return { cq: blocks, sq: s };
   }
 
+  // ── Bangla Version / English Version pairs ─────────────────────────────────
+  const VERSIONS = ['Bangla Version', 'English Version'];
+  // Why two questions cannot be one question in two languages, or ''.
+  function pairProblem(a, b) {
+    if (a.kind !== b.kind) return 'one is creative and the other is short';
+    if (!VERSIONS.includes(a.version) || !VERSIONS.includes(b.version) || a.version === b.version) return 'needs one Bangla Version and one English Version row';
+    if (low(a.class_name) !== low(b.class_name) || low(a.subject) !== low(b.subject)) return 'class and subject must be the same';
+    if (a.parts.length !== b.parts.length) return 'the two have a different number of parts';
+    if (a.parts.some((p, i) => Number(p.marks) !== Number(b.parts[i].marks))) return 'the marks of the parts are different';
+    return '';
+  }
+  // Questions that carry the same Pair code (q.pair). pairs: [bangla, english]; bad: codes that stay unpaired, with the reason.
+  function findPairs(list) {
+    const groups = new Map(), pairs = [], bad = [];
+    list.forEach(q => { const code = low(q.pair); if (!code) return; const k = `${q.kind}|${code}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(q); });
+    groups.forEach(g => {
+      const why = g.length === 2 ? pairProblem(g[0], g[1]) : 'needs one Bangla Version and one English Version row';
+      if (why) bad.push({ code: norm(g[0].pair), kind: g[0].kind, why }); else pairs.push(g[0].version === VERSIONS[0] ? g : [g[1], g[0]]);
+    });
+    return { pairs, bad };
+  }
+  // A question with its twin, Bangla first; one without a twin stands alone.
+  const bothOf = q => (q.twin ? (q.version === VERSIONS[1] ? [q.twin, q] : [q, q.twin]) : [q]);
+  // The questions of a paper as they stand in one version. The section stays, so the paper keeps its order.
+  const inVersion = (items, version) => items.map(q => (q.twin && q.version !== version ? { ...q.twin, section: q.section } : q));
+
   // ── Excel ────────────────────────────────────────────────────────────────
-  const TAGS = ['Class', 'Subject', 'Version', 'Chapter', 'Topic'];
+  const TAGS = ['Class', 'Subject', 'Version', 'Pair', 'Chapter', 'Topic'];
   const CQ_COLUMNS = [...TAGS, 'Section', 'Stem', ...['A', 'B', 'C', 'D'].flatMap(l => [`${l} Question`, `${l} Marks`, `${l} Answer`]), 'Source', 'Difficulty', 'Stem Image'];
   const SQ_COLUMNS = [...TAGS, 'Section', 'Question', 'Marks', 'Answer', 'Source', 'Difficulty', 'Question Image'];
   const head = v => low(v).replace(/ক/g, 'a').replace(/খ/g, 'b').replace(/গ/g, 'c').replace(/ঘ/g, 'd').replace(/[^a-z]/g, '');
@@ -228,18 +254,19 @@
         raw.parts = given.map((p, n) => ({ ...p, marks: p.marks || (usual ? usual.parts[n][1] : 0), level: usual ? usual.parts[n][0] : '' }));
       }
       const question = cleanWritten(raw);
+      question.pair = norm(cell('pair')).slice(0, 40);
       rows.push({ line: top + 2 + i, question, problem: problem(question) });
     });
     return { kind, rows };
   }
   const toRow = q => {
-    const tags = [q.class_name, q.subject, q.version || '', q.chapter, q.topic, q.section];
+    const tags = [q.class_name, q.subject, q.version || '', q.pair || '', q.chapter, q.topic, q.section];
     if (q.kind === 'sq') { const p = q.parts[0] || blankPart(); return [...tags, p.text, p.marks, p.answer, q.source, q.difficulty, p.image || '']; }
     return [...tags, q.stem, ...[0, 1, 2, 3].flatMap(i => (q.parts[i] ? [q.parts[i].text, q.parts[i].marks, q.parts[i].answer] : ['', '', ''])), q.source, q.difficulty, q.image || ''];
   };
 
   globalThis.WRITTEN = {
     LEVELS, LETTERS, FORMATS, PATTERNS, CQ_COLUMNS, SQ_COLUMNS, subjectKey, patternFor, cleanPattern, blankPart, partsFor, totalMarks,
-    cleanWritten, problem, checkPaper, paperMarks, instruction, arrange, readSheet, toRow, bnNum, hasBangla, stackFractions,
+    cleanWritten, problem, checkPaper, paperMarks, instruction, arrange, pairProblem, findPairs, bothOf, inVersion, readSheet, toRow, bnNum, hasBangla, stackFractions,
   };
 })();

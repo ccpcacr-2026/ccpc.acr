@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import { reviewScope, covers } from '../../../lib/review-scope.mjs';
@@ -70,8 +71,20 @@ const reviews = (user, label) => covers(user.reviews.question, label);
 const isMine = (r, user) => String(r.created_by) === user.id;
 const maySee = (r, user) => isMine(r, user) || (r.is_shared && !r.archived) || user.bankAll || reviews(user, r.class_name);
 const show = (r, user) => {
-  const { search_text, ...row } = r, mine = isMine(r, user), theirs = reviews(user, r.class_name);
+  const { search_text, pair_key, ...row } = r, mine = isMine(r, user), theirs = reviews(user, r.class_name);
   return { ...row, mine, may_edit: mine || theirs, may_archive: mine || user.isAdmin || theirs };
+};
+// A Bangla Version question and its English Version twin carry the same pair_key. Each row gets its twin, when this person may see it.
+const withTwins = async (rows, user) => {
+  const keys = [...new Set(rows.map(r => r.pair_key).filter(Boolean))];
+  const mates = keys.length ? await sb('teacher_staff', `qbank_written?pair_key=in.(${keys.join(',')})&select=*`) : [];
+  return rows.map(r => { const t = r.pair_key && mates.find(m => m.pair_key === r.pair_key && m.id !== r.id && m.archived === r.archived && maySee(m, user)); return { ...show(r, user), twin: t ? show(t, user) : null }; });
+};
+// The ids with the ids of their twins: a pair is shared, archived, copied and counted as one.
+const pairIds = async list => {
+  const rows = list.length ? await sb('teacher_staff', `qbank_written?id=in.(${list.join(',')})&select=id,pair_key`) : [], keys = [...new Set(rows.map(r => r.pair_key).filter(Boolean))];
+  const mates = keys.length ? await sb('teacher_staff', `qbank_written?pair_key=in.(${keys.join(',')})&select=id,pair_key`) : [];
+  return [...new Set([...list, ...mates.map(m => m.id)])];
 };
 const searchText = q => [q.stem, q.chapter, q.topic, q.source, ...q.parts.map(p => p.text)].filter(Boolean).join(' \n ').slice(0, 20000);
 
@@ -100,11 +113,12 @@ function settleTags(q, known) {
 const committeeSettings = async () => Object.fromEntries((await sb('teacher_staff', 'system_settings?key=in.(user_module_permissions,role_permissions)&select=key,value')).map(r => [r.key, r.value || {}]));
 const isCommittee = async user => onCommittee(user, await committeeSettings());
 // An MCQ as it stands in a sent set.
-const cleanMcq = q => ({
+const cleanMcq = (q, inner) => ({
   ...Object.fromEntries(['class_name', 'subject', 'version', 'chapter', 'topic'].map(k => [k, String(q?.[k] ?? '').trim().slice(0, 200)])),
   type: q?.type === 'multi' ? 'multi' : 'single', text: String(q?.text ?? '').trim().slice(0, 5000), image: ownPicture(q?.image),
   options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map(o => ({ id: String(o?.id ?? '').slice(0, 12), text: String(o?.text ?? '').trim().slice(0, 1000), image: ownPicture(o?.image) })),
   correct: (Array.isArray(q?.correct) ? q.correct : []).map(String).slice(0, 6), marks: Math.min(100, Math.max(0, Number(q?.marks) || 0)), explanation: String(q?.explanation ?? '').trim().slice(0, 3000),
+  ...(q?.alt && !inner ? { alt: (({ version, chapter, topic, text, image, options, explanation }) => ({ version, chapter, topic, text, image, options, explanation }))(cleanMcq(q.alt, true)) } : {}),
 });
 const paperCard = (r, user) => { const { questions, seen_by, created_by, password_hash, ...row } = r, mine = String(created_by) === user.id; return { ...row, mine, locked: !!password_hash, seen: (seen_by || []).some(s => s.id === user.id), seen_by: mine ? seen_by : undefined }; };
 
@@ -135,11 +149,13 @@ const actions = {
     if (!(scope === 'mine' && payload.archived)) path += '&archived=eq.false';
     const term = String(payload.search || '').trim().slice(0, 100);
     if (term) path += `&search_text=ilike.${enc(`*${term.replace(/[\\%_*]/g, '\\$&')}*`)}`;
-    const light = await all(`${path}&select=id&order=updated_at.desc,id.desc`);
+    const seen = new Set();
+    // a pair is one entry in the list
+    const light = (await all(`${path}&select=id,pair_key&order=updated_at.desc,id.desc`)).filter(r => !r.pair_key || (!seen.has(r.pair_key) && seen.add(r.pair_key)));
     const now = light.slice(page * size, (page + 1) * size).map(r => r.id);
     const rows = now.length ? await sb('teacher_staff', `qbank_written?id=in.(${now.join(',')})&select=*`) : [];
     const by = new Map(rows.map(r => [r.id, r]));
-    return { total: light.length, page, page_size: size, questions: now.map(id => by.get(id)).filter(Boolean).map(r => show(r, user)) };
+    return { total: light.length, page, page_size: size, questions: await withTwins(now.map(id => by.get(id)).filter(Boolean), user) };
   },
 
   // Full questions by id, in the order asked for. payload: ids
@@ -147,11 +163,12 @@ const actions = {
     const want = ids(payload.ids);
     const rows = want.length ? await sb('teacher_staff', `qbank_written?id=in.(${want.join(',')})&select=*`) : [];
     const by = new Map(rows.filter(r => maySee(r, user)).map(r => [r.id, r]));
-    return { questions: want.map(id => by.get(id)).filter(Boolean).map(r => show(r, user)) };
+    return { questions: await withTwins(want.map(id => by.get(id)).filter(Boolean), user) };
   },
 
   // New (no id) or edited questions. payload: questions [{id?, kind, class_name, subject, version, chapter, topic, section, stem, image,
-  // parts:[{text, image, level, marks, answer}], source, difficulty, is_shared}]
+  // parts:[{text, image, level, marks, answer}], source, difficulty, is_shared, pair}]. Two new questions with the same `pair` code,
+  // one Bangla Version and one English Version, are stored as a pair.
   async save_written(payload, user) {
     const list = Array.isArray(payload.questions) ? payload.questions : [];
     if (!list.length) throw new HttpError('Nothing to save.');
@@ -160,7 +177,7 @@ const actions = {
     clean.forEach((q, i) => { const why = W.problem(q); if (why) throw new HttpError(list.length > 1 ? `Question ${i + 1}: ${why}` : why); });
     const editing = ids(list.map(q => q.id));
     const [old, known] = await Promise.all([
-      editing.length ? sb('teacher_staff', `qbank_written?id=in.(${editing.join(',')})&select=id,kind,created_by,is_shared,class_name`) : [],
+      editing.length ? sb('teacher_staff', `qbank_written?id=in.(${editing.join(',')})&select=id,kind,created_by,is_shared,class_name,pair_key`) : [],
       Promise.all(['qbank_written', 'qbank_questions'].map(t => all(`${t}?select=${TAGS.join(',')}&order=id.asc`))).then(x => x.flat()),
     ]);
     const at = new Map(old.map(r => [r.id, r]));
@@ -169,21 +186,30 @@ const actions = {
       const r = at.get(Number(q.id));
       if (!r || !(isMine(r, user) || (reviews(user, r.class_name) && reviews(user, clean[i].class_name)))) throw new HttpError('You can only edit your own questions, or those of a class you review. Copy it to your bank first.', 403);
     });
-    const saved = [], fresh = [];
+    const saved = [], fresh = [], pairOf = new Map();
+    const { pairs, bad } = W.findPairs(clean.flatMap((q, i) => (Number(list[i].id) ? [] : [Object.assign(q, { pair: String(list[i].pair ?? '').trim().slice(0, 40) })])));
+    pairs.forEach(p => { const k = crypto.randomUUID(); p.forEach(q => pairOf.set(q, k)); });
+    clean.forEach(q => { delete q.pair; });
     for (let i = 0; i < list.length; i++) {
       const q = settleTags(clean[i], known), r = at.get(Number(list[i].id)), body = { ...q, search_text: searchText(q) };
-      if (!r) { fresh.push({ ...body, is_shared: !!list[i].is_shared, created_by: user.id, created_by_name: user.name }); continue; }
+      if (!r) { fresh.push({ ...body, pair_key: pairOf.get(q) || null, is_shared: !!list[i].is_shared, created_by: user.id, created_by_name: user.name }); continue; }
       // sharing stays the owner's choice
       const shared = isMine(r, user) && list[i].is_shared !== undefined ? !!list[i].is_shared : r.is_shared;
       saved.push(...await sb('teacher_staff', `qbank_written?id=eq.${r.id}`, { method: 'PATCH', body: { ...body, is_shared: shared, updated_at: new Date().toISOString() } }));
     }
     if (fresh.length) saved.push(...await sb('teacher_staff', 'qbank_written', { method: 'POST', body: fresh }));
-    return { saved: saved.length, questions: saved.map(r => show(r, user)) };
+    // an edited question that no longer matches its twin stands alone again
+    let unpaired = 0;
+    for (const k of new Set(old.map(r => r.pair_key).filter(Boolean))) {
+      const two = await sb('teacher_staff', `qbank_written?pair_key=eq.${k}&select=*`);
+      if (two.length !== 2 || W.pairProblem(two[0], two[1])) { await sb('teacher_staff', `qbank_written?pair_key=eq.${k}`, { method: 'PATCH', body: { pair_key: null } }); unpaired++; }
+    }
+    return { saved: saved.length, paired: pairs.length, not_paired: bad, unpaired, questions: saved.map(r => show(r, user)) };
   },
 
   // Share own questions with every teacher, or make them private. payload: ids, shared
   async share_written(payload, user) {
-    const want = ids(payload.ids);
+    const want = await pairIds(ids(payload.ids));
     if (!want.length) throw new HttpError('Select some questions first.');
     const rows = await sb('teacher_staff', `qbank_written?id=in.(${want.join(',')})&created_by=eq.${enc(user.id)}`, { method: 'PATCH', body: { is_shared: !!payload.shared, updated_at: new Date().toISOString() } });
     return { updated: rows.length, skipped: want.length - rows.length };
@@ -191,7 +217,7 @@ const actions = {
 
   // Put questions away or bring them back (nothing is deleted). payload: ids, archived
   async archive_written(payload, user) {
-    const want = ids(payload.ids);
+    const want = await pairIds(ids(payload.ids));
     const rows = want.length ? await sb('teacher_staff', `qbank_written?id=in.(${want.join(',')})&select=id,created_by,class_name`) : [];
     const ok = rows.filter(r => show(r, user).may_archive).map(r => r.id);
     if (!ok.length) throw new HttpError('You can only archive your own questions.', 403);
@@ -201,18 +227,20 @@ const actions = {
 
   // Copy questions I can see into my own bank, private. payload: ids
   async copy_written(payload, user) {
-    const want = ids(payload.ids);
+    const want = await pairIds(ids(payload.ids));
     const rows = want.length ? (await sb('teacher_staff', `qbank_written?id=in.(${want.join(',')})&select=*`)).filter(r => maySee(r, user)) : [];
     if (!rows.length) throw new HttpError('Those questions could not be found.', 404);
+    const keys = new Map();
+    rows.forEach(r => { if (r.pair_key && rows.filter(x => x.pair_key === r.pair_key).length === 2 && !keys.has(r.pair_key)) keys.set(r.pair_key, crypto.randomUUID()); });
     const made = await sb('teacher_staff', 'qbank_written', {
-      method: 'POST', body: rows.map(r => ({ ...W.cleanWritten(r, ownPicture), search_text: r.search_text, is_shared: false, created_by: user.id, created_by_name: user.name, copied_from: r.id })),
+      method: 'POST', body: rows.map(r => ({ ...W.cleanWritten(r, ownPicture), search_text: r.search_text, pair_key: keys.get(r.pair_key) || null, is_shared: false, created_by: user.id, created_by_name: user.name, copied_from: r.id })),
     });
     return { copied: made.length };
   },
 
   // Called when a paper is made, so a teacher sees what has been used before. payload: ids
   async mark_written_used(payload, user) {
-    const want = ids(payload.ids);
+    const want = await pairIds(ids(payload.ids));
     const rows = want.length ? (await sb('teacher_staff', `qbank_written?id=in.(${want.join(',')})&select=id,used_count,created_by,is_shared,archived,class_name`)).filter(r => maySee(r, user)) : [];
     const last_used_at = new Date().toISOString();
     await Promise.all(rows.map(r => sb('teacher_staff', `qbank_written?id=eq.${r.id}`, { method: 'PATCH', body: { used_count: (r.used_count || 0) + 1, last_used_at } })));
@@ -228,11 +256,11 @@ const actions = {
     if (weak) throw new HttpError(weak);
     let questions, pattern = null;
     if (kind === 'mcq') {
-      questions = (Array.isArray(payload.questions) ? payload.questions : []).slice(0, 300).map(cleanMcq).filter(q => (q.text || q.image) && q.options.length > 1);
+      questions = (Array.isArray(payload.questions) ? payload.questions : []).slice(0, 300).map(q => cleanMcq(q)).filter(q => (q.text || q.image) && q.options.length > 1);
     } else {
       const want = ids(payload.ids), rows = want.length ? await sb('teacher_staff', `qbank_written?id=in.(${want.join(',')})&select=*`) : [];
       const by = new Map(rows.filter(r => maySee(r, user)).map(r => [r.id, r]));
-      questions = want.map(id => by.get(id)).filter(Boolean).map(r => W.cleanWritten(r, ownPicture));
+      questions = (await withTwins(want.map(id => by.get(id)).filter(Boolean), user)).map(r => ({ ...W.cleanWritten(r, ownPicture), ...(r.twin ? { twin: W.cleanWritten(r.twin, ownPicture) } : {}) }));
       const base = W.PATTERNS.find(p => p.id === payload.pattern?.id);
       if (base) pattern = { ...W.cleanPattern(payload.pattern, base), match: undefined };
     }

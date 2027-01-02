@@ -26,15 +26,15 @@
     await ensureXLSX();
     const X = window.XLSX;
     const examples = [
+      // The same question in both languages: one row each, the same code in "Pair".
+      ['example', 'Nine', 'Mathematics', 'English Version', 'Geometry', 'Triangles', 'single', 'How many sides does a triangle have?', '2', '3', '4', '5', '', '', 'B', 1, '', '', '', '', '', '', '', '', '', '', '', '', 'P1'],
+      ['example', 'Nine', 'Mathematics', 'Bangla Version', 'জ্যামিতি', 'ত্রিভুজ', 'single', 'ত্রিভুজের বাহু কয়টি?', '২টি', '৩টি', '৪টি', '৫টি', '', '', 'খ', 1, '', '', '', '', '', '', '', '', '', '', '', '', 'P1'],
       ['example', 'Nine', 'Physics', 'English Version', 'Motion', 'Speed and velocity', 'single', 'Which quantity has both magnitude and direction?', 'Speed', 'Velocity', 'Distance', 'Time', '', '', 'B', 1, 'Velocity is a vector.', '', '', '', ''],
       ['example', 'Nine', 'Mathematics', 'English Version', 'Numbers', 'Primes', 'multiple', 'Which of these are prime numbers?', '2', '4', '7', '9', '', '', 'A,C', 2, '', '', 45, '', ''],
       ['example', 'Nine', 'Physics', 'English Version', 'Light', 'The Sun', 'true/false', 'The Sun rises in the east.', '', '', '', '', '', '', 'A', 1, '', '', '', '', ''],
       ['example', 'Nine', 'Geography', 'Bangla Version', 'বাংলাদেশ', 'রাজধানী', '', 'বাংলাদেশের রাজধানী কোনটি?', 'ঢাকা', 'চট্টগ্রাম', 'খুলনা', 'সিলেট', '', '', 'ক', 1, '', '', '', '', ''],
       ['example', 'Nine', 'Mathematics', 'English Version', 'Geometry', 'Shapes', '', 'Which shape is in the picture?', 'Triangle', 'Square', 'Circle', '', '', '', 'A', 1, 'A triangle has three sides.', '', '', '', '', demoPicture('triangle')],
       ['example', 'Nine', 'Mathematics', 'English Version', 'Geometry', 'Shapes', '', 'Which picture is a circle?', '', '', '', '', '', '', 'B', 1, '', '', '', '', '', '', demoPicture('square'), demoPicture('circle'), demoPicture('triangle')],
-      // The same question in both languages: one row each, the same code in "Pair".
-      ['example', 'Nine', 'Mathematics', 'English Version', 'Geometry', 'Triangles', 'single', 'How many sides does a triangle have?', '2', '3', '4', '5', '', '', 'B', 1, '', '', '', '', '', '', '', '', '', '', '', '', 'P1'],
-      ['example', 'Nine', 'Mathematics', 'Bangla Version', 'জ্যামিতি', 'ত্রিভুজ', 'single', 'ত্রিভুজের বাহু কয়টি?', '২টি', '৩টি', '৪টি', '৫টি', '', '', 'খ', 1, '', '', '', '', '', '', '', '', '', '', '', '', 'P1'],
     ];
     const help = [
       ['Column', 'What to write'],
@@ -65,7 +65,12 @@
     X.writeFile(wb, 'Question_import_demo.xlsx');
   };
 
-  QZ.exportQuestionsExcel = async function (questions, name) {
+  // One version of a list: a question with a twin (q.alt) gives its wording in that version.
+  const inVersion = (questions, version) => questions.map(q => (q.alt && QZ.versionOf(q.version) !== version ? { ...q, ...q.alt, chapter: q.alt.chapter || q.chapter, topic: q.alt.topic || q.topic, alt: null } : q));
+
+  QZ.exportQuestionsExcel = async function (list, name) {
+    // a pair goes out as its two rows with one Pair code, so the file can be imported again
+    const questions = list.flatMap((q, i) => (q.alt ? inVersion([q], 'Bangla Version').concat(inVersion([q], 'English Version')).map(x => ({ ...x, pair_code: `P${i + 1}` })) : [q]));
     await ensureXLSX();
     const X = window.XLSX;
     const rows = questions.map((q, i) => {
@@ -79,7 +84,7 @@
         correct, Number(q.marks), q.explanation || '', q.fixed_order ? 'yes' : '', q.time_sec || '',
         mediaLink(q.media), (q.media && q.media.watch_sec) || '',
         q.image || '', ...[0, 1, 2, 3, 4, 5].map(n => (options[n] && options[n].image) || ''),
-        q.twin_id ? `P${Math.min(q.id, q.twin_id)}` : ''];
+        q.pair_code || (q.twin_id ? `P${Math.min(q.id, q.twin_id)}` : '')];
     }).map(pairUp);
     const wb = X.utils.book_new();
     const sheet = X.utils.aoa_to_sheet([COLUMNS, ...rows]);
@@ -563,12 +568,9 @@
     const title = d.title || parts.join(' · ') || 'Questions';
     const banglaCount = questions.filter(q => QZ.hasBangla(q.text)).length;
     const groups = new Set(questions.map(q => `${q.chapter}|${q.topic}`)).size;
-    const subtitle = [
-      common(questions, 'class_name') && `Class: ${common(questions, 'class_name')}`,
-      common(questions, 'subject') && `Subject: ${common(questions, 'subject')}`,
-      common(questions, 'chapter') && `Chapter: ${common(questions, 'chapter')}`,
-      common(questions, 'topic') && `Topic: ${common(questions, 'topic')}`,
-    ].filter(Boolean).join('   ');
+    const subtitleOf = list => [['class_name', 'Class'], ['subject', 'Subject'], ['chapter', 'Chapter'], ['topic', 'Topic']].map(([k, name]) => common(list, k) && `${name}: ${common(list, k)}`).filter(Boolean).join('   ');
+    const subtitle = subtitleOf(questions);
+    const pairs = questions.filter(q => q.alt).length;
     const radio = (value, label, checked) => `<label class="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer"><input type="radio" name="qzWordKey" value="${value}" ${checked ? 'checked' : ''} class="accent-indigo-600">${label}</label>`;
 
     const modal = QZ.modal({
@@ -580,7 +582,8 @@
           <div><label class="qz-label" for="qzWordInst">Institution line</label><input id="qzWordInst" class="qz-input" value="${esc(QZ.INSTITUTION)}"></div>
           <div class="grid grid-cols-2 gap-3">
             <div><label class="qz-label" for="qzWordTime">Time (optional)</label><input id="qzWordTime" class="qz-input" placeholder="30 minutes" value="${esc(d.time || '')}"></div>
-            <div><label class="qz-label" for="qzWordLabels">Option letters</label><select id="qzWordLabels" class="qz-input"><option>ABCD</option><option ${d.labels === 'কখগঘ' || (!d.labels && banglaCount > questions.length / 2) ? 'selected' : ''}>কখগঘ</option></select></div>
+            ${pairs ? `<div><label class="qz-label" for="qzWordVersion">Version</label><select id="qzWordVersion" class="qz-input"><option value="both">Both, two files</option><option>Bangla Version</option><option>English Version</option></select></div>` : ''}
+            <div ${pairs ? 'hidden' : ''}><label class="qz-label" for="qzWordLabels">Option letters</label><select id="qzWordLabels" class="qz-input"><option>ABCD</option><option ${d.labels === 'কখগঘ' || (!d.labels && banglaCount > questions.length / 2) ? 'selected' : ''}>কখগঘ</option></select></div>
           </div>
           <div class="flex flex-col gap-2 py-1">
             ${QZ.switchHtml('id="qzWordHeader"', true, 'Header with institution, class, chapter and total marks')}
@@ -611,10 +614,17 @@
         key: modal.el.querySelector('input[name="qzWordKey"]:checked').value,
       };
       try {
-        const { blob, missing } = await QZ.makeWordBlob(questions, options);
-        QZ.download(blob, `Questions_${QZ.safeName(options.title)}_${QZ.today()}.docx`);
+        const pick = pairs ? value('#qzWordVersion') : '', versions = pick === 'both' ? ['Bangla Version', 'English Version'] : [pick];
+        let missing = 0;
+        for (const v of versions) {
+          const list = v ? inVersion(questions, v) : questions;
+          const r = await QZ.makeWordBlob(list, v ? { ...options, labels: v === 'Bangla Version' ? 'কখগঘ' : 'ABCD', subtitle: subtitleOf(list) } : options);
+          missing += r.missing || 0;
+          QZ.download(r.blob, `Questions_${QZ.safeName([options.title, v].filter(Boolean).join(' '))}_${QZ.today()}.docx`);
+          if (versions.length > 1) await new Promise(ok => setTimeout(ok, 600)); // browsers drop a second download that comes at once
+        }
         modal.close();
-        QZ.toast(missing ? `Word file ready, but ${missing} picture(s) could not be read.` : 'Word file downloaded.', missing ? 'info' : 'success');
+        QZ.toast(missing ? `Word file ready, but ${missing} picture(s) could not be read.` : versions.length > 1 ? 'Two Word files downloaded, one for each version.' : 'Word file downloaded.', missing ? 'info' : 'success');
       } catch (err) {
         QZ.fail(err);
       }

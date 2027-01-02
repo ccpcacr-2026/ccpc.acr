@@ -20,9 +20,10 @@
       store(); draw(); if (V.alive() && S.rows.length) V.renderList();
     } catch (err) { console.error(err); }
   }
-  const has = id => P.items.some(q => q.id === id);
+  const isIt = (q, id) => q.id === id || (q.twin && q.twin.id === id);
+  const has = id => P.items.some(q => isIt(q, id));
   function toggle(q) {
-    if (has(q.id)) P.items = P.items.filter(x => x.id !== q.id); else P.items.push(q);
+    if (has(q.id)) P.items = P.items.filter(x => !isIt(x, q.id)); else P.items.push(q);
     if (!P.items.length) { P.patternId = ''; P.custom = null; }
     store(); draw();
   }
@@ -44,12 +45,13 @@
 
   function panelHtml() {
     const p = pattern(), checks = W.checkPaper(P.items, p);
+    const pairs = P.items.filter(q => q.twin).length;
     const classes = new Set(P.items.map(q => `${q.class_name}|${q.subject}`)).size;
     return `<div class="wq-paper">
       <h3 class="qz-font">Question paper</h3>
       <p class="wq-quiet">${esc(p.stage)} ${esc(p.name)}: ${esc(patternLine(p))}</p>
       <p class="wq-quiet">${esc(origin(p))}${p.note ? `. ${esc(p.note)}` : ''} <button type="button" class="wq-link" data-act="pattern">Change</button></p>
-      ${P.items.length ? `<div class="wq-checks">${checks.map(c => `<p class="${c.ok ? 'yes' : 'no'}"><b>${c.ok ? '✓' : '!'}</b><span>${esc(c.text)}</span></p>`).join('')}${classes > 1 ? '<p class="no"><b>!</b><span>The questions are of more than one class or subject</span></p>' : ''}</div><ol>${P.items.map((q, i) => `<li><span title="${esc(title(q))}"><b>${q.kind === 'cq' ? 'CQ' : 'SQ'}</b> ${V.mathText(title(q).split('\n')[0])}</span>
+      ${P.items.length ? `<div class="wq-checks">${checks.map(c => `<p class="${c.ok ? 'yes' : 'no'}"><b>${c.ok ? '✓' : '!'}</b><span>${esc(c.text)}</span></p>`).join('')}${classes > 1 ? '<p class="no"><b>!</b><span>The questions are of more than one class or subject</span></p>' : ''}${pairs ? `<p class="${pairs === P.items.length ? 'yes' : 'no'}"><b>${pairs === P.items.length ? '✓' : '!'}</b><span>${pairs === P.items.length ? 'Every question is in both versions' : `${pairs} of ${P.items.length} questions are in both versions`}</span></p>` : ''}</div><ol>${P.items.map((q, i) => `<li><span title="${esc(title(q))}"><b>${q.kind === 'cq' ? 'CQ' : 'SQ'}${q.twin ? ' BV+EV' : ''}</b> ${V.mathText(title(q).split('\n')[0])}</span>
           <button type="button" data-act="up" data-id="${q.id}" aria-label="Move up" ${i ? '' : 'disabled style="opacity:.3"'}>↑</button><button type="button" data-act="off" data-id="${q.id}" aria-label="Take off the paper">✕</button></li>`).join('')}</ol>
         <div class="wq-actions"><button type="button" class="qz-btn qz-btn-primary" data-act="make">${QZ.icon('file-text')} Make question paper</button>
           <button type="button" class="qz-btn qz-btn-go" data-act="send">${QZ.icon('send')} Send to exam committee</button>
@@ -79,7 +81,7 @@
       case 'off': P.items = P.items.filter(q => q.id !== id); redraw(); break;
       case 'up': if (i > 0) P.items.splice(i - 1, 0, ...P.items.splice(i, 1)); redraw(); break;
       case 'empty': if (await QZ.confirm('Take every question off this paper? The questions stay in the bank.')) { P.items = []; P.patternId = ''; P.custom = null; redraw(); } break;
-      case 'excel': QZ.busy(b, () => V.writeBook(P.items.filter(q => q.kind === 'cq'), P.items.filter(q => q.kind === 'sq'), 'Written_questions')).catch(QZ.fail); break;
+      case 'excel': QZ.busy(b, () => { const rows = k => P.items.filter(q => q.kind === k).flatMap((q, i) => W.bothOf(q).map(x => ({ ...x, pair: q.twin ? `P${i + 1}` : '' }))); return V.writeBook(rows('cq'), rows('sq'), 'Written_questions'); }).catch(QZ.fail); break;
       case 'pattern': openPattern(); break;
       case 'make': openMake(); break;
       case 'send': QZ.papers.send({ kind: 'written', ids: P.items.map(q => q.id), pattern: pattern(), count: P.items.length, name: [P.items[0].class_name, P.items[0].subject].join(' ') }); break;
@@ -248,7 +250,8 @@
   }
 
   // ── Print ──
-  function printHtml(o) {
+  // One paper, or several (o.sheets) each starting on a new page.
+  function sheetHtml(o) {
     const x = layout(o), m = V.mathText, pic = u => (u ? `<img src="${esc(u)}" alt="">` : '');
     const mark = v => (o.marks ? `<span class="m">${v}</span>` : '');
     const body = x.blocks.map(b => ({
@@ -257,47 +260,63 @@
       sq: () => `<div class="q"><b>${b.no}</b><div class="p s"><div>${m(b.part.text)}${pic(b.part.image)}</div>${mark(b.mark)}</div></div>`,
     }[b.type]())).join('');
     const guide = o.answers ? `<section class="guide"><h1>${x.t.guide}</h1>${x.blocks.map(b => (b.type === 'part' ? `<h2><span>${esc(b.text)}</span></h2>` : b.type === 'cq' ? `<div class="q"><b>${b.no}</b><div>${b.parts.map(p => `<div class="p"><b>${p.letter}</b><div>${m(p.answer || '—')}</div><span class="m">${p.mark}</span></div>`).join('')}</div></div>` : b.type === 'sq' ? `<div class="q"><b>${b.no}</b><div class="p s"><div>${m(b.part.answer || '—')}</div><span class="m">${b.mark}</span></div></div>` : '')).join('')}</section>` : '';
-    return `<!doctype html><html lang="${o.lang}"><head><meta charset="utf-8"><title>${esc(o.title || 'Question paper')}</title><link rel="stylesheet" href="${window.CCPC_MATH ? window.CCPC_MATH.CSS_URL : ''}">
+    return `<article lang="${o.lang}">${o.inst ? `<h1>${esc(o.inst)}</h1>` : ''}${o.title ? `<div class="sub">${esc(o.title)}</div>` : ''}<div class="sub">${esc(facts(o, x))}</div>
+      <div class="line"><span>${o.time ? `${x.t.time}: ${esc(o.time)}` : ''}</span><span>${x.t.full}: ${x.total}</span></div>${o.marks ? `<p class="note">${x.t.note}</p>` : ''}${body}${guide}</article>`;
+  }
+  function printHtml(o) {
+    const sheets = o.sheets || [o];
+    return `<!doctype html><html lang="${sheets[0].lang}"><head><meta charset="utf-8"><title>${esc(sheets[0].title || 'Question paper')}</title><link rel="stylesheet" href="${window.CCPC_MATH ? window.CCPC_MATH.CSS_URL : ''}">
       <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+Bengali:wght@400;700&display=swap"><style>
       @page{size:A4;margin:14mm}body{font:12pt/1.5 'Times New Roman','Noto Serif Bengali',serif;color:#000;margin:0;max-width:182mm}h1{font-size:15pt;text-align:center;margin:0 0 2mm}.sub{text-align:center;font-weight:700;white-space:pre-wrap}
       .line,h2{display:flex;justify-content:space-between;gap:8mm}.line{font-weight:700;border-bottom:1.5px solid #000;padding-bottom:1mm;margin:2mm 0}h2{font-size:12.5pt;margin:5mm 0 1mm}h3{font-size:12pt;text-align:center;margin:3mm 0 1mm}.rule,.note{font-style:italic;margin:0 0 2mm}
       .q{display:grid;grid-template-columns:9mm minmax(0,1fr);margin-bottom:3.5mm;break-inside:avoid}.p{display:grid;grid-template-columns:8mm minmax(0,1fr) auto;gap:0 2mm;margin-top:1.4mm}.p.s{margin-top:0;grid-template-columns:minmax(0,1fr) auto}.m{min-width:6mm;text-align:right}.wq-text{white-space:pre-wrap}
-      img{display:block;max-width:110mm;max-height:65mm;margin:2mm 0}.guide{break-before:page}</style></head><body>
-      ${o.inst ? `<h1>${esc(o.inst)}</h1>` : ''}${o.title ? `<div class="sub">${esc(o.title)}</div>` : ''}<div class="sub">${esc(facts(o, x))}</div>
-      <div class="line"><span>${o.time ? `${x.t.time}: ${esc(o.time)}` : ''}</span><span>${x.t.full}: ${x.total}</span></div>${o.marks ? `<p class="note">${x.t.note}</p>` : ''}${body}${guide}</body></html>`;
+      img{display:block;max-width:110mm;max-height:65mm;margin:2mm 0}.guide,article+article{break-before:page}</style></head><body>${sheets.map(sheetHtml).join('')}</body></html>`;
   }
 
   // sent: {items, pattern, title} of a paper the Exam Committee opened; without it, this teacher's own paper.
   function openMake(sent) {
     const items = sent ? sent.items : P.items, first = items[0], p = (sent && sent.pattern) || pattern(), bad = W.checkPaper(items, p).filter(c => !c.ok);
     const bn = items.filter(V.isBangla).length >= items.length / 2, val = (id, label, value, place) => `<label><span class="qz-label">${label}</span><input class="qz-input" data-o="${id}" value="${esc(value)}" placeholder="${esc(place || '')}"></label>`;
+    const pairs = items.filter(q => q.twin).length;
     const noAnswer = items.reduce((n, q) => n + (q.parts.some(x => !x.answer) ? 1 : 0), 0);
     const m = QZ.modal({
       id: 'wqMakeModal', title: 'Make question paper', size: 'lg',
       html: `<div class="wq">${bad.length ? `<div class="wq-error"><b>Not yet the board pattern.</b> You can still make the paper.<ul>${bad.map(c => `<li>${esc(c.text)}</li>`).join('')}</ul></div>` : '<p class="wq-ok">✓ This paper fits the pattern.</p>'}
         ${val('inst', 'Institution', QZ.INSTITUTION)}<div class="wq-grid">${val('title', 'Exam', sent ? sent.title : '', 'Half Yearly Examination 2027')}${val('cls', 'Class', first.class_name)}${val('subject', 'Subject', first.subject)}${val('set', 'Set', '', 'ক')}${val('time', 'Time', '', bn ? '২ ঘণ্টা ৩০ মিনিট' : '2 hours 30 minutes')}
-          <label><span class="qz-label">Headings in</span><select class="qz-input" data-o="lang"><option value="bn" ${bn ? 'selected' : ''}>বাংলা</option><option value="en" ${bn ? '' : 'selected'}>English</option></select></label></div>
-        <div class="wq-more" style="margin-top:12px">${QZ.switchHtml('data-o="marks"', true, 'Show marks')}${QZ.switchHtml('data-o="answers"', false, 'Add the answers on a separate page')}</div>${noAnswer ? `<p class="wq-quiet">${many(noAnswer, 'question')} without a full answer.</p>` : ''}</div>`,
+          ${pairs ? `<label><span class="qz-label">Version</span><select class="qz-input" data-o="version"><option value="both">Both, two papers</option><option>Bangla Version</option><option>English Version</option></select></label>` : ''}
+          <label ${pairs ? 'hidden' : ''}><span class="qz-label">Headings in</span><select class="qz-input" data-o="lang"><option value="bn" ${bn ? 'selected' : ''}>বাংলা</option><option value="en" ${bn ? '' : 'selected'}>English</option></select></label></div>
+        <div class="wq-more" style="margin-top:12px">${QZ.switchHtml('data-o="marks"', true, 'Show marks')}${QZ.switchHtml('data-o="answers"', false, 'Add the answers on a separate page')}</div>${pairs && pairs < items.length ? `<p class="wq-warn">${many(items.length - pairs, 'question')} in one version only. They go on both papers as they are.</p>` : ''}${noAnswer ? `<p class="wq-quiet">${many(noAnswer, 'question')} without a full answer.</p>` : ''}</div>`,
       footer: `<button type="button" class="qz-btn qz-btn-plain" data-go="print">${QZ.icon('printer')} Print or PDF</button><button type="button" class="qz-btn qz-btn-primary" data-go="word">${QZ.icon('file-text')} Download Word</button>`,
     });
     const options = () => ({ ...Object.fromEntries([...m.body.querySelectorAll('[data-o]')].map(e => [e.dataset.o, e.type === 'checkbox' ? e.checked : e.value.trim()])), items, pattern: p });
+    // the papers to make: one, or one for each version
+    const papers = () => {
+      const o = options();
+      if (!pairs) return [o];
+      return (o.version === 'both' ? ['Bangla Version', 'English Version'] : [o.version]).map(v => ({ ...o, version: v, lang: v === 'Bangla Version' ? 'bn' : 'en', items: W.inVersion(items, v) }));
+    };
     const used = () => !sent && V.api('mark_written_used', { ids: P.items.map(q => q.id) }).catch(console.error);
     m.foot.addEventListener('click', e => {
       const b = e.target.closest('[data-go]');
       if (!b) return;
-      const o = options();
+      const all = papers();
       if (b.dataset.go === 'print') {
         const w = window.open('', '_blank'); // opened by the click itself, or the browser blocks it
         if (!w) { QZ.toast('Allow pop-ups for this site to print.', 'error'); return; }
-        V.loadMath().then(() => { w.document.write(printHtml(o)); w.document.close(); const go = () => setTimeout(() => { w.focus(); w.print(); }, 400); if (w.document.readyState === 'complete') go(); else w.addEventListener('load', go); });
+        V.loadMath().then(() => { w.document.write(printHtml({ sheets: all })); w.document.close(); const go = () => setTimeout(() => { w.focus(); w.print(); }, 400); if (w.document.readyState === 'complete') go(); else w.addEventListener('load', go); });
         used();
         return;
       }
       QZ.busy(b, async () => {
-        const r = await makeWord(o);
-        QZ.download(r.blob, `${QZ.safeName([o.title, o.cls, o.subject].filter(Boolean).join(' ') || 'Question paper')}.docx`);
+        const r = { missing: 0, plain: 0 };
+        for (const o of all) {
+          const one = await makeWord(o);
+          r.missing += one.missing || 0; r.plain += one.plain || 0;
+          QZ.download(one.blob, `${QZ.safeName([o.title, o.cls, o.subject, o.version].filter(Boolean).join(' ') || 'Question paper')}.docx`);
+          if (all.length > 1) await new Promise(ok => setTimeout(ok, 600)); // browsers drop a second download that comes at once
+        }
         used();
-        if (r.missing || r.plain) QZ.toast([r.missing && `${many(r.missing, 'picture')} could not be added`, r.plain && `${many(r.plain, 'equation')} left as typed`].filter(Boolean).join('; '), 'info'); else { QZ.toast('Word file ready'); m.close(); }
+        if (r.missing || r.plain) QZ.toast([r.missing && `${many(r.missing, 'picture')} could not be added`, r.plain && `${many(r.plain, 'equation')} left as typed`].filter(Boolean).join('; '), 'info'); else { QZ.toast(all.length > 1 ? 'Two Word files ready, one for each version' : 'Word file ready'); m.close(); }
       }).catch(QZ.fail);
     });
   }

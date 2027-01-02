@@ -57,7 +57,7 @@
   }
 
   function paperHtml() {
-    const p = S.open, item = (q, i) => `<div class="wq-card"><p class="wq-quiet">${i + 1}. ${esc([q.chapter, q.topic, q.section].filter(Boolean).join(' › '))}</p>${p.kind === 'mcq' ? QZ.questionBody(S.answers ? q : { ...q, correct: [], explanation: '' }) : V.bodyHtml(q, { answers: S.answers })}</div>`;
+    const p = S.open, item = (q, i) => `<div class="wq-card"><p class="wq-quiet">${i + 1}. ${esc([q.chapter, q.topic, q.section].filter(Boolean).join(' › '))}</p>${p.kind === 'mcq' ? W.bothOf(q.alt ? { ...q, twin: { ...q, ...q.alt, correct: q.correct } } : q).map(x => QZ.questionBody(S.answers ? x : { ...x, correct: [], explanation: '' })).join('<hr style="margin:10px 0">') : V.pairBody(q, { answers: S.answers })}</div>`;
     const checks = p.pattern ? W.checkPaper(p.questions, p.pattern) : [];
     return `<div class="wq-box"><h3 class="qz-font" style="font-size:20px;font-weight:800">${esc(p.name)}</h3><p class="wq-quiet">${esc(facts(p))}</p><p class="wq-quiet">${p.mine ? 'Sent' : `From ${esc(p.created_by_name)}`}, ${esc(when(p.sent_at))}</p>${p.mine && p.locked ? '<p class="wq-quiet">The committee needs your password to open it.</p>' : ''}${p.note ? `<p style="white-space:pre-wrap;margin-top:6px">${esc(p.note)}</p>` : ''}
         ${p.mine && (p.seen_by || []).length ? `<p class="wq-quiet" style="margin-top:6px">Opened by ${p.seen_by.map(s => `${esc(s.name)} (${esc(when(s.at))})`).join(', ')}</p>` : ''}

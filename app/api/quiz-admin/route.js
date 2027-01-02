@@ -791,7 +791,7 @@ const actions = {
         const v = twin ? Q.bankVisibility(twin, user.id, locks) : 'hidden';
         if (twin && !twin.archived && (v === 'own' || v === 'shared' || user.bankAll || reviewsClass(user, twin.class_name))) {
           const alt = altFor(q, twin);
-          if (alt) q.alt = alt;
+          if (alt) q.alt = { ...alt, chapter: twin.chapter, topic: twin.topic };
         }
       });
     }

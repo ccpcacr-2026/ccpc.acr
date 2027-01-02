@@ -457,7 +457,16 @@
     const left = res.questions.length - ready.length;
     if (left) QZ.toast(`${plural(left)} still unfinished and left out.`, 'info');
     if (!ready.length) QZ.toast('This set has no finished questions yet.', 'info');
-    return { set: res.set, questions: ready };
+    // a question with a twin brings its other version along; when both are in the set, the pair counts once
+    const ids = ready.filter(q => q.bank_id && !q.edited).map(q => q.bank_id), alts = new Map();
+    for (let i = 0; i < ids.length; i += 200) (await QZ.api('get_bank_questions', { ids: ids.slice(i, i + 200), with_twins: true })).questions.forEach(q => { if (q.alt && q.alt.options.every((o, k) => q.options[k].id === o.id)) alts.set(q.id, q); });
+    const taken = new Set(), out = [];
+    ready.forEach(q => {
+      const full = !q.edited && alts.get(q.bank_id);
+      if (full && taken.has(q.bank_id)) return;
+      if (full && q.options.length === full.options.length && q.options.every((o, k) => o.id === full.options[k].id)) { taken.add(full.alt.bank_id); out.push({ ...q, alt: full.alt }); } else out.push(q);
+    });
+    return { set: res.set, questions: out };
   }
 
   async function setAction(name, id, button) {
@@ -999,7 +1008,7 @@
       case 'excel':
         return QZ.busy(button, async () => {
           try {
-            const questions = await fetchFull(ids);
+            const questions = await fetchFull(ids, { withTwins: true });
             if (!questions.length) return;
             if (name === 'word') QZ.openWordExport(questions);
             else await QZ.exportQuestionsExcel(questions, `Questions_${QZ.today()}`);
