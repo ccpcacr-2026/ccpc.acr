@@ -9,6 +9,7 @@
  *   CCPC_MATH.loaded()     -> true once KaTeX is there
  *   CCPC_MATH.has(text)    -> does the text contain an equation?
  *   CCPC_MATH.toHtml(text) -> safe HTML: text escaped, equations drawn (plain text if KaTeX is not loaded)
+ *   CCPC_MATH.split(text)  -> [{text}|{tex, raw}] pieces in order (used by the Word papers)
  *   CCPC_MATH.CSS_URL      -> style sheet a separate page (print window, iframe) must link to
  *
  * See "Maths equations" in GEMINI.md before showing maths anywhere new.
@@ -61,5 +62,18 @@
     return out + esc(s.slice(last));
   }
 
-  window.CCPC_MATH = { ready, loaded: () => !!window.katex, has, toHtml, CSS_URL: BASE + 'katex.min.css' };
+  function split(raw) {
+    const s = String(raw == null ? '' : raw), out = [];
+    let last = 0;
+    s.replace(pattern(), (m, a, b, c, d, at) => {
+      if (at > last) out.push({ text: s.slice(last, at) });
+      out.push({ tex: (a || b || c || d).trim(), raw: m });
+      last = at + m.length;
+      return m;
+    });
+    if (last < s.length) out.push({ text: s.slice(last) });
+    return out;
+  }
+
+  window.CCPC_MATH = { ready, loaded: () => !!window.katex, has, split, toHtml, CSS_URL: BASE + 'katex.min.css' };
 })();

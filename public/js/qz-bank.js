@@ -85,6 +85,7 @@
     S.host.innerHTML = '';
     S.host.appendChild(S.root);
     S.root.innerHTML = `
+      ${QZ.written ? QZ.written.kinds('mcq') : ''}
       <div class="qz-hero qz-font p-5 md:p-7 mb-4" style="--t1:#7C3AED;--t2:#2563EB;--t3:#0E7490">
         ${window.SZFont ? SZFont.button('absolute right-3 top-3 z-10') : ''}
         <span class="qz-shape" style="right:5%;top:-20px" aria-hidden="true">▲</span>
@@ -1034,6 +1035,7 @@
       S.page = 0;
       loadList();
     }, 350);
+    if (QZ.written) QZ.written.bindKinds(S.root, S.host);
     S.root.addEventListener('click', e => {
       const button = e.target.closest('[data-act]');
       if (button && S.root.contains(button)) { e.preventDefault(); act(button); }
@@ -1059,8 +1061,11 @@
 
   QZ.bank = {
     openImport,
-    mount(host) {
+    // kind: mcq | cq | sq. Without one, the page opens where this person left it.
+    mount(host, kind) {
       QZ.injectStyle();
+      const open = QZ.written ? kind || QZ.written.lastKind() : 'mcq';
+      if (open !== 'mcq') { QZ.written.mount(host, open); return; }
       S.host = host;
       S.selected.clear();
       S.rows = [];

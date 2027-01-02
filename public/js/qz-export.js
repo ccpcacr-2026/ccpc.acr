@@ -537,6 +537,7 @@
     });
   }
 
+  QZ.loadPictures = loadPictures;
   QZ.makeWordBlob = async function (questions, options) {
     await QZ.loadScript(DOCX_SRC, () => window.docx);
     const { pictures, missing } = await loadPictures(questions);

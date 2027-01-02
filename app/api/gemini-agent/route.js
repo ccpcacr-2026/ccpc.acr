@@ -23,6 +23,7 @@ const ROUTES = {
   'admission-admin': () => import('../admission-admin/route.js'),
   'admission-candidates': () => import('../admission-candidates/route.js'),
   'quiz-admin': () => import('../quiz-admin/route.js'),
+  'written-bank': () => import('../written-bank/route.js'),
   'study-admin': () => import('../study-admin/route.js'),
   'challenge-admin': () => import('../challenge-admin/route.js'),
   'rewards-admin': () => import('../rewards-admin/route.js'),

@@ -7335,7 +7335,7 @@ let allStaffCache = [];
       sc.onerror = () => { sc.remove(); reject(new Error('Could not load the quiz tools — check your connection and retry.')); };
       document.head.appendChild(sc);
     });
-    _qzAssetsPromise = Promise.all(['study-fonts', 'qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'qz-dupes', 'qz-twins', 'qz-quiz', 'qz-results', 'qz-study', 'qz-cardimport', 'qz-notebook', 'qz-paths', 'qz-challenge', 'qz-rewards', 'qz-help'].map(load))
+    _qzAssetsPromise = Promise.all(['study-fonts', 'qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'written-rules', 'qz-written', 'qz-written-paper', 'qz-dupes', 'qz-twins', 'qz-quiz', 'qz-results', 'qz-study', 'qz-cardimport', 'qz-notebook', 'qz-paths', 'qz-challenge', 'qz-rewards', 'qz-help'].map(load))
       .catch(err => { _qzAssetsPromise = null; throw err; });
     return _qzAssetsPromise;
   }
