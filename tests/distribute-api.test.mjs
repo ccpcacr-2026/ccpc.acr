@@ -551,3 +551,70 @@ test('exam search joins Starts and Ends of the school exams in the chosen year',
   assert.deepEqual(r.exams.map(x => [x.title, x.start, x.end]), [['Half Yearly Examination', '2027-06-22', '2027-07-05']]);
   assert.ok((await t.run('exam_search', { session: '2027' }, T10)).error);
 });
+
+// ── own classes or all classes, and chapters under two names ──
+const mineBody = (t, ids, extra) => t.body({ scope: 'mine', selection: ids.map(chapter_id => ({ chapter_id, lectures: 'all' })), ...extra });
+test('only my classes: saved at once, uses my classes only, the partner is told and keeps theirs', async () => {
+  const t = await twoTeachers();
+  const term = t.ctx.terms[0];
+  assert.deepEqual([term.left, term.partners.map(p => p.left), term.together], [39, [24, 15], 0]);
+  assert.match((await t.run('preview', mineBody(t, []), T10)).error, /Tick at least one/);
+  const a = await t.run('save', mineBody(t, [1]), T10);
+  assert.ok(a.schedule_id, a.error); assert.equal(a.pending, undefined);
+  assert.equal(t.db.get('notifications').filter(n => n.user_id === '11').length, 1);
+  assert.ok(t.db.get('lesson_schedule_items').every(i => i.period_label === '1st'));
+  const pv = await t.run('preview', mineBody(t, [1, 2]), T11);
+  assert.deepEqual(pv.tracks.map(x => [x.teacher_id, !!x.existing]), [['11', false], ['10', true]]);
+  assert.deepEqual(pv.overlap, [{ chapter: 'Chapter 1', teacher: 'Teacher Ten', lessons: 3 }]);
+  assert.equal(pv.board.length, 39); assert.deepEqual(pv.needs, []);
+  await t.run('save', mineBody(t, [2, 3], { reserve: 5 }), T11);
+  const plan = await t.run('get_plan', { schedule_id: a.schedule_id }, T10);
+  assert.deepEqual(plan.tracks.map(x => x.teacher_id).sort(), ['10', '11']);
+  assert.deepEqual(t.db.get('lesson_schedule_tracks').map(x => x.reserve_count).sort(), [2, 5]);
+});
+test('leaving an agreed plan for everyone needs the partner; past classes are kept', async () => {
+  const t = await twoTeachers();
+  const a = await t.run('save', t.body(), T10); await t.run('proposal_answer', { proposal_id: a.proposal_id, accept: true }, T11);
+  t.clock.d = '2027-01-20';
+  const past = t.db.get('lesson_schedule_items').filter(i => i.class_date < '2027-01-20').length;
+  const m = await t.run('save', mineBody(t, [3]), T10);
+  assert.equal(m.pending, true);
+  const done = await t.run('proposal_answer', { proposal_id: m.proposal_id, accept: true }, T11);
+  assert.ok(done.schedule_id);
+  assert.equal(t.db.get('lesson_schedule_items').filter(i => i.class_date < '2027-01-20').length, past);
+  const plan = await t.run('get_plan', { schedule_id: done.schedule_id }, T10);
+  assert.deepEqual(plan.tracks.map(x => x.teacher_id), ['10']);
+  assert.equal(t.db.get('lesson_schedule_items').some(i => i.class_date >= '2027-01-20' && i.period_label === '3rd'), false);
+});
+test('a teacher cannot plan the partner\'s own classes; Cord can, with that teacher\'s OK only', async () => {
+  const t = await twoTeachers();
+  assert.match((await t.run('save', mineBody(t, [1], { teacher_id: '11' }), T10)).error, /your own classes only/);
+  assert.match((await t.run('preview', mineBody(t, [1]), CORD)).error, /Pick one of the partners/);
+  const c = await t.run('save', mineBody(t, [1], { teacher_id: '11' }), CORD);
+  assert.deepEqual(c.waiting, ['Teacher Eleven']);
+  assert.match((await t.run('proposal_answer', { proposal_id: c.proposal_id, accept: true }, T10)).error, /Only the partners/);
+  assert.ok((await t.run('proposal_answer', { proposal_id: c.proposal_id, accept: true }, T11)).schedule_id);
+  assert.deepEqual(t.db.get('lesson_schedule_tracks').map(x => x.teacher_id), ['11']);
+});
+test('no classes left in the term is said plainly', async () => {
+  const t = await twoTeachers(); t.clock.d = '2027-02-10';
+  assert.match((await t.run('preview', t.body(), T10)).error, /no classes left/);
+});
+test('chapters under two names: alike ones are one, Gemini is asked once about the rest, a teacher joins them', async () => {
+  let asked = 0;
+  const t = setup('2027-01-01', { askAi: async q => { asked++; assert.match(q, /Chapter Three: Force/); return '[{"i":1,"same":true},{"i":2,"same":false}]'; } });
+  await t.run('link_save', { routine_class: 'VI', subject_part: 'Math', syllabus_class: 'Six', book: 'Mathematics', version: 'English Version' }, T10);
+  await t.run('calendar_save', { name: 'Regular', session: '2027', classes: ['VI'], terms: [{ name: '1st Term', start_date: '2027-01-03', end_date: '2027-02-04' }] }, CORD);
+  const row = (id, chapter, n) => ({ id, class_name: 'Six', subject: 'Mathematics', version: 'English Version', chapter, lesson_number: n, topic: 'T' + n, created_by: '99', is_shared: true });
+  t.db.get('lesson_plans').push(row(1, 'Chapter One: Number', 1), row(2, 'Chapter 1 - Number', 2), row(3, 'Chapter 3: Force and Motion', 1), row(4, 'Chapter Three: Force', 1), row(5, 'Chapter Three: Force', 2), row(6, 'Chapter 2: Sets', 1), row(7, 'Chapter Two: Ratio', 1));
+  const q = { grade: 'VI', subject_part: 'Math', session: '2027' };
+  const names = async () => [...new Set((await t.run('syllabus_get', q, T10)).items.map(i => i.chapter))];
+  assert.equal((await names()).length, 5);
+  const c = await t.run('chapters_check', q, T10);
+  assert.deepEqual(c.pairs.map(p => p.by), ['gemini']);
+  await t.run('chapters_check', q, T10); assert.equal(asked, 1);
+  assert.match((await t.run('chapters_same_set', { ...q, ...c.pairs[0], same: true }, T12)).error, /Only a teacher/);
+  assert.equal((await t.run('chapters_same_set', { ...q, ...c.pairs[0], same: true }, T10)).saved, true);
+  assert.equal((await names()).length, 4);
+  assert.equal((await t.run('chapters_check', q, T10)).joined.length, 1);
+});
