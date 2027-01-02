@@ -618,3 +618,15 @@ test('chapters under two names: alike ones are one, Gemini is asked once about t
   assert.equal((await names()).length, 4);
   assert.equal((await t.run('chapters_check', q, T10)).joined.length, 1);
 });
+
+test('syllabus list: the classes and subject names come from the routine, in class order, with or without a book', async () => {
+  const t = setup();
+  await t.run('link_save', { routine_class: 'VI', subject_part: 'Math', syllabus_class: 'Six', book: 'Mathematics', version: 'English Version' }, T10);
+  const all = (await t.run('syllabus_classes', {}, CORD)).groups;
+  assert.deepEqual(all.map(g => [g.grade, g.sections, g.subjects.map(s => [s.name, s.book])]), [['VI', ['VI-A', 'VI-B'], [['Science', null], ['Math', 'Mathematics']]], ['VII', ['VII-A'], [['Hindu', null], ['Islam', null]]]]);
+  assert.deepEqual((await t.run('syllabus_classes', {}, T11)).groups.map(g => [g.grade, g.sections, g.subjects.map(s => s.name)]), [['VI', ['VI-B'], ['Math']]]);
+});
+test('class order follows the school, not the alphabet', async () => {
+  const { gradeRank } = await import('../lib/distribute-core.mjs');
+  assert.deepEqual(['BBA-1', 'XI', 'IX', 'One', 'V', 'KG', 'NUR.', 'II'].sort((a, b) => gradeRank(a) - gradeRank(b)), ['NUR.', 'KG', 'One', 'II', 'V', 'IX', 'XI', 'BBA-1']);
+});

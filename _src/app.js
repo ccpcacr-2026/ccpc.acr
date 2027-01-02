@@ -734,6 +734,7 @@ let allStaffCache = [];
     sms_export:    () => loadSmsExportView(),
     myclass:       () => loadMyClassView(),
     lesson_plan:   () => loadLessonPlanView(),
+    diary:         () => loadDiaryView(),
     syllabus:      () => loadSyllabusView(),
     distribution:  () => loadDistributionView(),
     marks_entry:   () => loadMarksEntryView(),
@@ -1216,7 +1217,7 @@ let allStaffCache = [];
       // plain Teacher browsing Student Portal typically has none of those.
       const showPortalShortcuts = _hasModuleAccess('student_portal') || hasTabData;
       // Setup and + Add Custom Form live in School/College Setup now.
-      const items = ADMIN_SUBNAV_ITEMS.filter(i => i.key !== 'setup' && i.key !== 'add_custom_form').filter(i => roleVisibleKeys.includes(i.key) || (i.key === 'my_data' && hasTabData) || (['student_forum', 'student_message_history', 'student_diary'].includes(i.key) && showPortalShortcuts) || (i.key === 'group_form_reviews' && (showPortalShortcuts || hasReviewerRules)));
+      const items = ADMIN_SUBNAV_ITEMS.filter(i => i.key !== 'setup' && i.key !== 'add_custom_form').filter(i => roleVisibleKeys.includes(i.key) || (i.key === 'my_data' && hasTabData) || (['student_forum', 'student_message_history'].includes(i.key) && showPortalShortcuts) || (i.key === 'student_diary' && showPortalShortcuts && !_hasModuleAccess('diary')) || (i.key === 'group_form_reviews' && (showPortalShortcuts || hasReviewerRules)));
       if (!items.length) { host.innerHTML = ''; host.classList.add('hidden'); return; }
       host.innerHTML = items.map(i =>
         `<a href="javascript:void(0)" onclick="${i.action.fn}(); closeMobileSidebar();" class="nav-link nav-sublink" id="nav-erp-${i.key}"><div class="nav-icon-box"><i data-lucide="${i.icon}" class="nav-icon"></i></div><span class="nav-text">${i.label}</span></a>`
@@ -9868,8 +9869,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _diaryComposerFromScan = false; // true when this composer was opened from the QR-scan student panel
 
   function loadDiaryView() {
-    _setViewHash('student_portal');
-    setActiveNavLink('nav-erp-student_diary');
+    const ownMenu = _hasModuleAccess('diary');
+    _setViewHash(ownMenu ? 'diary' : 'student_portal');
+    setActiveNavLink(ownMenu ? 'nav-diary' : 'nav-erp-student_diary');
     setContentHeader('Diary', 'notebook-tabs');
     const container = document.getElementById('view-container');
     if (!container) return;
@@ -73816,6 +73818,7 @@ ${floorCardHtml}
     { key: 'inventory',        label: 'Inventory',          navId: 'nav-inventory' },
     { key: 'ssc_result_analysis', label: 'Analyse SSC Result', navId: 'nav-ssc-result-analysis' },
     { key: 'committees',       label: 'My Assignments',     navId: 'nav-my-committees' },
+    { key: 'diary',            label: 'Diary',              navId: 'nav-diary' },
     { key: 'lesson_plan',      label: 'My Lesson Plan',     navId: 'nav-lesson-plan' },
     { key: 'syllabus',         label: 'Syllabus',           navId: 'nav-syllabus' },
     { key: 'distribution',     label: 'Lesson Distribution', navId: 'nav-distribution' },
@@ -73888,6 +73891,8 @@ ${floorCardHtml}
     inventory:     ALL_ROLES,
     ssc_result_analysis: ['Admin','HR','Principal','VP'],
     committees:    ['Teacher','Staff'],
+    // Diary sits in Faculty Tools, after Class Teacher; only an account without it there still finds it under Student Portal.
+    diary:         ['Teacher','Class Teacher','VP','Cord','Principal','Student Portal Admin'],
     lesson_plan:   ['Teacher','Principal'],   // Principal: read-only, every teacher's plans
     syllabus:      ['Teacher','Class Teacher','VP','Cord','Principal','Study Zone Admin'],
     distribution:  ['Teacher','Class Teacher','VP','Cord','Principal'],

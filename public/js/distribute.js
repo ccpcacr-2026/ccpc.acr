@@ -8,6 +8,17 @@
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = (m, t) => (window.showToast ? window.showToast(m, t) : console.log(m));
+  // One colour for a subject in every class: [strong, pale, text]. The main subjects are fixed, any other keeps the colour its name gives.
+  const HUES = { green: ['#16a34a', '#dcfce7', '#14532d'], blue: ['#2563eb', '#dbeafe', '#1e3a8a'], orange: ['#ea580c', '#ffedd5', '#7c2d12'], violet: ['#7c3aed', '#ede9fe', '#4c1d95'], teal: ['#0d9488', '#ccfbf1', '#134e4a'],
+    red: ['#dc2626', '#fee2e2', '#7f1d1d'], cyan: ['#0891b2', '#cffafe', '#164e63'], pink: ['#db2777', '#fce7f3', '#831843'], lime: ['#65a30d', '#ecfccb', '#365314'], indigo: ['#4f46e5', '#e0e7ff', '#312e81'], amber: ['#ca8a04', '#fef9c3', '#713f12'], slate: ['#64748b', '#e9eef5', '#334155'] };
+  const SUBJECT_HUES = [[/^(bangla|amar boi)/, 'green'], [/^english/, 'blue'], [/^higher math/, 'amber'], [/math/, 'orange'], [/^(religion|islamic studies)/, 'violet'], [/^(science|general science)/, 'teal'], [/^bgs/, 'red'], [/^ict/, 'cyan'], [/^physics|practical phy/, 'indigo'], [/^chemistry|practical chem/, 'pink'], [/^biology|practical bio/, 'lime'],
+    [/hw$|^(library|ps|games|sports|practical)$/, 'slate']];
+  const hueOf = name => {
+    const s = String(name || '').toLowerCase().trim(), hit = SUBJECT_HUES.find(([re]) => re.test(s)); if (hit) return HUES[hit[1]];
+    const rest = ['amber', 'pink', 'indigo', 'lime', 'cyan']; let h = 0; for (const c of s) h = (h * 31 + c.codePointAt(0)) >>> 0; return HUES[rest[h % rest.length]];
+  };
+  const dot = name => `<span aria-hidden="true" style="display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:.4rem;background:${hueOf(name)[0]}"></span>`;
+  const phone = () => window.matchMedia('(max-width: 767px)').matches;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const dt = d => { const x = new Date(String(d).slice(0, 10) + 'T00:00:00Z'); return isNaN(x) ? String(d) : `${DAY[x.getUTCDay()]} ${x.getUTCDate()} ${MON[x.getUTCMonth()]}`; };
@@ -160,15 +171,18 @@
   async function drawSyllabusPick() {
     loading();
     let list;
-    try {
-      const roles = boot.me.roles || [], wide = boot.me.manager || roles.includes('Class Cord');
-      list = wide ? (await call('link_list')).links.map(l => ({ grade: l.routine_class, subject_part: l.subject_part, version: l.for_version || '' }))
-        : (await call('my_classes')).classes.map(c => ({ grade: c.grade, subject_part: c.subject_part }));
-    } catch (e) { return fail(e); }
-    const byGrade = new Map();
-    list.forEach(x => { const s = byGrade.get(x.grade) || new Set(); s.add(x.subject_part + '|' + (x.version || '')); byGrade.set(x.grade, s); });
-    const el = frame(`<p class="ds-note">Pick a class and subject to set which lessons are taught, their order and their term.</p>
-      ${byGrade.size ? [...byGrade].map(([g, subs]) => `<div class="ds-h">Class ${esc(g)}</div><div style="display:flex;gap:.5rem;flex-wrap:wrap">${[...subs].map(s => { const [name, v] = s.split('|'); return `<button type="button" class="ds-btn" data-open="${esc(g)}|${esc(s)}">${esc(name)}${v ? ' (English Version)' : ''}</button>`; }).join('')}</div>`).join('') : '<p class="ds-note">No class and subject to show yet.</p>'}`);
+    try { list = (await call('syllabus_classes')).groups; } catch (e) { return fail(e); }
+    // as the routine has them: a class, its versions with their sections, and the routine's own subject names
+    const byGrade = new Map(); list.forEach(g => (byGrade.get(g.grade) || byGrade.set(g.grade, []).get(g.grade)).push(g));
+    const btn = (g, s) => {
+      const [strong, pale, ink] = hueOf(s.name);
+      return `<button type="button" class="ds-btn" style="${phone() ? 'min-height:44px;width:100%;' : ''}color:${ink};border-color:${strong};${s.book ? `background:${pale}` : 'border-style:dashed;background:#fff'}" data-open="${esc([g.grade, s.name, g.version].join('|'))}" title="${esc(s.book || 'No book linked yet')}">${dot(s.name)}${esc(s.name)}</button>`;
+    };
+    const box = phone() ? 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem' : 'display:flex;gap:.5rem;flex-wrap:wrap';
+    const group = (g, many) => `<div style="margin:.35rem 0 .75rem"><div class="ds-note" style="margin-bottom:.35rem">${many || g.version ? esc(g.version || 'Bangla Version') + ' · ' : ''}${plural(g.sections.length, 'section')}: ${esc(g.sections.map(s => s.replace(g.grade + '-', '')).join(', '))}</div>
+      <div style="${box}">${g.subjects.map(s => btn(g, s)).join('')}</div></div>`;
+    const el = frame(`<p class="ds-note">Pick a class and subject to set which lessons are taught, their order and their term. The subjects are the ones in the class routine. A dashed one has no book linked yet.</p>
+      ${byGrade.size ? [...byGrade].map(([g, gs]) => `<div class="ds-h">${/^nur/i.test(g) ? 'Nursery' : 'Class ' + esc(g)}</div>${gs.map(x => group(x, gs.length > 1)).join('')}`).join('') : '<p class="ds-note">No class and subject to show yet.</p>'}`);
     on(el, '[data-open]', 'click', b => { const [grade, subject_part, version] = b.dataset.open.split('|'); openSyllabus({ grade, subject_part, version }); });
   }
   async function openSyllabus(a) {
@@ -246,7 +260,7 @@
   async function drawApprovals() {
     loading();
     let r; try { r = await call('approvals_list'); } catch (e) { return fail(e); }
-    const el = frame(`<div class="ds-h">Waiting for your approval</div>${r.waiting.length ? `<div class="ds-grid">${r.waiting.map((w, i) => `<div class="ds-card"><div><h4>Class ${esc(w.grade)} · ${esc(w.subject_part)}</h4><div class="ds-sub">Session ${esc(w.session)} · sent by ${esc(w.by_name)}</div></div><button type="button" class="ds-btn pri" data-look="${i}">Look and decide</button></div>`).join('')}</div>` : '<p class="ds-note">Nothing is waiting.</p>'}`);
+    const el = frame(`<div class="ds-h">Waiting for your approval</div>${r.waiting.length ? `<div class="ds-grid">${r.waiting.map((w, i) => `<div class="ds-card"><div><h4>${dot(w.subject_part)}Class ${esc(w.grade)} · ${esc(w.subject_part)}</h4><div class="ds-sub">Session ${esc(w.session)} · sent by ${esc(w.by_name)}</div></div><button type="button" class="ds-btn pri" data-look="${i}">Look and decide</button></div>`).join('')}</div>` : '<p class="ds-note">Nothing is waiting.</p>'}`);
     on(el, '[data-look]', 'click', b => { const w = r.waiting[Number(b.dataset.look)]; openSyllabus({ grade: w.grade, subject_part: w.subject_part, version: w.version, session: w.session, calendar_id: w.calendar_id }); });
   }
   async function drawApprovers() {
@@ -272,7 +286,7 @@
     const el = frame(`
       ${mine.classes.length ? '' : '<p class="ds-note">You are not in the class routine yet, so there is nothing to plan. Cord or Admin can add you from Routine.</p>'}
       ${[...byClass.entries()].map(([g, list]) => `<div class="ds-h">Class ${esc(g)}</div><div class="ds-grid">${list.map(c => `
-        <div class="ds-card"><div><h4>${esc(c.class_name)} · ${esc(c.subject_part)}</h4>
+        <div class="ds-card"><div><h4>${dot(c.subject_part)}${esc(c.class_name)} · ${esc(c.subject_part)}</h4>
           <div class="ds-sub">${plural(c.periods, 'period')} a week${c.link ? ' · ' + esc(c.link.book) + ' (' + esc(String(c.link.version).replace(' Version', '')) + ')' : ''}</div>${c.proposal === 'answer' ? '<span class="ds-chip bad">Needs your OK</span>' : c.proposal ? '<span class="ds-chip warn">Waiting for partner</span>' : ''}</div>
           ${c.link ? '' : '<div class="ds-warn" style="margin:0">Not linked to a book yet.</div>'}
           <button type="button" class="ds-btn ${c.link ? 'pri' : ''}" data-plan="${esc(c.class_name)}|${esc(c.subject_part)}">${c.link ? 'Plan lessons' : 'Link book and plan'}</button>
@@ -994,9 +1008,9 @@
     const mgr = boot && boot.me.manager;
     const el = frame(`<div class="ds-note">The routine uses short names like "Bangla 1st" or "BGS". Each one is linked once to the real NCTB book in the Syllabus, so the system knows which lessons belong to it.</div>
       <div class="ds-h">Waiting to be linked (${l.unlinked.length})</div>
-      ${l.unlinked.length ? `<div class="ds-grid">${l.unlinked.map((u, i) => `<div class="ds-card"><h4>Class ${esc(u.routine_class)} · ${esc(u.subject_part)}${u.for_version ? ' (English Version)' : ''}</h4><select data-pick="${i}">${opt}</select><button type="button" class="ds-btn sm pri" data-link="${i}">Link</button></div>`).join('')}</div>` : '<p class="ds-note">Every subject in the routine is linked.</p>'}
+      ${l.unlinked.length ? `<div class="ds-grid">${l.unlinked.map((u, i) => `<div class="ds-card"><h4>${dot(u.subject_part)}Class ${esc(u.routine_class)} · ${esc(u.subject_part)}${u.for_version ? ' (English Version)' : ''}</h4><select data-pick="${i}">${opt}</select><button type="button" class="ds-btn sm pri" data-link="${i}">Link</button></div>`).join('')}</div>` : '<p class="ds-note">Every subject in the routine is linked.</p>'}
       <div class="ds-h">Linked (${l.links.length})</div>
-      <div class="ds-grid">${l.links.map(k => `<div class="ds-card"><h4>Class ${esc(k.routine_class)} · ${esc(k.subject_part)}${k.for_version ? ' (English Version)' : ''}</h4><div class="ds-sub">${esc(k.book)} · Class ${esc(k.syllabus_class)} · ${esc(String(k.version).replace(' Version', ''))}</div>
+      <div class="ds-grid">${l.links.map(k => `<div class="ds-card"><h4>${dot(k.subject_part)}Class ${esc(k.routine_class)} · ${esc(k.subject_part)}${k.for_version ? ' (English Version)' : ''}</h4><div class="ds-sub">${esc(k.book)} · Class ${esc(k.syllabus_class)} · ${esc(String(k.version).replace(' Version', ''))}</div>
         ${mgr ? `<button type="button" class="ds-btn sm bad" data-unlink="${k.id}">Remove the link</button>` : ''}</div>`).join('') || '<p class="ds-note">None yet.</p>'}</div>`);
     on(el, '[data-link]', 'click', b => guard(b, async () => {
       const i = Number(b.dataset.link), u = l.unlinked[i], pick = el.querySelector(`[data-pick="${i}"]`).value;
