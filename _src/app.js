@@ -8028,6 +8028,27 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
       <div class="pt-4 max-w-4xl mx-auto pb-10">
         <button onclick="loadLessonPlanView()" class="text-[10px] font-black text-slate-400 uppercase tracking-widest hover:text-slate-600 mb-4">&larr; Back to Lesson Plans</button>
 
+        <div class="bg-gradient-to-r from-indigo-50 to-sky-50 rounded-3xl border border-indigo-200/80 shadow-sm p-4 mb-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="h-9 w-9 rounded-2xl bg-red-600 text-white flex items-center justify-center shrink-0 shadow-sm"><i data-lucide="play" class="h-4 w-4"></i></span>
+              <div>
+                <p class="text-xs font-black text-slate-800 uppercase tracking-wider">Video Tutorial: How to Set Up NotebookLM &amp; Import Lesson Plans (Bangla)</p>
+                <p class="text-[11px] font-bold text-slate-500">Step-by-step guide: adding textbook PDFs, Configure Chat (Custom), generating JSON &amp; importing</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" onclick="(function(b){var w=document.getElementById('lpNlmTutWrap');if(!w)return;var open=w.classList.toggle('hidden');if(!open){var f=w.querySelector('iframe');if(f&&!f.src)f.src='https://www.youtube-nocookie.com/embed/1A7P503iJ8I?rel=0';}b.textContent=open?'Watch Tutorial Here':'Hide Video';})(this)" class="px-3.5 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest bg-indigo-600 text-white hover:bg-black transition-all">Watch Tutorial Here</button>
+              <a href="https://youtu.be/1A7P503iJ8I" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition-all">Open on YouTube</a>
+            </div>
+          </div>
+          <div id="lpNlmTutWrap" class="hidden mt-3">
+            <div class="relative w-full overflow-hidden rounded-2xl bg-slate-950" style="padding-top:56.25%;">
+              <iframe class="absolute inset-0 w-full h-full border-0" title="NotebookLM Setup and Lesson Plan Import Tutorial" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+            </div>
+          </div>
+        </div>
+
         <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 space-y-3">
           <p class="text-sm font-black text-slate-800 uppercase tracking-widest">1. Copy the rules and the short message</p>
           <p class="text-xs text-slate-500 font-bold">Upload the NCTB textbook to NotebookLM. Open <b>Customize chat</b>, choose <b>Custom</b>, paste the rules below and Save. Then paste the short message in the chat and send it (the rules are too long for the chat box). It generates BOTH the English and Bangla version of every lesson together — NotebookLM's own textbook-grounded generation in each language, not a translation done afterward — and this importer automatically splits each lesson into its two versions for you to review side by side.</p>

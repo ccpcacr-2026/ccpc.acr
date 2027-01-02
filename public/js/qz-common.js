@@ -896,4 +896,61 @@ button.qz-chip{min-height:30px}
     document.body.appendChild(input);
     input.click();
   });
+
+  // ── Smart floating Study Zone tutorial button (non-intrusive) ─────────────
+  const TUTORIAL_VID = 'yUOAgPEYRUk';
+  const TUTORIAL_URL = `https://youtu.be/${TUTORIAL_VID}`;
+  let tutorialDismissed = false;
+
+  QZ.openTutorialModal = function () {
+    const m = QZ.modal({
+      id: 'studyZoneTutorialModal',
+      title: 'Study Zone & Lesson Plan Tutorial (Bangla)',
+      size: 'lg',
+      html: `<div class="space-y-3">
+        <div class="relative w-full overflow-hidden rounded-2xl bg-slate-950 shadow-inner" style="padding-top:56.25%;">
+          <iframe class="absolute inset-0 w-full h-full border-0" src="https://www.youtube-nocookie.com/embed/${TUTORIAL_VID}?rel=0" title="CCPC Study Zone Tutorial" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-500">
+          <span>Step-by-step Bangla guide: Lesson Plans, Flashcards, Question Bank, Quizzes &amp; Study Material</span>
+          <a href="${TUTORIAL_URL}" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl bg-red-600 text-white font-black text-[10px] uppercase tracking-widest hover:bg-red-700">Open on YouTube</a>
+        </div>
+      </div>`,
+      footer: `<button type="button" class="qz-btn qz-btn-plain" data-close>Close</button>`,
+    });
+    m.footer.querySelector('[data-close]')?.addEventListener('click', () => m.close());
+  };
+
+  function syncTutorialFab() {
+    let fab = document.getElementById('qz-tutorial-fab');
+    const vc = document.getElementById('view-container');
+    const inStudyZone = Boolean(vc && vc.querySelector('.qz-wrap, .wq, .qz-head'));
+    const hasModal = Boolean(document.querySelector('.qz-modal-back'));
+    if (!inStudyZone || tutorialDismissed || hasModal) {
+      if (fab) fab.style.display = 'none';
+      return;
+    }
+    if (!fab) {
+      fab = document.createElement('div');
+      fab.id = 'qz-tutorial-fab';
+      fab.style.cssText = 'position:fixed;bottom:84px;right:18px;z-index:42;display:flex;align-items:center;gap:4px;background:rgba(15,23,42,0.92);color:#fff;border:1.5px solid rgba(56,189,248,0.65);border-radius:999px;padding:6px 10px 6px 12px;box-shadow:0 8px 24px rgba(15,23,42,0.28);backdrop-filter:blur(8px);';
+      fab.innerHTML = `<button type="button" data-tut-open style="display:inline-flex;align-items:center;gap:6px;background:none;border:0;color:#fff;font-size:11px;font-weight:800;letter-spacing:0.04em;text-transform:uppercase;cursor:pointer;padding:2px 4px;"><span style="display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:#ef4444;font-size:10px;">▶</span><span>Tutorial</span></button><button type="button" data-tut-hide aria-label="Hide tutorial button" style="background:none;border:0;color:#94a3b8;font-size:14px;line-height:1;cursor:pointer;padding:2px 4px;">×</button>`;
+      fab.querySelector('[data-tut-open]').addEventListener('click', () => QZ.openTutorialModal());
+      fab.querySelector('[data-tut-hide]').addEventListener('click', () => { tutorialDismissed = true; fab.style.display = 'none'; });
+      document.body.appendChild(fab);
+    }
+    fab.style.display = 'flex';
+  }
+
+  if (typeof MutationObserver !== 'undefined') {
+    const startObs = () => {
+      const vc = document.getElementById('view-container');
+      if (!vc) return;
+      new MutationObserver(() => syncTutorialFab()).observe(vc, { childList: true });
+      new MutationObserver(() => syncTutorialFab()).observe(document.body, { childList: true });
+      syncTutorialFab();
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startObs);
+    else startObs();
+  }
 })();
