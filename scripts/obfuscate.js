@@ -172,11 +172,11 @@ const RESERVED = [
   // committee archive
   'archiveCommittee','unarchiveCommittee','toggleArchivedView',
   // routine / class adjustment ("Cut & Toss")
-  'loadRoutineView','_onRoutineShortnameChange','_openAdjustModal',
-  '_confirmAdjustment','_openDailySetupPrompt','_generateAdjustmentPdf','_printAdjustmentsList','_adjPrintClose','_adjPrintGo','_printWeeklyRoutine','_wkCountRun','_wkCountPreset','_wkCountPrint',
+  'loadRoutineView','_onRoutineShortnameChange',
+  '_wkTermPick','_wkTermOff','_wkTermEdit','_openDailySetupPrompt','_generateAdjustmentPdf','_printAdjustmentsList','_adjPrintClose','_adjPrintGo','_printWeeklyRoutine','_wkCountRun','_wkCountPreset','_wkCountPrint',
   '_rbOpenRoutinePrintTool','_rbParseCsvClick','_rbPrintClassRoutines','_rbPrintPersonalRoutines','_rbPublishClick',
   '_rbCsvFileChange','_rbPullCsvClick','_rbDownloadCsv',
-  '_setRoutineMode','_selectAdjustTeacher','_toggleAdjustmentsList','_loadMyRoutinePeriods',
+  '_setRoutineMode','_loadMyRoutinePeriods',
   '_confirmDailySetup','_openWeeklyRoutineModal','_setRoutineViewMode','_openPdfHistoryModal',
   '_setRoutineSection','_openArchiveModal','_openClassRoutine', '_routinePickDay', '_routineStepWeek','_classRoutinePick','_printClassRoutine','_loadArchiveDay','saveRoutineSettings','_setRoutineTopTab',
   'saveModuleVisibility',

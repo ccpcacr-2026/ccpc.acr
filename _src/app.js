@@ -3204,38 +3204,13 @@ let allStaffCache = [];
     container.innerHTML = top + `
 
         ${showBoard ? `
-        <div id="routineAdjustPanel" class="hidden bg-white rounded-3xl border border-slate-200 shadow-sm p-5 space-y-4">
-          <div class="flex items-start justify-between gap-2">
-            <div>
-              <h3 class="text-lg font-black text-slate-800">Adjustment Board</h3>
-              <p id="routineAdjustDateLabel" class="text-xs font-bold text-slate-400 mt-0.5"></p>
-            </div>
-          </div>
-          <div class="grid ${isPhone || isOv ? 'grid-cols-2' : 'grid-cols-4'} gap-2">
-            ${isOv ? '' : `${_adjustBtn('_openDailySetupPrompt()', 'calendar-plus', '#059669', 'Set up new day')}
-            ${_adjustBtn('_openPostponeDialog()', 'calendar-x', '#e11d48', 'Postpone classes')}`}
-            ${_adjustBtn('_toggleAdjustmentsList()', 'clipboard-list', '#d97706', "Today's adjustments")}
-            ${_adjustBtn('_printAdjustmentsList()', 'printer', '#334155', 'Print list')}
-          </div>
-
-          <div id="routineAdjustmentsList" class="hidden"></div>
-
-          ${isOv ? '' : `<div class="border-t border-slate-100 pt-4">
-            <p class="text-sm font-black text-slate-800 mb-1">1. Choose the absent teacher</p>
-            <p class="text-[11px] font-bold text-slate-500 mb-2">2. Then tap a period below to give it to another teacher.</p>
-            <select id="routineTeacherPicker" onchange="_selectAdjustTeacher(this.value)"
-              class="w-full px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold focus:ring-2 focus:ring-blue-600 outline-none shadow-sm mb-4">
-              <option value="">Loading…</option>
-            </select>
-            <div id="routineTeacherPeriods"></div>
-          </div>`}
-        </div>` : ''}
+        <div id="routineAdjustPanel" class="hidden bg-white rounded-3xl border border-slate-200 shadow-sm p-4 md:p-5"><div id="routineAdjustBody"></div></div>` : ''}
         ${isPhone && isCoord && _routineSection === 'school' ? _routineSeasonHtml() : ''}
       </div>`;
     lucide.createIcons();
     _updateRoutineModeButtons();
     _updateRoutineViewButtons();
-    if (showBoard) _updateRoutineTopTabButtons();
+    if (showBoard) { _updateRoutineTopTabButtons(); _mountAdjustBoard(isOv); }
     // Always open on today, or on the next working day when today is a holiday, vacation or weekly off day,
     // showing the person's own routine. Choosing a date by hand afterwards works as before.
     // The board (for the pickers and the adjustment list) and the calendar lookup start together; the periods of the
@@ -3345,7 +3320,6 @@ let allStaffCache = [];
       + '.rtg{border:0!important;gap:6px;overflow:visible!important}.rtile{border:1px solid #cbd5e1!important}.rtile:hover{border-color:#1d4ed8!important}';
     document.head.appendChild(st);
   }
-  const _adjustBtn = (fn, icon, colour, label) => `<button type="button" onclick="${fn}" class="flex items-center justify-center gap-1.5 px-2 rounded-xl text-white text-xs font-black hover:opacity-90" style="min-height:40px;background:${colour}"><i data-lucide="${icon}" class="h-4 w-4 shrink-0"></i><span>${label}</span></button>`;
   // One tool of the Routine page: coloured icon, name and what it does.
   const _routineTile = (fn, icon, colour, title, hint) => `<button type="button" onclick="${fn}" title="${hint}" class="rtile inline-flex items-center gap-1.5 bg-white rounded-xl px-3 text-xs font-black text-slate-800 focus-visible:ring-2 focus-visible:ring-blue-600" style="min-height:38px"><i data-lucide="${icon}" class="h-4 w-4 shrink-0" style="color:${colour}"></i>${title}</button>`;
   // Phone windows (full week, class routine): full screen, a labelled Back button and one part at a time.
@@ -3808,15 +3782,46 @@ let allStaffCache = [];
       <div class="wk-pan">
         <div class="wk-form">
           <label>Subject<select id="wkCSubj"><option value="">All subjects</option>${subs.map(s => `<option value="${_escHtml(s)}">${_escHtml(s)}</option>`).join('')}</select></label>
-          <label>From<input type="date" id="wkCFrom" value="${first}"></label>
-          <label>To<input type="date" id="wkCTo" value="${last}"></label>
+          <label>Term<select id="wkCTerm" onchange="_wkTermPick()"><option value="">Own dates</option></select></label>
+          <label>From<input type="date" id="wkCFrom" value="${first}" onchange="_wkTermOff()"></label>
+          <label>To<input type="date" id="wkCTo" value="${last}" onchange="_wkTermOff()"></label>
           <button type="button" class="wk-btn" onclick="_wkCountRun()">Count</button>
         </div>
-        <div class="wk-qk"><button type="button" onclick="_wkCountPreset('month')">This month</button><button type="button" onclick="_wkCountPreset('last')">Last month</button><button type="button" onclick="_wkCountPreset('next')">Next month</button><button type="button" onclick="_wkCountPreset('year')">This year</button></div>
+        <div class="wk-qk"><button type="button" onclick="_wkCountPreset('month')">This month</button><button type="button" onclick="_wkCountPreset('last')">Last month</button><button type="button" onclick="_wkCountPreset('next')">Next month</button><button type="button" onclick="_wkCountPreset('year')">This year</button>${_isRoutineCoordinator() && _hasModuleAccess('distribution') ? '<button type="button" onclick="_wkTermEdit()" style="border-color:#1d4ed8;color:#1d4ed8">Change terms</button>' : ''}</div>
         <div id="wkCountOut" style="margin-top:12px"></div>
       </div>`;
   }
+  // The terms of the classes this teacher has (Lesson Distribution, Term calendars). Classes follow different terms, so a
+  // term counts only the classes of its own calendar.
+  let _wkTerms = [];
+  const _wkInCal = (cal, cls) => (cal.classes || []).some(c => { const a = String(cls).trim().toLowerCase(), b = String(c).trim().toLowerCase(); return a === b || (a.startsWith(b) && /[-(\s]/.test(a[b.length])); });
+  function _wkTermsLoad(d) {
+    _wkTerms = [];
+    _rtCall('term_list', {}).then(r => {
+      const sel = document.getElementById('wkCTerm'); if (!sel || _wkLast !== d) return;
+      const classes = [...new Set(d.list.map(x => x.cls))];
+      const cals = (r.calendars || []).filter(c => c.terms.length && classes.some(k => _wkInCal(c, k)));
+      _wkTerms = cals.flatMap(c => c.terms.map(t => ({ ...t, cal: c })));
+      const years = new Set(cals.map(c => c.session)).size > 1;
+      if (!_wkTerms.length) { sel.options[0].textContent = 'No terms set yet'; return; }
+      sel.insertAdjacentHTML('beforeend', cals.map(c => `<optgroup label="${_escHtml(c.name + (years ? ' · ' + c.session : ''))}">${c.terms.map(t => `<option value="${t.id}">${_escHtml(t.name)} (${_shortRoutineDate(t.start_date)} – ${_shortRoutineDate(t.end_date)})</option>`).join('')}</optgroup>`).join(''));
+    }).catch(() => {});
+  }
+  function _wkTermPick() {
+    const t = _wkTerms.find(x => String(x.id) === document.getElementById('wkCTerm').value); if (!t) return;
+    document.getElementById('wkCFrom').value = t.start_date; document.getElementById('wkCTo').value = t.end_date;
+    _wkCountRun();
+  }
+  function _wkTermOff() { const s = document.getElementById('wkCTerm'); if (s) s.value = ''; }
+  function _wkTermEdit() { document.getElementById('weeklyRoutineModal')?.remove(); loadDistributionView({ tab: 'calendars' }); }
+  function _wkTermOnly(r, t) {
+    const has = cls => _wkInCal(t.cal, cls);
+    return { ...r, rows: (r.rows || []).filter(x => has(x.cls)), together: r.together ? r.together.filter(g => has(g.cls)) : r.together,
+      lost_days: (r.lost_days || []).map(x => ({ ...x, items: x.items.filter(k => has(k.slice(0, k.indexOf('|')))) })).filter(x => x.items.length),
+      term_text: `${t.name}, ${t.cal.name}: ${_shortRoutineDate(t.start_date)} to ${_shortRoutineDate(t.end_date)}` };
+  }
   function _wkCountPreset(kind) {
+    _wkTermOff();
     const now = _isoPlus(0); let y = Number(now.slice(0, 4)), m = Number(now.slice(5, 7)) - 1;
     if (kind === 'last') { m -= 1; } else if (kind === 'next') { m += 1; }
     const a = kind === 'year' ? new Date(Date.UTC(y, 0, 1)) : new Date(Date.UTC(y, m, 1));
@@ -3850,17 +3855,20 @@ let allStaffCache = [];
       + `<div class="wk-mc" style="background:#0f766e;color:#fff"><div class="t">Total held: ${v.held}</div><div class="s" style="color:#d1fae5">Holiday ${v.holiday} · Postponed ${v.postponed} · Exam ${v.exam}</div></div>`;
     const lost = v.lost.length ? `<div class="wk-lost"><b>Days with no class (calendar):</b> ${v.lost.map(x => `${_escHtml(_shortRoutineDate(x.date))} ${_escHtml(x.reason)} (${x.n})`).join(' · ')}</div>` : '';
     const both = _wkTogetherHtml(res, subj, forPrint);
-    return forPrint ? table + lost + both : `<div class="wk-desk">${table}</div><div class="wk-mob">${cards}</div>${lost}${both}<div style="margin-top:10px"><button type="button" class="wk-btn alt" onclick="_wkCountPrint()">Print this count</button></div>`;
+    const head = res.term_text ? `<div style="font-size:13px;font-weight:900;color:#0f172a;margin:0 0 8px">${_escHtml(res.term_text)}</div>` : '';
+    return head + (forPrint ? table + lost + both : `<div class="wk-desk">${table}</div><div class="wk-mob">${cards}</div>${lost}${both}<div style="margin-top:10px"><button type="button" class="wk-btn alt" onclick="_wkCountPrint()">Print this count</button></div>`);
   }
   function _wkCountRun() {
     const out = document.getElementById('wkCountOut'); if (!out) return;
     const subj = document.getElementById('wkCSubj').value, from = document.getElementById('wkCFrom').value, to = document.getElementById('wkCTo').value;
+    const term = _wkTerms.find(x => String(x.id) === (document.getElementById('wkCTerm') || {}).value);
     if (!from || !to || to < from) { out.innerHTML = '<div style="color:#b91c1c;font-size:12px;font-weight:800">Pick a start date and an end date that is the same or later.</div>'; return; }
     out.innerHTML = '<div style="color:#64748b;font-size:12px;font-weight:800">Counting…</div>';
     const myId = window.APP_USER && window.APP_USER.user_id;
     google.script.run.withSuccessHandler(r => {
       const o = document.getElementById('wkCountOut'); if (!o) return;
       if (!r || r.result !== 'success') { o.innerHTML = `<div style="color:#b91c1c;font-size:12px;font-weight:800">${_escHtml((r && r.message) || 'Could not count.')}</div>`; return; }
+      if (term) r = _wkTermOnly(r, term);
       _wkCountRes = { res: r, subj };
       o.innerHTML = _wkCountResultHtml(r, subj, false);
     }).withFailureHandler(() => { const o = document.getElementById('wkCountOut'); if (o) o.innerHTML = '<div style="color:#b91c1c;font-size:12px;font-weight:800">Network error.</div>'; })
@@ -3926,6 +3934,7 @@ let allStaffCache = [];
       _routinePaneTabs(el, [['week', 'Week'], ['count', 'Class count'], ['dates', 'Count by date']]);
       _loadWeeklyPartners(el);
       _loadWeeklyTogether(d);
+      _wkTermsLoad(d);
     }).withFailureHandler(function () {
       const el = document.getElementById('weeklyRoutineBody');
       if (el) el.innerHTML = '<div class="text-red-400 text-xs font-bold text-center py-6">Network error.</div>';
@@ -4142,39 +4151,48 @@ let allStaffCache = [];
   }
 
   let _routineBoardCache = null;
-  let _selectedAdjustShortname = null;
   let _routinePoll = null;
 
-  // Adjustments that have been submitted but not yet confirmed landed on the
-  // sheet. The external Apps Script write (+ our own verify re-fetch) can
-  // take a few seconds — without this, the 5s background poll would fetch
-  // the sheet's still-old value mid-flight and clobber the optimistic UI,
-  // making a just-picked substitute flash back to the old value on its own.
-  // Key: "shortname|period" (lowercased shortname) -> { value, expiresAt }.
-  const _pendingAdjustments = new Map();
-
-  function _setPendingAdjustment(shortname, periodLabel, value) {
-    _pendingAdjustments.set(String(shortname).trim().toLowerCase() + '|' + periodLabel, { value, expiresAt: Date.now() + 20000 });
+  // The Adjustment Board itself (who is away, why, who takes each class, the list, remove and reset) is public/js/adjust-board.js.
+  let _adjustScript = null;
+  function _mountAdjustBoard(readOnly) {
+    const el = document.getElementById('routineAdjustBody'); if (!el) return;
+    el.innerHTML = '<p class="text-center text-xs font-bold text-slate-500 py-8">Loading the board…</p>';
+    if (!_adjustScript) _adjustScript = new Promise((resolve, reject) => {
+      const appScript = document.querySelector('script[src^="/app.js"]');
+      const sc = document.createElement('script');
+      sc.src = '/js/adjust-board.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+      sc.onload = resolve;
+      sc.onerror = () => { sc.remove(); _adjustScript = null; reject(new Error('Could not load the adjustment board. Check your connection and open the page again.')); };
+      document.head.appendChild(sc);
+    });
+    const ask = (fn, args) => new Promise((ok, no) => { google.script.run.withSuccessHandler(ok).withFailureHandler(no)[fn](...args); });
+    const me = () => window.APP_USER && window.APP_USER.user_id;
+    const key = v => String(v || '').trim().toLowerCase();
+    _adjustScript.then(() => {
+      if (!el.isConnected) return;
+      const section = _routineSection;
+      window.CCPC_ADJUST.mount(el, {
+        readOnly, phone: _routinePhone, toast: showToast, today: () => _isoPlus(0),
+        nameOf: sn => { const d = (_routineDirectory || []).find(x => key(x.shortname) === key(sn)); return d && key(d.fullName) !== key(sn) ? d.fullName : ''; },
+        teachers: () => new Set((_routineDirectory || []).map(d => key(d.shortname))),
+        timeOf: (p, iso) => _periodTimeText(section, p, iso),
+        openSetup: _openDailySetupPrompt, openPostpone: _openPostponeDialog, print: _printAdjustmentsList,
+        call: (fn, args) => ask(fn, [section, me(), ...args]),
+        saveReason: p => ask('saveAbsence', [me(), { section, ...p }]),
+        options: (p, sn) => ask('getSubstituteOptions', [section, p, sn]),
+        hold: (l, date, period) => _rtCall('hold', { schedule_id: l.schedule_id, track_id: l.track_id, date, period }),
+        reload: () => {
+          // a request that left before the change would bring the old board, so ask once more after it
+          const old = _boardWaiters.length > 0;
+          _loadRoutineBoard(true); _loadMyRoutinePeriods();
+          if (old) setTimeout(() => _loadRoutineBoard(true), 900);
+        },
+      });
+      if (_routineBoardCache && _routineBoardSec === section) window.CCPC_ADJUST.update(_routineBoardCache);
+    }).catch(e => { if (el.isConnected) el.innerHTML = `<p class="text-center text-sm font-bold text-red-600 py-8">${_escHtml(e.message)}</p>`; });
   }
-  function _clearPendingAdjustment(shortname, periodLabel) {
-    _pendingAdjustments.delete(String(shortname).trim().toLowerCase() + '|' + periodLabel);
-  }
-  // Overlays any still-pending optimistic values onto a freshly fetched board
-  // before it's cached/rendered, so an in-flight write's row always shows the
-  // value the user just picked rather than whatever the sheet had a moment
-  // ago. Expired entries (safety net in case a response never arrives) are
-  // dropped instead of applied.
-  function _applyPendingOverrides(board) {
-    if (!board || !board.rows || !_pendingAdjustments.size) return;
-    const now = Date.now();
-    for (const [key, pending] of _pendingAdjustments) {
-      if (pending.expiresAt < now) { _pendingAdjustments.delete(key); continue; }
-      const sep = key.lastIndexOf('|');
-      const shortnameKey = key.slice(0, sep), period = key.slice(sep + 1);
-      const row = board.rows.find(r => r.shortname.trim().toLowerCase() === shortnameKey);
-      if (row) row.periods[period] = pending.value;
-    }
-  }
+  const _adjustShow = board => { if (window.CCPC_ADJUST && document.getElementById('routineAdjustBody')) window.CCPC_ADJUST.update(board); };
 
   // silent=true is used for background refreshes (polling, post-write
   // reconcile) — errors are swallowed instead of clobbering the picker/periods
@@ -4196,26 +4214,8 @@ let allStaffCache = [];
   }
   function _loadRoutineBoard(silent, isInitial) {
     _fetchBoard(function (board) {
-      _applyPendingOverrides(board);
       _routineBoardCache = board;
-      _renderTeacherPicker(board);
-      // routineAdjustmentsList only exists for Cord/Admin (inside the isCoord-
-      // gated block) — this function now runs for every role, so it must not
-      // assume the element is present or it throws for regular teachers,
-      // which (via the shim's promise chain) silently falls into the failure
-      // handler and skips the date-sync below entirely.
-      const adjListEl = document.getElementById('routineAdjustmentsList');
-      if (adjListEl && !adjListEl.classList.contains('hidden')) _renderAdjustmentsList(board);
-
-      // Cord/Admin need to see which working day the board below is for —
-      // it's the sheet's own D1 date (can lag behind the real calendar date,
-      // see below), not necessarily "today".
-      const adjDateLbl = document.getElementById('routineAdjustDateLabel');
-      if (adjDateLbl) {
-        adjDateLbl.textContent = (board && !board.error && board.isoDate)
-          ? `Adjusting for ${_formatRoutineDate(board.isoDate)}${board.weekday ? ' · ' + board.weekday : ''}`
-          : '';
-      }
+      _adjustShow(board);
 
       // The "Selected" sheet's own D1 date (board.isoDate) is the school's
       // actual working day — set via Setup New Day, and it can legitimately
@@ -4235,8 +4235,7 @@ let allStaffCache = [];
     }, function () {
       if (isInitial) _loadMyRoutinePeriods(); // fall back to browser-today rather than leaving periods stuck on "Loading…"
       if (silent) return;
-      const el = document.getElementById('routineTeacherPicker');
-      if (el) el.innerHTML = '<option value="">Network error loading today\'s schedule.</option>';
+      if (!_routineBoardCache) _adjustShow({ error: 'Could not load the board. Check your connection.' });
     });
   }
 
@@ -4246,136 +4245,10 @@ let allStaffCache = [];
   function _startRoutinePolling() {
     clearInterval(_routinePoll);
     _routinePoll = setInterval(() => {
-      if (!document.getElementById('routineTeacherPicker')) { clearInterval(_routinePoll); return; }
-      if (document.getElementById('adjustModal')) return; // don't refresh under an open reassign modal
+      if (!document.getElementById('routineAdjustBody')) { clearInterval(_routinePoll); return; }
+      if (document.hidden || (window.CCPC_ADJUST && window.CCPC_ADJUST.busy())) return; // not under an open question
       _loadRoutineBoard(true);
     }, 5000);
-  }
-
-  function _renderTeacherPicker(board) {
-    const el = document.getElementById('routineTeacherPicker');
-    if (!el) return;
-    if (!board || board.error) { el.innerHTML = `<option value="">${(board && board.error) || "Could not load today's schedule."}</option>`; return; }
-    // Only teachers who are in this section's routine as a real person: a vacant post (NT-1 ...) or a name with no
-    // routine is not listed. (While the list is still loading, nothing is filtered out.)
-    const known = new Set((_routineDirectory || []).map(d => String(d.shortname).trim().toLowerCase()));
-    const rows = board.rows.filter(r => board.periods.some(p => r.periods[p]) && (!known.size || known.has(String(r.shortname).trim().toLowerCase())));
-    if (!_selectedAdjustShortname && rows.length) _selectedAdjustShortname = rows[0].shortname;
-
-    // The list of teacher names is effectively static through a school day —
-    // rebuilding every <option> on every 5s poll tick needlessly touches the
-    // DOM (and can interrupt an open dropdown) for data that never changes.
-    // Only rebuild when the actual set of names differs; otherwise just keep
-    // the selection in sync.
-    const namesKey = rows.map(r => r.shortname).join('|');
-    if (el.dataset.namesKey !== namesKey) {
-      el.innerHTML = rows.length
-        ? rows.map(r => `<option value="${r.shortname}" ${_selectedAdjustShortname === r.shortname ? 'selected' : ''}>${r.shortname}</option>`).join('')
-        : '<option value="">No teachers found</option>';
-      el.dataset.namesKey = namesKey;
-    } else if (el.value !== _selectedAdjustShortname) {
-      el.value = _selectedAdjustShortname;
-    }
-
-    const periodsEl = document.getElementById('routineTeacherPeriods');
-    if (_selectedAdjustShortname) {
-      const row = rows.find(r => r.shortname === _selectedAdjustShortname);
-      if (row) _renderTeacherPeriodsForAdjustment(board, row);
-      else if (periodsEl) periodsEl.innerHTML = '';
-    }
-  }
-
-  function _selectAdjustTeacher(shortname) {
-    _selectedAdjustShortname = shortname;
-    // Render instantly from whatever's cached so picking a name never looks
-    // frozen, then immediately re-fetch so the periods shown reflect the
-    // sheet's current state rather than a possibly-stale cached board.
-    if (_routineBoardCache) _renderTeacherPicker(_routineBoardCache);
-    _loadRoutineBoard(true);
-  }
-
-  function _renderTeacherPeriodsForAdjustment(board, row) {
-    const el = document.getElementById('routineTeacherPeriods');
-    if (!el) return;
-    const entries = board.periods.filter(p => row.periods[p]);
-
-    // Skip the rebuild entirely when nothing about this teacher's periods
-    // actually changed since the last render — a poll tick that returns
-    // identical data shouldn't touch the DOM (avoids flicker / losing scroll
-    // position on every 5s refresh).
-    const abs = (board.absences || []).filter(a => a.shortname.toLowerCase() === row.shortname.toLowerCase());
-    const contentKey = row.shortname + '|' + row.adjustedCount + '|' + row.gottenCount + '|' + entries.map(p => p + '=' + row.periods[p]).join(',') + '|' + abs.map(a => a.id + a.cause + a.periods.join('.') + a.description + a.time_from + a.time_to).join(',');
-    if (el.dataset.contentKey === contentKey) return;
-    el.dataset.contentKey = contentKey;
-
-    el.innerHTML = `
-      <div class="bg-orange-50 border border-orange-200 rounded-xl p-4 mb-3">
-        <p class="font-black text-orange-600 text-center text-lg">${row.shortname}</p>
-        <p class="text-center text-xs font-bold text-orange-500 mt-1">Total Adjusted Class: ${row.adjustedCount} &middot; Total Adjustment Gotten: ${row.gottenCount}</p>
-      </div>
-      ${_absBarHtml(board, row, abs)}
-      <div class="space-y-1.5">
-        ${entries.map(p => {
-          const color = PERIOD_COLORS[board.periods.indexOf(p) % PERIOD_COLORS.length];
-          const times = PERIOD_TIMES[p];
-          const val = row.periods[p];
-          const isAdjusted = !val.includes(';');
-          const inAbs = abs.length ? abs.some(a => a.periods.includes(p)) : true;
-          return `
-            <div class="flex text-xs cursor-pointer" style="gap:2px${inAbs ? '' : ';opacity:.45'}"
-              onclick='_openAdjustModal(${JSON.stringify(row.shortname)}, ${JSON.stringify(p)}, ${JSON.stringify(val)})'>
-              <div class="w-[42%] shrink-0 flex flex-col" style="gap:2px">
-                <div class="px-3 py-2 font-black italic text-slate-900 rounded-t-lg" style="background:${color}">${p}</div>
-                ${times ? `<div class="px-3 py-1.5 font-bold text-slate-800 rounded-b-lg" style="background:${color};opacity:0.8">${_routineSection === 'school' ? `Sum: ${times[0]}<br>Win: ${times[1]}` : _escHtml(COLLEGE_PERIOD_TIMES[p] || '')}</div>` : ''}
-              </div>
-              <div class="flex-1 flex flex-col items-center justify-center px-3 text-center font-black italic text-slate-900 rounded-lg ${isAdjusted ? 'ring-2 ring-amber-400' : ''}" style="background:${color}">${_escHtml(val)}${abs.length && inAbs && !isAdjusted ? '<span class="not-italic text-[10px] font-black text-rose-700 mt-0.5">Needs cover</span>' : ''}${(() => { const l = (board.adjustments || []).find(x => x.shortname === row.shortname && x.period === p); return l && l.lesson ? `<span class="not-italic font-bold text-[10px] text-slate-700 mt-0.5">${l.lesson.taught ? '✓ ' : ''}${_escHtml(l.lesson.topic || '')}</span>` : ''; })()}</div>
-            </div>`;
-        }).join('')}
-      </div>`;
-  }
-
-  function _toggleAdjustmentsList() {
-    const el = document.getElementById('routineAdjustmentsList');
-    if (!el) return;
-    if (!el.classList.contains('hidden')) { el.classList.add('hidden'); return; }
-    el.classList.remove('hidden');
-    if (_routineBoardCache) _renderAdjustmentsList(_routineBoardCache);
-    else el.innerHTML = '<div class="text-center py-4 text-slate-400 text-xs font-bold">Loading…</div>';
-  }
-
-  function _renderAdjustmentsList(board) {
-    const el = document.getElementById('routineAdjustmentsList');
-    if (!el || el.classList.contains('hidden')) return;
-    const adj = board.adjustments || [];
-    el.innerHTML = `
-      <div class="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 mt-2">
-        <p class="text-center font-black italic text-slate-800">Chattogram Cantonment Public College</p>
-        <p class="text-center text-xs font-bold text-red-500 mt-1">Adjustment Date: ${_formatRoutineDate(board.isoDate) || board.dateLabel || ''} (${board.weekday || ''})</p>
-        <p class="text-center text-xs font-bold text-red-500">Total Adjustments: ${adj.length}</p>
-        <div class="mt-3 space-y-1.5">
-          ${adj.length ? adj.map((a, i) => `
-            <div class="py-1.5 border-b border-emerald-100 last:border-0">
-              <div class="grid grid-cols-[1.5rem_2.5rem_1fr_2.5rem] gap-2 text-xs items-center">
-                <span class="text-slate-500">${i + 1}.</span>
-                <span class="font-black">${_escHtml(a.shortname)}</span>
-                <span class="text-slate-600">${_escHtml(a.period)} &middot; ${_escHtml(a.originalClass)}${a.cause ? ` <span class="text-slate-400">(${_escHtml(_absLabel(a.cause))})</span>` : ''}</span>
-                <span class="font-black text-right">${_escHtml(a.coveredBy)}</span>
-              </div>
-              ${a.lesson ? `<div class="pl-10 pt-1 flex flex-wrap items-center gap-2 text-[11px]">
-                <span class="font-bold text-slate-700">${a.lesson.taught ? '<span style="color:#059669">✓ Taught</span> · ' : 'Lesson: '}${_escHtml(a.lesson.topic || '')}${a.lesson.chapter ? ` <span class="text-slate-400">(${_escHtml(a.lesson.chapter)})</span>` : ''}</span>
-                ${a.lesson.schedule_id && !a.lesson.taught ? `<button type="button" data-adj-hold="${i}" class="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 font-black" style="min-height:32px">Hold lesson</button>` : ''}
-              </div>` : ''}
-            </div>`).join('') : '<p class="text-center text-slate-400 text-xs py-2">No adjustments today</p>'}
-        </div>
-      </div>`;
-    el.onclick = ev => {
-      const b = ev.target.closest('[data-adj-hold]'); if (!b) return;
-      const a = adj[Number(b.dataset.adjHold)]; if (!a || !a.lesson) return;
-      b.disabled = true;
-      _rtCall('hold', { schedule_id: a.lesson.schedule_id, track_id: a.lesson.track_id, date: board.isoDate, period: a.period })
-        .then(() => { showToast('Held. The lesson moves to the next class.', 'success'); _loadRoutineBoard(true); })
-        .catch(e => { b.disabled = false; showToast(e.message, 'error'); });
-    };
   }
 
   // Previous days' adjustment notices, from the "Adjustment link" sheet —
@@ -4422,30 +4295,11 @@ let allStaffCache = [];
     ['leave', 'Leave', 'All his classes today need cover. No class XP.'],
     ['early_leave', 'Early leave', 'He leaves from a period. The classes after it need cover. No class XP for them.'],
     ['short_leave', 'Short leave', 'Tick the periods he is away. Those need cover. No class XP for them.'],
-    ['duty_campus', 'Other duty in campus', 'Describe the duty and pick the periods. His classes still count and he gets the duty bonus.'],
-    ['duty_outside', 'Other duty outside campus', 'Describe the duty and pick the periods. His classes still count and he gets the duty bonus.'],
+    ['duty_campus', 'Duty in campus', 'Describe the duty and pick the periods. His classes still count and he gets the duty bonus.'],
+    ['duty_outside', 'Duty outside campus', 'Describe the duty and pick the periods. His classes still count and he gets the duty bonus.'],
   ];
   const _absLabel = c => (_ABS_CAUSES.find(x => x[0] === c) || [c, c])[1];
   const _absTimeText = a => (a.time_from || a.time_to) ? `${a.time_from || ''}–${a.time_to || ''}` : '';
-  // the periods where he has (or had, before a cover was set) a class of his own today
-  function _absOwnPeriods(board, row) {
-    const me = row.shortname.toLowerCase();
-    return board.periods.filter(p => {
-      if ((board.adjustments || []).some(a => String(a.coveredBy).toLowerCase() === me && a.period === p)) return false;   // a class he covers for someone else
-      return String(row.periods[p] || '').includes(';') || (board.adjustments || []).some(a => a.shortname.toLowerCase() === me && a.period === p);
-    });
-  }
-  function _absBarHtml(board, row, abs) {
-    if (!abs.length) return `<button type="button" onclick='_openAbsenceDialog(${JSON.stringify(row.shortname)})' class="w-full mb-3 px-4 py-3 rounded-xl border-2 border-dashed border-orange-300 bg-white text-orange-700 text-xs font-black uppercase tracking-widest" style="min-height:46px">Set the cause (leave, early leave, short leave, duty)</button>`;
-    return abs.map(a => `<div class="mb-3 rounded-xl border border-orange-200 bg-white p-3">
-      <div class="flex items-start gap-2">
-        <div class="flex-1 min-w-0">
-          <p class="text-xs font-black text-slate-800">${_escHtml(_absLabel(a.cause))}</p>
-          <p class="text-[11px] font-bold text-slate-500" style="overflow-wrap:anywhere">${_escHtml(a.periods.join(', '))}${_absTimeText(a) ? ' · ' + _escHtml(_absTimeText(a)) : ''}${a.description ? ' · ' + _escHtml(a.description) : ''}</p>
-        </div>
-        <button type="button" onclick='_openAbsenceDialog(${JSON.stringify(row.shortname)})' class="px-3 rounded-lg bg-slate-100 text-[11px] font-black text-slate-700" style="min-height:40px">Change</button>
-      </div></div>`).join('');
-  }
   // A dialog that is rebuilt after every tap must not jump back to the top: remember how far each scrolling part
   // was scrolled, rebuild, then put it back.
   function _keepScrollRepaint(modal, rebuild) {
@@ -4454,199 +4308,6 @@ let allStaffCache = [];
     rebuild();
     sc().forEach((e, i) => { if (tops[i]) e.scrollTop = tops[i]; });
   }
-  function _openAbsenceDialog(shortname, then) {
-    const board = _routineBoardCache;
-    if (!board || board.error) { showToast('No adjustment board loaded yet', 'error'); return; }
-    const row = board.rows.find(r => r.shortname.toLowerCase() === String(shortname).toLowerCase());
-    if (!row) { showToast('Could not find ' + shortname, 'error'); return; }
-    const own = _absOwnPeriods(board, row);
-    const cur = (board.absences || []).find(a => a.shortname.toLowerCase() === row.shortname.toLowerCase());
-    window._absThen = then || null;
-    let cause = cur ? cur.cause : '';
-    const cellOf = p => { const adj = (board.adjustments || []).find(a => a.shortname.toLowerCase() === row.shortname.toLowerCase() && a.period === p); return adj ? adj.originalClass : String(row.periods[p] || ''); };
-    const existing = document.getElementById('absenceModal'); if (existing) existing.remove();
-    const modal = document.createElement('div');
-    modal.id = 'absenceModal';
-    modal.className = 'fixed inset-0 bg-black/40 z-[95] flex items-end md:items-center justify-center md:p-4';
-    document.body.appendChild(modal);
-    const inp = 'w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm';
-    const tick = (p, on, cls) => `<label class="flex items-center gap-2 px-3 rounded-xl border border-slate-200 text-xs font-bold text-slate-700" style="min-height:44px"><input type="checkbox" class="${cls}" value="${_escHtml(p)}" ${on ? 'checked' : ''}> <span class="font-black">${_escHtml(p)}</span> <span class="text-slate-500 truncate">${_escHtml(cellOf(p).split(';')[0])}</span></label>`;
-    function paint() {
-      const isDuty = cause === 'duty_campus' || cause === 'duty_outside';
-      const picked = new Set(cur && cur.cause === cause ? cur.periods : []);
-      let detail = '';
-      if (cause === 'leave') detail = `<p class="text-xs font-bold text-slate-600">${own.length ? own.map(_escHtml).join(', ') : 'No classes today'}</p>`;
-      else if (cause === 'early_leave') detail = `<label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">He leaves from</label><select id="absFrom" class="${inp} mt-1">${board.periods.map(p => `<option value="${_escHtml(p)}" ${(cur && cur.cause === cause ? cur.periods[0] === p : own[0] === p) ? 'selected' : ''}>${_escHtml(p)} · ${_escHtml(own.includes(p) ? cellOf(p).split(';')[0] : 'free')}</option>`).join('')}</select>`;
-      else if (cause === 'short_leave') detail = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${board.periods.map(p => tick(p, picked.has(p), 'abs-per')).join('')}</div>`;
-      else if (isDuty) detail = `
-        <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">What is the duty? (required)</label>
-        <textarea id="absDesc" rows="2" class="${inp} mt-1" placeholder="For example: Invigilation, Class X, Room 12">${_escHtml(cur && cur.cause === cause ? cur.description : '')}</textarea>
-        <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-3 mb-1">Periods of the duty</p>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${board.periods.map(p => tick(p, picked.has(p), 'abs-per')).join('')}</div>
-        <div class="grid grid-cols-2 gap-2 mt-3">
-          <div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">From (optional)</label><input id="absTf" type="time" value="${_escHtml(cur && cur.cause === cause ? cur.time_from : '')}" class="${inp} mt-1"></div>
-          <div><label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">To (optional)</label><input id="absTt" type="time" value="${_escHtml(cur && cur.cause === cause ? cur.time_to : '')}" class="${inp} mt-1"></div>
-        </div>`;
-      modal.innerHTML = `<div class="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-md flex flex-col" style="max-height:92vh">
-        <div class="p-5 md:p-6 pb-2 shrink-0"><h3 class="text-lg font-black text-slate-800">Why is ${_escHtml(row.shortname)} adjusted?</h3></div>
-        <div class="px-5 md:px-6 flex-1 overflow-y-auto space-y-3 pb-3" style="min-height:0;-webkit-overflow-scrolling:touch">
-        <div class="space-y-1.5">${_ABS_CAUSES.map(([k, l]) => `<button type="button" data-cause="${k}" class="w-full text-left px-3 py-2.5 rounded-xl border text-sm font-black ${cause === k ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-slate-200 text-slate-700'}" style="min-height:46px">${l}</button>`).join('')}</div>
-        ${cause ? `<p class="text-[11px] font-bold text-slate-400">${_escHtml(_ABS_CAUSES.find(x => x[0] === cause)[2])}</p><div>${detail}</div>` : ''}
-        <p id="absMsg" class="text-xs font-bold text-rose-600"></p>
-        </div>
-        <div class="flex flex-wrap justify-end gap-2 p-4 md:px-6 border-t border-slate-100 shrink-0 bg-white rounded-b-2xl" style="padding-bottom:max(1rem, env(safe-area-inset-bottom))">
-          ${cur ? '<button type="button" id="absRemove" class="mr-auto px-3 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest bg-rose-50 text-rose-600" style="min-height:44px">Remove cause</button>' : ''}
-          <button type="button" id="absCancel" class="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest border border-slate-200" style="min-height:44px">Cancel</button>
-          <button type="button" id="absSave" class="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest bg-blue-600 text-white" style="min-height:44px">Save</button>
-        </div></div>`;
-    }
-    paint();
-    const done = ok => { modal.remove(); if (ok && window._absThen) { const f = window._absThen; window._absThen = null; setTimeout(f, 50); } };
-    modal.addEventListener('click', ev => {
-      const c = ev.target.closest('[data-cause]');
-      if (c) { cause = c.dataset.cause; _keepScrollRepaint(modal, paint); return; }
-      if (ev.target.id === 'absCancel') { window._absThen = null; modal.remove(); return; }
-      const myId = window.APP_USER && window.APP_USER.user_id;
-      const msg = document.getElementById('absMsg');
-      if (ev.target.id === 'absRemove') {
-        if (!confirm('Remove this cause? Covers already given for it are removed too.')) return;
-        google.script.run.withSuccessHandler(r => {
-          if (!r || !r.success) { msg.textContent = (r && r.message) || 'Could not remove.'; return; }
-          modal.remove(); showToast('Cause removed', 'success'); _loadRoutineBoard(true);
-        }).withFailureHandler(() => { msg.textContent = 'Could not remove.'; }).removeAbsence(myId, cur.id);
-        return;
-      }
-      if (ev.target.id === 'absSave') {
-        if (!cause) { msg.textContent = 'Pick a cause.'; return; }
-        const payload = { section: _routineSection, shortname: row.shortname, cause, periods: Array.from(modal.querySelectorAll('.abs-per:checked')).map(x => x.value) };
-        if (cause === 'early_leave') payload.from_period = (document.getElementById('absFrom') || {}).value;
-        if (cause === 'duty_campus' || cause === 'duty_outside') {
-          payload.description = (document.getElementById('absDesc') || {}).value || '';
-          payload.time_from = (document.getElementById('absTf') || {}).value || '';
-          payload.time_to = (document.getElementById('absTt') || {}).value || '';
-        }
-        ev.target.disabled = true;
-        google.script.run.withSuccessHandler(r => {
-          if (!r || !r.success) { ev.target.disabled = false; msg.textContent = (r && r.message) || 'Could not save.'; return; }
-          if (r.covering && r.covering.length) showToast(`${row.shortname} is still down to cover ${r.covering.join(', ')}. Give those periods to someone else.`, 'error');
-          else showToast('Cause saved', 'success');
-          // refresh the board, then carry on with the period the user was covering
-          google.script.run.withSuccessHandler(b => { if (b && !b.error) { _routineBoardCache = b; _renderTeacherPicker(b); } done(true); })
-            .withFailureHandler(() => done(true)).getTodayRoutineBoard(_routineSection);
-        }).withFailureHandler(() => { ev.target.disabled = false; msg.textContent = 'Could not save.'; }).saveAbsence(myId, payload);
-      }
-    });
-  }
-
-  function _openAdjustModal(shortname, periodLabel, currentValue) {
-    if (currentValue === 'Postponed') { showToast('This class is postponed, so nothing needs cover.', 'info'); return; }
-    if (currentValue && !currentValue.includes(';')) {
-      showToast(shortname + ' is already covered by ' + currentValue, 'error');
-      return;
-    }
-    // Every adjustment has a cause. With none set yet, ask for it first, then come back to this period.
-    const absList = ((_routineBoardCache && _routineBoardCache.absences) || []).filter(a => a.shortname.toLowerCase() === String(shortname).toLowerCase());
-    if (!absList.length) { _openAbsenceDialog(shortname, () => _openAdjustModal(shortname, periodLabel, currentValue)); return; }
-    if (!absList.some(a => a.periods.includes(periodLabel))) { showToast(periodLabel + ' is not part of the cause. Change the cause to include it.', 'error'); return; }
-    const existing = document.getElementById('adjustModal');
-    if (existing) existing.remove();
-    const modal = document.createElement('div');
-    modal.id = 'adjustModal';
-    modal.className = 'fixed inset-0 bg-black/40 z-[90] flex items-end md:items-center justify-center md:p-4';
-    modal.innerHTML = `
-      <div class="bg-white rounded-t-3xl md:rounded-2xl shadow-2xl w-full max-w-md flex flex-col" style="max-height:90vh">
-        <div class="p-5 md:p-6 pb-2 shrink-0">
-          <h3 class="text-lg font-black text-slate-800">Cover this period</h3>
-          <p class="text-xs text-slate-500 font-bold mt-1">${_escHtml(shortname)} &middot; ${_escHtml(periodLabel)} &middot; ${_escHtml(currentValue)}</p>
-        </div>
-        <div class="px-5 md:px-6 flex-1 overflow-y-auto space-y-3" style="min-height:0;-webkit-overflow-scrolling:touch">
-          <div id="adjustLesson"></div>
-          <div>
-            <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Cover with (free teachers, lightest first)</label>
-            <p class="text-[10px] text-slate-400 font-semibold mt-0.5">Name (classes in a row, classes that day, adjustments given so far, Library/PS periods). Library and Public Speaking count as free.</p>
-            <div id="adjustSubList" class="mt-2 space-y-1.5 pb-2"><p class="text-xs text-slate-400 font-bold">Loading options…</p></div>
-            <input type="hidden" id="adjustSubSelect" value="">
-          </div>
-        </div>
-        <div class="flex justify-end gap-2 p-4 md:px-6 border-t border-slate-100 shrink-0 bg-white rounded-b-2xl" style="padding-bottom:max(1rem, env(safe-area-inset-bottom))">
-          <button onclick="document.getElementById('adjustModal').remove()" class="flex-1 md:flex-none px-4 rounded-xl text-xs font-black uppercase tracking-widest border border-slate-200 hover:bg-slate-50" style="min-height:48px">Cancel</button>
-          <button onclick='_confirmAdjustment(${JSON.stringify(shortname)}, ${JSON.stringify(periodLabel)})' class="flex-1 md:flex-none px-4 rounded-xl text-xs font-black uppercase tracking-widest bg-blue-600 text-white hover:bg-blue-700" style="min-height:48px">Confirm</button>
-        </div>
-      </div>`;
-    document.body.appendChild(modal);
-    google.script.run.withSuccessHandler(function (res) {
-      const list = document.getElementById('adjustSubList');
-      if (!list) return;
-      const opts = (res && res.options) || [];
-      const ls = res && res.lesson;
-      const lbox = document.getElementById('adjustLesson');
-      if (lbox && ls) lbox.innerHTML = `<div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-xs"><div class="font-black text-emerald-800">Lesson to be taught</div><div class="font-bold text-slate-700 mt-0.5">${_escHtml(ls.topic || '')}${ls.chapter ? ` <span class="text-slate-400">(${_escHtml(ls.chapter)})</span>` : ''}</div></div>`;
-      if (!opts.length) { list.innerHTML = '<p class="text-xs text-slate-400 font-bold">No free teachers found for this period.</p>'; return; }
-      list.innerHTML = opts.map((o, i) => `
-        <button type="button" data-sub="${_escHtml(o.shortname)}" class="w-full flex items-center gap-2 text-left px-3 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50" style="min-height:46px">
-          <span class="flex-1 min-w-0"><span class="font-black text-sm text-slate-800">${_escHtml(o.shortname)}</span> <span class="text-[11px] font-bold text-slate-500">(${o.inARow}, ${o.inADay}, ${o.given}, L./PS: ${o.libps})</span></span>
-          ${o.partner ? '<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">Knows this subject</span>' : ''}
-          ${i === 0 ? '<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">Lightest</span>' : ''}
-        </button>`).join('');
-      list.onclick = ev => {
-        const b = ev.target.closest('[data-sub]'); if (!b) return;
-        document.getElementById('adjustSubSelect').value = b.dataset.sub;
-        list.querySelectorAll('[data-sub]').forEach(x => { x.style.borderColor = x === b ? '#2563eb' : ''; x.style.background = x === b ? '#eff6ff' : ''; });
-      };
-    }).getSubstituteOptions(_routineSection, periodLabel, shortname);
-  }
-
-  function _confirmAdjustment(shortname, periodLabel) {
-    const sel = document.getElementById('adjustSubSelect');
-    const sub = sel ? sel.value : '';
-    if (!sub) { showToast('Pick a substitute first', 'error'); return; }
-    const myId = window.APP_USER && window.APP_USER.user_id;
-
-    // Don't make the user wait through the round trip (locate row/col + call
-    // the external Apps Script web app + re-verify, which can take several
-    // seconds) — close the modal and apply the change optimistically right
-    // away so they can immediately move on to the next adjustment. The real
-    // outcome is reported later via a toast, and reverted if it didn't land.
-    const m = document.getElementById('adjustModal');
-    if (m) m.remove();
-
-    let previousValue = '';
-    const patchCache = (value) => {
-      if (!_routineBoardCache || !_routineBoardCache.rows) return;
-      const row = _routineBoardCache.rows.find(r => r.shortname.toLowerCase() === String(shortname).trim().toLowerCase());
-      if (row) row.periods[periodLabel] = value;
-    };
-    if (_routineBoardCache && _routineBoardCache.rows) {
-      const row = _routineBoardCache.rows.find(r => r.shortname.toLowerCase() === String(shortname).trim().toLowerCase());
-      if (row) previousValue = row.periods[periodLabel];
-    }
-    patchCache(sub);
-    _setPendingAdjustment(shortname, periodLabel, sub);
-    _renderTeacherPicker(_routineBoardCache);
-    _loadMyRoutinePeriods();
-
-    google.script.run.withSuccessHandler(function (res) {
-      if (res && res.success) {
-        showToast(shortname + ' · ' + periodLabel + ' → ' + sub + ' saved', 'success');
-        // Reconcile with the sheet's real state shortly after, in the background.
-        _clearPendingAdjustment(shortname, periodLabel);
-        setTimeout(() => _loadRoutineBoard(true), 1500);
-      } else {
-        showToast((res && res.message) || (shortname + ' · ' + periodLabel + ' adjustment failed'), 'error');
-        _clearPendingAdjustment(shortname, periodLabel);
-        patchCache(previousValue);
-        _renderTeacherPicker(_routineBoardCache);
-        _loadMyRoutinePeriods();
-      }
-    }).withFailureHandler(function () {
-      showToast('Network error — ' + shortname + ' · ' + periodLabel + ' may not have saved', 'error');
-      _clearPendingAdjustment(shortname, periodLabel);
-      patchCache(previousValue);
-      _renderTeacherPicker(_routineBoardCache);
-      _loadMyRoutinePeriods();
-    }).submitClassAdjustment(_routineSection, myId, shortname, periodLabel, sub);
-  }
-
   const _WD_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'];
   const _isoPlus = (n, from) => new Date((from ? new Date(from + 'T00:00:00Z').getTime() : Date.now() + 6 * 3600e3) + n * 86400000).toISOString().slice(0, 10);
   function _wdCall(from, to, cb) {
@@ -7474,7 +7135,7 @@ let allStaffCache = [];
       document.head.appendChild(sc);
     });
     _distributeScript
-      .then(() => { if (placeholder.isConnected) window.CCPCDistribute.mount(container, opts && opts.class_name ? opts : {}); })
+      .then(() => { if (placeholder.isConnected) window.CCPCDistribute.mount(container, opts && (opts.class_name || opts.tab) ? opts : {}); })
       .catch(err => { if (placeholder.isConnected) container.innerHTML = '<div class="py-16 text-center text-sm font-bold text-red-600">' + _escHtml(err.message) + '</div>'; });
   }
 
