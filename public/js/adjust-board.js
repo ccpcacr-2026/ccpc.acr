@@ -74,29 +74,34 @@
 .ab-warn{margin-top:12px;background:#fffbeb;border:1.5px solid #fcd34d;border-radius:12px;padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;color:#78350f}
 .ab-cols{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;margin-top:16px}
 .ab-st{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:900;margin:0 0 8px}.ab-n{width:24px;height:24px;border-radius:99px;background:#0f172a;color:#fff;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:none}
-.ab-t{width:100%;text-align:left;border:1.5px solid #cbd5e1;background:#fff;border-radius:12px;padding:9px 11px;margin-bottom:7px;display:block}.ab-t.on{border-color:#1d4ed8;background:#eff6ff;box-shadow:0 0 0 1px #1d4ed8}
+.ab-t{width:100%;text-align:left;border:1.5px solid #cbd5e1;background:#fff;border-radius:12px;padding:0 11px;margin-bottom:6px;display:block;min-height:42px}.ab-t.on{border-color:#1d4ed8;background:#eff6ff;box-shadow:0 0 0 1px #1d4ed8}
 .ab-t b{display:block;font-size:13.5px;font-weight:900;overflow-wrap:anywhere}.ab-t span{font-size:12px;font-weight:700;color:#475569}
 .ab-p{display:inline-block;border-radius:99px;padding:2px 9px;font-size:11.5px!important;font-weight:900!important}.ab-p.ok{background:#d1fae5;color:#065f46!important}.ab-p.wait{background:#ffedd5;color:#9a3412!important}.ab-p.mute{background:#f1f5f9;color:#475569!important}
 .ab select,.ab input,.abm select,.abm input,.abm textarea{width:100%;border:1.5px solid #94a3b8;border-radius:10px;padding:8px 10px;min-height:44px;font:inherit;font-size:14px;font-weight:700;background:#fff;color:#0f172a}
 .ab-who{border:1.5px solid #e2e8f0;border-radius:14px;padding:14px;background:#f8fafc}
 .ab-why{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.ab-o{border:1.5px solid #94a3b8;background:#fff;border-radius:12px;padding:9px 11px;text-align:left;min-height:54px}.ab-o:hover,.ab-o.on{border-color:#1d4ed8;background:#eff6ff}
 .ab-o b{display:block;font-size:13px;font-weight:900}.ab-o span{font-size:11.5px;font-weight:700;color:#475569}
-.ab-c{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;align-items:center;border:1.5px solid #e2e8f0;background:#fff;border-radius:12px;padding:8px 11px;margin-bottom:6px;min-height:54px}
+.ab-c{display:flex;gap:10px;align-items:center;border:1.5px solid #e2e8f0;background:#fff;border-radius:10px;padding:4px 6px 4px 11px;margin-bottom:5px;min-height:50px}.ab-c .p{width:118px;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ab-c .k{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ab-c .a{flex:none;display:flex;gap:6px;align-items:center}
 .ab-c.need{border-color:#fb923c;background:#fff7ed}.ab-c.given{border-color:#6ee7b7;background:#f0fdf4}.ab-c.off{background:#f8fafc;color:#64748b}
-.ab-c .p{font-weight:900;font-size:13px}.ab-c .p small{display:block;font-size:11px;font-weight:700;color:#64748b}.ab-c .k{font-weight:900;font-size:13.5px;overflow-wrap:anywhere}.ab-c .k small{display:block;font-size:12px;font-weight:700;color:#475569}
+.ab-c .p{font-weight:900;font-size:13px}.ab-c .p small{font-size:11px;font-weight:700;color:#64748b}.ab-c .k{font-weight:900;font-size:13.5px;overflow-wrap:anywhere}.ab-c .k small{margin-left:6px;color:#64748b;font-size:12px;font-weight:700;color:#475569}
 .ab-to{color:#047857;font-weight:900}.ab-all{margin-top:20px;border-top:1.5px solid #e2e8f0;padding-top:16px}
-.ab-tb{width:100%;border-collapse:collapse;font-size:13px}.ab-tb th{text-align:left;font-size:11.5px;font-weight:900;color:#475569;padding:6px 8px;border-bottom:2px solid #cbd5e1}.ab-tb td{padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;vertical-align:middle}
+.ab-tb{width:100%;border-collapse:collapse;font-size:13px}.ab-tb th{text-align:left;font-size:11.5px;font-weight:900;color:#475569;padding:6px 8px;border-bottom:2px solid #cbd5e1}.ab-tb td{padding:4px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;vertical-align:middle}
 .ab-bulk{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 10px;font-size:12.5px;font-weight:700;color:#475569}.ab-bulk span{flex:1;min-width:190px}.ab-bulk .ab-b{min-height:44px;font-size:13.5px}
-.ab-s{width:330px;max-width:100%;min-height:42px;border:1.5px solid #94a3b8;background:#fff;border-radius:10px;padding:0 10px;display:flex;align-items:center;gap:6px;color:#0f172a;text-align:left}.ab-s:hover{border-color:#1d4ed8;background:#eff6ff}.ab-s:focus-visible{outline:3px solid #93c5fd}.ab-m .ab-s{width:100%;margin-top:8px;min-height:44px}
+.ab-s{width:330px;max-width:100%;min-height:42px;border:1.5px solid #94a3b8;background:#fff;border-radius:10px;padding:0 10px;display:flex;align-items:center;gap:6px;color:#0f172a;text-align:left}.ab-s:hover{border-color:#1d4ed8;background:#eff6ff}.ab-s:focus-visible{outline:3px solid #93c5fd}.ab-m .ab-s{width:auto;flex:1;min-width:0;min-height:44px}.ab-m .ab-1 .ab-b{min-height:44px;flex:none}
 .ab-l{display:flex;align-items:center;gap:6px;width:100%;border:0;border-bottom:1px solid #e2e8f0;background:#fff;padding:0 8px;min-height:42px;text-align:left;color:#0f172a}.ab-l:hover{background:#eff6ff}.ab-l.on{background:#dbeafe;box-shadow:inset 3px 0 0 #1d4ed8}.ab-l:focus-visible{outline:3px solid #93c5fd;outline-offset:-3px}
 .ab-cd{flex:1 0 auto;font-size:11.5px;font-weight:800;color:#475569}.ab-nm{flex:0 1 auto;min-width:0;font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ab-k{flex:none;display:inline-flex;gap:7px;font-size:10px;font-weight:800;white-space:nowrap}.ab-k i{font-style:normal}.ab-k b{font-size:12px;font-weight:900;margin-left:2px}
 .ab-k .row{color:#7c3aed}.ab-k .adj{color:#047857}.ab-k .day{color:#1d4ed8}.ab-k .lo{color:#047857}.ab-k .mid{color:#7c3aed}.ab-k .hi{color:#dc2626}
 .ab-g{flex:none;font-size:10px;font-weight:900;border-radius:6px;padding:1px 5px}.ab-g.best{background:#d1fae5;color:#065f46}.ab-g.sub{background:#dbeafe;color:#1e40af}.ab-g.nobody{background:#f1f5f9;color:#475569}
+.ab-s.given{border-color:#34d399;color:#065f46}.ab-s.again{border-color:#fb923c;color:#c2410c}.ab-s .ab-x{margin-left:auto;flex:none}
+.abd{position:fixed;z-index:97;background:#fff;border:1.5px solid #64748b;border-radius:12px;box-shadow:0 18px 44px rgba(15,23,42,.28);display:flex;flex-direction:column;overflow:hidden;color:#0f172a}.abd input{border:0;border-bottom:1.5px solid #e2e8f0;padding:0 12px;min-height:42px;font:inherit;font-size:14px;font-weight:700;outline:none;width:100%;flex:none}
+.abd .ab-key{margin:0;padding:5px 10px;border-bottom:1px solid #e2e8f0;flex:none}.abd [data-l]{overflow-y:auto;min-height:0;flex:1}.abd .ab-none{border:0}
+.ab-1{display:flex;align-items:center;gap:8px;min-width:0}.ab-1>.g{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ab-t .ab-1 b{display:inline}
+.ab-pills{display:flex;flex-wrap:wrap;gap:6px}.ab select.ab-why1{width:auto;min-height:38px;padding:4px 10px;font-size:13px}
 .ab-key{font-size:11px;font-weight:700;color:#64748b;margin:8px 0 4px}
 .ab-none{border:1.5px dashed #cbd5e1;border-radius:12px;padding:16px;text-align:center;font-weight:700;color:#64748b;font-size:13px}
 .ab-tabs{display:flex;gap:6px;margin:14px 0 12px}.ab-tabs button{flex:1;border:1.5px solid #94a3b8;background:#fff;border-radius:10px;min-height:44px;font-size:13px;font-weight:900}.ab-tabs button.on{background:#0f172a;border-color:#0f172a;color:#fff}
-.ab-m{border:1.5px solid #e2e8f0;border-radius:14px;padding:11px 12px;margin-bottom:8px;background:#fff}.ab-m.need{border-color:#fb923c;background:#fff7ed}.ab-m.given{border-color:#6ee7b7;background:#f0fdf4}.ab-m.off{background:#f8fafc;color:#64748b}
+.ab-m{border:1.5px solid #e2e8f0;border-radius:12px;padding:8px 10px;margin-bottom:8px;background:#fff}.ab-m.need{border-color:#fb923c;background:#fff7ed}.ab-m.given{border-color:#6ee7b7;background:#f0fdf4}.ab-m.off{background:#f8fafc;color:#64748b}
 .ab-m .l1{font-size:12px;font-weight:800;color:#475569}.ab-m .l2{font-size:15px;font-weight:900;margin:1px 0;overflow-wrap:anywhere}.ab-m .ab-row{margin-top:8px}.ab-m .ab-row .ab-b{flex:1;min-height:44px}
 .abm{position:fixed;inset:0;z-index:96;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:16px}
 .abm>div{background:#fff;border-radius:18px;width:100%;max-width:470px;max-height:90vh;display:flex;flex-direction:column;color:#0f172a;box-shadow:0 24px 60px rgba(0,0,0,.3)}
@@ -104,6 +109,16 @@
 .abm .f{padding:12px 20px;border-top:1.5px solid #e2e8f0;display:flex;gap:8px;justify-content:flex-end;padding-bottom:max(12px,env(safe-area-inset-bottom))}.abm .f .ab-b{min-height:46px;white-space:normal}
 .abm .e{color:#b91c1c;font-size:13px;font-weight:800;margin-top:8px}.abm label{display:block;font-size:12.5px;font-weight:800;color:#334155;margin:10px 0 4px}
 .abm .tk{display:flex;align-items:center;gap:9px;border:1.5px solid #cbd5e1;border-radius:10px;padding:0 11px;min-height:44px;margin:0 0 6px;font-size:13px}.abm .tk input{width:18px;height:18px;min-height:0;flex:none;padding:0;accent-color:#1d4ed8}
+.ab .ab-b{min-height:30px;padding:0 9px;font-size:11.5px;border-width:1px;border-radius:8px}.ab .ab-head h3{font-size:16px}.ab .ab-sum{font-size:12px}.ab .ab-st{font-size:12.5px;margin-bottom:6px;gap:6px}.ab .ab-n{width:19px;height:19px;font-size:10.5px;background:#4338ca}
+.ab .ab-cols{grid-template-columns:270px minmax(0,1fr);gap:14px;margin-top:12px}.ab .ab-who{padding:11px;border-width:1px;border-radius:12px}.ab .ab-t{min-height:34px;border-width:1px;border-radius:9px;padding:0 9px;margin-bottom:5px}.ab .ab-t .ab-nm{font-size:12.5px;font-weight:800;color:#0f172a}.ab .ab-t .ab-cd{font-size:11px;font-weight:800;color:#64748b}
+.ab #abAdd{min-height:34px;padding:4px 9px;font-size:12.5px;border-width:1px;border-radius:9px}.ab select.ab-why1{min-height:30px;font-size:12px;border-width:1px;border-radius:8px;padding:2px 8px}
+.ab .ab-c{min-height:38px;padding:3px 5px 3px 10px;margin-bottom:4px;border-width:1px;border-radius:9px;gap:8px}.ab .ab-c .p{width:100px;font-size:12px}.ab .ab-c .p small{font-size:10.5px}.ab .ab-c .k{font-size:12.5px}.ab .ab-c .k small{font-size:11px}
+.ab .ab-s{width:270px;min-height:30px;border-width:1px;border-radius:8px;padding:0 8px;gap:5px}.ab .ab-s.given,.ab .ab-s.again{width:215px}.ab .ab-nm,.abd .ab-nm{font-size:12px}.ab .ab-cd,.abd .ab-cd{font-size:10.5px}.ab .ab-s .ab-k{gap:5px}.ab-k{font-size:9px;gap:6px}.ab-k b{font-size:11px}
+.ab .ab-p{font-size:10.5px!important;padding:1px 7px}.ab .ab-all{margin-top:14px;padding-top:12px;border-top-width:1px}.ab-tb{font-size:12px}.ab-tb th{font-size:10.5px;padding:4px 8px}.ab-tb td{padding:3px 8px}.ab .ab-bulk{margin-bottom:7px;font-size:11.5px}.ab .ab-bulk .ab-b{min-height:32px;font-size:12px}
+.abd{border-width:1px;border-radius:10px}.abd input{min-height:34px;font-size:12.5px}.abd .ab-l{min-height:32px}.abd .ab-key{font-size:10px;padding:3px 9px}.ab .ab-none{padding:11px;font-size:12px}
+.ab{container-type:inline-size}@container (max-width:860px){.ab .ab-cols{grid-template-columns:minmax(0,1fr)}}.ab-tb td{white-space:nowrap}
+.ab .per{color:#4338ca}.ab .cls{color:#0f172a}.ab .sub{color:#0e7490}.ab .off .per,.ab .off .cls,.ab .off .sub{color:#64748b}.ab .c-leave{color:#be123c}.ab .c-early_leave{color:#c2410c}.ab .c-short_leave{color:#a16207}.ab .c-duty_campus{color:#1d4ed8}.ab .c-duty_outside{color:#7c3aed}
+@media(max-width:767px){.ab .ab-b,.ab .ab-m .ab-s,.ab .ab-m .ab-1 .ab-b,.ab select.ab-why1,.ab #abAdd{min-height:36px}.ab .ab-t{min-height:40px}.ab .ab-m{padding:6px 9px;margin-bottom:6px;border-width:1px;border-radius:10px}.ab .ab-m .ab-s,.ab .ab-m .ab-s.given,.ab .ab-m .ab-s.again{width:auto;flex:1}.ab .ab-tabs{margin:9px 0}.ab .ab-tabs button{min-height:36px;font-size:12px;border-width:1px}.abd .ab-l{min-height:38px}.abd input{min-height:38px;font-size:16px}.ab .ab-bulk .ab-b{min-height:40px;flex:1}}
 @media(max-width:767px){.abm{align-items:flex-end;padding:0}.abm>div{border-radius:20px 20px 0 0;max-width:none;max-height:92vh}.abm .f .ab-b{flex:1}}`;
 
   let S = null;   // the board on screen
@@ -113,7 +128,10 @@
     S = { el, ctx, board: null, pick: null, tab: 'away', busy: new Set(), key: '', opts: {}, picks: {} };
     el.classList.add('ab');
     el.onclick = click;
-    el.onchange = e => { if (e.target.id === 'abAdd' && e.target.value) { S.pick = e.target.value; paint(true); } };
+    el.onchange = e => {
+      const w = e.target.closest('[data-why]');
+      if (w) { const sn = w.dataset.why, c = w.value; paint(true); if (c === 'leave') saveReason(sn, { cause: 'leave', periods: [] }); else reasonBox(sn, c); return; }
+      if (e.target.id === 'abAdd' && e.target.value) { S.pick = e.target.value; paint(true); } };
     el.innerHTML = '<div class="ab-none">Loading the board…</div>';
   }
   // New data from the server (also every few seconds): drawn again only when something changed.
@@ -163,6 +181,8 @@
   // The full name may be cut on a narrow screen, the short code never.
   const nameHtml = sn => `<span class="ab-nm" title="${who(sn)}">${esc(name(sn) || sn)}</span><span class="ab-cd">${name(sn) ? esc(sn) : ''}</span>`;
   const teacherLine = (x, best, on) => `<button type="button" class="ab-l ${on ? 'on' : ''}" data-s="${esc(x.shortname)}" aria-pressed="${!!on}">${nameHtml(x.shortname)}${best ? '<span class="ab-g best">Best</span>' : ''}${x.partner ? '<span class="ab-g sub" title="Teaches this subject in this class">Sub</span>' : ''}${name(x.shortname) ? '' : '<span class="ab-g nobody" title="This code has no person in the system">No person</span>'}${counts(x)}</button>`;
+  // A class that is given: the teacher's name is the dropdown itself, picking another name changes it at once.
+  const holder = (sn, p, to, again) => `<button type="button" class="ab-s ${again ? 'again' : 'given'}" data-act="swap" data-sn="${esc(sn)}" data-p="${esc(p)}" data-old="${esc(to)}" aria-haspopup="listbox" aria-label="${who(to)} has this class. Press to change the teacher"><span aria-hidden="true">${again ? '!' : '✓'}</span>${nameHtml(to)}${again ? '<span class="ab-g" style="background:#ffedd5;color:#9a3412">Away too</span>' : ''}<span class="ab-x" aria-hidden="true">▾</span></button>`;
   // Give every class that has a teacher chosen, one after the other, so each one is checked against the one before it.
   function giveAll() {
     const t = model(S.board).teacher(S.pick), me = S, k = low(t.shortname), list = Object.entries(choices(t)).filter(x => x[1]);
@@ -186,7 +206,10 @@
   }
   const dayButtons = ro => `${btn('print', 'Print list')}${ro ? '' : btn('setup', 'Change day') + btn('postpone', 'Postpone classes') + btn('reset', 'Reset this day', 'red')}`;
   const pill = t => t.need ? `<span class="ab-p wait">${t.done} of ${t.total} given</span>` : t.total ? `<span class="ab-p ok">All ${t.total} given</span>` : '<span class="ab-p mute">No class to give</span>';
-  const awayCard = (t, on) => `<button type="button" class="ab-t ${on ? 'on' : ''}" data-act="pick" data-sn="${esc(t.shortname)}"><b>${who(t.shortname)}</b><span>${esc(t.reasons.map(r => causeName(r.cause)).join(', ') || 'No reason set')}</span> ${pill(t)}</button>`;
+  const classHtml = (c, s) => `<span class="cls">${esc(c)}</span> · <span class="sub">${esc(s)}</span>`;
+  const causeHtml = k => `<span class="c-${esc(k)}">${esc(causeName(k))}</span>`;
+  const pill1 = t => t.total ? `<span class="ab-p ${t.need ? 'wait' : 'ok'}" title="${t.done} of ${t.total} classes given">${t.done}/${t.total}</span>` : '<span class="ab-p mute">No class</span>';
+  const awayCard = (t, on) => `<button type="button" class="ab-t ${on ? 'on' : ''}" data-act="pick" data-sn="${esc(t.shortname)}" title="${who(t.shortname)}"><span class="ab-1">${nameHtml(t.shortname)}<span style="flex:none;font-size:11.5px">${t.reasons.map(r => causeHtml(r.cause)).join(', ') || 'No reason'}</span>${pill1(t)}</span></button>`;
   function addSelect(b, m) {
     const known = S.ctx.teachers(), has = new Set(m.away.map(t => low(t.shortname)));
     const opts = b.rows.filter(r => b.periods.some(p => r.periods[p]) && !has.has(low(r.shortname)) && (!known.size || known.has(low(r.shortname))))
@@ -194,16 +217,16 @@
     return `<select id="abAdd" aria-label="Choose a teacher who is away"><option value="">+ Choose a teacher who is away</option>${opts.map(([sn, n]) => `<option value="${esc(sn)}" ${low(sn) === low(S.pick) ? 'selected' : ''}>${esc(n)}${n === sn ? '' : ` (${esc(sn)})`}</option>`).join('')}</select>`;
   }
   const time = p => S.ctx.timeOf(p, S.board.isoDate);
-  const lessonText = l => l && l.topic ? `<small>${l.taught ? '<span style="color:#047857">✓ Taught</span>: ' : 'Lesson: '}${esc(l.topic)}</small>` : '';
+  const lessonText = l => l && l.topic ? `<small title="${esc(l.topic)}">${l.taught ? '<span style="color:#047857">✓ Taught</span> ' : ''}${esc(l.topic)}</small>` : '';
 
   // One class of the chosen teacher: what it is, what has happened to it, and what can be done.
   function classParts(t, l, ro) {
     const d = { sn: t.shortname, p: l.period }, busy = S.busy.has(low(t.shortname) + '|' + l.period);
-    const cls = l.cls ? `${esc(l.cls)} · ${esc(l.subj)}` : '';
+    const cls = l.cls ? classHtml(l.cls, l.subj) : '';
     if (busy) return { css: 'off', cls, note: 'Saving…', act: '' };
-    if (l.kind === 'given') return { css: 'given', cls, note: `<span class="ab-to">✓ Given to ${who(l.to)}</span>`, lesson: lessonText(l.lesson), act: ro ? '' : btn('give', 'Change', '', { ...d, old: l.to }) + btn('remove', 'Remove', 'red', d) };
-    if (l.kind === 'again') return { css: 'need', cls, note: `<span style="color:#c2410c">${who(l.to)} is away too</span>`, act: ro ? '' : btn('give', 'Choose another', 'go', { ...d, old: l.to }) + btn('remove', 'Remove', 'red', d) };
-    if (l.kind === 'takenAway') return { css: 'need', cls, note: `<span style="color:#c2410c">Was taking this for ${who(l.from)}</span>`, act: ro ? '' : btn('give', 'Choose another', 'go', { sn: l.from, p: l.period, old: t.shortname }) };
+    if (l.kind === 'given') return { css: 'given', cls, note: ro ? `<span class="ab-to">✓ ${who(l.to)}</span>` : '', lesson: lessonText(l.lesson), act: ro ? '' : holder(t.shortname, l.period, l.to, false) + btn('remove', 'Remove', 'red', d) };
+    if (l.kind === 'again') return { css: 'need', cls, note: ro ? `<span style="color:#c2410c">${who(l.to)} is away too</span>` : '', act: ro ? '' : holder(t.shortname, l.period, l.to, true) + btn('remove', 'Remove', 'red', d) };
+    if (l.kind === 'takenAway') return { css: 'need', cls, note: `<span style="color:#c2410c">for ${who(l.from)}</span>`, act: ro ? '' : holder(l.from, l.period, t.shortname, true) };
     if (l.kind === 'need') return { css: 'need', cls, note: ro ? 'Needs a teacher' : '', act: ro ? '' : chooser(t, l.period, l.cls) };
     if (l.kind === 'taken') return { css: 'off', cls, note: `Taking this for ${who(l.from)}`, act: '' };
     if (l.kind === 'notheld') return { css: 'off', cls: cls || esc(l.why), note: cls ? esc(l.why) : 'No teacher needed', act: '' };
@@ -211,28 +234,32 @@
     return { css: 'off', cls, note: '', act: '' };   // no reason yet
   }
   const reasonLine = t => t.reasons.map(r => `<b>${esc(causeName(r.cause))}</b>${r.cause === 'leave' ? ', whole day' : ': ' + esc(r.periods.join(', '))}${r.time_from || r.time_to ? ` · ${esc(r.time_from || '')}–${esc(r.time_to || '')}` : ''}${r.description ? ` · ${esc(r.description)}` : ''}`).join('<br>');
-  const reasonPick = t => `<div class="ab-why">${CAUSES.map(c => `<button type="button" class="ab-o" data-act="cause" data-sn="${esc(t.shortname)}" data-c="${c[0]}"><b>${c[1]}</b><span>${c[2]}</span></button>`).join('')}</div>`;
+  const reasonPick = t => `<div class="ab-pills">${CAUSES.map(c => `<button type="button" class="ab-b c-${c[0]}" title="${c[2]}" data-act="cause" data-sn="${esc(t.shortname)}" data-c="${c[0]}">${c[1]}</button>`).join('')}</div>`;
+  // The reason as a dropdown with its periods beside it, all on one line.
+  const reasonBar = t => { const r = t.reasons[0]; return `<div class="ab-row" style="margin-bottom:10px;flex-wrap:${phone1() && r.cause !== 'leave' ? 'wrap' : 'nowrap'}"><span class="ab-st" style="margin:0"><span class="ab-n">${phone1() ? 1 : 2}</span>Why</span><select class="ab-why1 c-${esc(r.cause)}" data-why="${esc(t.shortname)}" aria-label="Reason">${CAUSES.map(c => `<option value="${c[0]}" ${c[0] === r.cause ? 'selected' : ''}>${c[1]}</option>`).join('')}</select>${r.cause === 'leave' ? '<span style="font-size:13px;font-weight:700;color:#475569">whole day</span>' : `<span style="font-size:13px;font-weight:700;color:#475569;flex:1;min-width:120px;overflow-wrap:anywhere">${esc(r.periods.join(', '))}${r.time_from || r.time_to ? ` · ${esc(r.time_from || '')}–${esc(r.time_to || '')}` : ''}${r.description ? ` · ${esc(r.description)}` : ''}</span>${btn('reason', 'Edit', '', { sn: t.shortname })}`}</div>`; };
+  const phone1 = () => S.ctx.phone();
   const step = (n, txt) => `<p class="ab-st"><span class="ab-n">${n}</span>${txt}</p>`;
 
   function teacherHtml(t, ro, phone) {
     const clear = ro || !(t.reasons.length || t.done || t.need) ? '' : btn('notaway', 'Not away', 'red', { sn: t.shortname });
     const lines = t.lines.map(l => {
       const x = classParts(t, l, ro);
-      return phone ? `<div class="ab-m ${x.css}"><div class="l1">${esc(l.period)}${time(l.period) ? ` · ${esc(time(l.period))}` : ''}</div><div class="l2">${x.cls}</div>${x.note ? `<div style="font-size:13px;font-weight:700">${x.note}</div>` : ''}${x.lesson ? `<div style="font-size:12px;font-weight:700;color:#475569">${x.lesson}</div>` : ''}${x.act ? `<div class="ab-row">${x.act}</div>` : ''}</div>`
-        : `<div class="ab-c ${x.css}"><div class="p">${esc(l.period)}<small>${esc(time(l.period))}</small></div><div class="k">${x.cls}${x.note ? `<small>${x.note}</small>` : ''}${x.lesson || ''}</div><div class="ab-row" style="justify-content:flex-end">${x.act}</div></div>`;
+      const tm = time(l.period), one = `${x.cls}${x.note ? `<small>${x.note}</small>` : ''}${x.lesson || ''}`;
+      return phone ? `<div class="ab-m ${x.css}"><div class="ab-1"><span class="per" style="flex:none;font-size:12px;font-weight:900">${esc(l.period.replace(/\/.*/, ''))}</span><span class="g" style="font-size:12.5px;font-weight:800">${x.cls}</span>${tm ? `<span style="flex:none;font-size:11px;font-weight:700;color:#64748b">${esc(tm)}</span>` : ''}</div>${x.note ? `<div style="font-size:12.5px;font-weight:700">${x.note}</div>` : ''}${x.act ? `<div class="ab-1" style="margin-top:6px">${x.act}</div>` : ''}</div>`
+        : `<div class="ab-c ${x.css}"><div class="p per" title="${esc(l.period)} ${esc(tm)}">${esc(l.period.replace(/\/.*/, ''))} <small>${esc(tm)}</small></div><div class="k">${one}</div>${x.act ? `<div class="a">${x.act}</div>` : ''}</div>`;
     }).join('') || '<div class="ab-none">No class on this day.</div>';
     const why = t.reasons.length
-      ? `${step(phone ? 1 : 2, 'Why')}<div class="ab-row" style="justify-content:space-between;margin-bottom:16px"><span style="font-size:13.5px;font-weight:700;flex:1;min-width:0;overflow-wrap:anywhere">${reasonLine(t)}</span>${ro ? '' : btn('reason', 'Change reason', '', { sn: t.shortname })}</div>`
+      ? !ro ? reasonBar(t) : `${step(phone ? 1 : 2, 'Why')}<div class="ab-row" style="justify-content:space-between;margin-bottom:16px"><span style="font-size:13.5px;font-weight:700;flex:1;min-width:0;overflow-wrap:anywhere">${reasonLine(t)}</span>${ro ? '' : btn('reason', 'Change reason', '', { sn: t.shortname })}</div>`
       : ro ? '' : `${step(phone ? 1 : 2, 'Why is this teacher away?')}<div style="margin-bottom:16px">${reasonPick(t)}</div>`;
     const wait = ro ? [] : waitingOf(t), n = Object.values(choices(t)).filter(Boolean).length, o = S.opts[low(t.shortname)];
-    const bulk = wait.length ? `<div class="ab-bulk"><span>A free teacher is suggested for each class. Tap a name to change it, then give them all together.</span><button type="button" class="ab-b go" data-act="giveall" ${n && !(o && o.loading) ? '' : 'disabled'}>${n ? `Give ${n === 1 ? 'this class' : `these ${n} classes`}` : 'Give the classes'}</button></div>` : '';
-    return `<div class="ab-row" style="justify-content:space-between;margin-bottom:12px"><div style="flex:1;min-width:0;font-size:16px;font-weight:900;overflow-wrap:anywhere">${who(t.shortname)} ${t.reasons.length || t.total ? pill(t) : ''}</div>${clear}</div>
+    const bulk = wait.length ? `<div class="ab-bulk"><span>Free teachers are suggested. Tap a name to change it.</span><button type="button" class="ab-b go" data-act="giveall" ${n && !(o && o.loading) ? '' : 'disabled'}>${n ? `Give ${n === 1 ? 'this class' : `these ${n} classes`}` : 'Give the classes'}</button></div>` : '';
+    return `<div class="ab-row" style="justify-content:space-between;margin-bottom:12px"><div style="flex:1;min-width:0;font-size:14px;font-weight:900;overflow-wrap:anywhere">${who(t.shortname)} ${t.reasons.length || t.total ? pill(t) : ''}</div>${clear}</div>
       ${why}${step(phone ? 2 : 3, t.reasons.length || t.done ? 'Give each class to a free teacher' : 'Classes on this day')}${t.reasons.length || t.done || ro ? '' : '<p style="font-size:12.5px;font-weight:700;color:#64748b;margin:0 0 8px">Choose the reason first. Then you can give these classes away.</p>'}${phone ? '' : bulk}${lines}${phone && bulk ? `<div style="position:sticky;bottom:0;background:#fff;padding:10px 0 4px;border-top:1.5px solid #e2e8f0">${bulk}</div>` : ''}`;
   }
 
   function deskHtml(b, m, ro) {
     const t = S.pick ? m.teacher(S.pick) : null;
-    const rows = m.list.map(a => `<tr style="${a.again ? 'background:#fff7ed' : ''}"><td><b>${esc(a.period)}</b></td><td>${esc(a.cls)} · ${esc(a.subj)}${a.lesson && a.lesson.taught ? ' <span class="ab-p ok">Taught</span>' : ''}</td><td>${who(a.shortname)}${a.cause ? `<br><span style="font-size:12px;color:#64748b">${esc(causeName(a.cause))}</span>` : ''}</td><td class="ab-to">${who(a.coveredBy)}${a.again ? '<br><span style="font-size:12px;color:#c2410c">away too, choose another</span>' : ''}</td>${ro ? '' : `<td style="white-space:nowrap;text-align:right">${S.busy.has(low(a.shortname) + '|' + a.period) ? 'Saving…' : `${a.lesson && a.lesson.schedule_id && !a.lesson.taught ? btn('hold', 'Hold lesson', '', { sn: a.shortname, p: a.period }) + ' ' : ''}${btn('give', 'Change', '', { sn: a.shortname, p: a.period, old: a.coveredBy })} ${btn('remove', 'Remove', 'red', { sn: a.shortname, p: a.period })}`}</td>`}</tr>`).join('');
+    const rows = m.list.map(a => `<tr style="${a.again ? 'background:#fff7ed' : ''}"><td><b class="per">${esc(a.period.replace(/\/.*/, ''))}</b></td><td>${classHtml(a.cls, a.subj)}${a.lesson && a.lesson.taught ? ' <span class="ab-p ok">Taught</span>' : ''}</td><td>${who(a.shortname)}${a.cause ? ` · ${causeHtml(a.cause)}` : ''}</td><td class="ab-to" style="width:290px">${ro || S.busy.has(low(a.shortname) + '|' + a.period) ? who(a.coveredBy) : holder(a.shortname, a.period, a.coveredBy, a.again)}</td>${ro ? '' : `<td style="white-space:nowrap;text-align:right">${S.busy.has(low(a.shortname) + '|' + a.period) ? 'Saving…' : `${a.lesson && a.lesson.schedule_id && !a.lesson.taught ? btn('hold', 'Hold lesson', '', { sn: a.shortname, p: a.period }) + ' ' : ''}${btn('remove', 'Remove', 'red', { sn: a.shortname, p: a.period })}`}</td>`}</tr>`).join('');
     return `<div class="ab-head"><div><h3>Adjustments for ${esc(longDate(b.isoDate))}</h3><div class="ab-sum">${sumText(m)}</div></div><div class="ab-row">${dayButtons(ro)}</div></div>${dayWarn(b, ro)}
       <div class="ab-cols"><div>${step(1, 'Who is away?')}${m.away.map(x => awayCard(x, low(x.shortname) === low(S.pick))).join('')}${ro ? (m.away.length ? '' : '<div class="ab-none">Nobody is away.</div>') : addSelect(b, m)}</div>
       <div class="ab-who">${t ? teacherHtml(t, ro, false) : `<div class="ab-none" style="border:0;padding:44px 16px">${ro ? 'Choose a teacher on the left to see the classes.' : 'Choose the teacher who is away on the left.<br>Then pick the reason and give each class to a free teacher.'}</div>`}</div></div>
@@ -243,8 +270,8 @@
   function phoneHtml(b, m, ro) {
     if (S.pick) return `${btn('back', '‹ Back to all teachers')}<div style="height:12px"></div>${teacherHtml(m.teacher(S.pick), ro, true)}`;
     const tabs = `<div class="ab-tabs"><button type="button" class="${S.tab === 'away' ? 'on' : ''}" data-act="tab" data-t="away">Who is away (${m.away.length})</button><button type="button" class="${S.tab === 'list' ? 'on' : ''}" data-act="tab" data-t="list">Adjusted (${m.list.length})</button></div>`;
-    const list = m.list.map(a => `<div class="ab-m ${a.again ? 'need' : 'given'}"><div class="l1">${esc(a.period)}${time(a.period) ? ` · ${esc(time(a.period))}` : ''}${a.cause ? ` · ${esc(causeName(a.cause))}` : ''}</div><div class="l2">${esc(a.cls)} · ${esc(a.subj)}</div><div style="font-size:13px;font-weight:700">${who(a.shortname)} → <span class="ab-to">${who(a.coveredBy)}</span>${a.again ? ' <span style="color:#c2410c">(away too)</span>' : ''}${a.lesson && a.lesson.taught ? ' <span class="ab-p ok">Taught</span>' : ''}</div>${ro ? '' : S.busy.has(low(a.shortname) + '|' + a.period) ? '<div class="l1">Saving…</div>' : `<div class="ab-row">${btn('give', 'Change', '', { sn: a.shortname, p: a.period, old: a.coveredBy })}${btn('remove', 'Remove', 'red', { sn: a.shortname, p: a.period })}</div>${a.lesson && a.lesson.schedule_id && !a.lesson.taught ? `<div class="ab-row">${btn('hold', 'Hold lesson', '', { sn: a.shortname, p: a.period })}</div>` : ''}`}</div>`).join('');
-    return `<h3 style="font-size:17px;font-weight:900;margin:0">${esc(longDate(b.isoDate))}</h3><div class="ab-sum">${sumText(m)}</div>${dayWarn(b, ro)}${tabs}
+    const list = m.list.map(a => `<div class="ab-m ${a.again ? 'need' : 'given'}"><div class="ab-1"><span class="per" style="flex:none;font-size:12px;font-weight:900">${esc(a.period.replace(/\/.*/, ''))}</span><span class="g" style="font-size:12.5px;font-weight:800">${classHtml(a.cls, a.subj)}</span>${a.lesson && a.lesson.taught ? '<span class="ab-p ok" style="flex:none">Taught</span>' : ''}</div><div class="ab-1" style="font-size:12px;font-weight:700;color:#475569"><span class="g">Away: ${who(a.shortname)}${a.cause ? ` · ${causeHtml(a.cause)}` : ''}</span></div><div class="ab-1" style="margin-top:6px">${ro ? `<span class="ab-to">✓ ${who(a.coveredBy)}</span>` : S.busy.has(low(a.shortname) + '|' + a.period) ? 'Saving…' : holder(a.shortname, a.period, a.coveredBy, a.again) + btn('remove', 'Remove', 'red', { sn: a.shortname, p: a.period })}</div>${!ro && a.lesson && a.lesson.schedule_id && !a.lesson.taught ? `<div class="ab-1" style="margin-top:6px">${btn('hold', 'Hold lesson', '', { sn: a.shortname, p: a.period })}</div>` : ''}</div>`).join('');
+    return `<h3 style="font-size:15px;font-weight:900;margin:0">${esc(longDate(b.isoDate))}</h3><div class="ab-sum">${sumText(m)}</div>${dayWarn(b, ro)}${tabs}
       ${S.tab === 'away' ? `${ro ? '' : `<div style="margin-bottom:10px">${addSelect(b, m)}</div>`}${m.away.map(t => awayCard(t, false)).join('') || '<div class="ab-none">Nobody is away yet.</div>'}` : list || '<div class="ab-none">No class is adjusted yet.</div>'}
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px;border-top:1.5px solid #e2e8f0;padding-top:14px">${dayButtons(ro)}</div>`;
   }
@@ -262,8 +289,8 @@
     else if (!ready()) return;
     else if (a === 'cause') { if (d.c === 'leave') saveReason(d.sn, { cause: 'leave', periods: [] }, x); else reasonBox(d.sn, d.c); }
     else if (a === 'reason') reasonBox(d.sn);
-    else if (a === 'give') giveBox(d.sn, d.p, d.old || '');
-    else if (a === 'choose') giveBox(d.sn, d.p, '', true);
+    else if (a === 'choose') drop(x, d.sn, d.p, '');
+    else if (a === 'swap') drop(x, d.sn, d.p, d.old);
     else if (a === 'giveall') giveAll();
     else if (a === 'remove') removeBox(d.sn, d.p);
     else if (a === 'notaway') notAwayBox(d.sn);
@@ -363,35 +390,52 @@
     };
   }
 
-  // pick = only choose the name for the "give these classes" list: one tap and the box closes
-  function giveBox(sn, p, old, pick) {
-    const l = model(S.board).teacher(sn).lines.find(x => x.period === p); if (!l) return;
-    let sel = '';
-    const o = box(old ? 'Change the teacher' : 'Choose a free teacher', `${esc(p)}${time(p) ? ` (${esc(time(p))})` : ''} · ${esc(l.cls)} · ${esc(l.subj)}<br>${old ? `Now with ${who(old)}` : `Instead of ${who(sn)}`}`,
-      '<div data-les></div><input type="search" id="abFind" placeholder="Search a name" aria-label="Search a name"><div class="ab-key"><b>Row</b> = in a row with this class · <b>Adj</b> = adjustments taken · <b>Today</b> = classes this day</div><div data-l><div class="ab-none">Looking for free teachers…</div></div>',
-      no('Cancel') + (pick ? '<button type="button" class="ab-b" data-skip>Not now</button>' : '<button type="button" class="ab-b go" data-go disabled>Choose a teacher</button>'));
-    const set = v => { const k = low(sn); S.picks[k] = { ...(S.picks[k] || {}), [p]: v }; o.close(); paint(true); };
-    if (pick) { sel = choices(model(S.board).teacher(sn))[p] || ''; o.querySelector('[data-skip]').onclick = () => set(''); }
-    const go = o.querySelector('[data-go]'), listEl = o.querySelector('[data-l]'); let opts = [];
-    const draw = () => {
-      const q = low(o.querySelector('#abFind').value), show = opts.filter(x => !q || low(x.shortname).includes(q) || low(name(x.shortname)).includes(q));
-      listEl.innerHTML = show.map(x => teacherLine(x, x === opts[0] && !!name(x.shortname), x.shortname === sel)).join('') || `<div class="ab-none">${opts.length ? 'No free teacher with that name.' : 'No teacher is free in this period.'}</div>`;
+  // The dropdown of free teachers under the button that was pressed. old = the teacher who has the class now: picking another
+  // one changes it at once. Without old it only sets the name; "Give these classes" saves.
+  function drop(anchor, sn, p, old) {
+    const was = document.querySelector('.abd'); if (was) { const same = was.anchor === anchor; was.close(); if (same) return; }
+    const me = S, k = low(sn), o = document.createElement('div'); o.className = 'abd'; o.anchor = anchor;
+    o.innerHTML = '<input type="search" placeholder="Search a name" aria-label="Search a name"><div class="ab-key"><b>Row</b> in a row · <b>Adj</b> adjustments taken · <b>Today</b> classes this day</div><div data-l role="listbox"><div class="ab-none">Looking for free teachers…</div></div>';
+    const find = o.querySelector('input'), listEl = o.querySelector('[data-l]');
+    const sel = old ? '' : choices(model(S.board).teacher(sn))[p] || ''; let opts = null;
+    const place = () => {
+      if (!anchor.isConnected) return o.close();
+      const a = anchor.getBoundingClientRect(), W = document.documentElement.clientWidth, H = window.innerHeight, w = Math.min(Math.max(a.width, 370), W - 16);
+      const below = H - a.bottom - 12, up = below < 240 && a.top > below;
+      o.style.width = w + 'px'; o.style.left = Math.max(8, Math.min(a.right - w, W - w - 8)) + 'px'; o.style.maxHeight = Math.max(180, Math.min(360, up ? a.top - 12 : below)) + 'px';
+      o.style.top = up ? 'auto' : a.bottom + 4 + 'px'; o.style.bottom = up ? H - a.top + 4 + 'px' : 'auto';
     };
-    S.ctx.options(p, sn).then(r => {
-      opts = people((r && r.options) || [], name);
-      if (r && r.lesson && r.lesson.topic) o.querySelector('[data-les]').innerHTML = `<p style="background:#f0fdf4;border:1.5px solid #6ee7b7;border-radius:10px;padding:8px 11px;font-size:13px;font-weight:700;margin:0 0 10px">Lesson to teach: ${esc(r.lesson.topic)}${r.lesson.chapter ? ` (${esc(r.lesson.chapter)})` : ''}</p>`;
-      draw();
-    }).catch(() => { listEl.innerHTML = '<div class="ab-none">Could not load the teachers. Close this and try again.</div>'; });
-    o.querySelector('#abFind').oninput = draw;
-    listEl.onclick = e => { const x = e.target.closest('[data-s]'); if (!x) return; if (pick) return set(x.dataset.s); sel = x.dataset.s; go.disabled = false; go.textContent = `Give to ${name(sel) || sel}`; listEl.querySelectorAll('[data-s]').forEach(y => { y.classList.toggle('on', y === x); y.setAttribute('aria-pressed', y === x); }); };
-    // the box closes at once so the next class can be given; the line says "Saving…" until the server answers
-    if (go) go.onclick = () => {
-      if (!sel) return;
-      const key = low(sn) + '|' + p, me = S; o.close(); me.busy.add(key); paint(true);
-      const end = (t, kind) => { me.busy.delete(key); me.ctx.toast(t, kind); me.ctx.reload(); if (S === me) paint(true); };
-      me.ctx.call('submitClassAdjustment', [sn, p, sel, ...(old ? [old] : [])]).then(r => end(r && r.success ? `${p}: given to ${sel}` : (r && r.message) || 'Could not save.', r && r.success ? 'success' : 'error')).catch(() => end(`No connection. ${p} may not be saved.`, 'error'));
+    const out = e => { if (!o.contains(e.target) && !anchor.contains(e.target)) o.close(); };
+    const keys = e => {
+      if (e.key === 'Escape') { o.close(); if (anchor.isConnected) anchor.focus(); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const l = [...listEl.querySelectorAll('[data-s]')]; if (!l.length) return;
+      e.preventDefault(); const i = l.indexOf(document.activeElement); l[Math.max(0, Math.min(l.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
+    };
+    o.close = () => { o.remove(); document.removeEventListener('mousedown', out); document.removeEventListener('keydown', keys); window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
+    document.addEventListener('mousedown', out); document.addEventListener('keydown', keys); window.addEventListener('scroll', place, true); window.addEventListener('resize', place);
+    const draw = () => {
+      if (!opts) return;
+      const q = low(find.value), show = opts.filter(x => !q || low(x.shortname).includes(q) || low(name(x.shortname)).includes(q));
+      listEl.innerHTML = (old || q ? '' : `<button type="button" class="ab-l ${sel ? '' : 'on'}" data-s=""><span class="ab-nm" style="color:#64748b">Not now</span></button>`)
+        + (show.map(x => teacherLine(x, x === opts[0] && !!name(x.shortname), x.shortname === sel)).join('') || `<div class="ab-none">${opts.length ? 'No free teacher with that name.' : 'No teacher is free in this period.'}</div>`);
+      place();
+    };
+    document.body.appendChild(o); place();
+    if (!S.ctx.phone()) find.focus();   // on a phone the keyboard would hide the list
+    find.oninput = draw;
+    const ready1 = !old && S.opts[k] && S.opts[k].of[p];
+    if (ready1) { opts = ready1; draw(); }
+    else S.ctx.options(p, sn).then(r => { opts = people((r && r.options) || [], name); draw(); }).catch(() => { listEl.innerHTML = '<div class="ab-none">Could not load the teachers. Close this and try again.</div>'; });
+    listEl.onclick = e => {
+      const x = e.target.closest('[data-s]'); if (!x) return;
+      const to = x.dataset.s; o.close();
+      if (!old) { S.picks[k] = { ...(S.picks[k] || {}), [p]: to }; paint(true); return; }
+      const key = k + '|' + p; me.busy.add(key); paint(true);
+      const end = (txt, kind) => { me.busy.delete(key); me.ctx.toast(txt, kind); me.ctx.reload(); if (S === me) paint(true); };
+      me.ctx.call('submitClassAdjustment', [sn, p, to, old]).then(r => end(r && r.success ? `${p}: changed from ${old} to ${to}` : (r && r.message) || 'Could not save.', r && r.success ? 'success' : 'error')).catch(() => end(`No connection. ${p} may not be changed.`, 'error'));
     };
   }
 
-  window.CCPC_ADJUST = { mount, update, model, suggest, people, level, busy: () => !!document.querySelector('.abm') };
+  window.CCPC_ADJUST = { mount, update, model, suggest, people, level, busy: () => !!document.querySelector('.abm,.abd') };
 })();
