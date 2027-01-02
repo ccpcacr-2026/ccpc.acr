@@ -9856,6 +9856,27 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     _diaryComposerFromScan = false;
     container.innerHTML = `
       <div class="pt-4 max-w-3xl mx-auto pb-10">
+        <div class="bg-gradient-to-r from-indigo-50 to-sky-50 rounded-3xl border border-indigo-200/80 shadow-sm p-4 mb-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="h-9 w-9 rounded-2xl bg-red-600 text-white flex items-center justify-center shrink-0 shadow-sm"><i data-lucide="play" class="h-4 w-4"></i></span>
+              <div>
+                <p class="text-xs font-black text-slate-800 uppercase tracking-wider">Video Tutorial: Diary Post, QR Scan &amp; Case Management (Bangla)</p>
+                <p class="text-[11px] font-bold text-slate-500">Step-by-step guide: QR/ID lookup, Homework, Discipline cases, Counselling &amp; Guardian replies</p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" onclick="(function(b){var w=document.getElementById('diaryTutWrap');if(!w)return;var open=w.classList.toggle('hidden');if(!open){var f=w.querySelector('iframe');if(f&&!f.src)f.src='https://www.youtube-nocookie.com/embed/vX1Pc9Wse1g?rel=0';}b.textContent=open?'Watch Tutorial Here':'Hide Video';})(this)" class="px-3.5 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest bg-indigo-600 text-white hover:bg-black transition-all">Watch Tutorial Here</button>
+              <a href="https://youtu.be/vX1Pc9Wse1g" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl font-black text-[10px] uppercase tracking-widest bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition-all">Open on YouTube</a>
+            </div>
+          </div>
+          <div id="diaryTutWrap" class="hidden mt-3">
+            <div class="relative w-full overflow-hidden rounded-2xl bg-slate-950" style="padding-top:56.25%;">
+              <iframe class="absolute inset-0 w-full h-full border-0" title="Diary Post, QR Scan &amp; Case Management Tutorial" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+            </div>
+          </div>
+        </div>
+
         <div class="bg-white rounded-3xl border border-slate-200 shadow-sm p-4 mb-5">
           <h3 class="font-black text-slate-800 text-sm mb-3">New Diary Entry</h3>
           <div class="flex gap-1.5 flex-wrap mb-3">
