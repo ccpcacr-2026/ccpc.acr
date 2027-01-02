@@ -9929,12 +9929,12 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     });
     const hwFields = document.getElementById('diaryHomeworkFields');
     if (hwFields) hwFields.classList.toggle('hidden', key !== 'homework');
-    // Counselling is private and always about named students.
+    // Counselling is for named students and notifies student & guardian so they can reply.
     const oldNote = document.getElementById('diaryCounselNote');
     if (oldNote) oldNote.remove();
     const typeBtn = document.getElementById('diaryTypeBtn-counselling');
     if (key === 'counselling' && typeBtn) {
-      typeBtn.parentElement.insertAdjacentHTML('afterend', '<p id="diaryCounselNote" class="mb-3 p-2.5 rounded-xl bg-teal-50 border border-teal-200 text-[11px] font-bold text-teal-800">Staff only: the student and guardian are not notified and cannot see this. Pick the student(s) counselled.</p>');
+      typeBtn.parentElement.insertAdjacentHTML('afterend', '<p id="diaryCounselNote" class="mb-3 p-2.5 rounded-xl bg-teal-50 border border-teal-200 text-[11px] font-bold text-teal-800">Student &amp; guardian are notified and can view and reply to this counselling diary. Pick the student(s) counselled.</p>');
       if (!_diaryComposerFromScan && _diaryAudience && _diaryAudience.mode !== 'students') _diaryAudienceSetMode('students');
     }
     _diaryUpdateCaseTypeAvailability();

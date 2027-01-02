@@ -4112,7 +4112,7 @@ const handlers = {
     }
     const label = DIARY_LABELS[entryType];
     const preview = message.length > 100 ? message.slice(0, 100) + '…' : message;
-    if (targetStudentIds.length && !isCounselling) {
+    if (targetStudentIds.length) {
       _forumNotify(targetStudentIds.map(id => 'student:' + id), {
         type: caseType === 'committee' ? 'diary_case_committee' : 'diary_entry',
         title: `${label} — ${audience.class}${audience.section ? '/' + audience.section : ''}`,
@@ -4967,7 +4967,7 @@ const handlers = {
     const links = await supabaseRequest(`diary_entry_students?diary_entry_id=eq.${encodeURIComponent(diaryEntryId)}&select=student_id`);
     const studentIds = (Array.isArray(links) ? links : []).map(l => l.student_id);
     const preview = message.length > 100 ? message.slice(0, 100) + '…' : message;
-    if (studentIds.length && entry.entry_type !== 'counselling') {
+    if (studentIds.length) {
       _forumNotify(studentIds.map(id => 'student:' + id), {
         type: 'diary_reply', title: 'The school replied to a diary entry',
         message: preview, data: { diary_entry_id: diaryEntryId },
