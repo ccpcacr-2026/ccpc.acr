@@ -6,7 +6,7 @@ import vm from 'node:vm';
 
 const win = {};
 vm.runInNewContext(fs.readFileSync(new URL('../public/js/adjust-board.js', import.meta.url), 'utf8'), { window: win, document: {} });
-const { model, suggest } = win.CCPC_ADJUST;
+const { model, suggest, people, level } = win.CCPC_ADJUST;
 const P = ['1st', '2nd', '3rd'];
 const day = (over = {}) => ({
   isoDate: '2027-01-03', periods: P,
@@ -45,4 +45,9 @@ test('suggestions: a different teacher for each class when possible, and a hand 
   assert.deepEqual(s(['1st', '2nd'], { '1st': o('A', 'B'), '2nd': o('A', 'B') }, { '2nd': 'A' }), { '1st': 'B', '2nd': 'A' });
   assert.deepEqual(s(['1st', '2nd'], { '1st': o('A'), '2nd': [] }, { '1st': '' }), { '1st': '', '2nd': '' });
   assert.deepEqual(s(['1st'], { '1st': o('A') }, { '1st': 'GONE' }), { '1st': 'A' });
+});
+test('a code with no person is offered last; counts are green under 3, violet at 3, red over 3', () => {
+  const l = people([{ shortname: 'XX' }, { shortname: 'A' }, { shortname: 'B' }], sn => (sn === 'XX' ? '' : sn));
+  assert.deepEqual(Array.from(l, x => x.shortname), ['A', 'B', 'XX']);
+  assert.deepEqual([0, 2, 3, 4].map(level), ['lo', 'lo', 'mid', 'hi']);
 });

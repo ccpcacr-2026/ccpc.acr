@@ -58,6 +58,11 @@
     return out;
   }
 
+  // Codes with no person behind them (a vacant post, or a wrong code in the routine) are offered last, never as the best choice.
+  const people = (list, nameOf) => [...list.filter(o => nameOf(o.shortname)), ...list.filter(o => !nameOf(o.shortname))];
+  // Colour of a count: under 3 green, 3 violet, over 3 red.
+  const level = n => (n > 3 ? 'hi' : n === 3 ? 'mid' : 'lo');
+
   const CSS = `
 .ab{color:#0f172a;font-size:14px}.ab *{box-sizing:border-box}.ab button,.abm button{font-family:inherit;cursor:pointer}
 .ab-b{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1.5px solid #94a3b8;background:#fff;color:#0f172a;border-radius:10px;padding:0 12px;min-height:38px;font-size:12.5px;font-weight:800;white-space:nowrap}
@@ -82,7 +87,13 @@
 .ab-to{color:#047857;font-weight:900}.ab-all{margin-top:20px;border-top:1.5px solid #e2e8f0;padding-top:16px}
 .ab-tb{width:100%;border-collapse:collapse;font-size:13px}.ab-tb th{text-align:left;font-size:11.5px;font-weight:900;color:#475569;padding:6px 8px;border-bottom:2px solid #cbd5e1}.ab-tb td{padding:7px 8px;border-bottom:1px solid #e2e8f0;font-weight:700;vertical-align:middle}
 .ab-bulk{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 10px;font-size:12.5px;font-weight:700;color:#475569}.ab-bulk span{flex:1;min-width:190px}.ab-bulk .ab-b{min-height:44px;font-size:13.5px}
-.ab select.ab-s{width:270px;max-width:100%}.ab-m select.ab-s{width:100%;margin-top:8px}
+.ab-s{width:330px;max-width:100%;min-height:42px;border:1.5px solid #94a3b8;background:#fff;border-radius:10px;padding:0 10px;display:flex;align-items:center;gap:6px;color:#0f172a;text-align:left}.ab-s:hover{border-color:#1d4ed8;background:#eff6ff}.ab-s:focus-visible{outline:3px solid #93c5fd}.ab-m .ab-s{width:100%;margin-top:8px;min-height:44px}
+.ab-l{display:flex;align-items:center;gap:6px;width:100%;border:0;border-bottom:1px solid #e2e8f0;background:#fff;padding:0 8px;min-height:42px;text-align:left;color:#0f172a}.ab-l:hover{background:#eff6ff}.ab-l.on{background:#dbeafe;box-shadow:inset 3px 0 0 #1d4ed8}.ab-l:focus-visible{outline:3px solid #93c5fd;outline-offset:-3px}
+.ab-cd{flex:1 0 auto;font-size:11.5px;font-weight:800;color:#475569}.ab-nm{flex:0 1 auto;min-width:0;font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ab-k{flex:none;display:inline-flex;gap:7px;font-size:10px;font-weight:800;white-space:nowrap}.ab-k i{font-style:normal}.ab-k b{font-size:12px;font-weight:900;margin-left:2px}
+.ab-k .row{color:#7c3aed}.ab-k .adj{color:#047857}.ab-k .day{color:#1d4ed8}.ab-k .lo{color:#047857}.ab-k .mid{color:#7c3aed}.ab-k .hi{color:#dc2626}
+.ab-g{flex:none;font-size:10px;font-weight:900;border-radius:6px;padding:1px 5px}.ab-g.best{background:#d1fae5;color:#065f46}.ab-g.sub{background:#dbeafe;color:#1e40af}.ab-g.nobody{background:#f1f5f9;color:#475569}
+.ab-key{font-size:11px;font-weight:700;color:#64748b;margin:8px 0 4px}
 .ab-none{border:1.5px dashed #cbd5e1;border-radius:12px;padding:16px;text-align:center;font-weight:700;color:#64748b;font-size:13px}
 .ab-tabs{display:flex;gap:6px;margin:14px 0 12px}.ab-tabs button{flex:1;border:1.5px solid #94a3b8;background:#fff;border-radius:10px;min-height:44px;font-size:13px;font-weight:900}.ab-tabs button.on{background:#0f172a;border-color:#0f172a;color:#fff}
 .ab-m{border:1.5px solid #e2e8f0;border-radius:14px;padding:11px 12px;margin-bottom:8px;background:#fff}.ab-m.need{border-color:#fb923c;background:#fff7ed}.ab-m.given{border-color:#6ee7b7;background:#f0fdf4}.ab-m.off{background:#f8fafc;color:#64748b}
@@ -102,9 +113,7 @@
     S = { el, ctx, board: null, pick: null, tab: 'away', busy: new Set(), key: '', opts: {}, picks: {} };
     el.classList.add('ab');
     el.onclick = click;
-    el.onchange = e => {
-      const c = e.target.closest('[data-choose]');
-      if (c) { const o = S.opts[low(S.pick)]; S.picks[low(S.pick)] = { ...(S.picks[low(S.pick)] || {}), [c.dataset.choose]: c.value }; if (o) { c.blur(); paint(true); } return; } if (e.target.id === 'abAdd' && e.target.value) { S.pick = e.target.value; paint(true); } };
+    el.onchange = e => { if (e.target.id === 'abAdd' && e.target.value) { S.pick = e.target.value; paint(true); } };
     el.innerHTML = '<div class="ab-none">Loading the board…</div>';
   }
   // New data from the server (also every few seconds): drawn again only when something changed.
@@ -137,7 +146,7 @@
     const k = low(t.shortname), need = waitingOf(t), me = S, stamp = dayKey(), had = S.opts[k];
     if (!need.length || S.busy.size || (had && had.stamp === stamp && need.every(p => p in had.of || had.loading))) return;
     const now = me.opts[k] = { stamp, loading: true, failed: false, of: had ? had.of : {} };
-    Promise.all(need.map(p => me.ctx.options(p, t.shortname).then(r => [p, (r && r.options) || []]))).then(l => { now.of = Object.fromEntries(l); })
+    Promise.all(need.map(p => me.ctx.options(p, t.shortname).then(r => [p, people((r && r.options) || [], name)]))).then(l => { now.of = Object.fromEntries(l); })
       .catch(() => { now.failed = true; need.forEach(p => { now.of[p] = now.of[p] || []; }); })
       .then(() => { now.loading = false; if (S === me && me.opts[k] === now && low(me.pick) === k) paint(true); });
   }
@@ -146,9 +155,14 @@
     const o = S.opts[low(t.shortname)], list = o && o.of[p];
     if (!list) return '<span style="font-size:12.5px;font-weight:700;color:#64748b">Looking for free teachers…</span>';
     if (!list.length) return `<span style="font-size:12.5px;font-weight:800;color:#c2410c">${o.failed ? 'Could not load the teachers' : 'No teacher is free'}</span>`;
-    const sel = choices(t)[p];
-    return `<select class="ab-s" data-choose="${esc(p)}" aria-label="Teacher for ${esc(p)}, ${esc(cls)}"><option value="">Not now</option>${list.map((x, i) => `<option value="${esc(x.shortname)}" ${x.shortname === sel ? 'selected' : ''}>${esc(name(x.shortname) || x.shortname)}${name(x.shortname) ? ` (${esc(x.shortname)})` : ''} · ${x.inADay} class${x.inADay === 1 ? '' : 'es'}${i === 0 ? ' · best' : ''}${x.partner ? ' · same subject' : ''}</option>`).join('')}</select>`;
+    const x = list.find(o => o.shortname === choices(t)[p]);
+    return `<button type="button" class="ab-s" data-act="choose" data-sn="${esc(t.shortname)}" data-p="${esc(p)}" aria-label="Teacher for ${esc(p)}, ${esc(cls)}: ${x ? who(x.shortname) : 'not now'}. Press to change">${x ? `${nameHtml(x.shortname)}${counts(x)}` : '<span class="ab-nm" style="color:#64748b;flex:1">Not now</span>'}<span aria-hidden="true">▾</span></button>`;
   }
+  // "Row 2 · Adj 0 · Today 3": each kind has its own colour, and the number shows how heavy it is.
+  const counts = x => `<span class="ab-k">${[['row', 'Row', x.inARow, 'classes in a row with this one'], ['adj', 'Adj', x.given, 'adjustments taken so far'], ['day', 'Today', x.inADay, 'classes this day']].map(([c, n, v, h]) => `<i class="${c}" title="${v} ${h}">${n}<b class="${level(v)}">${v}</b></i>`).join('')}</span>`;
+  // The full name may be cut on a narrow screen, the short code never.
+  const nameHtml = sn => `<span class="ab-nm" title="${who(sn)}">${esc(name(sn) || sn)}</span><span class="ab-cd">${name(sn) ? esc(sn) : ''}</span>`;
+  const teacherLine = (x, best, on) => `<button type="button" class="ab-l ${on ? 'on' : ''}" data-s="${esc(x.shortname)}" aria-pressed="${!!on}">${nameHtml(x.shortname)}${best ? '<span class="ab-g best">Best</span>' : ''}${x.partner ? '<span class="ab-g sub" title="Teaches this subject in this class">Sub</span>' : ''}${name(x.shortname) ? '' : '<span class="ab-g nobody" title="This code has no person in the system">No person</span>'}${counts(x)}</button>`;
   // Give every class that has a teacher chosen, one after the other, so each one is checked against the one before it.
   function giveAll() {
     const t = model(S.board).teacher(S.pick), me = S, k = low(t.shortname), list = Object.entries(choices(t)).filter(x => x[1]);
@@ -211,7 +225,7 @@
       ? `${step(phone ? 1 : 2, 'Why')}<div class="ab-row" style="justify-content:space-between;margin-bottom:16px"><span style="font-size:13.5px;font-weight:700;flex:1;min-width:0;overflow-wrap:anywhere">${reasonLine(t)}</span>${ro ? '' : btn('reason', 'Change reason', '', { sn: t.shortname })}</div>`
       : ro ? '' : `${step(phone ? 1 : 2, 'Why is this teacher away?')}<div style="margin-bottom:16px">${reasonPick(t)}</div>`;
     const wait = ro ? [] : waitingOf(t), n = Object.values(choices(t)).filter(Boolean).length, o = S.opts[low(t.shortname)];
-    const bulk = wait.length ? `<div class="ab-bulk"><span>A free teacher is suggested for each class. Change any name in the list, then give them all together.</span><button type="button" class="ab-b go" data-act="giveall" ${n && !(o && o.loading) ? '' : 'disabled'}>${n ? `Give ${n === 1 ? 'this class' : `these ${n} classes`}` : 'Give the classes'}</button></div>` : '';
+    const bulk = wait.length ? `<div class="ab-bulk"><span>A free teacher is suggested for each class. Tap a name to change it, then give them all together.</span><button type="button" class="ab-b go" data-act="giveall" ${n && !(o && o.loading) ? '' : 'disabled'}>${n ? `Give ${n === 1 ? 'this class' : `these ${n} classes`}` : 'Give the classes'}</button></div>` : '';
     return `<div class="ab-row" style="justify-content:space-between;margin-bottom:12px"><div style="flex:1;min-width:0;font-size:16px;font-weight:900;overflow-wrap:anywhere">${who(t.shortname)} ${t.reasons.length || t.total ? pill(t) : ''}</div>${clear}</div>
       ${why}${step(phone ? 2 : 3, t.reasons.length || t.done ? 'Give each class to a free teacher' : 'Classes on this day')}${t.reasons.length || t.done || ro ? '' : '<p style="font-size:12.5px;font-weight:700;color:#64748b;margin:0 0 8px">Choose the reason first. Then you can give these classes away.</p>'}${phone ? '' : bulk}${lines}${phone && bulk ? `<div style="position:sticky;bottom:0;background:#fff;padding:10px 0 4px;border-top:1.5px solid #e2e8f0">${bulk}</div>` : ''}`;
   }
@@ -249,6 +263,7 @@
     else if (a === 'cause') { if (d.c === 'leave') saveReason(d.sn, { cause: 'leave', periods: [] }, x); else reasonBox(d.sn, d.c); }
     else if (a === 'reason') reasonBox(d.sn);
     else if (a === 'give') giveBox(d.sn, d.p, d.old || '');
+    else if (a === 'choose') giveBox(d.sn, d.p, '', true);
     else if (a === 'giveall') giveAll();
     else if (a === 'remove') removeBox(d.sn, d.p);
     else if (a === 'notaway') notAwayBox(d.sn);
@@ -348,26 +363,29 @@
     };
   }
 
-  function giveBox(sn, p, old) {
+  // pick = only choose the name for the "give these classes" list: one tap and the box closes
+  function giveBox(sn, p, old, pick) {
     const l = model(S.board).teacher(sn).lines.find(x => x.period === p); if (!l) return;
+    let sel = '';
     const o = box(old ? 'Change the teacher' : 'Choose a free teacher', `${esc(p)}${time(p) ? ` (${esc(time(p))})` : ''} · ${esc(l.cls)} · ${esc(l.subj)}<br>${old ? `Now with ${who(old)}` : `Instead of ${who(sn)}`}`,
-      '<div data-les></div><input type="search" id="abFind" placeholder="Search a name" aria-label="Search a name"><div data-l style="margin-top:10px"><div class="ab-none">Looking for free teachers…</div></div>',
-      no('Cancel') + '<button type="button" class="ab-b go" data-go disabled>Choose a teacher</button>');
-    const go = o.querySelector('[data-go]'), listEl = o.querySelector('[data-l]'); let opts = [], sel = '';
-    const say = x => [x.inADay ? `${x.inADay} class${x.inADay === 1 ? '' : 'es'} this day` : 'no class this day', x.inARow > 1 ? `${x.inARow} in a row with this one` : '', x.given ? `${x.given} adjustment${x.given === 1 ? '' : 's'} taken so far` : 'no adjustment taken yet', x.libps ? `${x.libps} Library / PS` : ''].filter(Boolean).join(' · ');
+      '<div data-les></div><input type="search" id="abFind" placeholder="Search a name" aria-label="Search a name"><div class="ab-key"><b>Row</b> = in a row with this class · <b>Adj</b> = adjustments taken · <b>Today</b> = classes this day</div><div data-l><div class="ab-none">Looking for free teachers…</div></div>',
+      no('Cancel') + (pick ? '<button type="button" class="ab-b" data-skip>Not now</button>' : '<button type="button" class="ab-b go" data-go disabled>Choose a teacher</button>'));
+    const set = v => { const k = low(sn); S.picks[k] = { ...(S.picks[k] || {}), [p]: v }; o.close(); paint(true); };
+    if (pick) { sel = choices(model(S.board).teacher(sn))[p] || ''; o.querySelector('[data-skip]').onclick = () => set(''); }
+    const go = o.querySelector('[data-go]'), listEl = o.querySelector('[data-l]'); let opts = [];
     const draw = () => {
       const q = low(o.querySelector('#abFind').value), show = opts.filter(x => !q || low(x.shortname).includes(q) || low(name(x.shortname)).includes(q));
-      listEl.innerHTML = show.map(x => `<button type="button" class="ab-t ${x.shortname === sel ? 'on' : ''}" data-s="${esc(x.shortname)}" aria-pressed="${x.shortname === sel}"><b>${who(x.shortname)}${x === opts[0] ? ' <span class="ab-p ok">Best choice</span>' : ''}${x.partner ? ' <span class="ab-p" style="background:#dbeafe;color:#1e40af!important">Teaches this subject</span>' : ''}</b><span>${say(x)}</span></button>`).join('') || `<div class="ab-none">${opts.length ? 'No free teacher with that name.' : 'No teacher is free in this period.'}</div>`;
+      listEl.innerHTML = show.map(x => teacherLine(x, x === opts[0] && !!name(x.shortname), x.shortname === sel)).join('') || `<div class="ab-none">${opts.length ? 'No free teacher with that name.' : 'No teacher is free in this period.'}</div>`;
     };
     S.ctx.options(p, sn).then(r => {
-      opts = (r && r.options) || [];
+      opts = people((r && r.options) || [], name);
       if (r && r.lesson && r.lesson.topic) o.querySelector('[data-les]').innerHTML = `<p style="background:#f0fdf4;border:1.5px solid #6ee7b7;border-radius:10px;padding:8px 11px;font-size:13px;font-weight:700;margin:0 0 10px">Lesson to teach: ${esc(r.lesson.topic)}${r.lesson.chapter ? ` (${esc(r.lesson.chapter)})` : ''}</p>`;
       draw();
     }).catch(() => { listEl.innerHTML = '<div class="ab-none">Could not load the teachers. Close this and try again.</div>'; });
     o.querySelector('#abFind').oninput = draw;
-    listEl.onclick = e => { const x = e.target.closest('[data-s]'); if (!x) return; sel = x.dataset.s; go.disabled = false; go.textContent = `Give to ${name(sel) || sel}`; listEl.querySelectorAll('[data-s]').forEach(y => { y.classList.toggle('on', y === x); y.setAttribute('aria-pressed', y === x); }); };
+    listEl.onclick = e => { const x = e.target.closest('[data-s]'); if (!x) return; if (pick) return set(x.dataset.s); sel = x.dataset.s; go.disabled = false; go.textContent = `Give to ${name(sel) || sel}`; listEl.querySelectorAll('[data-s]').forEach(y => { y.classList.toggle('on', y === x); y.setAttribute('aria-pressed', y === x); }); };
     // the box closes at once so the next class can be given; the line says "Saving…" until the server answers
-    go.onclick = () => {
+    if (go) go.onclick = () => {
       if (!sel) return;
       const key = low(sn) + '|' + p, me = S; o.close(); me.busy.add(key); paint(true);
       const end = (t, kind) => { me.busy.delete(key); me.ctx.toast(t, kind); me.ctx.reload(); if (S === me) paint(true); };
@@ -375,5 +393,5 @@
     };
   }
 
-  window.CCPC_ADJUST = { mount, update, model, suggest, busy: () => !!document.querySelector('.abm') };
+  window.CCPC_ADJUST = { mount, update, model, suggest, people, level, busy: () => !!document.querySelector('.abm') };
 })();
