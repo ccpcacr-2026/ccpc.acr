@@ -151,7 +151,7 @@
     const key = JSON.stringify([b, S.pick, S.tab, [...S.busy], phone, c.today(), S.picks]);
     // a list that is open must not close under the finger
     if (!force && (key === S.key || (document.activeElement && document.activeElement.tagName === 'SELECT' && S.el.contains(document.activeElement)))) return;
-    S.key = key;
+    S.key = key; steps();
     if (!b) { S.el.innerHTML = '<div class="ab-none">Loading the board…</div>'; return; }
     if (b.error) {
       S.el.innerHTML = `<div class="ab-head"><h3>Adjustments</h3></div><div class="ab-none" style="margin-top:12px">${/set up/i.test(b.error) ? 'No day is ready yet.' : esc(b.error)}${ro || !/set up/i.test(b.error) ? '' : `<div style="margin-top:10px">${btn('setup', 'Get a day ready', 'go')}</div>`}</div>`;
@@ -317,11 +317,22 @@
     }
   }
 
+  // Back on a phone steps out of what was opened last: the names, a question, a teacher's page, the Adjusted tab.
+  const enter = back => (S.ctx.enter ? S.ctx.enter(back) : () => {});
+  function steps() {
+    const me = S; me.step = me.step || {};
+    [['tab', me.tab === 'list', () => { me.tab = 'away'; }], ['pick', !!me.pick, () => { me.pick = null; }]].forEach(([k, on, undo]) => {
+      if (on && !me.step[k]) me.step[k] = enter(() => { me.step[k] = null; undo(); if (S === me) paint(true); });
+      else if (!on && me.step[k]) { me.step[k](); me.step[k] = null; }
+    });
+  }
+
   function box(title, sub, body, foot) {
-    document.querySelectorAll('.abm').forEach(o => o.remove());
+    document.querySelectorAll('.abm').forEach(o => o.close());
     const o = document.createElement('div'); o.className = 'abm'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
     o.innerHTML = `<div><div class="h"><h4>${title}</h4>${sub ? `<p>${sub}</p>` : ''}</div><div class="c">${body}<div class="e" role="alert"></div></div><div class="f">${foot}</div></div>`;
-    o.close = () => { o.remove(); document.removeEventListener('keydown', o.esc); };
+    o.close = () => { o.remove(); leave(); document.removeEventListener('keydown', o.esc); };
+    const leave = enter(() => o.close());
     o.esc = e => { if (e.key === 'Escape') o.close(); };
     o.fail = t => { o.querySelector('.e').textContent = t; o.querySelectorAll('.f button').forEach(b => { b.disabled = false; }); };
     document.addEventListener('keydown', o.esc);
@@ -453,7 +464,8 @@
       const l = [...listEl.querySelectorAll('[data-s]')]; if (!l.length) return;
       e.preventDefault(); const i = l.indexOf(document.activeElement); l[Math.max(0, Math.min(l.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))].focus();
     };
-    o.close = () => { o.remove(); document.removeEventListener('mousedown', out); document.removeEventListener('keydown', keys); window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
+    const leave = enter(() => o.close());
+    o.close = () => { o.remove(); leave(); document.removeEventListener('mousedown', out); document.removeEventListener('keydown', keys); window.removeEventListener('scroll', place, true); window.removeEventListener('resize', place); };
     document.addEventListener('mousedown', out); document.addEventListener('keydown', keys); window.addEventListener('scroll', place, true); window.addEventListener('resize', place);
     const draw = () => {
       if (!opts) return;
@@ -478,5 +490,8 @@
     };
   }
 
-  window.CCPC_ADJUST = { mount, update, dutyList, model, suggest, people, level, busy: () => !!document.querySelector('.abm,.abd') };
+  // the My Routine tab was opened: on a phone the board goes back to its first page
+  function home() { if (S && S.ctx.phone() && (S.pick || S.tab !== 'away')) { S.pick = null; S.tab = 'away'; paint(true); } }
+
+  window.CCPC_ADJUST = { mount, update, home, dutyList, model, suggest, people, level, busy: () => !!document.querySelector('.abm,.abd') };
 })();

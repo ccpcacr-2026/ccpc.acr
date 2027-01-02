@@ -3919,10 +3919,14 @@ const handlers = {
   async getAllUsersWithPresence() {
     // Use users_profile as the source of truth (all 243 staff/faculty)
     // Merge app_users (role, email, last_active) for those who have accounts
-    const [profiles, users] = await Promise.all([
-      supabaseRequest('users_profile?select=teacher_id,full_name,designation,photo_url,category,whatsapp,phone&order=full_name.asc&limit=1000'),
-      supabaseRequest('app_users?select=user_id,role,email,last_active&limit=1000')
+    const [profiles, users, slots] = await Promise.all([
+      supabaseRequest('users_profile?select=teacher_id,full_name,shortname,designation,photo_url,category,whatsapp,phone&order=full_name.asc&limit=1000'),
+      supabaseRequest('app_users?select=user_id,role,email,last_active&limit=1000'),
+      supabaseRequest('routine_slots?section=in.(college,honours)&select=teacher_ids,teacher_shortnames&limit=10000')
     ]);
+    // some college and honours teachers have their short name only in the routine
+    const routineSn = {};
+    (Array.isArray(slots) ? slots : []).forEach(r => (r.teacher_ids || []).forEach((id, i) => { if (id && (r.teacher_shortnames || [])[i]) routineSn[id] = r.teacher_shortnames[i]; }));
     const userMap = {};
     if (Array.isArray(users)) users.forEach(u => { userMap[u.user_id] = u; });
     const arr = Array.isArray(profiles) ? profiles : [];
@@ -3933,6 +3937,7 @@ const handlers = {
         return {
           user_id:     p.teacher_id,
           full_name:   p.full_name   || null,
+          shortname:   String(p.shortname || '').trim() || routineSn[p.teacher_id] || null,
           designation: p.designation || null,
           photo_url:   p.photo_url   || null,
           whatsapp:    p.whatsapp    || null,

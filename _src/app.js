@@ -673,6 +673,30 @@ let allStaffCache = [];
     if (backFn) backFn();
   }
 
+  // Inner pages of one screen (the Adjustment Board: its tab, a teacher, a question, a list of names). Each one opened adds
+  // a step for Back; the function returned takes the step away when the page is closed by a button. alive: a step of a
+  // screen that is gone is dropped. _spareSteps: history entries whose page was closed by a button, used again.
+  let _spareSteps = 0;
+  function _enterLevel(el, back) {
+    if (window.innerWidth >= 768) return () => {};
+    _dropDeadLevels();
+    const fn = () => back(); fn.alive = () => el.isConnected;
+    if (_spareSteps > 0) _spareSteps--; else history.pushState({ _invNavGuard: true }, '');
+    _invNavStack.push(fn);
+    return () => { const i = _invNavStack.indexOf(fn); if (i >= 0) { _invNavStack.splice(i, 1); _spareSteps++; } };
+  }
+  function _dropDeadLevels() {
+    for (let i = _invNavStack.length - 1; i >= 0; i--) if (_invNavStack[i].alive && !_invNavStack[i].alive()) { _invNavStack.splice(i, 1); _spareSteps++; }
+  }
+  // The arrow in the top bar: one inner page back, like the phone's own Back
+  function _levelBack() {
+    _dropDeadLevels();
+    const fn = _invNavStack[_invNavStack.length - 1];
+    if (!fn || !fn.alive) return false;
+    _invNavStack.pop(); _spareSteps++; fn();
+    return true;
+  }
+
   // Back on the first screen must not close the app: an extra history entry sits above the first one and
   // is put back each time Back reaches the bottom.
   let _backHash = location.hash;
@@ -688,10 +712,12 @@ let allStaffCache = [];
   window.addEventListener('popstate', e => {
     const atStart = !!(e.state && e.state._base) && window.innerWidth < 768;
     if (atStart) history.pushState({ _exitGuard: true }, '', _backHash || location.href);
+    if (atStart) _spareSteps = 0;
+    _dropDeadLevels();
     if (_modalBackStack.length) { _genericCloseModal(_modalBackStack.pop().el); return; }
     if (_invNavStack.length) { _invGoBackOneLevel(); return; }
     if (_mobileHomeGuardActive) { _mobileHomeGuardActive = false; _mobileTopBarNavClick(); return; }
-    if (!atStart) return;
+    if (!atStart) { if (_spareSteps > 0) _spareSteps--; return; }
     const key = location.hash.slice(1).split('?')[0];
     if (key && key !== 'home') _mobileTopBarNavClick();
     else if (!document.getElementById('app-screen')?.classList.contains('hidden')) showToast('You are on the first screen', 'info', 1800);
@@ -1251,6 +1277,7 @@ let allStaffCache = [];
   // Mobile top-bar icon button: the three-dash on Home and a back arrow inside
   // any module — one dispatcher instead of swapping the onclick attribute itself.
   function _mobileTopBarNavClick() {
+    if (_levelBack()) return;
     const key = location.hash.slice(1).split('?')[0] || '';
     // The three-dash opens the Dashboard (news/events plus the Quick Access
     // tiles). Already there, it brings the tiles into view.
@@ -3231,12 +3258,15 @@ let allStaffCache = [];
   // stacked below the other — "My Routine" (personal schedule) and
   // "Adjustment Board" (the reassignment tool affecting everyone) are
   // conceptually different tasks and shouldn't read as one continuous form.
-  let _routineTopTab = 'my';
+  let _routineTopTab = 'my', _adjustTabLeave = null;
 
   function _setRoutineTopTab(tab) {
     _routineTopTab = tab;
     const myPanel = document.getElementById('routineMyPanel');
     const adjPanel = document.getElementById('routineAdjustPanel');
+    if (tab === 'my' && window.CCPC_ADJUST) window.CCPC_ADJUST.home();
+    if (_adjustTabLeave) { _adjustTabLeave(); _adjustTabLeave = null; }
+    if (tab === 'adjust' && adjPanel) _adjustTabLeave = _enterLevel(adjPanel, () => { _adjustTabLeave = null; _setRoutineTopTab('my'); });
     if (myPanel) myPanel.classList.toggle('hidden', tab !== 'my');
     if (adjPanel) adjPanel.classList.toggle('hidden', tab !== 'adjust');
     _updateRoutineTopTabButtons();
@@ -4173,7 +4203,7 @@ let allStaffCache = [];
       if (!el.isConnected) return;
       const section = _routineSection;
       window.CCPC_ADJUST.mount(el, {
-        readOnly, phone: _routinePhone, toast: showToast, today: () => _isoPlus(0),
+        readOnly, phone: _routinePhone, toast: showToast, enter: back => _enterLevel(el, back), today: () => _isoPlus(0),
         nameOf: sn => { const d = (_routineDirectory || []).find(x => key(x.shortname) === key(sn)); return d && key(d.fullName) !== key(sn) ? d.fullName : ''; },
         teachers: () => new Set((_routineDirectory || []).map(d => key(d.shortname))),
         timeOf: (p, iso) => _periodTimeText(section, p, iso),
@@ -78047,6 +78077,15 @@ ${floorCardHtml}
     filterUserDirectory(box ? box.value : '');
   }
 
+  // A person's name with the short name in brackets; a long name is cut, the short name never is.
+  const _nameSn = (u, cls) => `<p class="flex min-w-0 font-black text-slate-800 ${cls}"><span class="truncate">${_escHtml(u.full_name || u.user_id || '—')}</span>${u.shortname ? `<span class="shrink-0 whitespace-nowrap text-indigo-600">&nbsp;(${_escHtml(u.shortname)})</span>` : ''}</p>`;
+  const _snHas = (u, term) => (u.shortname || '').toLowerCase().includes(term);
+  // the person with exactly this short name first, then short names that begin with it; the rest stays as it was
+  function _snFirst(list, term) {
+    if (!term) return list;
+    const rank = u => { const s = (u.shortname || '').toLowerCase(); return s === term ? 0 : s.startsWith(term) ? 1 : 2; };
+    return list.slice().sort((a, b) => rank(a) - rank(b));
+  }
   function _renderUserCards(users) {
     const grid = document.getElementById('usersGrid');
     if (!grid) return;
@@ -78086,7 +78125,7 @@ ${floorCardHtml}
             <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${cls}"></span>
           </div>
           <div class="flex-1 min-w-0">
-            <p class="font-black text-slate-800 text-sm truncate">${u.full_name || u.user_id || '—'}</p>
+            ${_nameSn(u, 'text-sm')}
             ${u.designation ? `<p class="text-[10px] text-blue-600 font-black uppercase tracking-wide truncate">${u.designation}</p>` : ''}
             ${u.user_id ? `<p class="text-[9px] text-slate-400 font-bold font-mono select-all truncate">ID: ${u.user_id}</p>` : ''}
             ${rawNum ? `<div class="flex items-center gap-1.5 mt-0.5">
@@ -78125,7 +78164,7 @@ ${floorCardHtml}
         <div class="flex items-center gap-3">
           <div class="relative flex-1 max-w-sm">
             <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none"></i>
-            <input id="userDirSearch" type="search" placeholder="Search by name, role, designation…"
+            <input id="userDirSearch" type="search" placeholder="Search by name, short name, role…"
               autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-userdir-search"
               oninput="filterUserDirectory(this.value)"
               class="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-600 transition-all">
@@ -78198,13 +78237,14 @@ ${floorCardHtml}
       _renderUserCards(_allUsersCache);
       return;
     }
-    const filtered = _allUsersCache.filter(u =>
+    const filtered = _snFirst(_allUsersCache.filter(u =>
+      _snHas(u, term) ||
       (u.full_name||'').toLowerCase().includes(term) ||
       (u.designation||'').toLowerCase().includes(term) ||
       (u.role||'').toLowerCase().includes(term) ||
       (u.email||'').toLowerCase().includes(term) ||
       (u.user_id||'').toLowerCase().includes(term)
-    );
+    ), term);
     if (count) count.textContent = filtered.length + ' / ' + _allUsersCache.length + ' users';
     _renderUserCards(filtered);
   }
@@ -78617,12 +78657,13 @@ ${floorCardHtml}
 
     const render = () => {
       const myId = window.APP_USER && window.APP_USER.user_id;
-      const matches = _msgPeopleCache.filter(u => u.user_id !== myId && (
+      const matches = _snFirst(_msgPeopleCache.filter(u => u.user_id !== myId && (
+        _snHas(u, term) ||
         (u.full_name||'').toLowerCase().includes(term) ||
         (u.designation||'').toLowerCase().includes(term) ||
         (u.role||'').toLowerCase().includes(term) ||
         (u.user_id||'').toLowerCase().includes(term)
-      )).slice(0, 50);
+      )), term).slice(0, 50);
       if (!matches.length) {
         list.innerHTML = `<div class="text-center py-12 text-slate-300 text-xs font-black uppercase tracking-widest">No people found</div>`;
         return;
@@ -78634,7 +78675,7 @@ ${floorCardHtml}
             class="w-full flex items-center gap-3 px-3 py-2.5 border-b border-slate-50 text-left hover:bg-slate-50 transition-colors">
             ${_avatar(u.full_name, u.photo_url, 'w-9 h-9', cls)}
             <div class="flex-1 min-w-0">
-              <p class="font-black text-slate-800 text-xs truncate">${_escHtml(u.full_name || u.user_id)}</p>
+              ${_nameSn(u, 'text-xs')}
               ${u.designation ? `<p class="text-[9px] text-blue-600 font-bold uppercase tracking-wide truncate">${_escHtml(u.designation)}</p>` : ''}
             </div>
             <i data-lucide="message-circle" class="h-4 w-4 text-slate-300"></i>
@@ -78675,7 +78716,7 @@ ${floorCardHtml}
         <div class="p-3 border-b border-slate-100 shrink-0">
           <div class="relative">
             <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 pointer-events-none"></i>
-            <input id="newMsgSearch" type="search" placeholder="Search by name, designation, role…"
+            <input id="newMsgSearch" type="search" placeholder="Search by name, short name, role…"
               autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-newmsg-search"
               oninput="filterNewMessage(this.value)"
               class="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-600 transition-all">
@@ -78709,12 +78750,12 @@ ${floorCardHtml}
     if (!list) return;
     const term = (q||'').toLowerCase().trim();
     const myId = window.APP_USER && window.APP_USER.user_id;
-    const people = _msgPeopleCache.filter(u => u.user_id !== myId && (!term ||
+    const people = _snFirst(_msgPeopleCache.filter(u => u.user_id !== myId && (!term || _snHas(u, term) ||
       (u.full_name||'').toLowerCase().includes(term) ||
       (u.designation||'').toLowerCase().includes(term) ||
       (u.role||'').toLowerCase().includes(term) ||
       (u.user_id||'').toLowerCase().includes(term)
-    ));
+    )), term);
     if (!people.length) {
       list.innerHTML = `<div class="text-center py-12 text-slate-300 text-xs font-black uppercase tracking-widest">No people found</div>`;
       return;
@@ -78725,7 +78766,7 @@ ${floorCardHtml}
         class="w-full flex items-center gap-3 px-4 py-2.5 border-b border-slate-50 text-left hover:bg-slate-50 transition-colors">
         ${_avatar(u.full_name, u.photo_url, 'w-10 h-10', cls)}
         <div class="flex-1 min-w-0">
-          <p class="font-black text-slate-800 text-sm truncate">${_escHtml(u.full_name || u.user_id)}</p>
+          ${_nameSn(u, 'text-sm')}
           ${u.designation ? `<p class="text-[9px] text-blue-600 font-bold uppercase tracking-wide truncate">${_escHtml(u.designation)}</p>` : ''}
         </div>
         <i data-lucide="send" class="h-4 w-4 text-slate-300 shrink-0"></i>
