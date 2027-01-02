@@ -7335,7 +7335,7 @@ let allStaffCache = [];
       sc.onerror = () => { sc.remove(); reject(new Error('Could not load the quiz tools — check your connection and retry.')); };
       document.head.appendChild(sc);
     });
-    _qzAssetsPromise = Promise.all(['study-fonts', 'qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'written-rules', 'qz-written', 'qz-written-paper', 'qz-dupes', 'qz-twins', 'qz-quiz', 'qz-results', 'qz-study', 'qz-cardimport', 'qz-notebook', 'qz-paths', 'qz-challenge', 'qz-rewards', 'qz-help'].map(load))
+    _qzAssetsPromise = Promise.all(['study-fonts', 'qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'written-rules', 'qz-written', 'qz-written-paper', 'qz-papers', 'qz-dupes', 'qz-twins', 'qz-quiz', 'qz-results', 'qz-study', 'qz-cardimport', 'qz-notebook', 'qz-paths', 'qz-challenge', 'qz-rewards', 'qz-help'].map(load))
       .catch(err => { _qzAssetsPromise = null; throw err; });
     return _qzAssetsPromise;
   }
@@ -73317,13 +73317,13 @@ ${floorCardHtml}
     setTimeout(() => w.print(), 300);
   }
 
-  function loadExamCommitteeView() {
+  function loadExamCommitteeView(tab) {
     _setViewHash('exam_committee');
     setActiveNavLink('nav-exam-committee');
     setContentHeader('Exam Committee', 'clipboard-list');
     const container = document.getElementById('view-container');
     if (!container) return;
-    _ecTab = 'upload'; _ecData = null;
+    _ecTab = tab === 'papers' ? 'papers' : 'upload'; _ecData = null;
     container.innerHTML = `<div class="pt-4 max-w-3xl mx-auto pb-10"><div id="ecTabs" class="flex gap-2 mb-4 overflow-x-auto"></div><div id="ecBody"></div></div>`;
     const myId = window.APP_USER && window.APP_USER.user_id;
     google.script.run.withSuccessHandler(r => { _ecManager = !!(r && r.manager); _ecRenderTabs(); _ecRender(); })
@@ -73332,12 +73332,20 @@ ${floorCardHtml}
   }
   function _ecRenderTabs() {
     const host = document.getElementById('ecTabs'); if (!host) return;
-    const tabs = [['upload', 'Exam routine'], ['rooms', 'Rooms & invigilators'], ['seats', 'Seat plan'], ['current', 'Current']].concat(_ecManager ? [['committee', 'Committee']] : []);
+    const tabs = [['upload', 'Exam routine'], ['rooms', 'Rooms & invigilators'], ['seats', 'Seat plan'], ['current', 'Current'], ['papers', 'Question papers']].concat(_ecManager ? [['committee', 'Committee']] : []);
     host.innerHTML = tabs.map(([k, l]) => `<button type="button" onclick="_ecShowTab('${k}')" class="px-4 rounded-xl text-xs font-black whitespace-nowrap ${_ecTab === k ? 'bg-indigo-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}" style="min-height:44px">${l}</button>`).join('');
   }
   function _ecShowTab(k) { _ecTab = k; _ecRenderTabs(); _ecRender(); }
   function _ecRender() {
-    if (_ecTab === 'current') _ecRenderCurrent(); else if (_ecTab === 'committee') _ecRenderCommittee(); else if (_ecTab === 'rooms') _ecRenderRooms(); else if (_ecTab === 'seats') _ecRenderSeats(); else _ecRenderUpload();
+    if (_ecTab === 'papers') _ecRenderPapers(); else if (_ecTab === 'current') _ecRenderCurrent(); else if (_ecTab === 'committee') _ecRenderCommittee(); else if (_ecTab === 'rooms') _ecRenderRooms(); else if (_ecTab === 'seats') _ecRenderSeats(); else _ecRenderUpload();
+  }
+  // Question sets teachers sent to the committee (public/js/qz-papers.js).
+  function _ecRenderPapers() {
+    const body = document.getElementById('ecBody'); if (!body) return;
+    body.innerHTML = '<p class="py-10 text-center text-xs font-bold text-slate-400">Loading…</p>';
+    const wait = body.firstElementChild;
+    _ensureQuizAssets().then(() => { if (wait.isConnected) window.QZ.papers.mount(body, { committee: true }); })
+      .catch(err => { if (wait.isConnected) wait.textContent = err.message; });
   }
   function _ecSectionBar() {
     return `<div class="flex gap-1.5 mb-3">${Object.keys(_EC_SECTIONS).map(k => `<button type="button" onclick="_ecSetSection('${k}')" class="flex-1 rounded-xl border text-xs font-black ${_ecSection === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200'}" style="min-height:44px">${_EC_SECTIONS[k]}</button>`).join('')}</div>`;
@@ -73552,7 +73560,7 @@ ${floorCardHtml}
     </div>
     <div class="mt-4 bg-white border border-slate-100 rounded-2xl p-4">
       <p class="text-xs font-black text-slate-800 mb-1">Exam committee members</p>
-      <p class="text-[11px] font-bold text-slate-400 mb-2">They can upload the exam routine, set the seat plan and pick the invigilators of each room. Admin, Cord and VP always can.</p>
+      <p class="text-[11px] font-bold text-slate-400 mb-2">They can upload the exam routine, set the seat plan, pick the invigilators of each room and open the question papers teachers send. Admin, Cord and VP always can.</p>
       <div id="ecMembers" class="text-[10px] text-slate-400 text-center py-4">Loading…</div>
     </div>`;
     _ecLoadMembers();
@@ -77956,6 +77964,7 @@ ${floorCardHtml}
     // HR committee_groups chat feature's own committee_id that branch
     // routes to; diary_entry_id is the unambiguous signal for this feature.
     if (d.diary_entry_id) return () => _diaryCaseOpenFromNotification(d.diary_entry_id);
+    if (d.exam_paper_id) return () => loadExamCommitteeView('papers');
     if (d.feed_post_id) return () => loadNewsfeedView(String(d.feed_post_id));
     if (d.club_notice_id) return () => loadNewsfeedView('club-' + d.club_notice_id);
     if (d.club_tab) return () => loadNewsfeedView(null, 'club');

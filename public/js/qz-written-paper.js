@@ -52,6 +52,7 @@
       ${P.items.length ? `<div class="wq-checks">${checks.map(c => `<p class="${c.ok ? 'yes' : 'no'}"><b>${c.ok ? '✓' : '!'}</b><span>${esc(c.text)}</span></p>`).join('')}${classes > 1 ? '<p class="no"><b>!</b><span>The questions are of more than one class or subject</span></p>' : ''}</div><ol>${P.items.map((q, i) => `<li><span title="${esc(title(q))}"><b>${q.kind === 'cq' ? 'CQ' : 'SQ'}</b> ${V.mathText(title(q).split('\n')[0])}</span>
           <button type="button" data-act="up" data-id="${q.id}" aria-label="Move up" ${i ? '' : 'disabled style="opacity:.3"'}>↑</button><button type="button" data-act="off" data-id="${q.id}" aria-label="Take off the paper">✕</button></li>`).join('')}</ol>
         <div class="wq-actions"><button type="button" class="qz-btn qz-btn-primary" data-act="make">${QZ.icon('file-text')} Make question paper</button>
+          <button type="button" class="qz-btn qz-btn-go" data-act="send">${QZ.icon('send')} Send to exam committee</button>
           <button type="button" class="qz-btn qz-btn-plain" data-act="excel">Excel</button><button type="button" class="qz-btn qz-btn-plain" data-act="empty">Empty</button></div>`
         : '<p style="margin-top:8px">Press <b>Add to paper</b> on a question. Creative and short questions go on the same paper.</p>'}</div>`;
   }
@@ -81,6 +82,7 @@
       case 'excel': QZ.busy(b, () => V.writeBook(P.items.filter(q => q.kind === 'cq'), P.items.filter(q => q.kind === 'sq'), 'Written_questions')).catch(QZ.fail); break;
       case 'pattern': openPattern(); break;
       case 'make': openMake(); break;
+      case 'send': QZ.papers.send({ kind: 'written', ids: P.items.map(q => q.id), pattern: pattern(), count: P.items.length, name: [P.items[0].class_name, P.items[0].subject].join(' ') }); break;
       default:
     }
   }
@@ -142,7 +144,7 @@
   };
   // Everything on the page in order, once, for both Word and print.
   function layout(o) {
-    const p = pattern(), t = WORDS[o.lang], n = v => (o.lang === 'bn' ? W.bnNum(v) : String(v)), { cq, sq } = W.arrange(P.items, p), L = W.LETTERS[o.lang], out = [];
+    const p = o.pattern || pattern(), items = o.items || P.items, t = WORDS[o.lang], n = v => (o.lang === 'bn' ? W.bnNum(v) : String(v)), { cq, sq } = W.arrange(items, p), L = W.LETTERS[o.lang], out = [];
     let no = 0;
     const end = o.lang === 'bn' ? '।' : '.';
     const sum = b => `${n(b.answer)} × ${n(b.marks)} = ${n(b.answer * b.marks)}`;
@@ -194,7 +196,7 @@
   async function makeWord(o) {
     await Promise.all([QZ.loadScript(DOCX_SRC, () => window.docx), V.loadMath()]);
     const d = window.docx, x = layout(o), WIDTH = 9638;
-    const urls = P.items.flatMap(q => [q.image, ...q.parts.map(p => p.image)]).filter(Boolean);
+    const urls = (o.items || P.items).flatMap(q => [q.image, ...q.parts.map(p => p.image)]).filter(Boolean);
     const { pictures, missing } = await QZ.loadPictures(urls.map(image => ({ image })));
     const FONT = { ascii: 'Times New Roman', hAnsi: 'Times New Roman', eastAsia: 'Times New Roman', cs: 'Nirmala UI' };
     let plain = 0;
@@ -265,20 +267,21 @@
       <div class="line"><span>${o.time ? `${x.t.time}: ${esc(o.time)}` : ''}</span><span>${x.t.full}: ${x.total}</span></div>${o.marks ? `<p class="note">${x.t.note}</p>` : ''}${body}${guide}</body></html>`;
   }
 
-  function openMake() {
-    const first = P.items[0], p = pattern(), bad = W.checkPaper(P.items, p).filter(c => !c.ok);
-    const bn = P.items.filter(V.isBangla).length >= P.items.length / 2, val = (id, label, value, place) => `<label><span class="qz-label">${label}</span><input class="qz-input" data-o="${id}" value="${esc(value)}" placeholder="${esc(place || '')}"></label>`;
-    const noAnswer = P.items.reduce((n, q) => n + (q.parts.some(x => !x.answer) ? 1 : 0), 0);
+  // sent: {items, pattern, title} of a paper the Exam Committee opened; without it, this teacher's own paper.
+  function openMake(sent) {
+    const items = sent ? sent.items : P.items, first = items[0], p = (sent && sent.pattern) || pattern(), bad = W.checkPaper(items, p).filter(c => !c.ok);
+    const bn = items.filter(V.isBangla).length >= items.length / 2, val = (id, label, value, place) => `<label><span class="qz-label">${label}</span><input class="qz-input" data-o="${id}" value="${esc(value)}" placeholder="${esc(place || '')}"></label>`;
+    const noAnswer = items.reduce((n, q) => n + (q.parts.some(x => !x.answer) ? 1 : 0), 0);
     const m = QZ.modal({
       id: 'wqMakeModal', title: 'Make question paper', size: 'lg',
       html: `<div class="wq">${bad.length ? `<div class="wq-error"><b>Not yet the board pattern.</b> You can still make the paper.<ul>${bad.map(c => `<li>${esc(c.text)}</li>`).join('')}</ul></div>` : '<p class="wq-ok">✓ This paper fits the pattern.</p>'}
-        ${val('inst', 'Institution', QZ.INSTITUTION)}<div class="wq-grid">${val('title', 'Exam', '', 'Half Yearly Examination 2027')}${val('cls', 'Class', first.class_name)}${val('subject', 'Subject', first.subject)}${val('set', 'Set', '', 'ক')}${val('time', 'Time', '', bn ? '২ ঘণ্টা ৩০ মিনিট' : '2 hours 30 minutes')}
+        ${val('inst', 'Institution', QZ.INSTITUTION)}<div class="wq-grid">${val('title', 'Exam', sent ? sent.title : '', 'Half Yearly Examination 2027')}${val('cls', 'Class', first.class_name)}${val('subject', 'Subject', first.subject)}${val('set', 'Set', '', 'ক')}${val('time', 'Time', '', bn ? '২ ঘণ্টা ৩০ মিনিট' : '2 hours 30 minutes')}
           <label><span class="qz-label">Headings in</span><select class="qz-input" data-o="lang"><option value="bn" ${bn ? 'selected' : ''}>বাংলা</option><option value="en" ${bn ? '' : 'selected'}>English</option></select></label></div>
         <div class="wq-more" style="margin-top:12px">${QZ.switchHtml('data-o="marks"', true, 'Show marks')}${QZ.switchHtml('data-o="answers"', false, 'Add the answers on a separate page')}</div>${noAnswer ? `<p class="wq-quiet">${many(noAnswer, 'question')} without a full answer.</p>` : ''}</div>`,
       footer: `<button type="button" class="qz-btn qz-btn-plain" data-go="print">${QZ.icon('printer')} Print or PDF</button><button type="button" class="qz-btn qz-btn-primary" data-go="word">${QZ.icon('file-text')} Download Word</button>`,
     });
-    const options = () => Object.fromEntries([...m.body.querySelectorAll('[data-o]')].map(e => [e.dataset.o, e.type === 'checkbox' ? e.checked : e.value.trim()]));
-    const used = () => V.api('mark_written_used', { ids: P.items.map(q => q.id) }).catch(console.error);
+    const options = () => ({ ...Object.fromEntries([...m.body.querySelectorAll('[data-o]')].map(e => [e.dataset.o, e.type === 'checkbox' ? e.checked : e.value.trim()])), items, pattern: p });
+    const used = () => !sent && V.api('mark_written_used', { ids: P.items.map(q => q.id) }).catch(console.error);
     m.foot.addEventListener('click', e => {
       const b = e.target.closest('[data-go]');
       if (!b) return;
@@ -299,5 +302,5 @@
     });
   }
 
-  QZ.writtenPaper = { P, draw, reload, has, toggle, act, pattern, makeWord, printHtml };
+  QZ.writtenPaper = { P, draw, reload, has, toggle, act, pattern, patternLine, openMake, makeWord, printHtml };
 })();

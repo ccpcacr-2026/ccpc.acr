@@ -403,6 +403,7 @@
           ${button('set-duplicate', 'copy', 'Duplicate')}
           ${button('set-word', 'file-text', 'Word')}
           ${button('set-excel', 'sheet', 'Excel')}
+          ${QZ.papers && set.ready_count ? button('set-committee', 'send', 'Exam committee') : ''}
           ${QZ.quiz && set.ready_count ? button('set-quiz', 'play', 'Create quiz', 'qz-btn-fun') : ''}
           ${button('set-open', 'pencil', open ? 'Continue' : 'Open', 'qz-btn-primary')}
         </div>
@@ -480,6 +481,9 @@
           if (!questions.length) return;
           if (name === 'set-word') QZ.openWordExport(questions, { title: set.name });
           else await QZ.exportQuestionsExcel(questions, `${QZ.safeName(set.name)}_${QZ.today()}`);
+        } else if (name === 'set-committee') {
+          const { questions } = await readySetQuestions(id);
+          if (questions.length) QZ.papers.send({ kind: 'mcq', questions, count: questions.length, name: set.name });
         } else if (name === 'set-quiz') {
           const { questions } = await readySetQuestions(id);
           if (questions.length) QZ.quiz.createFromQuestions(questions, set.name);
@@ -957,6 +961,7 @@
       case 'set-duplicate':
       case 'set-word':
       case 'set-excel':
+      case 'set-committee':
       case 'set-quiz': return setAction(name, id, button);
       case 'to-set': return openSaveToSet(ids);
       case 'filters': {

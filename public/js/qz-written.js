@@ -6,7 +6,7 @@
   'use strict';
   const QZ = window.QZ, W = window.WRITTEN, esc = QZ.esc;
   const PAGE_SIZE = 20;
-  const KINDS = [['mcq', 'MCQ', 'বহুনির্বাচনি'], ['cq', 'Creative', 'সৃজনশীল'], ['sq', 'Short answer', 'সংক্ষিপ্ত']];
+  const KINDS = [['mcq', 'MCQ', 'বহুনির্বাচনি'], ['cq', 'Creative', 'সৃজনশীল'], ['sq', 'Short', 'সংক্ষিপ্ত'], ['papers', 'Papers', 'প্রশ্নপত্র']];
   const BOARDS = ['Dhaka', 'Chattogram', 'Rajshahi', 'Cumilla', 'Jashore', 'Barishal', 'Sylhet', 'Dinajpur', 'Mymensingh'];
   const emptyFilters = () => ({ class_name: '', subject: '', chapter: '', topic: '' });
 
@@ -473,7 +473,7 @@
     const s = document.createElement('style');
     s.id = 'wq-style';
     s.textContent = `
-.wq-kinds{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:4px;margin:0 0 12px;background:#e0e7ff;border-radius:16px;max-width:520px}
+.wq-kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;margin:0 0 12px;background:#e0e7ff;border-radius:16px;max-width:640px}
 .wq-kinds button{min-height:46px;border-radius:12px;padding:4px 6px;color:#3730a3;line-height:1.15;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .wq-kinds b{font-size:13px}.wq-kinds small{font-size:12px;opacity:.85}.wq-kinds .on{background:#312e81;color:#fff}
 .wq{color:#0f172a;max-width:1240px;margin:0 auto;padding:12px 0 24px;font-size:14px}.modal-box .wq,.modal-box.wq{padding:0;max-width:none}
@@ -495,6 +495,7 @@
 .wq-letter{font-weight:800}.wq-part-head{margin-bottom:8px;flex-wrap:nowrap}.wq-part-head .wq-letter{flex:none;width:34px;height:34px;border-radius:10px;background:#312e81;color:#fff;display:flex;align-items:center;justify-content:center;font-size:17px}
 .wq-marks{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#475569;flex:none}.wq-marks input.qz-input{width:74px}.wq-x{flex:none;width:36px;height:36px;border-radius:10px;color:#64748b}.wq-x:hover{background:#fee2e2;color:#b91c1c}
 .wq-keys{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:4px 0 10px;font-size:13px;font-weight:700;color:#475569}.wq-keys button{min-width:38px;min-height:36px;padding:2px 8px;border:1px solid #cbd5e1;border-radius:10px;background:#fff}.wq-keys small{font-weight:500}
+.wq-papers{grid-template-columns:minmax(280px,380px) minmax(0,1fr)}.wq-paper-row{width:100%;text-align:left;align-items:center}.wq-paper-row.on{border-color:#4338ca;box-shadow:0 0 0 1px #4338ca}.wq-paper-state{flex:none;padding-right:10px}
 .wq-frac{display:inline-flex;flex-direction:column;line-height:1.05;font-size:13px}.wq-frac i:first-child{border-bottom:1.5px solid currentColor;padding:0 3px 1px}.wq-fraction{display:grid;gap:8px;max-width:220px!important;margin:0 auto}.wq-fraction input{text-align:center;font-size:18px!important}.wq-fraction hr{border:0;border-top:2px solid #0f172a;margin:0}
 .wq-format{justify-content:space-between;margin:4px 0 10px}.wq-pic-edit{min-height:36px;margin-bottom:6px}
 .wq-save{position:sticky;bottom:10px;z-index:20;display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid #cbd5e1;border-radius:16px;padding:10px 14px;box-shadow:0 12px 28px -16px rgba(15,23,42,.5)}.wq-save [data-problem]{flex:1;min-width:120px}
@@ -512,14 +513,16 @@
   }
 
   QZ.written = {
-    S, api, kinds, bindKinds, lastKind, loadMath, mathText, bodyHtml, isBangla, letters, many, writeBook, renderList, refresh, alive,
+    S, api, narrow, kinds, bindKinds, lastKind, loadMath, mathText, bodyHtml, isBangla, letters, many, writeBook, renderList, refresh, alive,
     mount(host, kind) {
       QZ.injectStyle(); style();
+      if (kind === 'papers') { QZ.papers.mount(host); return; }
       if (S.kind !== kind) Object.assign(S, { kind, filters: emptyFilters(), section: '', source: '', difficulty: '', search: '', archived: false });
       Object.assign(S, { host, rows: [], page: 0 });
       showList();
       QZ.writtenPaper.reload();
     },
   };
+  QZ.written.style = style;
   style(); // the switch is also on the MCQ page
 })();

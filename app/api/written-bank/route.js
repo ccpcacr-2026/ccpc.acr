@@ -2,10 +2,12 @@ import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import { reviewScope, covers } from '../../../lib/review-scope.mjs';
 import { isOverseer, READ_ONLY_MESSAGE } from '../../../lib/overseer.mjs';
+import { onCommittee, mayOpen } from '../../../lib/exam-papers.mjs';
 import '../../../public/js/written-rules.js';
 
 // Question Bank: creative (CQ) and short-answer (SQ) questions, teacher_staff.qbank_written.
 // Same people and sharing rules as the MCQ bank (app/api/quiz-admin). Pictures go through its upload_image.
+// Also the question sets sent to the Exam Committee, written or MCQ: teacher_staff.exam_papers.
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +15,7 @@ const W = globalThis.WRITTEN;
 const SB_URL = process.env.SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY;
 const PATTERN_KEY = 'written_patterns';
-const READ_ACTIONS = new Set(['written_options', 'list_written', 'get_written']);
+const READ_ACTIONS = new Set(['written_options', 'list_written', 'get_written', 'list_papers', 'get_paper']);
 const PATTERN_ROLES = ['Admin', 'Cord', 'VP'];
 const TAGS = ['class_name', 'subject', 'chapter', 'topic'];
 const enc = encodeURIComponent;
@@ -54,7 +56,7 @@ async function loadUser(userId) {
   const seesAll = ['Admin', 'Study Zone Admin', 'Cord', 'VP'];
   return {
     id: String(rows[0].user_id), name: profile[0]?.full_name || rows[0].email || String(rows[0].user_id),
-    isAdmin: roles.includes('Admin') || roles.includes('Study Zone Admin'),
+    roles, isAdmin: roles.includes('Admin') || roles.includes('Study Zone Admin'),
     readOnly: isOverseer(roles), bankAll: isOverseer(roles) || roles.some(r => seesAll.includes(r)),
     patterns: roles.some(r => PATTERN_ROLES.includes(r)), reviews: reviewScope(reviewing),
   };
@@ -95,6 +97,17 @@ function settleTags(q, known) {
   known.push(Object.fromEntries(TAGS.map(k => [k, q[k]])));
   return q;
 }
+const committeeSettings = async () => Object.fromEntries((await sb('teacher_staff', 'system_settings?key=in.(user_module_permissions,role_permissions)&select=key,value')).map(r => [r.key, r.value || {}]));
+const isCommittee = async user => onCommittee(user, await committeeSettings());
+// An MCQ as it stands in a sent set.
+const cleanMcq = q => ({
+  ...Object.fromEntries(['class_name', 'subject', 'version', 'chapter', 'topic'].map(k => [k, String(q?.[k] ?? '').trim().slice(0, 200)])),
+  type: q?.type === 'multi' ? 'multi' : 'single', text: String(q?.text ?? '').trim().slice(0, 5000), image: ownPicture(q?.image),
+  options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map(o => ({ id: String(o?.id ?? '').slice(0, 12), text: String(o?.text ?? '').trim().slice(0, 1000), image: ownPicture(o?.image) })),
+  correct: (Array.isArray(q?.correct) ? q.correct : []).map(String).slice(0, 6), marks: Math.min(100, Math.max(0, Number(q?.marks) || 0)), explanation: String(q?.explanation ?? '').trim().slice(0, 3000),
+});
+const paperCard = (r, user) => { const { questions, seen_by, created_by, ...row } = r, mine = String(created_by) === user.id; return { ...row, mine, seen: (seen_by || []).some(s => s.id === user.id), seen_by: mine ? seen_by : undefined }; };
+
 const savedPatterns = async () => (await sb('teacher_staff', `system_settings?key=eq.${PATTERN_KEY}&select=value`))[0]?.value || {};
 
 const actions = {
@@ -204,6 +217,74 @@ const actions = {
     const last_used_at = new Date().toISOString();
     await Promise.all(rows.map(r => sb('teacher_staff', `qbank_written?id=eq.${r.id}`, { method: 'PATCH', body: { used_count: (r.used_count || 0) + 1, last_used_at } })));
     return { updated: rows.length };
+  },
+
+  // Send a set of questions to the Exam Committee: nobody else can open it. With id, an earlier one is replaced.
+  // payload: id?, kind ('written'|'mcq'), name, note, ids (written questions) or questions (MCQ), pattern
+  async send_paper(payload, user) {
+    const name = String(payload.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 200), kind = payload.kind === 'mcq' ? 'mcq' : 'written';
+    if (!name) throw new HttpError('Give the paper a name, such as the exam and subject.');
+    let questions, pattern = null;
+    if (kind === 'mcq') {
+      questions = (Array.isArray(payload.questions) ? payload.questions : []).slice(0, 300).map(cleanMcq).filter(q => (q.text || q.image) && q.options.length > 1);
+    } else {
+      const want = ids(payload.ids), rows = want.length ? await sb('teacher_staff', `qbank_written?id=in.(${want.join(',')})&select=*`) : [];
+      const by = new Map(rows.filter(r => maySee(r, user)).map(r => [r.id, r]));
+      questions = want.map(id => by.get(id)).filter(Boolean).map(r => W.cleanWritten(r, ownPicture));
+      const base = W.PATTERNS.find(p => p.id === payload.pattern?.id);
+      if (base) pattern = { ...W.cleanPattern(payload.pattern, base), match: undefined };
+    }
+    if (!questions.length) throw new HttpError('There are no questions to send.');
+    const one = k => { const v = [...new Set(questions.map(q => q[k]).filter(Boolean))]; return v.slice(0, 3).join(', '); };
+    const body = {
+      kind, name, note: String(payload.note ?? '').trim().slice(0, 1000), class_name: one('class_name'), subject: one('subject'), questions, question_count: questions.length,
+      marks: pattern ? W.paperMarks(pattern) : questions.reduce((n, q) => n + (Number(q.marks) || 0), 0), pattern, seen_by: [], withdrawn: false, created_by_name: user.name, sent_at: new Date().toISOString(),
+    };
+    const id = ids([payload.id])[0];
+    const [row] = id ? await sb('teacher_staff', `exam_papers?id=eq.${id}&created_by=eq.${enc(user.id)}`, { method: 'PATCH', body }) : await sb('teacher_staff', 'exam_papers', { method: 'POST', body: { ...body, created_by: user.id } });
+    if (!row) throw new HttpError('That paper could not be found.', 404);
+    // the people on the committee's own list hear about it; Cord, VP and Admin find it on the page
+    const perms = (await committeeSettings()).user_module_permissions || {};
+    const to = Object.keys(perms).filter(u => perms[u]?.exam_committee?.view && u !== user.id);
+    if (to.length) {
+      await sb('teacher_staff', 'notifications', {
+        method: 'POST', headers: { Prefer: 'return=minimal' },
+        body: to.map(user_id => ({ user_id, type: 'exam_paper', title: id ? 'Question paper sent again' : 'New question paper', message: `${user.name}: ${name}`, data: { exam_paper_id: row.id } })),
+      }).catch(() => {});   // the paper is sent either way
+    }
+    return { paper: paperCard(row, user), told: to.length };
+  },
+
+  // Papers I sent (box 'sent') or those sent to the Exam Committee (box 'committee'). payload: box, search, page
+  async list_papers(payload, user) {
+    const committee = user.readOnly || await isCommittee(user), box = payload.box === 'committee' && committee ? 'committee' : 'sent';
+    const cols = 'id,kind,name,note,class_name,subject,question_count,marks,seen_by,withdrawn,created_by,created_by_name,sent_at';
+    const rows = await all(`exam_papers?select=${cols}${box === 'sent' ? `&created_by=eq.${enc(user.id)}` : '&withdrawn=eq.false'}&order=sent_at.desc,id.desc`);
+    const word = String(payload.search || '').trim().toLowerCase();
+    const list = rows.map(r => paperCard(r, user)).filter(r => !word || [r.name, r.class_name, r.subject, r.created_by_name].join(' ').toLowerCase().includes(word));
+    const page = Math.max(0, Number(payload.page) || 0);
+    return { box, committee, total: list.length, page, papers: list.slice(page * 30, page * 30 + 30) };
+  },
+
+  // One paper with its questions, for its sender and the Exam Committee. payload: id
+  async get_paper(payload, user) {
+    const id = ids([payload.id])[0];
+    const [row] = id ? await sb('teacher_staff', `exam_papers?id=eq.${id}&select=*`) : [];
+    const mine = row && String(row.created_by) === user.id;
+    if (!mayOpen(row, user, !mine && await isCommittee(user))) throw new HttpError('This paper is not open to you, or it was taken back.', 404);
+    if (!mine && !(row.seen_by || []).some(s => s.id === user.id)) {
+      row.seen_by = [...(row.seen_by || []), { id: user.id, name: user.name, at: new Date().toISOString() }];
+      await sb('teacher_staff', `exam_papers?id=eq.${id}`, { method: 'PATCH', body: { seen_by: row.seen_by } });
+    }
+    return { paper: { ...paperCard(row, user), questions: row.questions } };
+  },
+
+  // Take a sent paper back: the committee can no longer open it. payload: id
+  async withdraw_paper(payload, user) {
+    const id = ids([payload.id])[0];
+    const rows = id ? await sb('teacher_staff', `exam_papers?id=eq.${id}&created_by=eq.${enc(user.id)}`, { method: 'PATCH', body: { withdrawn: true } }) : [];
+    if (!rows.length) throw new HttpError('You can only take back a paper you sent.', 403);
+    return { withdrawn: true };
   },
 
   // The school's own numbers for one board pattern (Admin, Cord, VP). payload: id, pattern (null = back to the board's)

@@ -17,7 +17,7 @@ export const AREAS = {
   'admission-admin': 'admission applications, payments, form settings',
   'admission-candidates': 'admission circulars, candidates, rooms, seat plan',
   'quiz-admin': 'quizzes and the MCQ question bank',
-  'written-bank': 'creative (CQ) and short-answer question bank, board patterns',
+  'written-bank': 'creative (CQ) and short-answer question bank, board patterns, question papers sent to the exam committee',
   'study-admin': 'study zone materials, cards, paths',
   'challenge-admin': 'quiz challenges and duels',
   'rewards-admin': 'rewards shop',

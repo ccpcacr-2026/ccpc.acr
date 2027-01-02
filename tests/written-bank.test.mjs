@@ -65,3 +65,15 @@ test('x/y inside an equation becomes x over y', () => {
   assert.equal(s('$$a/b$$'), '$$\\frac{a}{b}$$');
   for (const same of ['60 km/h, 1/2', '$60\\text{km/h}$', '$\\frac{a}{b}$', 'costs $5 and/or $10', '']) assert.equal(s(same), same);
 });
+test('a paper sent to the exam committee opens for the sender and the committee only', async () => {
+  const { onCommittee, mayOpen } = await import('../lib/exam-papers.mjs');
+  const settings = { user_module_permissions: { m1: { exam_committee: { view: true } }, t2: { system: { view: true } } }, role_permissions: { Teacher: { exam_committee: 'none' }, Examiner: { exam_committee: 'view' } } };
+  const u = (id, ...roles) => ({ id, roles }), paper = { created_by: 't1', withdrawn: false };
+  const opens = (user, p = paper) => mayOpen(p, user, onCommittee(user, settings));
+  for (const yes of [u('t1', 'Teacher'), u('m1', 'Teacher'), u('c1', 'Cord'), u('e1', 'Examiner'), { ...u('p', 'Principal'), readOnly: true }]) assert.equal(opens(yes), true, yes.id);
+  for (const no of [u('t2', 'Teacher'), u('s1', 'Staff'), u('z', 'Study Zone Admin'), u('n')]) assert.equal(opens(no), false, no.id);
+  const back = { ...paper, withdrawn: true };
+  assert.equal(opens(u('m1', 'Teacher'), back), false);
+  assert.equal(opens(u('t1', 'Teacher'), back), true);
+  assert.equal(mayOpen(undefined, u('c1', 'Cord'), true), false);
+});
