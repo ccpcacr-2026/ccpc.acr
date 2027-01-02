@@ -2,7 +2,7 @@ import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
 import { reviewScope, covers } from '../../../lib/review-scope.mjs';
 import { isOverseer, READ_ONLY_MESSAGE } from '../../../lib/overseer.mjs';
-import { onCommittee, mayOpen } from '../../../lib/exam-papers.mjs';
+import { onCommittee, mayOpen, passwordProblem, lockWith, unlocks, mayTry, wrongTry, rightTry } from '../../../lib/exam-papers.mjs';
 import '../../../public/js/written-rules.js';
 
 // Question Bank: creative (CQ) and short-answer (SQ) questions, teacher_staff.qbank_written.
@@ -106,7 +106,7 @@ const cleanMcq = q => ({
   options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map(o => ({ id: String(o?.id ?? '').slice(0, 12), text: String(o?.text ?? '').trim().slice(0, 1000), image: ownPicture(o?.image) })),
   correct: (Array.isArray(q?.correct) ? q.correct : []).map(String).slice(0, 6), marks: Math.min(100, Math.max(0, Number(q?.marks) || 0)), explanation: String(q?.explanation ?? '').trim().slice(0, 3000),
 });
-const paperCard = (r, user) => { const { questions, seen_by, created_by, ...row } = r, mine = String(created_by) === user.id; return { ...row, mine, seen: (seen_by || []).some(s => s.id === user.id), seen_by: mine ? seen_by : undefined }; };
+const paperCard = (r, user) => { const { questions, seen_by, created_by, password_hash, ...row } = r, mine = String(created_by) === user.id; return { ...row, mine, locked: !!password_hash, seen: (seen_by || []).some(s => s.id === user.id), seen_by: mine ? seen_by : undefined }; };
 
 const savedPatterns = async () => (await sb('teacher_staff', `system_settings?key=eq.${PATTERN_KEY}&select=value`))[0]?.value || {};
 
@@ -220,10 +220,12 @@ const actions = {
   },
 
   // Send a set of questions to the Exam Committee: nobody else can open it. With id, an earlier one is replaced.
-  // payload: id?, kind ('written'|'mcq'), name, note, ids (written questions) or questions (MCQ), pattern
+  // payload: id?, kind ('written'|'mcq'), name, note, ids (written questions) or questions (MCQ), pattern, password? (empty: none, or the old one when replacing)
   async send_paper(payload, user) {
     const name = String(payload.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 200), kind = payload.kind === 'mcq' ? 'mcq' : 'written';
     if (!name) throw new HttpError('Give the paper a name, such as the exam and subject.');
+    const weak = payload.password ? passwordProblem(payload.password) : '';
+    if (weak) throw new HttpError(weak);
     let questions, pattern = null;
     if (kind === 'mcq') {
       questions = (Array.isArray(payload.questions) ? payload.questions : []).slice(0, 300).map(cleanMcq).filter(q => (q.text || q.image) && q.options.length > 1);
@@ -239,6 +241,7 @@ const actions = {
     const body = {
       kind, name, note: String(payload.note ?? '').trim().slice(0, 1000), class_name: one('class_name'), subject: one('subject'), questions, question_count: questions.length,
       marks: pattern ? W.paperMarks(pattern) : questions.reduce((n, q) => n + (Number(q.marks) || 0), 0), pattern, seen_by: [], withdrawn: false, created_by_name: user.name, sent_at: new Date().toISOString(),
+      ...(payload.password ? { password_hash: await lockWith(payload.password) } : {}),
     };
     const id = ids([payload.id])[0];
     const [row] = id ? await sb('teacher_staff', `exam_papers?id=eq.${id}&created_by=eq.${enc(user.id)}`, { method: 'PATCH', body }) : await sb('teacher_staff', 'exam_papers', { method: 'POST', body: { ...body, created_by: user.id } });
@@ -258,7 +261,7 @@ const actions = {
   // Papers I sent (box 'sent') or those sent to the Exam Committee (box 'committee'). payload: box, search, page
   async list_papers(payload, user) {
     const committee = user.readOnly || await isCommittee(user), box = payload.box === 'committee' && committee ? 'committee' : 'sent';
-    const cols = 'id,kind,name,note,class_name,subject,question_count,marks,seen_by,withdrawn,created_by,created_by_name,sent_at';
+    const cols = 'id,kind,name,note,class_name,subject,question_count,marks,seen_by,withdrawn,created_by,created_by_name,sent_at,password_hash';
     const rows = await all(`exam_papers?select=${cols}${box === 'sent' ? `&created_by=eq.${enc(user.id)}` : '&withdrawn=eq.false'}&order=sent_at.desc,id.desc`);
     const word = String(payload.search || '').trim().toLowerCase();
     const list = rows.map(r => paperCard(r, user)).filter(r => !word || [r.name, r.class_name, r.subject, r.created_by_name].join(' ').toLowerCase().includes(word));
@@ -266,17 +269,36 @@ const actions = {
     return { box, committee, total: list.length, page, papers: list.slice(page * 30, page * 30 + 30) };
   },
 
-  // One paper with its questions, for its sender and the Exam Committee. payload: id
+  // One paper with its questions, for its sender and the Exam Committee. payload: id, password (if it is locked; without
+  // it only the paper's name comes back, with needs_password)
   async get_paper(payload, user) {
     const id = ids([payload.id])[0];
     const [row] = id ? await sb('teacher_staff', `exam_papers?id=eq.${id}&select=*`) : [];
     const mine = row && String(row.created_by) === user.id;
     if (!mayOpen(row, user, !mine && await isCommittee(user))) throw new HttpError('This paper is not open to you, or it was taken back.', 404);
+    if (!mine && row.password_hash) {
+      if (!payload.password) return { needs_password: true, paper: paperCard(row, user) };
+      if (!mayTry(id, user.id)) throw new HttpError('Too many wrong passwords. Try again in 10 minutes.', 429);
+      if (!(await unlocks(payload.password, row.password_hash))) {
+        const left = wrongTry(id, user.id);
+        throw new HttpError(left ? `Wrong password. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Wrong password. Try again in 10 minutes.', 403);
+      }
+      rightTry(id, user.id);
+    }
     if (!mine && !(row.seen_by || []).some(s => s.id === user.id)) {
       row.seen_by = [...(row.seen_by || []), { id: user.id, name: user.name, at: new Date().toISOString() }];
       await sb('teacher_staff', `exam_papers?id=eq.${id}`, { method: 'PATCH', body: { seen_by: row.seen_by } });
     }
     return { paper: { ...paperCard(row, user), questions: row.questions } };
+  },
+
+  // Set, change or remove (empty) the password of a paper I sent. payload: id, password
+  async lock_paper(payload, user) {
+    const id = ids([payload.id])[0], weak = payload.password ? passwordProblem(payload.password) : '';
+    if (weak) throw new HttpError(weak);
+    const rows = id ? await sb('teacher_staff', `exam_papers?id=eq.${id}&created_by=eq.${enc(user.id)}`, { method: 'PATCH', body: { password_hash: payload.password ? await lockWith(payload.password) : null } }) : [];
+    if (!rows.length) throw new HttpError('You can only lock a paper you sent.', 403);
+    return { locked: !!payload.password };
   },
 
   // Take a sent paper back: the committee can no longer open it. payload: id

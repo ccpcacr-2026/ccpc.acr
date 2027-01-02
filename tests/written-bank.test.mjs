@@ -77,3 +77,16 @@ test('a paper sent to the exam committee opens for the sender and the committee 
   assert.equal(opens(u('t1', 'Teacher'), back), true);
   assert.equal(mayOpen(undefined, u('c1', 'Cord'), true), false);
 });
+test('the password of a sent paper', async () => {
+  const L = await import('../lib/exam-papers.mjs');
+  assert.match(L.passwordProblem('abc'), /4 characters/); assert.equal(L.passwordProblem('পরীক্ষা'), '');
+  const a = await L.lockWith('made-up-1'), b = await L.lockWith('made-up-1');
+  assert.notEqual(a, b); assert.ok(!a.includes('made-up'));
+  assert.equal(await L.unlocks(' made-up-1 ', a), true);
+  for (const no of ['made-up-2', '', undefined]) assert.equal(await L.unlocks(no, a), false);
+  for (const broken of [null, '', 'x', 'x.y']) assert.equal(await L.unlocks('made-up-1', broken), false);
+  const t = 1e12;
+  for (let i = 4; i >= 0; i--) { assert.equal(L.mayTry(1, 'u', t), true); assert.equal(L.wrongTry(1, 'u', t), i); }
+  assert.equal(L.mayTry(1, 'u', t), false); assert.equal(L.mayTry(1, 'other', t), true); assert.equal(L.mayTry(2, 'u', t), true);
+  assert.equal(L.mayTry(1, 'u', t + 601e3), true);
+});
