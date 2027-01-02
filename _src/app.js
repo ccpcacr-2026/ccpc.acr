@@ -7787,6 +7787,7 @@ ${LP_CSV_EXAMPLE}`;
         <div id="lpBulkPreviewSection" class="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 mt-4 space-y-3 hidden">
           <p class="text-sm font-black text-slate-800 uppercase tracking-widest">4. Confirm &amp; Import</p>
           <div id="lpBulkPreviewSummary" class="grid grid-cols-2 md:grid-cols-3 gap-3"></div>
+          <div id="lpBulkChapters"></div>
           <button id="lpBulkConfirmBtn" onclick="_lpBulkConfirmImport()" class="px-5 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest bg-blue-600 text-white hover:bg-black">Import</button>
         </div>
 
@@ -7893,6 +7894,22 @@ ${LP_CSV_EXAMPLE}`;
     });
   }
 
+  // Chapter names of an import are checked against the book first (public/js/chapter-check.js); the button waits for it.
+  let _lpApplyNames = rows => rows;
+  function _lpCheckChapters(boxId, btnId, rows) {
+    _lpApplyNames = list => list;
+    const box = document.getElementById(boxId), btn = document.getElementById(btnId);
+    if (!box || !btn || !rows.length) { if (box) box.innerHTML = ''; return; }
+    btn.disabled = true;
+    const ready = apply => { if (apply) _lpApplyNames = apply; btn.disabled = false; };
+    const go = () => window.CCPCChapterCheck.show(box, rows, ready);
+    if (window.CCPCChapterCheck) { go(); return; }
+    const appScript = document.querySelector('script[src*="app.js"]'), sc = document.createElement('script');
+    sc.src = '/js/chapter-check.js?v=' + ((appScript && appScript.getAttribute('src').split('?v=')[1]) || Date.now());
+    sc.onload = go; sc.onerror = () => ready();
+    document.head.appendChild(sc);
+  }
+
   function _lpBulkPreview() {
     const mapping = _lpBulkGetMapping();
     const missing = LP_BULK_REQUIRED.filter(c => !(c in mapping));
@@ -7914,10 +7931,11 @@ ${LP_CSV_EXAMPLE}`;
     confirmBtn.textContent = valid.length ? `Import ${valid.length} Lesson Plan${valid.length === 1 ? '' : 's'}` : 'Nothing to import';
     document.getElementById('lpBulkPreviewSection').classList.remove('hidden');
     document.getElementById('lpBulkResultSection').classList.add('hidden');
+    _lpCheckChapters('lpBulkChapters', 'lpBulkConfirmBtn', valid);
   }
 
   function _lpBulkConfirmImport() {
-    const rows = _lpBulkBuildRows().filter(r => r.class_name && r.subject && r.chapter);
+    const rows = _lpApplyNames(_lpBulkBuildRows().filter(r => r.class_name && r.subject && r.chapter));
     if (!rows.length) { showToast('Nothing to import', 'error'); return; }
     if (!confirm(`Import ${rows.length} lesson plan(s) now? This cannot be undone in bulk — plans would need deleting one at a time.`)) return;
     const myId = window.APP_USER && window.APP_USER.user_id;
@@ -8091,6 +8109,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
           <div id="lpJsonPreviewSummary" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
           <div id="lpJsonBulkSelectRow" class="flex flex-wrap gap-2 hidden"></div>
           <div id="lpJsonPreviewList" class="flex flex-col gap-2 max-h-[32rem] overflow-y-auto pr-1"></div>
+          <div id="lpJsonChapters"></div>
           <button id="lpJsonConfirmBtn" onclick="_lpJsonConfirmImport()" class="px-5 py-2.5 rounded-xl font-black text-[10px] uppercase tracking-widest bg-blue-600 text-white hover:bg-black">Import</button>
         </div>
 
@@ -8488,7 +8507,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
     _lpJsonRenderPreview();
     document.getElementById('lpJsonPreviewSection').classList.remove('hidden');
+    _lpJsonCheckChapters();
   }
+  const _lpJsonCheckChapters = () => _lpCheckChapters('lpJsonChapters', 'lpJsonConfirmBtn', LP_JSON_PAIRS.flatMap(p => [p.en, p.bn]).filter(x => x && !x.errors.length).map(x => x.row).filter(r => r.class_name && r.subject && r.chapter));
 
   function _lpJsonRenderPreview() {
     const enList = LP_JSON_PAIRS.map(p => p.en).filter(Boolean);
@@ -8610,6 +8631,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     LP_JSON_PAIRS[idx][lang] = _lpJsonProcessOne(parsed);
     _lpJsonCloseEditModal();
     _lpJsonRenderPreview();
+    _lpJsonCheckChapters();
     showToast('Lesson updated — re-checked for issues', 'success');
   }
 
@@ -8633,10 +8655,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
 
   function _lpJsonConfirmImport() {
-    const rows = LP_JSON_PAIRS.flatMap(p => [p.en, p.bn])
+    const rows = _lpApplyNames(LP_JSON_PAIRS.flatMap(p => [p.en, p.bn])
       .filter(item => item && item.selected && !item.errors.length)
       .map(item => item.row)
-      .filter(r => r.class_name && r.subject && r.chapter && r.topic);
+      .filter(r => r.class_name && r.subject && r.chapter && r.topic));
     if (!rows.length) { showToast('Nothing to import', 'error'); return; }
     if (!confirm(`Import ${rows.length} lesson plan(s) now? This cannot be undone in bulk — plans would need deleting one at a time.`)) return;
     const myId = window.APP_USER && window.APP_USER.user_id;

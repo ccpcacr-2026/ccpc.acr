@@ -305,6 +305,20 @@ If the answer is too long, stop cleanly after a whole chapter, close the array, 
     });
   }
 
+  // The chapters of a pasted table, with the names as they stand in the book. Two spellings of one chapter become one.
+  async function bookNames(chapters, where) {
+    let out; try { out = (await call('match_names', { ...where, names: chapters.map(c => c.chapter) })).items; } catch { return chapters; }
+    const by = new Map();
+    chapters.forEach((c, i) => {
+      const m = out[i] || { to: c.chapter }, k = loose(m.to), same = by.get(k);
+      if (!same) { by.set(k, { ...c, chapter: m.to, typed: m.to !== c.chapter ? c.chapter : '', how: m.how }); return; }
+      const had = new Set(same.lessons.map(l => Number(l.lecture_number)));
+      same.lessons = [...same.lessons, ...c.lessons.map(l => { let n = Number(l.lecture_number) || 1; while (had.has(n)) n++; had.add(n); return { ...l, lecture_number: n }; })].sort((a, b) => a.lecture_number - b.lecture_number);
+    });
+    return [...by.values()];
+  }
+  const nameNote = c => (c.typed ? `<div class="sy-note">${c.how === 'ai' ? 'Gemini matched it to the book, please check. ' : ''}Typed as: ${esc(c.typed)}</div>` : c.how === 'unknown' ? '<div class="sy-note">This chapter is not in the book list. Check the name.</div>' : '');
+
   // ── the check screen: nothing is saved until Import is pressed ───────────
   async function check(chapters) {
     page('<p class="sy-note" style="padding:3rem 0;text-align:center">Checking against what is already in the portal…</p>');
@@ -312,7 +326,7 @@ If the answer is too long, stop cleanly after a whole chapter, close the array, 
     try { have = (await call('get_chapters', { class_name: job.c.class_name, book: job.book, version: job.version })).chapters; }
     catch (e) { toast(e.message, 'error'); drawSource(); return; }
     job.have = have;
-    job.chapters = chapters.map(c => ({ ...c, mode: 'add' }));
+    job.chapters = (await bookNames(chapters, { class_name: job.c.class_name, book: job.book, version: job.version })).map(c => ({ ...c, mode: 'add' }));
     drawCheck();
   }
   const existing = name => job.have.find(h => loose(h.chapter) === loose(name));
@@ -337,7 +351,7 @@ If the answer is too long, stop cleanly after a whole chapter, close the array, 
             ${!old ? '<span class="sy-tag new">New chapter</span>' : old.locked ? '<span class="sy-tag lock">Locked by another teacher</span>' : `<span class="sy-tag old">Already has ${plural(old.lessons.length, 'lesson')}</span>
             <select data-mode="${ci}" aria-label="What to do with this chapter"><option value="add" ${c.mode === 'add' ? 'selected' : ''}>Add only the missing lessons</option><option value="skip" ${c.mode === 'skip' ? 'selected' : ''}>Keep the old one, skip this</option><option value="replace" ${c.mode === 'replace' ? 'selected' : ''}>Replace the old lessons with these</option></select>`}
             <button type="button" class="sy-x" data-delch="${ci}" aria-label="Remove this chapter">×</button>
-          </div>
+          </div>${nameNote(c)}
           ${lessonRows(c, ci)}
           <button type="button" class="sy-btn sm" data-add="${ci}" style="margin-top:.4rem">+ Add a lesson</button>
         </div>`;
@@ -352,7 +366,7 @@ If the answer is too long, stop cleanly after a whole chapter, close the array, 
     count();
     on(el, '[data-back]', 'click', () => { if (confirm('Leave without importing? Your changes on this screen will be lost.')) drawSource(); });
     on(el, '[data-l]', 'input', n => { const [ci, li, k] = n.dataset.l.split(':'); job.chapters[ci].lessons[li][k] = k === 'lecture_number' ? Number(n.value) : n.value; });
-    on(el, '[data-ch]', 'input', n => { job.chapters[n.dataset.ch].chapter = n.value; });
+    on(el, '[data-ch]', 'input', n => { const c = job.chapters[n.dataset.ch]; c.chapter = n.value; c.typed = c.how = ''; });
     on(el, '[data-ch]', 'change', drawCheck);
     on(el, '[data-mode]', 'change', n => { job.chapters[n.dataset.mode].mode = n.value; drawCheck(); });
     on(el, '[data-del]', 'click', n => { const [ci, li] = n.dataset.del.split(':').map(Number); job.chapters[ci].lessons.splice(li, 1); drawCheck(); });
@@ -548,6 +562,7 @@ EXAMPLE ROW
   async function loadHave(x) {
     try { x.have = (await call('get_chapters', { class_name: x.r.card.class_name, book: x.r.book, version: x.r.version })).chapters; x.haveErr = ''; }
     catch (e) { x.have = []; x.haveErr = e.message; }
+    x.g.chapters = await bookNames(x.g.chapters, { class_name: x.r.card.class_name, book: x.r.book, version: x.r.version });
   }
   const oldOf = (x, c) => x.have.find(h => loose(h.chapter) === loose(c.chapter));
   function stat(x) {
@@ -641,7 +656,7 @@ EXAMPLE ROW
       <div class="sy-note">${plural(x.g.chapters.length, 'chapter')}, ${plural(lessons, 'lesson')} in the file${s ? `. In the portal: ${plural(s.newC, 'new chapter')}${s.oldC ? `, ${plural(s.oldC, 'chapter')} already there` : ''}${s.lockC ? `, ${plural(s.lockC, 'locked chapter')} (skipped)` : ''}` : ''}</div>
       ${status}
       ${warns.length ? `<ul>${warns.map(m => `<li>${esc(m)}</li>`).join('')}${w.samples.map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}
-      <details><summary>Chapters</summary>${x.g.chapters.map(c => { const o = st === 'ok' ? oldOf(x, c) : null; return `<div class="row"><span>${esc(c.chapter)}</span><span class="sy-note">${plural(c.lessons.length, 'lesson')}${st === 'ok' ? (!o ? ' · new' : o.locked ? ' · locked' : ' · already there') : ''}</span></div>`; }).join('')}</details>
+      <details><summary>Chapters</summary>${x.g.chapters.map(c => { const o = st === 'ok' ? oldOf(x, c) : null; return `<div class="row"><span>${esc(c.chapter)}${nameNote(c)}</span><span class="sy-note">${plural(c.lessons.length, 'lesson')}${st === 'ok' ? (!o ? ' · new' : o.locked ? ' · locked' : ' · already there') : ''}</span></div>`; }).join('')}</details>
     </div>`;
   }
 

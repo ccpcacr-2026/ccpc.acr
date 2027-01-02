@@ -1,5 +1,6 @@
 import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
+import { chapterNames } from '../../../lib/book-chapters-db.mjs';
 import * as Q from '../../../lib/quiz-core.mjs';
 import { reviewScope, covers } from '../../../lib/review-scope.mjs';
 import { fetchPicture, PictureError } from '../../../lib/fetch-picture.mjs';
@@ -322,7 +323,7 @@ const sameQuestionKey = q => JSON.stringify([
 ]);
 
 async function syncToBank(list, user, bankById, { shareOwn = false } = {}) {
-  const known = await knownTags();
+  const known = await knownTags(), book = await chapterNames();
   const inserts = [], targets = [];
   const base = { created_by: user.id, created_by_name: user.name };
   const mine = list.some(q => !bankById.get(q.bank_id))
@@ -330,7 +331,7 @@ async function syncToBank(list, user, bankById, { shareOwn = false } = {}) {
       .map(r => [sameQuestionKey(r), r]))
     : new Map();
   for (const q of list) {
-    if (!missingTags(q)) Object.assign(q, canonicalTags(q, known));
+    if (!missingTags(q)) { q.chapter = book.name(q.class_name, q.subject, q.version, q.chapter); Object.assign(q, canonicalTags(q, known)); }
     const complete = !missingTags(q) && !Q.validateQuestion(q);
     const row = bankById.get(q.bank_id);
     if (!row) {
@@ -833,7 +834,8 @@ const actions = {
       return !row || (row.created_by !== user.id && !(reviewsClass(user, row.class_name) && reviewsClass(user, cleaned[i].class_name)));
     });
     if (refused) throw new HttpError('You can only edit your own questions, or those of a class you review. Copy it to your bank first.', 403);
-    const known = await knownTags();
+    const known = await knownTags(), book = await chapterNames();
+    cleaned.forEach(q => { q.chapter = book.name(q.class_name, q.subject, q.version, q.chapter); });
     const saved = new Array(list.length);
     const inserts = [], insertAt = [];
     for (let i = 0; i < list.length; i++) {

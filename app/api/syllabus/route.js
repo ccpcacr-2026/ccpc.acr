@@ -6,6 +6,7 @@ import { subjectParts } from '../../../lib/distribute-core.mjs';
 // feeds the Chapter & Lesson picker in My Lesson Plan).
 // Importing is allowed only for a teacher assigned to that class and subject (the current routine). Everyone with the screen can look.
 import { NextResponse } from 'next/server';
+import { chapterNames, matchNames } from '../../../lib/book-chapters-db.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -144,8 +145,9 @@ async function importBook(p, id) {
   const T = { schema: 'teacher_staff' };
   const existing = await sb(`lesson_curricula?class_name=eq.${enc(cls)}&subject=eq.${enc(book)}&version=eq.${enc(version)}&select=*&order=id.asc&limit=1000`, T);
   const out = { added: 0, updated: 0, skipped: 0, lessons: 0, notes: [] };
+  const names = await chapterNames();
   for (const c of chapters) {
-    const name = str(c.chapter, 300);
+    const name = names.name(cls, book, version, str(c.chapter, 300));
     const lessons = cleanLessons(c.lessons);
     if (!name || !lessons.length) { out.skipped++; out.notes.push(`${name || 'A chapter without a name'}: skipped, it has no ${name ? 'lessons' : 'name'}.`); continue; }
     const old = existing.find(r => loose(r.chapter) === loose(name));
@@ -187,6 +189,7 @@ async function _POST(request) {
     switch (body.action) {
       case 'get_overview': out = await overview(id); break;
       case 'get_chapters': out = { chapters: await chaptersOf(p, id) }; break;
+      case 'match_names': out = await matchNames((Array.isArray(p.names) ? p.names : []).slice(0, 200).map(n => ({ class_name: str(p.class_name, 40), subject: str(p.book, 120), version: str(p.version, 40), chapter: str(n, 300) }))); break;
       case 'save_import': out = await importBook(p, id); break;
       default: return NextResponse.json({ result: 'error', message: 'Unknown action.' }, { status: 404 });
     }

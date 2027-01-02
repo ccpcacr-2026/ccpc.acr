@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { guarded } from '../../../lib/staff-session.mjs';
 import { NextResponse } from 'next/server';
+import { chapterNames } from '../../../lib/book-chapters-db.mjs';
 import { reviewScope, covers } from '../../../lib/review-scope.mjs';
 import { isOverseer, READ_ONLY_MESSAGE } from '../../../lib/overseer.mjs';
 import { onCommittee, mayOpen, passwordProblem, lockWith, unlocks, mayTry, wrongTry, rightTry } from '../../../lib/exam-papers.mjs';
@@ -175,6 +176,7 @@ const actions = {
     if (list.length > 300) throw new HttpError('Save at most 300 questions at a time.');
     const clean = list.map(q => W.cleanWritten(q, ownPicture));
     clean.forEach((q, i) => { const why = W.problem(q); if (why) throw new HttpError(list.length > 1 ? `Question ${i + 1}: ${why}` : why); });
+    const book = await chapterNames(); clean.forEach(q => { q.chapter = book.name(q.class_name, q.subject, q.version, q.chapter); });
     const editing = ids(list.map(q => q.id));
     const [old, known] = await Promise.all([
       editing.length ? sb('teacher_staff', `qbank_written?id=in.(${editing.join(',')})&select=id,kind,created_by,is_shared,class_name,pair_key`) : [],

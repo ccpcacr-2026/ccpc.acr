@@ -13,6 +13,7 @@ import { sendSms, smsHistory, getSmsSettings, saveSmsSettings, normalizePhone, m
 import { randomInt as _randomInt, randomBytes as _randomBytes, createHash as _createHash, timingSafeEqual as _timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { rankSubstitutes } from '../../../lib/substitute-rank.mjs';
+import { chapterNames as _chapterNames, settlePlan as _settlePlan, matchNames as _matchChapterNames } from '../../../lib/book-chapters-db.mjs';
 import { isOverseer as _isOverseerRoles, READ_ONLY_MESSAGE as _READ_ONLY } from '../../../lib/overseer.mjs';
 import * as _duty from '../../../lib/duty-core.mjs';
 import * as _rs from '../../../lib/routine-sections.mjs';
@@ -7640,10 +7641,19 @@ const handlers = {
       supabaseRequest(`lesson_curricula?class_name=eq.${encodeURIComponent(class_name)}&subject=eq.${encodeURIComponent(subject)}${versionFilter}&select=chapter`),
       supabaseRequest(`lesson_plans?class_name=eq.${encodeURIComponent(class_name)}&subject=eq.${encodeURIComponent(subject)}${versionFilter}&or=(created_by.eq.${encodeURIComponent(callerId)},is_shared.eq.true)&select=chapter`),
     ]);
-    const chapters = new Set();
+    // The book's own chapters first, in book order; then any saved chapter that is not in the book.
+    const book = await _chapterNames(), chapters = new Set(book.names(class_name, subject, version)), official = chapters.size;
     if (Array.isArray(curricula)) curricula.forEach(r => { if (r.chapter) chapters.add(r.chapter); });
     if (Array.isArray(plans)) plans.forEach(r => { if (r.chapter) chapters.add(r.chapter); });
-    return { result: 'success', chapters: [...chapters].sort() };
+    const all = [...chapters];
+    return { result: 'success', chapters: [...all.slice(0, official), ...all.slice(official).sort()], official };
+  },
+
+  // Before an import: the official name of every chapter in the file, and what is not in the book.
+  async matchChapterNames([callerId, items]) {
+    if (!callerId) return { result: 'error', message: 'Not signed in.' };
+    const list = (Array.isArray(items) ? items : []).slice(0, 400).map(x => ({ class_name: String(x?.class_name || '').slice(0, 40), subject: String(x?.subject || '').slice(0, 120), version: String(x?.version || '').slice(0, 40), chapter: String(x?.chapter || '').slice(0, 300) }));
+    return { result: 'success', ...(await _matchChapterNames(list)) };
   },
 
   async saveLessonPlan([callerId, planId, payload]) {
@@ -7671,6 +7681,7 @@ const handlers = {
       class_date: p.class_date || null, period: (p.period || '').trim() || null,
       updated_at: new Date().toISOString(),
     };
+    _settlePlan(await _chapterNames(), row);
 
     if (!planId) {
       // p.forked_from_id is set by the client's "Duplicate" action (teacher
@@ -7770,11 +7781,12 @@ const handlers = {
       });
       unknown.forEach((n, name) => { failed += n; errors.push(`${n} row(s): "${name}" is not on the subject list`); });
     }
+    const book = await _chapterNames();
     const importSummary = {}; // { 'Class · Subject': { Chapter: count, ... } }
     for (let i = 0; i < list.length; i += CHUNK_SIZE) {
       const chunk = list.slice(i, i + CHUNK_SIZE)
         .filter(p => p && p.class_name && p.subject && p.chapter)
-        .map(p => ({
+        .map(p => _settlePlan(book, {
           class_name: p.class_name, subject: p.subject, version: p.version || null,
           chapter: p.chapter, lesson_number: p.lesson_number || null,
           lesson_refs: Array.isArray(p.lesson_refs) ? p.lesson_refs : [],
@@ -8382,7 +8394,7 @@ const handlers = {
     }
     const row = {
       class_name: p.class_name, subject: p.subject, version: p.version || null,
-      chapter: p.chapter, lectures: p.lectures || [], is_editable: p.is_editable !== false,
+      chapter: (await _chapterNames()).name(p.class_name, p.subject, p.version, p.chapter), lectures: p.lectures || [], is_editable: p.is_editable !== false,
       updated_at: new Date().toISOString(),
     };
 
@@ -8704,7 +8716,7 @@ const CALLER_ARG = {
   getMyClassAttendanceReport: 0, applyClassTeacherSync: 0, pullStaffSheet: 0, getMyClassTabTable: 0, getStudentDetail: 0, getMyHolderStock: 0,
   getMyDistributionHistory: 0, getAssignedHolders: 0, createDistribution: 0, getMyInventoryNotifications: 0, getLessonPlans: 0,
   getLessonPlanOwners: 0, reassignLessonPlanOwner: 0, getLessonPlanDuplicates: 0, getLessonPlan: 0, getLessonPlanFieldOptions: 0,
-  getLessonPlanFilterOptions: 0, cleanupLessonPlanReferenceNumbers: 0, getChapterOptions: 0, saveLessonPlan: 0, deleteLessonPlan: 0,
+  getLessonPlanFilterOptions: 0, cleanupLessonPlanReferenceNumbers: 0, getChapterOptions: 0, matchChapterNames: 0, saveLessonPlan: 0, deleteLessonPlan: 0,
   deleteLessonPlansBulk: 0, bulkImportLessonPlans: 0, getForumFileUploadUrl: 0, searchStudentsForAudience: 0, getClassSectionOptions: 0,
   uploadForumPhoto: 0, createForumPost: 0, editForumPost: 0, deleteForumPost: 0, pinForumPost: 0, getForumPosts: 0, getPersonCard: 0,
   getMySubjects: 0, getForumUnread: 0, createForumReply: 0, editForumReply: 0, deleteForumReply: 0, toggleForumReaction: 0, logLessonPlanExport: 0,
