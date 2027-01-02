@@ -1674,6 +1674,29 @@ async function _resolveUserIdsByShortnames(shortnames) {
   return out;
 }
 
+// What decides if a class was held between two dates: holidays, make-up days, postponed periods and exam papers.
+async function _rangeCalendar(section, from_date, to_date) {
+  const [events, overrides, postponed, pol] = await Promise.all([
+    supabaseRequest(`calendar_events?event_type=eq.holiday&or=(and(event_date.gte.${from_date},event_date.lte.${to_date}),and(end_date.gte.${from_date},event_date.lte.${to_date}))&select=title,event_date,end_date,event_type,is_observance,audience&limit=2000`),
+    supabaseRequest(`working_day_overrides?${_rs.sectionFilter(section)}&work_date=gte.${from_date}&work_date=lte.${to_date}&select=section,work_date,follow_dow`),
+    supabaseRequest(`postponed_periods?${_rs.sectionFilter(section)}&class_date=gte.${from_date}&class_date=lte.${to_date}&select=class_date,period_label,class_name&limit=5000`).catch(() => []),
+    supabaseRequest('system_settings?key=eq.adjust_policy&select=value').catch(() => []),
+  ]);
+  let papers = [];
+  try {
+    if (_duty.normalizePolicy(Array.isArray(pol) && pol[0] ? pol[0].value : null).pause_on_exam) {
+      const sets = await supabaseRequest(`exam_routine_sets?${_rs.sectionFilter(section)}&active=eq.true&select=id`);
+      if (Array.isArray(sets) && sets.length) {
+        const pp = await supabaseRequest(`exam_routine_papers?set_id=in.(${sets.map(x => x.id).join(',')})&exam_date=gte.${from_date}&exam_date=lte.${to_date}&select=class_name,periods,exam_date&limit=5000`);
+        if (Array.isArray(pp)) papers = pp;
+      }
+    }
+  } catch { /* no exam pause */ }
+  const ev = Array.isArray(events) ? events : [], ov = Array.isArray(overrides) ? overrides : [];
+  const post = Array.isArray(postponed) ? postponed : [];
+  return { ev, ov, post, papers };
+}
+
 // Teachers of a section's published routine, from the database. Cached for a short time (cleared when a routine is published).
 const _teachCache = {};
 async function _routineTeachersFast(sectionKey) {
@@ -6006,24 +6029,7 @@ const handlers = {
     const secRows = _rs.slotSections(section).length > 1 ? await supabaseRequest(`routine_slots?${_rs.sectionFilter(section)}&select=section,class_name&limit=10000`) : [];
     const secOfClass = {};
     (Array.isArray(secRows) ? secRows : []).forEach(x => { secOfClass[x.class_name] = x.section; });
-    const [events, overrides, postponed, pol] = await Promise.all([
-      supabaseRequest(`calendar_events?event_type=eq.holiday&or=(and(event_date.gte.${from_date},event_date.lte.${to_date}),and(end_date.gte.${from_date},event_date.lte.${to_date}))&select=title,event_date,end_date,event_type,is_observance,audience&limit=2000`),
-      supabaseRequest(`working_day_overrides?${_rs.sectionFilter(section)}&work_date=gte.${from_date}&work_date=lte.${to_date}&select=section,work_date,follow_dow`),
-      supabaseRequest(`postponed_periods?${_rs.sectionFilter(section)}&class_date=gte.${from_date}&class_date=lte.${to_date}&select=class_date,period_label,class_name&limit=5000`).catch(() => []),
-      supabaseRequest('system_settings?key=eq.adjust_policy&select=value').catch(() => []),
-    ]);
-    let papers = [];
-    try {
-      if (_duty.normalizePolicy(Array.isArray(pol) && pol[0] ? pol[0].value : null).pause_on_exam) {
-        const sets = await supabaseRequest(`exam_routine_sets?${_rs.sectionFilter(section)}&active=eq.true&select=id`);
-        if (Array.isArray(sets) && sets.length) {
-          const pp = await supabaseRequest(`exam_routine_papers?set_id=in.(${sets.map(x => x.id).join(',')})&exam_date=gte.${from_date}&exam_date=lte.${to_date}&select=class_name,periods,exam_date&limit=5000`);
-          if (Array.isArray(pp)) papers = pp;
-        }
-      }
-    } catch { /* no exam pause */ }
-    const ev = Array.isArray(events) ? events : [], ov = Array.isArray(overrides) ? overrides : [];
-    const post = Array.isArray(postponed) ? postponed : [];
+    const { ev, ov, post, papers } = await _rangeCalendar(section, from_date, to_date);
     const parse = cell => String(cell || '').split(' + ').map(s => s.trim()).filter(Boolean).map(s => { const i = s.indexOf(' — '); return i < 0 ? null : { cls: s.slice(0, i).trim(), subj: s.slice(i + 3).trim() }; }).filter(Boolean);
     const offOn = (d, cls) => _duty.dayOffReason(secOfClass[cls] || section, d, ev, ov);
     const isPostponed = (d, per, cl) => post.some(x => String(x.class_date).slice(0, 10) === d && x.period_label === per && (!x.class_name || String(x.class_name).trim() === cl));
@@ -6066,6 +6072,41 @@ const handlers = {
       held: (d, per, cl) => !offOn(d, cl) && !isPostponed(d, per, cl) && !inExam(d, per, cl),
     }) : null;
     return { result: 'success', rows: list, lost_days: lostDays, together, from_date, to_date };
+  },
+
+  // Classes of every teacher of a section between two dates: by the routine, given to others, taken for others, and the total.
+  async getTeacherClassCounts([sectionKey, from_date, to_date]) {
+    const ok = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !isNaN(Date.parse(v + 'T00:00:00Z'));
+    if (!['school', 'college', 'honours'].includes(sectionKey) || !ok(from_date) || !ok(to_date) || to_date < from_date) return { success: false, message: 'Pick a valid date range.' };
+    const section = _rs.boardKey(sectionKey), t0 = Date.parse(from_date + 'T00:00:00Z'), span = Math.round((Date.parse(to_date + 'T00:00:00Z') - t0) / 86400000);
+    if (span > 400) return { success: false, message: 'At most 13 months at a time.' };
+    const [slots, dir, cal, days] = await Promise.all([
+      supabaseRequest(`routine_slots?${_rs.sectionFilter(section)}&select=section,class_name,day_of_week,period_label,subject,teacher_shortnames&limit=10000`),
+      handlers.getRoutineDirectory([section]).catch(() => []),
+      _rangeCalendar(section, from_date, to_date),
+      supabaseRequest(`routine_adjustment_days?section=eq.${section}&adjustment_date=gte.${from_date}&adjustment_date=lte.${to_date}&select=id,adjustment_date&limit=1000`),
+    ]);
+    if (!Array.isArray(slots) || !Array.isArray(days)) return { success: false, message: 'Could not read the routine.' };
+    const dateOf = new Map(days.map(d => [d.id, String(d.adjustment_date).slice(0, 10)])), adjustments = [];
+    const ids = [...dateOf.keys()];
+    for (let i = 0; i < ids.length; i += 25) {
+      const l = await supabaseRequest(`routine_adjustments?day_id=in.(${ids.slice(i, i + 25).join(',')})&select=day_id,period_label,absent_teacher_shortname,substitute_teacher_shortname&limit=10000`);
+      if (!Array.isArray(l)) return { success: false, message: 'Could not read the adjustments.' };
+      l.forEach(a => adjustments.push({ date: dateOf.get(a.day_id), period: a.period_label, from: a.absent_teacher_shortname, to: a.substitute_teacher_shortname }));
+    }
+    const { ev, ov, post, papers } = cal, day10 = v => String(v).slice(0, 10), off = new Map();
+    const offOn = (sec, d) => { const k = sec + d; if (!off.has(k)) off.set(k, _duty.dayOffReason(sec, d, ev, ov)); return off.get(k); };
+    const held = (s, d) => !offOn(s.section, d)
+      && !post.some(x => day10(x.class_date) === d && x.period_label === s.period_label && (!x.class_name || String(x.class_name).trim() === s.class_name))
+      && !papers.some(x => day10(x.exam_date) === d && _exam.classCovers(x.class_name, s.class_name) && (!(x.periods || []).length || x.periods.includes(s.period_label)));
+    const dowOf = (sec, d) => { const o = ov.find(x => x.section === sec && day10(x.work_date) === d); return o && o.follow_dow != null ? o.follow_dow : new Date(d + 'T00:00:00Z').getUTCDay(); };
+    const dates = Array.from({ length: span + 1 }, (_, i) => new Date(t0 + i * 86400000).toISOString().slice(0, 10));
+    const totals = _classCount.teacherTotals({ slots, dates, dowOf, held, adjustments });
+    const rows = [], low = v => String(v || '').toLowerCase().replace(/\s+/g, '');
+    (Array.isArray(dir) ? dir : []).forEach(d => { const t = totals.get(low(d.shortname)); if (t) { rows.push({ ...t, name: d.fullName || t.code }); totals.delete(low(d.shortname)); } });
+    [...totals.values()].sort((x, y) => x.code.localeCompare(y.code)).forEach(t => rows.push({ ...t, name: t.code }));
+    const secs = [...new Set(slots.map(s => s.section))];
+    return { success: true, rows, working_days: dates.filter(d => secs.some(s => !offOn(s, d))).length, from_date, to_date };
   },
 
   // Cord / VP / Admin: the selected periods of the selected working days are not held. Nobody earns class XP for them, an

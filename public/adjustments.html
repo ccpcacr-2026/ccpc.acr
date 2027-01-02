@@ -21,7 +21,7 @@ h3{font-size:9.5pt;font-weight:900;margin:6pt 0 2pt}table{width:100%;border-coll
 <div class="tabs" role="group" aria-label="What to show"><button type="button" data-v="" aria-pressed="true">Adjustments</button><button type="button" data-v="teachers" aria-pressed="false">Teacher routine</button><button type="button" data-v="classes" aria-pressed="false">Class routine</button></div>
 <div id="day" hidden></div>
 <div id="out" aria-live="polite"><p class="msg">Loading…</p></div>
-<script src="/js/day-routine.js?v=1"></script>
+<script src="/js/day-routine.js?v=2"></script>
 <script>
 (function () {
   var $ = function (i) { return document.getElementById(i); }, last = '', data = null;
@@ -62,6 +62,7 @@ h3{font-size:9.5pt;font-weight:900;margin:6pt 0 2pt}table{width:100%;border-coll
     document.querySelectorAll('.tabs button').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-v') === v)); });
     $('day').hidden = !v; $('out').hidden = !!v; $('ttl').textContent = v ? (v === 'teachers' ? 'Teacher routine' : 'Class routine') : "Today's Adjustments";
     if (!v) { history.replaceState(null, '', location.pathname + location.search); $('sub').textContent = ''; if (data) draw(); return; }
+    $('day').style.setProperty('--dr-top', document.querySelector('.bar').offsetHeight + 'px');
     $('sec').hidden = true; $('pr').hidden = true; $('sub').textContent = 'Every week, as published';
     if (panel) panel.show(at.day === undefined ? { view: v } : { view: v, day: at.day });
     else panel = CCPC_DAY.mount($('day'), {

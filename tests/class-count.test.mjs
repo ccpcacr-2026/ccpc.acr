@@ -30,3 +30,15 @@ test('classes not held are left out, and overlapping rows make one group', () =>
 test('no partner, nothing to show', () => {
   assert.deepEqual(run([{ cls: 'Six-A', subj: 'Math' }], [slot(0, '1st', 'Six-A', 'Math', 'AB')]), []);
 });
+
+test('classes of every teacher in a range: routine, given, taken, total', async () => {
+  const { teacherTotals } = await import('../lib/class-count.mjs');
+  const s = (day_of_week, period_label, class_name, subject, ...teacher_shortnames) => ({ section: 'school', day_of_week, period_label, class_name, subject, teacher_shortnames });
+  const slots = [s(0, '1st', 'V-A', 'Bangla', 'AA'), s(0, '2nd', 'V-A', 'Library/PS', 'AA'), s(0, '2nd', 'V-B', 'Library/PS', 'AA'), s(1, '1st', 'V-A', 'Bangla', 'AA', 'BB'), s(2, '1st', 'V-A', 'Math', 'CC')];
+  const dates = ['2027-01-03', '2027-01-04', '2027-01-05'];
+  const out = teacherTotals({ slots, dates, dowOf: (_, d) => new Date(d + 'T00:00:00Z').getUTCDay(), held: (x, d) => d !== '2027-01-05',
+    adjustments: [{ date: '2027-01-03', period: '1st', from: 'aa', to: 'CC' }, { date: '2027-01-05', period: '1st', from: 'CC', to: 'BB' }] });
+  assert.deepEqual(out.get('aa'), { code: 'AA', routine: 3, lib: 1, given: 1, taken: 0, total: 2 });   // two library sections together = one
+  assert.deepEqual(out.get('cc'), { code: 'CC', routine: 0, lib: 0, given: 0, taken: 1, total: 1 });   // its own class was on a holiday
+  assert.equal(out.get('bb').routine, 1);
+});

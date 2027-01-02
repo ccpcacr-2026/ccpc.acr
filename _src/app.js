@@ -3147,6 +3147,7 @@ let allStaffCache = [];
           <span style="width:1px;height:24px;background:#cbd5e1;margin:0 4px"></span>` : ''}
           ${_routineTile("_openDayRoutine('teachers')", 'users', '#1d4ed8', 'All teachers by day', 'Every teacher on one weekday, with class counts')}
           ${_routineTile("_openDayRoutine('classes')", 'table-2', '#7c3aed', 'All classes by day', 'Every class on one weekday')}
+          ${_routineTile("_openDayRoutine('count')", 'calculator', '#b45309', 'Class count', 'Classes of every teacher between two dates, with or without adjustments')}
           ${_routineTile('_openClassRoutine()', 'layout-grid', '#4f46e5', 'Class routine', 'Any class, with subject summary')}
           ${_routineTile('_openWeeklyRoutineModal()', 'calendar-range', '#0f766e', 'Full week', 'Weekly grid, partners, class count by dates')}
           ${_routineTile('_openArchiveModal()', 'history', '#b45309', 'History', 'Past adjustments: who took whose class')}
@@ -3349,6 +3350,7 @@ let allStaffCache = [];
         <div class="flex gap-2">
           ${act("_openDayRoutine('teachers')", 'users', '#1d4ed8', 'All teachers')}
           ${act("_openDayRoutine('classes')", 'table-2', '#7c3aed', 'All classes')}
+          ${act("_openDayRoutine('count')", 'calculator', '#b45309', 'Count')}
         </div>
         ${c.showBoard ? `<div class="flex gap-2"><button id="routineTopTabMy" onclick="_setRoutineTopTab('my')">${c.isOv ? 'Teachers' : 'My routine'}</button><button id="routineTopTabAdjust" onclick="_setRoutineTopTab('adjust')">Adjustment board</button></div>` : ''}
 
@@ -3974,12 +3976,12 @@ let allStaffCache = [];
     modal.id = 'dayRoutineModal';
     modal.className = 'fixed inset-0 bg-black/40 z-[90] flex items-center justify-center p-3';
     modal.innerHTML = `
-      <div class="bg-white rounded-2xl shadow-2xl w-full max-h-[90vh] overflow-y-auto p-4 space-y-3" style="max-width:1500px">
+      <div class="bg-white rounded-2xl shadow-2xl w-full p-4" style="max-width:1500px;height:92vh;display:flex;flex-direction:column;gap:8px;overflow:hidden">
         <div class="flex items-center justify-between gap-2">
-          <h3 class="text-lg font-black text-slate-800">Routine by weekday</h3>
+          <h3 class="text-lg font-black text-slate-800">Routine and class count</h3>
           <button data-close-window onclick="document.getElementById('dayRoutineModal').remove()" aria-label="Close" class="p-3 hover:bg-slate-100 rounded-xl"><i data-lucide="x" class="h-4 w-4"></i></button>
         </div>
-        <div id="dayRoutineBody"><div class="text-center py-8 text-slate-500 text-xs font-black">Loading…</div></div>
+        <div id="dayRoutineBody" style="flex:1;min-height:0"><div class="text-center py-8 text-slate-500 text-xs font-black">Loading…</div></div>
       </div>`;
     document.body.appendChild(modal);
     _routinePhoneWindow(modal);
@@ -3996,6 +3998,7 @@ let allStaffCache = [];
       window.CCPC_DAY.mount(el, {
         sections: _routineVisibleSections(), section: _routineSection, view, switchView: true, phone: _routinePhone, names: () => true, toast: t => showToast(t, 'error'),
         load: sec => new Promise((ok, no) => { google.script.run.withSuccessHandler(ok).withFailureHandler(no).getDayRoutine(sec); }),
+        count: (sec, from, to) => new Promise((ok, no) => { google.script.run.withSuccessHandler(ok).withFailureHandler(no).getTeacherClassCounts(sec, from, to); }), fit: true,
       });
     }).catch(() => { const el = document.getElementById('dayRoutineBody'); if (el) el.innerHTML = '<div class="text-red-600 text-xs font-bold text-center py-6">Could not load. Check your connection and open it again.</div>'; });
   }
