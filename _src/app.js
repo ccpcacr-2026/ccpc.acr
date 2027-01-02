@@ -4040,7 +4040,7 @@ let allStaffCache = [];
     return { desk, mob, days };
   }
   // Full names of the subject codes used in the routine (as on the printed routine sheet); others show the code.
-  const _CLS_SUBJECT_NAMES = { 'Bangla 1st': 'বাংলা সাহিত্য', 'Bangla 2nd': 'বাংলা ব্যাকরণ ও নির্মিতি', 'BGS': 'Bangladesh and Global Studies', 'English 1st': 'English For Today', 'English 2nd': 'English 2nd paper', 'ICT': 'Information and Communication Tech.', 'Math': 'Mathematics', 'Religion': 'Religion and Moral Education' };
+  const _CLS_SUBJECT_NAMES = { 'Bangla 1st': 'বাংলা সাহিত্য', 'Bangla 2nd': 'বাংলা ব্যাকরণ ও নির্মিতি', 'BGS': 'Bangladesh and Global Studies', 'English 1st': 'English For Today', 'English 2nd': 'English 2nd paper', 'ICT': 'Information and Communication Tech.', 'Religion': 'Religion and Moral Education' };
   // Under the class routine: each subject with its classes a week and its teachers.
   function _clsSummary(days) {
     const by = new Map(); let total = 0;
@@ -7335,6 +7335,7 @@ let allStaffCache = [];
       sc.onerror = () => { sc.remove(); reject(new Error('Could not load the quiz tools — check your connection and retry.')); };
       document.head.appendChild(sc);
     });
+    window.CCPC_SUBJECTS.load();
     _qzAssetsPromise = Promise.all(['study-fonts', 'qz-common', 'qz-export', 'qz-editor', 'qz-bank', 'written-rules', 'qz-written', 'qz-written-paper', 'qz-papers', 'qz-dupes', 'qz-twins', 'qz-quiz', 'qz-results', 'qz-study', 'qz-cardimport', 'qz-notebook', 'qz-paths', 'qz-challenge', 'qz-rewards', 'qz-help'].map(load))
       .catch(err => { _qzAssetsPromise = null; throw err; });
     return _qzAssetsPromise;
@@ -8053,7 +8054,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             <p class="text-[11px] text-slate-400 font-bold mt-2 mb-2">Older NotebookLM replies (from before this importer required class_name/subject/version on every lesson) won't have these fields — fill them in here and they'll be applied only where an individual lesson is missing its own value. A lesson that already specifies its own class_name/subject/version is never overridden by this.</p>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div><label class="text-[10px] font-black text-slate-400 uppercase">Class</label>${_lpSelectHtml('lpJsonFallbackClass', _lpClassOptionsList(), '', '_lpJsonOnFallbackClassChange()')}</div>
-              <div><label class="text-[10px] font-black text-slate-400 uppercase">Subject</label>${_lpSelectHtml('lpJsonFallbackSubject', _lpSubjectOptionsList(''), '')}</div>
+              <div><label class="text-[10px] font-black text-slate-400 uppercase">Subject</label>${_lpSelectHtml('lpJsonFallbackSubject', _lpSubjectOptionsList(''), '', '', '', true)}</div>
               <div><label class="text-[10px] font-black text-slate-400 uppercase">Version</label>${_lpSelectHtml('lpJsonFallbackVersion', _lpVersionOptionsList(), '')}</div>
             </div>
           </details>
@@ -8271,7 +8272,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   function _lpJsonOnFallbackClassChange() {
     const cls = _lpSelectVal('lpJsonFallbackClass');
     const subjSel = document.getElementById('lpJsonFallbackSubject');
-    if (subjSel) subjSel.outerHTML = _lpSelectHtml('lpJsonFallbackSubject', _lpSubjectOptionsList(cls), '');
+    if (subjSel) subjSel.outerHTML = _lpSelectHtml('lpJsonFallbackSubject', _lpSubjectOptionsList(cls), '', '', '', true);
   }
 
   // Only fills in whatever a lesson's own JSON is missing — a lesson that
@@ -11427,6 +11428,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
 
   function _lpLoadFieldOptions() {
+    window.CCPC_SUBJECTS.load();
     const myId = window.APP_USER && window.APP_USER.user_id;
     google.script.run.withSuccessHandler(res => {
       if (!res || res.result !== 'success') return;
@@ -12048,7 +12050,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
             </div>
             <div id="lpSubjectField">
               <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Subject *</label>
-              ${_lpSelectHtml('lpSubject', _lpSubjectOptionsList(v.class_name || ''), v.subject || '', '_lpLoadChapterOptions();_lpUpdatePhaseSummary()', '_lpLoadChapterOptions();_lpUpdatePhaseSummary()')}
+              ${_lpSelectHtml('lpSubject', _lpSubjectOptionsList(v.class_name || ''), v.subject || '', '_lpLoadChapterOptions();_lpUpdatePhaseSummary()', '', true)}
             </div>
             <div id="lpVersionField">
               <label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Version</label>
@@ -13073,7 +13075,9 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
           _lpSetSelectOrOther('lpClass', get(1, 1));
           _lpOnClassChange();
-          _lpSetSelectOrOther('lpSubject', get(2, 1));
+          const sheetSubject = get(2, 1), listedSubject = window.CCPC_SUBJECTS.find(sheetSubject);
+          if (listedSubject) _lpSetSelectOrOther('lpSubject', listedSubject);
+          else if (sheetSubject) showToast(`"${sheetSubject}" is not on the subject list. Choose the subject from the list.`, 'error');
           _lpSetSelectOrOther('lpVersion', get(3, 1));
           const chapter = get(4, 1);
           const lessonNumbers = get(5, 1).split(',').map(s => Number(s.trim())).filter(n => n > 0);
@@ -13120,13 +13124,44 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
   function _lpSubjectOptionsList(className) {
     const nctb = (NCTB_BOOKS[className] || []).map(([name]) => name);
-    return [...new Set([..._mySubjectList, ...nctb, ..._lpFieldOptions.subject])];
+    const S = window.CCPC_SUBJECTS, listed = S.names('study');
+    if (!listed.length) return [...new Set([..._mySubjectList, ...nctb, ..._lpFieldOptions.subject])];
+    return [...new Set([...[..._mySubjectList, ...nctb].map(S.find).filter(n => listed.includes(n)), ...listed])];
   }
 
   // ── Subject drop-down ─────────────────────────────────────────────────────
-  // Every <input data-subject> becomes a drop-down of the teacher's own
-  // subjects with "Add another subject". The text box stays in the page (just
-  // hidden), so whatever reads it keeps working.
+  // The school's subject list (Study Zone Settings > Questions & Lessons). Nobody types a subject: every subject
+  // field is a drop-down of these names. uses: study, routine, exam.
+  window.CCPC_SUBJECTS = (() => {
+    let list = [], wait = null;
+    const key = v => String(v || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
+    const S = {
+      load() {
+        const me = window.APP_USER && window.APP_USER.user_id;
+        if (!me) return Promise.resolve([]);
+        wait = wait || fetch('/api/xp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'subjects', payload: {}, user_id: me }), xpQuiet: true })
+          .then(r => r.json()).then(r => { if (r.result !== 'success') throw new Error(r.message); list = r.subjects || []; return list; })
+          .catch(() => { wait = null; return list; });
+        return wait;
+      },
+      set(rows) { list = rows || []; wait = Promise.resolve(list); },
+      names: use => list.filter(s => !use || s.uses.includes(use)).map(s => s.name),
+      // the listed spelling of a name ("math" -> "Mathematics"), or '' when it is not on the list
+      find(v) { const k = key(v), hit = list.find(s => key(s.name) === k) || list.find(s => (s.aliases || []).includes(k)); return hit ? hit.name : ''; },
+      // a routine cell may hold several ("Library/PS"): the parts that are not on the list
+      unknownParts: v => (!list.length || !key(v) || S.find(v) ? [] : String(v).split('/').map(x => x.trim()).filter(x => x && !S.find(x))),
+      // <option>s from [[group label, names]], each name once; a present value outside the list stays choosable
+      options(groups, current, blank) {
+        const seen = new Set(), opt = n => `<option value="${_escHtml(n)}" ${n === current ? 'selected' : ''}>${_escHtml(n)}</option>`;
+        const parts = groups.map(([label, names]) => [label, names.filter(n => n && !seen.has(key(n)) && seen.add(key(n)))]).filter(g => g[1].length);
+        return `<option value="">${_escHtml(blank || 'Choose a subject')}</option>${current && !seen.has(key(current)) ? opt(current) : ''}${parts.length === 1 ? parts[0][1].map(opt).join('') : parts.map(([label, names]) => `<optgroup label="${_escHtml(label)}">${names.map(opt).join('')}</optgroup>`).join('')}`;
+      },
+    };
+    return S;
+  })();
+
+  // Every <input data-subject> becomes a drop-down: the teacher's own subjects, then the rest of the list.
+  // The text box stays in the page (just hidden), so whatever reads it keeps working.
   let _mySubjectList = [];
   let _mySubjectsFor = '', _mySubjectsPromise = null;
   function _mySubjectNames() {
@@ -13151,31 +13186,19 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
 
   function _subjectPicker(input) {
     input.dataset.picker = '1';
-    _mySubjects().then(mine => {
-      if (!input.isConnected || !mine.length) return;
-      const current = input.value.trim();
-      const match = list => list.find(s => s.toLowerCase() === current.toLowerCase());
-      const list = current && !match(mine) ? [current, ...mine] : mine;
-      const select = document.createElement('select');
-      select.className = input.className;
-      select.setAttribute('aria-label', 'Subject');
-      select.innerHTML = `<option value="">Choose a subject</option>${list.map(s => `<option value="${_escHtml(s)}">${_escHtml(s)}</option>`).join('')}<option value="__add__">+ Add another subject…</option>`;
-      select.value = match(list) || '';
-      input.parentNode.insertBefore(select, input);
-      input.style.display = 'none';
-      select.addEventListener('change', () => {
-        if (select.value === '__add__') {
-          select.remove();
-          input.style.display = '';
-          input.value = '';
-          input.placeholder = 'Type the new subject';
-          input.focus();
-        } else {
-          input.value = select.value;
-        }
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-    });
+    input.style.display = 'none';
+    input.removeAttribute('list');
+    const select = document.createElement('select'), S = window.CCPC_SUBJECTS;
+    select.className = input.className;
+    select.setAttribute('aria-label', 'Subject');
+    input.parentNode.insertBefore(select, input);
+    const fill = () => {
+      const mine = _mySubjectList.map(n => S.find(n)).filter(Boolean), current = input.value.trim();
+      select.innerHTML = S.options([['Your subjects', mine], ['All subjects', S.names('study')]], S.find(current) || current);
+    };
+    fill();
+    Promise.all([_mySubjects(), S.load()]).then(() => { if (input.isConnected) fill(); });
+    select.addEventListener('change', () => { input.value = select.value; input.dispatchEvent(new Event('input', { bubbles: true })); });
   }
 
   let _subjectScanQueued = false;
@@ -13195,15 +13218,17 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   // Subject/Version. onSelectChange fires on the <select>; onOtherInput
   // fires while typing in the Other text box — kept separate so typing
   // there never re-renders (and steals focus from) the field itself.
-  function _lpSelectHtml(id, options, currentValue, onSelectChange, onOtherInput) {
+  // listOnly (Subject): no "Other"; a saved value outside the list stays choosable.
+  function _lpSelectHtml(id, options, currentValue, onSelectChange, onOtherInput, listOnly) {
+    if (listOnly && currentValue && !options.includes(currentValue)) options = [currentValue, ...options];
     const isOther = !!currentValue && !options.includes(currentValue);
     return `
       <select id="${id}" onchange="_lpToggleOther('${id}');${onSelectChange || ''}" class="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none mt-1">
         <option value="">-- Select --</option>
         ${options.map(o => `<option value="${_escHtml(o)}" ${o === currentValue ? 'selected' : ''}>${_escHtml(o)}</option>`).join('')}
-        <option value="__other__" ${isOther ? 'selected' : ''}>Other (type manually)</option>
+        ${listOnly ? '' : `<option value="__other__" ${isOther ? 'selected' : ''}>Other (type manually)</option>`}
       </select>
-      <input id="${id}Other" type="text" value="${isOther ? _escHtml(currentValue) : ''}" placeholder="Type it in" oninput="${onOtherInput || ''}" class="${isOther ? '' : 'hidden'} w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none mt-2">`;
+      ${listOnly ? '' : `<input id="${id}Other" type="text" value="${isOther ? _escHtml(currentValue) : ''}" placeholder="Type it in" oninput="${onOtherInput || ''}" class="${isOther ? '' : 'hidden'} w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs focus:ring-2 focus:ring-blue-600 outline-none mt-2">`}`;
   }
   function _lpToggleOther(id) {
     const sel = document.getElementById(id);
@@ -13224,6 +13249,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!sel || !value) return;
     const hasOption = Array.from(sel.options).some(o => o.value === value);
     if (hasOption) { sel.value = value; }
+    else if (!document.getElementById(id + 'Other')) { sel.add(new Option(value, value)); sel.value = value; }
     else { sel.value = '__other__'; const other = document.getElementById(id + 'Other'); if (other) other.value = value; }
     _lpToggleOther(id);
   }
@@ -13232,7 +13258,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     const field = document.getElementById('lpSubjectField');
     if (field) {
       field.innerHTML = `<label class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Subject *</label>` +
-        _lpSelectHtml('lpSubject', _lpSubjectOptionsList(_lpSelectVal('lpClass')), _lpSelectVal('lpSubject'), '_lpLoadChapterOptions()', '_lpLoadChapterOptions()');
+        _lpSelectHtml('lpSubject', _lpSubjectOptionsList(_lpSelectVal('lpClass')), _lpSelectVal('lpSubject'), '_lpLoadChapterOptions()', '', true);
     }
     _lpLoadChapterOptions();
   }
@@ -18908,7 +18934,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         <div id="scmHost" class="flex flex-col gap-4"><span class="text-xs text-slate-400 font-bold italic">Loading…</span></div>
         <div id="subjGridLegacy" style="display:none">
         <div class="flex items-center gap-2 mb-3">
-          <input type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-exam-subject-name" id="subjNewName" placeholder="New subject(s), comma-separated (e.g. Bangla, English, Math)" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs" style="max-width:280px">
+          <select id="subjNewName" aria-label="Subject to add" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-xs" style="max-width:280px"><option value="">Choose a subject</option></select>
           <button onclick="saveSubject()" class="px-3 py-2 bg-blue-600 text-white rounded-lg font-black text-[10px] uppercase">+ Add Subject</button>
         </div>
         <div class="bg-white rounded-2xl border border-slate-200 p-4 mb-4">
@@ -20044,8 +20070,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
   // ── Subject Setup — global catalog + per-pattern checklist ──────────────
   function loadSubjectSetup() {
-    Promise.all([_adminFetch('get_subjects', {}), _adminFetch('get_subject_pattern_map', {})]).then(([subRes, mapRes]) => {
+    Promise.all([_adminFetch('get_subjects', {}), _adminFetch('get_subject_pattern_map', {}), window.CCPC_SUBJECTS.load()]).then(([subRes, mapRes]) => {
       _subjects = (subRes && subRes.result === 'success' && subRes.subjects) || [];
+      const addBox = document.getElementById('subjNewName'), have = new Set(_subjects.map(x => x.name.toLowerCase()));
+      if (addBox) addBox.innerHTML = window.CCPC_SUBJECTS.options([['Subjects', window.CCPC_SUBJECTS.names().filter(n => !have.has(n.toLowerCase()))]], '');
       const patterns = (mapRes && mapRes.result === 'success' && mapRes.patterns) || [];
       _classPatterns = patterns;
       const mapRows = (mapRes && mapRes.result === 'success' && mapRes.map) || [];
@@ -20097,15 +20125,10 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     });
   }
   function saveSubject() {
-    const raw = document.getElementById('subjNewName').value.trim();
-    if (!raw) return;
-    const names = [...new Set(raw.split(',').map(s => s.trim()).filter(Boolean))];
-    if (!names.length) return;
-    Promise.all(names.map(name => _adminFetch('save_subject', { name }))).then(results => {
-      const failed = results.filter(r => !r || r.result !== 'success');
-      if (!failed.length) showToast(names.length > 1 ? `${names.length} subjects added` : 'Subject added');
-      else showToast(`Added ${names.length - failed.length} of ${names.length} — ${failed[0].message || 'some failed'}`, 'error');
-      document.getElementById('subjNewName').value = '';
+    const name = document.getElementById('subjNewName').value;
+    if (!name) return;
+    _adminFetch('save_subject', { name }).then(res => {
+      if (res && res.result === 'success') showToast('Subject added'); else showToast((res && res.message) || 'Could not add the subject', 'error');
       loadSubjectSetup();
     });
   }
@@ -21068,7 +21091,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   }
   // null = list, 'new' = adding a subject, a number = editing that subject
   let _scmEdit = null;
-  function scmEditSubject(id) { _scmEdit = id; _scmRefreshManager(); }
+  function scmEditSubject(id) { _scmEdit = id; window.CCPC_SUBJECTS.load().then(_scmRefreshManager); }
   function _scmClassNamesFor(sid) { return _scm.patterns.filter(p => _scm.map.has(`${p.id}|${sid}`)).map(p => p.name); }
   function _scmRefreshManager() {
     const ov = document.getElementById('scmSubjOverlay');
@@ -21087,7 +21110,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
         </div>
         <div class="overflow-y-auto px-4 py-3 flex flex-col gap-3">
           <label class="flex flex-col gap-1"><span class="text-[10px] font-black text-slate-500 uppercase">Subject name (full English name)</span>
-            <input type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" name="ccpc-exam-scm-subjname" id="scmEdName" value="${_escHtml(s.name)}" placeholder="e.g. Agriculture Studies" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-sm"></label>
+            <select id="scmEdName" class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg font-bold text-sm">${window.CCPC_SUBJECTS.options([['Exam subjects', _scmFreeNames('exam', s.id)], ['Other subjects', _scmFreeNames('', s.id)]], s.name)}</select><span class="text-[10px] font-bold text-slate-400">Not in the list? An Admin adds it in Study Zone Settings, Questions &amp; Lessons.</span></label>
           <div>
             <div class="flex items-center justify-between mb-1.5">
               <span class="text-[10px] font-black text-slate-500 uppercase">Classes that have this subject</span>
@@ -21136,11 +21159,16 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     </div>`;
     lucide.createIcons();
   }
+  // names on the school's list that no other exam subject has yet
+  function _scmFreeNames(use, ownId) {
+    const taken = new Set(_scm.subjects.filter(x => x.id !== ownId).map(x => x.name.toLowerCase()));
+    return window.CCPC_SUBJECTS.names(use).filter(n => !taken.has(n.toLowerCase()));
+  }
   function scmSaveSubjectEdit() {
     const isNew = _scmEdit === 'new';
     const sid = isNew ? null : _scmEdit;
     const name = (document.getElementById('scmEdName')?.value || '').trim();
-    if (!name) { showToast('Enter the subject name', 'error'); return; }
+    if (!name) { showToast('Choose the subject', 'error'); return; }
     if (_scm.subjects.some(s => s.id !== sid && s.name.toLowerCase() === name.toLowerCase())) { showToast(`"${name}" already exists`, 'error'); return; }
     const chosen = new Set([...document.querySelectorAll('.scm-ed-cls:checked')].map(c => Number(c.value)));
     const btn = document.getElementById('scmEdSave');
@@ -26539,6 +26567,7 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
   let _prMpoBillRoster = [];
 
   function loadMpoBillTab() {
+    window.CCPC_SUBJECTS.load();
     _prMpoBillLoaded = true;
     loadPayrollMpoTab();
     _ensureStaffCache(() => {
@@ -26622,13 +26651,14 @@ Give the complete array, not a sample. If too long, stop cleanly at a chapter bo
     if (!tbody) return;
     if (!_prMpoBillRoster.length) { tbody.innerHTML = `<tr><td colspan="19" class="p-4 text-slate-400 font-bold text-xs text-center">Nobody on the ${_prMpoBillInstitution} MPO roster yet — search above to add someone.</td></tr>`; return; }
     const fmt = n => (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const mpoSubjects = [...new Set(_prMpoBillRoster.map(r => r.subject).filter(Boolean))].sort();   // the MPO sheet writes them in capitals
     tbody.innerHTML = _prMpoBillRoster.map((r, i) => `
       <tr class="border-b border-slate-50">
         <td class="py-1.5 px-2">${i + 1}</td>
         <td class="py-1.5 px-2"><input type="text" value="${_escHtml(r.mpo_index || '')}" onchange="_prSaveMpoIndexInline('${r.user_id}',this.value)" class="w-24 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[10px]"></td>
         <td class="py-1.5 px-2 font-bold text-slate-500">${_escHtml(r.user_id)}</td>
         <td class="py-1.5 px-2 font-black text-slate-800">${_escHtml(r.full_name)}</td>
-        <td class="py-1.5 px-2"><input type="text" value="${_escHtml(r.subject || '')}" onchange="_prSaveMpoBillField(${r.id},'subject',this.value)" class="w-28 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[10px]"></td>
+        <td class="py-1.5 px-2"><select aria-label="Subject" onchange="_prSaveMpoBillField(${r.id},'subject',this.value)" class="w-28 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[10px]">${window.CCPC_SUBJECTS.options([['On this roster', mpoSubjects], ['All subjects', window.CCPC_SUBJECTS.names('study').map(n => n.toUpperCase())]], r.subject || '', '—')}</select></td>
         <td class="py-1.5 px-2"><input type="date" value="${r.date_of_birth || ''}" onchange="_prSaveMpoBillField(${r.id},'date_of_birth',this.value)" class="px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[10px]"></td>
         <td class="py-1.5 px-2"><input type="text" value="${_escHtml(r.bank_acc_no || '')}" onchange="_prSaveMpoBillField(${r.id},'bank_acc_no',this.value)" class="w-28 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg font-bold text-[10px]"></td>
         <td class="py-1.5 px-2">
@@ -72398,6 +72428,8 @@ ${floorCardHtml}
     if (!m) return { error: 'Write the cell as  SUBJECT — TEACHER  (for example ENG — PB)' };
     const teachers = m[2].split(/[\/,]/).map(x => x.trim()).filter(Boolean);
     if (!teachers.length || teachers.some(x => !/^[A-Za-z0-9.()-]+$/.test(x))) return { error: 'The teacher must be a shortname (several: SB/MMR)' };
+    const unknown = window.CCPC_SUBJECTS.unknownParts(m[1]);
+    if (unknown.length) return { error: `"${unknown.join(', ')}" is not on the subject list` };
     return { subject: m[1].trim(), teachers: teachers.join('/') };
   }
   function _reClassSort(a, b) {
@@ -72457,7 +72489,9 @@ ${floorCardHtml}
         .re-t td.re-act{background-image:none}
         .re-t td.re-fp{background-image:linear-gradient(rgba(0,0,0,.09),rgba(0,0,0,.09));outline:1px dashed #555;outline-offset:-1px}
         .re-v{height:24px;line-height:24px;padding:0 5px;overflow:hidden;text-overflow:ellipsis}
-        .re-ed{width:100%;box-sizing:border-box;border:0;outline:2px solid ${_RE_GREEN};outline-offset:-2px;background:#fff;font:inherit;padding:0 5px;height:24px;position:relative;z-index:4;user-select:text}
+        .re-edbox{position:absolute;left:0;top:0;z-index:6;display:flex;width:330px;max-width:80vw;box-shadow:0 6px 18px rgba(15,23,42,.25)}
+        select.re-ed{flex:1.3}input.re-ed{flex:1}
+        .re-ed{width:100%;min-width:0;box-sizing:border-box;border:0;outline:2px solid ${_RE_GREEN};outline-offset:-2px;background:#fff;font:inherit;padding:0 5px;height:24px;user-select:text}
         .re-fh{position:absolute;right:-4px;bottom:-4px;width:7px;height:7px;background:${_RE_GREEN};border:1px solid #fff;cursor:crosshair;z-index:4}
         .re-flt{width:100%;box-sizing:border-box;border:0;border-bottom:1px solid #d4d4d4;background:transparent;font:11px Calibri,"Segoe UI",Arial,sans-serif;padding:0 4px;height:24px;outline:none;user-select:text}
         .re-flt:focus{background:#fff}
@@ -72502,7 +72536,9 @@ ${floorCardHtml}
   function _reLoad() {
     const wrap = _reWrap(); if (wrap) { wrap.innerHTML = '<div class="p-6 text-sm font-semibold text-slate-400">Loading the routine…</div>'; wrap._reBound = false; }
     const myId = window.APP_USER && window.APP_USER.user_id;
-    google.script.run.withSuccessHandler(res => {
+    const listReady = window.CCPC_SUBJECTS.load();
+    google.script.run.withSuccessHandler(async res => {
+      await listReady;
       if (!res || res.error) { showToast((res && res.error) || 'Could not load the routine', 'error'); return; }
       _reRows = (res.rows || []).map(r => {
         const cells = [];
@@ -72632,25 +72668,31 @@ ${floorCardHtml}
     if (_reEdit) _reEndEdit(true);
     const td = _reTd[r] && _reTd[r][c]; if (!td) return;
     const cur = _reRow(r).cells[c] || '';
-    const inp = document.createElement('input');
-    inp.className = 're-ed'; inp.spellcheck = false; inp.autocomplete = 'off';
-    inp.value = typed != null ? typed : cur;
+    // subject: a list; teacher: shortname(s)
+    const p = _reParseCell(cur), cut = cur.lastIndexOf('—');
+    const subject = p.error ? (cut >= 0 ? cur.slice(0, cut).trim() : '') : (p.subject || ''), S = window.CCPC_SUBJECTS;
+    const shared = [...new Set(_reRows.flatMap(x => x.cells).filter(v => v.includes('/')).map(v => _reParseCell(v).subject).filter(v => v && v.includes('/') && !S.find(v)))].sort();
+    const box = document.createElement('div');
+    box.className = 're-edbox';
+    box.innerHTML = `<select class="re-ed" aria-label="Subject">${S.options([['Subjects', S.names('routine')], ['Shared periods', shared]], S.find(subject) || subject)}</select><input class="re-ed" spellcheck="false" autocomplete="off" aria-label="Teacher" placeholder="Teacher (PB or SB/MMR)" value="${_escHtml(p.error ? (cut >= 0 ? cur.slice(cut + 1).trim() : '') : (p.teachers || ''))}">`;
+    const pick = box.querySelector('select');
+    if (typed != null) { const hit = [...pick.options].find(o => o.value.toLowerCase().startsWith(typed.toLowerCase())); if (hit) pick.value = hit.value; }
     td.querySelector('.re-v').style.display = 'none';
     const fh = td.querySelector('.re-fh'); if (fh) fh.remove();
-    td.appendChild(inp);
+    td.appendChild(box);
     _reEdit = { r, c };
-    inp.focus();
-    if (typed != null) inp.setSelectionRange(inp.value.length, inp.value.length); else inp.select();
+    pick.focus();
     if (_reSel.r1 !== r || _reSel.c1 !== c || _reSel.r2 !== r || _reSel.c2 !== c) _reSelect(r, c, r, c);
     _reEnsureVisible(td);
   }
+  const _reEditValue = box => _reCellText(box.querySelector('input').value, box.querySelector('select').value);
   function _reEndEdit(apply) {
     if (!_reEdit) return;
     const { r, c } = _reEdit, td = _reTd[r] && _reTd[r][c];
     _reEdit = null;
     if (!td) return;
-    const inp = td.querySelector('.re-ed'), val = inp ? inp.value.trim() : null;
-    if (inp) inp.remove();
+    const box = td.querySelector('.re-edbox'), val = box ? _reEditValue(box) : null;
+    if (box) box.remove();
     const d = td.querySelector('.re-v'); if (d) d.style.display = '';
     if (apply && val != null) _reApply([[r, c, val]]);
     _rePaintSel();
@@ -72741,7 +72783,7 @@ ${floorCardHtml}
       if (e.button !== 0) return;
       const t = e.target;
       _reMouse.x = e.clientX; _reMouse.y = e.clientY;
-      if (t.classList && t.classList.contains('re-ed')) return;
+      if (t.closest && t.closest('.re-edbox')) return;
       if (t.classList && t.classList.contains('re-flt')) return;
       if (t.tagName === 'BUTTON') return;
       if (_reEdit) _reEndEdit(true);
@@ -72766,6 +72808,7 @@ ${floorCardHtml}
       const hit = _reCellAt(e.target); if (hit) _reExtendTo(hit[0], hit[1]);
     });
     wrap.addEventListener('dblclick', e => {
+      if (e.target.closest('.re-edbox')) return;
       const hit = _reCellAt(e.target); if (hit) { _reSelect(hit[0], hit[1], hit[0], hit[1]); _reStartEdit(hit[0], hit[1]); }
     });
     wrap.addEventListener('input', e => {
@@ -72775,19 +72818,19 @@ ${floorCardHtml}
         clearTimeout(_reFilterTimer);
         _reFilterTimer = setTimeout(() => { if (_reEdit) _reEndEdit(true); _reSel = null; _reRenderBody(); }, 160);
       } else if (t.classList.contains('re-ed')) {
-        const fx = document.getElementById('reFx'); if (fx) fx.textContent = t.value || ' ';
+        const fx = document.getElementById('reFx'); if (fx) fx.textContent = _reEditValue(t.parentNode) || ' ';
       }
     });
     wrap.addEventListener('copy', e => {
-      if (e.target.tagName === 'INPUT' || !_reSel) return;
+      if (/^(INPUT|SELECT)$/.test(e.target.tagName) || !_reSel) return;
       e.preventDefault(); e.clipboardData.setData('text/plain', _reCopyText());
     });
     wrap.addEventListener('cut', e => {
-      if (e.target.tagName === 'INPUT' || !_reSel) return;
+      if (/^(INPUT|SELECT)$/.test(e.target.tagName) || !_reSel) return;
       e.preventDefault(); e.clipboardData.setData('text/plain', _reCopyText()); _reClearRange();
     });
     wrap.addEventListener('paste', e => {
-      if (e.target.tagName === 'INPUT' || !_reSel) return;
+      if (/^(INPUT|SELECT)$/.test(e.target.tagName) || !_reSel) return;
       e.preventDefault(); _rePasteText((e.clipboardData || window.clipboardData).getData('text'));
     });
     wrap.addEventListener('keydown', _reKey);
@@ -72803,6 +72846,7 @@ ${floorCardHtml}
     if (t.classList && t.classList.contains('re-flt')) return;
     if (t.classList && t.classList.contains('re-ed')) { // inside the cell being edited
       if (k === 'Enter') { e.preventDefault(); _reEndEdit(true); _reMove(e.shiftKey ? -1 : 1, 0, false); _reWrap().focus({ preventScroll: true }); }
+      else if (k === 'Tab' && !e.shiftKey && t.tagName === 'SELECT') { e.preventDefault(); const who = t.parentNode.querySelector('input'); who.focus(); who.select(); }
       else if (k === 'Tab') { e.preventDefault(); _reEndEdit(true); _reMove(0, e.shiftKey ? -1 : 1, false); _reWrap().focus({ preventScroll: true }); }
       else if (k === 'Escape') { e.preventDefault(); _reEndEdit(false); _reWrap().focus({ preventScroll: true }); }
       return;

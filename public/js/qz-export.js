@@ -27,14 +27,14 @@
     const X = window.XLSX;
     const examples = [
       ['example', 'Nine', 'Physics', 'English Version', 'Motion', 'Speed and velocity', 'single', 'Which quantity has both magnitude and direction?', 'Speed', 'Velocity', 'Distance', 'Time', '', '', 'B', 1, 'Velocity is a vector.', '', '', '', ''],
-      ['example', 'Nine', 'Math', 'English Version', 'Numbers', 'Primes', 'multiple', 'Which of these are prime numbers?', '2', '4', '7', '9', '', '', 'A,C', 2, '', '', 45, '', ''],
+      ['example', 'Nine', 'Mathematics', 'English Version', 'Numbers', 'Primes', 'multiple', 'Which of these are prime numbers?', '2', '4', '7', '9', '', '', 'A,C', 2, '', '', 45, '', ''],
       ['example', 'Nine', 'Physics', 'English Version', 'Light', 'The Sun', 'true/false', 'The Sun rises in the east.', '', '', '', '', '', '', 'A', 1, '', '', '', '', ''],
       ['example', 'Nine', 'Geography', 'Bangla Version', 'বাংলাদেশ', 'রাজধানী', '', 'বাংলাদেশের রাজধানী কোনটি?', 'ঢাকা', 'চট্টগ্রাম', 'খুলনা', 'সিলেট', '', '', 'ক', 1, '', '', '', '', ''],
-      ['example', 'Nine', 'Math', 'English Version', 'Geometry', 'Shapes', '', 'Which shape is in the picture?', 'Triangle', 'Square', 'Circle', '', '', '', 'A', 1, 'A triangle has three sides.', '', '', '', '', demoPicture('triangle')],
-      ['example', 'Nine', 'Math', 'English Version', 'Geometry', 'Shapes', '', 'Which picture is a circle?', '', '', '', '', '', '', 'B', 1, '', '', '', '', '', '', demoPicture('square'), demoPicture('circle'), demoPicture('triangle')],
+      ['example', 'Nine', 'Mathematics', 'English Version', 'Geometry', 'Shapes', '', 'Which shape is in the picture?', 'Triangle', 'Square', 'Circle', '', '', '', 'A', 1, 'A triangle has three sides.', '', '', '', '', demoPicture('triangle')],
+      ['example', 'Nine', 'Mathematics', 'English Version', 'Geometry', 'Shapes', '', 'Which picture is a circle?', '', '', '', '', '', '', 'B', 1, '', '', '', '', '', '', demoPicture('square'), demoPicture('circle'), demoPicture('triangle')],
       // The same question in both languages: one row each, the same code in "Pair".
-      ['example', 'Nine', 'Math', 'English Version', 'Geometry', 'Triangles', 'single', 'How many sides does a triangle have?', '2', '3', '4', '5', '', '', 'B', 1, '', '', '', '', '', '', '', '', '', '', '', '', 'P1'],
-      ['example', 'Nine', 'Math', 'Bangla Version', 'জ্যামিতি', 'ত্রিভুজ', 'single', 'ত্রিভুজের বাহু কয়টি?', '২টি', '৩টি', '৪টি', '৫টি', '', '', 'খ', 1, '', '', '', '', '', '', '', '', '', '', '', '', 'P1'],
+      ['example', 'Nine', 'Mathematics', 'English Version', 'Geometry', 'Triangles', 'single', 'How many sides does a triangle have?', '2', '3', '4', '5', '', '', 'B', 1, '', '', '', '', '', '', '', '', '', '', '', '', 'P1'],
+      ['example', 'Nine', 'Mathematics', 'Bangla Version', 'জ্যামিতি', 'ত্রিভুজ', 'single', 'ত্রিভুজের বাহু কয়টি?', '২টি', '৩টি', '৪টি', '৫টি', '', '', 'খ', 1, '', '', '', '', '', '', '', '', '', '', '', '', 'P1'],
     ];
     const help = [
       ['Column', 'What to write'],
@@ -270,7 +270,13 @@
       if (near) row.warnings.push(`${label} "${value}": did you mean "${near}"?`);
       else if (sayNew) row.warnings.push(`New ${label.toLowerCase()} "${value}"`);
     };
-    spell('subject', 'Subject', unique([...(window._mySubjectNames ? window._mySubjectNames() : []), ...syllabus.map(r => r.subject), ...QZ.nctbSubjects(item.class_name)]), true);
+    // the subject must be on the school's list ("Math" is read as Mathematics)
+    const S = window.CCPC_SUBJECTS, listed = S.names('study');
+    if (item.subject && listed.length) {
+      const hit = S.find(item.subject);
+      if (hit) item.subject = hit;
+      else { const near = nearest(item.subject, listed); row.errors.push(`Subject "${item.subject}" is not on the subject list${near ? `; did you mean "${near}"?` : ''}`); }
+    }
     const mine = syllabus.filter(r => classKey(r.class_name) === classKey(item.class_name) && loose(r.subject) === loose(item.subject)
       && (!r.version || !version || r.version === version));
     spell('chapter', 'Chapter', unique(mine.map(r => r.chapter)), true);

@@ -5299,6 +5299,23 @@ const handlers = {
     const rows = Array.isArray(payload && payload.rows) ? payload.rows : [];
     if (!rows.length) return { success: false, message: 'No parsed rows to publish.' };
 
+    // Subjects come from the school's subject list; other spellings (Math, H.Math) become the listed name.
+    const subjectList = await supabaseRequest('subject_names?select=name,aliases');
+    if (Array.isArray(subjectList) && subjectList.length) {
+      const nameOf = new Map();
+      subjectList.forEach(s => (s.aliases || []).forEach(a => nameOf.set(a, s.name)));
+      subjectList.forEach(s => nameOf.set(s.name.toLowerCase(), s.name));
+      const find = v => nameOf.get(v.replace(/\s+/g, ' ').trim().toLowerCase());
+      const unknown = new Set();
+      rows.forEach(row => {
+        row.subjectCells = (row.subjectCells || []).map(cell => {
+          const v = String(cell || '').trim();
+          return !v ? '' : find(v) || v.split('/').map(x => { const hit = find(x); if (!hit && x.trim()) unknown.add(x.trim()); return hit || x.trim(); }).join('/');
+        });
+      });
+      if (unknown.size) return { success: false, message: `Not on the subject list: ${[...unknown].slice(0, 12).join(', ')}. Correct them, or ask an Admin to add them in Study Zone Settings > Questions & Lessons (Routine).` };
+    }
+
     const allShortnames = new Set();
     rows.forEach(row => {
       (row.teacherCells || []).forEach(cell => {
@@ -7735,12 +7752,24 @@ const handlers = {
   // the rest, so one bad row doesn't sink the whole import.
   async bulkImportLessonPlans([callerId, rows]) {
     if (!callerId) return { result: 'error', message: 'Not signed in.' };
-    const list = Array.isArray(rows) ? rows : [];
+    let list = Array.isArray(rows) ? rows : [];
     if (!list.length) return { result: 'error', message: 'No rows to import.' };
 
     const CHUNK_SIZE = 200;
     let inserted = 0, failed = 0;
     const errors = [];
+    // Rows whose subject is not on the school's list are left out and named (the database would refuse the whole batch).
+    const listed = await supabaseRequest('subject_names?select=name,aliases');
+    if (Array.isArray(listed) && listed.length) {
+      const known = new Set(listed.flatMap(x => [x.name.toLowerCase(), ...(x.aliases || [])])), unknown = new Map();
+      list = list.filter(p => {
+        const subject = String((p && p.subject) || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+        if (!subject || known.has(subject.toLowerCase())) return true;
+        unknown.set(subject, (unknown.get(subject) || 0) + 1);
+        return false;
+      });
+      unknown.forEach((n, name) => { failed += n; errors.push(`${n} row(s): "${name}" is not on the subject list`); });
+    }
     const importSummary = {}; // { 'Class · Subject': { Chapter: count, ... } }
     for (let i = 0; i < list.length; i += CHUNK_SIZE) {
       const chunk = list.slice(i, i + CHUNK_SIZE)

@@ -679,16 +679,17 @@
   // teacher is free, from the 16th the other way round. A day or a range of days can be set to any subject by hand.
   function rotPanel(host, rot) {
     const st = { pairs: (rot.pairs || []).map(p => ({ first: (p.first || []).join(', '), second: (p.second || []).join(', ') })), days: (rot.days || []).map(d => ({ ...d })) };
+    const S = window.CCPC_SUBJECTS, subj = v => S.options([['Routine subjects', S.names('routine')]], v);
+    S.load().then(() => { if (host.isConnected && !host.dataset.ready) { host.dataset.ready = '1'; draw(); } });
     const draw = () => {
       host.innerHTML = `<h3 style="margin:0 0 .3rem">Rotating subjects (Library/PS, P.Edu./CE ...)</h3>
         <div class="ds-note">When one routine period holds two subjects and two teachers, the first subject runs on days 1 to 15 of the month and the second subject's teacher is free (can be given an adjustment, no class counted). From the 16th it is the other way round.</div>
         <div class="ds-h">Subject pairs</div>
-        ${st.pairs.map((p, i) => `<div class="ds-f" style="margin:.3rem 0;align-items:end"><label>Days 1 to 15<input data-pf="${i}" value="${esc(p.first)}" placeholder="Library, Lib"></label><label>From the 16th<input data-ps="${i}" value="${esc(p.second)}" placeholder="PS, Public Speaking"></label><div><button type="button" class="ds-btn sm bad" data-rmpair="${i}">Remove</button></div></div>`).join('') || '<div class="ds-sub">No pairs.</div>'}
+        ${st.pairs.map((p, i) => `<div class="ds-f" style="margin:.3rem 0;align-items:end"><label>Days 1 to 15<select data-pf="${i}">${subj(p.first)}</select></label><label>From the 16th<select data-ps="${i}">${subj(p.second)}</select></label><div><button type="button" class="ds-btn sm bad" data-rmpair="${i}">Remove</button></div></div>`).join('') || '<div class="ds-sub">No pairs.</div>'}
         <button type="button" class="ds-btn sm" data-addpair>Add a pair</button>
         <div class="ds-h">Special days</div>
         <div class="ds-note">Use another subject for one day or a range of days (for example Library on a day when P.Edu. is not held). Adjustments and class counts follow it.</div>
-        ${st.days.map((d, i) => `<div class="ds-f" style="margin:.3rem 0;align-items:end"><label>From<input type="date" data-df="${i}" value="${esc(String(d.from || '').slice(0, 10))}"></label><label>To (same day if empty)<input type="date" data-dt="${i}" value="${esc(String(d.to || '').slice(0, 10))}"></label><label>Subject<input data-ds="${i}" value="${esc(d.subject || '')}" list="ds-rot-subj" placeholder="Library, P.Edu., Math ..."></label><div><button type="button" class="ds-btn sm bad" data-rmday="${i}">Remove</button></div></div>`).join('') || '<div class="ds-sub">No special days set.</div>'}
-        <datalist id="ds-rot-subj">${[...new Set(st.pairs.flatMap(p => [p.first, p.second]).flatMap(x => x.split(',')).map(x => x.trim()).filter(Boolean))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+        ${st.days.map((d, i) => `<div class="ds-f" style="margin:.3rem 0;align-items:end"><label>From<input type="date" data-df="${i}" value="${esc(String(d.from || '').slice(0, 10))}"></label><label>To (same day if empty)<input type="date" data-dt="${i}" value="${esc(String(d.to || '').slice(0, 10))}"></label><label>Subject<select data-ds="${i}">${subj(d.subject || '')}</select></label><div><button type="button" class="ds-btn sm bad" data-rmday="${i}">Remove</button></div></div>`).join('') || '<div class="ds-sub">No special days set.</div>'}
         <div style="display:flex;gap:.4rem;margin-top:.4rem"><button type="button" class="ds-btn sm" data-addday>Add a special day</button><button type="button" class="ds-btn sm pri" data-rotsave>Save</button></div>`;
       const read = () => {
         st.pairs.forEach((p, i) => { p.first = host.querySelector(`[data-pf="${i}"]`).value; p.second = host.querySelector(`[data-ps="${i}"]`).value; });
@@ -831,7 +832,7 @@
     links = l;
     const opt = `<option value="">Choose a book…</option>${o.books.map((b, i) => `<option value="${i}">Class ${esc(b.syllabus_class)} · ${esc(b.book)} · ${esc(String(b.version).replace(' Version', ''))}</option>`).join('')}`;
     const mgr = boot && boot.me.manager;
-    const el = frame(`<div class="ds-note">The routine uses short names like "Math" or "Eng 1st". Each one is linked once to the real NCTB book in the Syllabus, so the system knows which lessons belong to it.</div>
+    const el = frame(`<div class="ds-note">The routine uses short names like "Bangla 1st" or "BGS". Each one is linked once to the real NCTB book in the Syllabus, so the system knows which lessons belong to it.</div>
       <div class="ds-h">Waiting to be linked (${l.unlinked.length})</div>
       ${l.unlinked.length ? `<div class="ds-grid">${l.unlinked.map((u, i) => `<div class="ds-card"><h4>Class ${esc(u.routine_class)} · ${esc(u.subject_part)}${u.for_version ? ' (English Version)' : ''}</h4><select data-pick="${i}">${opt}</select><button type="button" class="ds-btn sm pri" data-link="${i}">Link</button></div>`).join('')}</div>` : '<p class="ds-note">Every subject in the routine is linked.</p>'}
       <div class="ds-h">Linked (${l.links.length})</div>

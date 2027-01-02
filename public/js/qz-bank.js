@@ -718,7 +718,8 @@
     });
     modal.body.querySelectorAll('[data-tag]').forEach(el => {
       const level = el.dataset.tag;
-      QZ.combo(el, {
+      (level === 'subject' ? QZ.subjectSelect : QZ.combo)(el, {
+        className: () => values.class_name, blank: 'Keep as is',
         value: '', placeholder: 'Keep as is', label: QZ.TAG_NAMES[level],
         options: () => (level === 'class_name' ? QZ.classOptions(suggest) : level === 'subject' ? QZ.subjectOptions(QZ.tagValues(suggest.tags, level, values), values.class_name) : QZ.tagValues(suggest.tags, level, values)),
         onChange: v => { values[level] = v; },
@@ -851,7 +852,8 @@
 
     modal.body.querySelectorAll('[data-default]').forEach(el => {
       const level = el.dataset.default;
-      QZ.combo(el, {
+      (level === 'subject' ? QZ.subjectSelect : QZ.combo)(el, {
+        className: () => defaults.class_name,
         value: defaults[level], placeholder: QZ.TAG_NAMES[level], label: QZ.TAG_NAMES[level],
         options: () => (level === 'class_name' ? QZ.classOptions(suggest) : level === 'subject' ? QZ.subjectOptions(QZ.tagValues(suggest.tags, level, defaults), defaults.class_name) : QZ.tagValues(suggest.tags, level, defaults)),
         onChange: v => { defaults[level] = v; parse(); },

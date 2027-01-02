@@ -304,5 +304,69 @@
     draw();
   }
 
-  window.CCPCStudySetup = { badges, crowns, reviewers };
+  // ── Questions, lesson plans and lesson distribution: the subject list ─────
+
+  function subjects(box, { api }) {
+    const USES = [['study', 'Questions & lessons', 'Lessons'], ['routine', 'Routine & distribution', 'Routine'], ['exam', 'Exams', 'Exams']];
+    let list = null, find = '', use = '';
+    const phone = window.matchMedia('(max-width: 767px)');
+    const save = rows => { list = rows; if (window.CCPC_SUBJECTS) window.CCPC_SUBJECTS.set(rows); };
+    const aliasText = s => ((s.aliases || []).length ? `<br><small class="szs-help">Also read as this: ${esc(s.aliases.slice(0, 5).join(', '))}</small>` : '');
+    const remove = s => ((s.aliases || []).length ? '' : btn('Delete', `data-del="${s.id}" aria-label="Delete ${esc(s.name)}"`));
+    const shown = () => list.filter(s => s.name.toLowerCase().includes(find) && (!use || (use === 'none' ? !s.uses.length : s.uses.includes(use))));
+    const rows = () => {
+      const some = shown();
+      if (!some.length) return '<p class="szs-help">No subject matches.</p>';
+      return phone.matches
+        ? some.map(s => `<div class="szs-rule" style="padding:12px;margin-bottom:8px"><div class="szs-row"><span class="grow"><b class="text-slate-800">${esc(s.name)}</b>${aliasText(s)}</span>${remove(s)}</div>
+            <div style="display:flex;gap:16px;margin-top:6px">${USES.map(([k, t, short]) => `<label style="display:flex;align-items:center;gap:7px;min-height:40px;font-size:13px;font-weight:700;color:#334155"><input type="checkbox" data-use="${k}" data-id="${s.id}" aria-label="${esc(s.name)}: ${t}" ${s.uses.includes(k) ? 'checked' : ''}>${short}</label>`).join('')}</div></div>`).join('')
+        : `<table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left;padding:8px">Subject</th>${USES.map(([, t]) => `<th style="padding:8px;text-align:center">${t}</th>`).join('')}<th></th></tr></thead><tbody>
+            ${some.map(s => `<tr style="border-top:1px solid #e2e8f0"><td style="padding:8px"><b class="text-slate-800">${esc(s.name)}</b>${aliasText(s)}</td>${USES.map(([k, t]) => `<td style="text-align:center;padding:8px"><input type="checkbox" class="szs-switch" data-use="${k}" data-id="${s.id}" aria-label="${esc(s.name)}: ${t}" ${s.uses.includes(k) ? 'checked' : ''}></td>`).join('')}<td style="text-align:right;padding:8px">${remove(s)}</td></tr>`).join('')}</tbody></table>`;
+    };
+    const drawRows = () => { box.querySelector('[data-rows]').innerHTML = rows(); box.querySelector('[data-count]').textContent = `${shown().length} of ${list.length} subjects`; };
+    const draw = () => {
+      box.innerHTML = `${heading('Subjects', 'Questions, lesson plans, lesson distribution, the routine and exams all choose a subject from this list. Nobody types one.')}
+        <div class="szs-rule" data-form style="padding:14px;margin-bottom:14px">
+          <label class="szs-label">New subject<input class="szs-in" data-new maxlength="80" autocomplete="off" placeholder="Agricultural Studies"></label>
+          <p class="szs-help" style="margin-top:8px">Use it in</p>
+          ${USES.map(([k, t]) => toggle(`data-newuse="${k}"`, k === 'study', t)).join('')}
+          ${errorLine}${btn('Add subject', 'data-add', 'main')}
+        </div>
+        <div class="szs-row" style="margin-bottom:8px"><input type="search" class="szs-in grow" data-find placeholder="Find a subject" aria-label="Find a subject">
+          <select class="szs-in" data-show aria-label="Show" style="width:auto"><option value="">All</option>${USES.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}<option value="none">Hidden everywhere</option></select></div>
+        <p class="szs-help" data-count></p><div data-rows></div>`;
+      box.querySelector('[data-find]').value = find; box.querySelector('[data-show]').value = use;
+      drawRows();
+    };
+    const flip = () => { if (!box.isConnected) phone.removeEventListener('change', flip); else if (list) drawRows(); };
+    phone.addEventListener('change', flip);
+    box.addEventListener('input', e => { if (e.target.matches('[data-find]')) { find = e.target.value.trim().toLowerCase(); drawRows(); } });
+    box.addEventListener('change', async e => {
+      const t = e.target;
+      if (t.matches('[data-show]')) { use = t.value; drawRows(); return; }
+      if (!t.dataset.use) return;
+      const s = list.find(x => x.id === Number(t.dataset.id)), uses = USES.map(u => u[0]).filter(k => (k === t.dataset.use ? t.checked : s.uses.includes(k)));
+      t.disabled = true;
+      try { save((await api('save_subject', { id: s.id, uses })).subjects); } catch (err) { t.checked = !t.checked; window.alert(err.message); }
+      t.disabled = false;
+    });
+    box.addEventListener('click', async e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.hasAttribute('data-add')) send(b, async () => {
+        const uses = [...box.querySelectorAll('[data-newuse]:checked')].map(x => x.dataset.newuse), name = box.querySelector('[data-new]').value;
+        save((await api('save_subject', { name, uses })).subjects);
+        find = name.trim().toLowerCase(); use = '';
+        draw();
+      });
+      else if (b.dataset.del) {
+        const s = list.find(x => x.id === Number(b.dataset.del));
+        if (await ask(`Delete "${s.name}" from the list? Work already saved under it stays as it is.`)) send(b, async () => { save((await api('delete_subject', { id: s.id })).subjects); drawRows(); });
+      }
+    });
+    box.innerHTML = '<p class="szs-help">Loading…</p>';
+    api('subjects').then(r => { save(r.subjects); draw(); }).catch(err => { box.innerHTML = `<p class="szs-error">${esc(err.message)}</p>`; });
+  }
+
+  window.CCPCStudySetup = { badges, crowns, reviewers, subjects };
 })();

@@ -406,7 +406,7 @@
     .szs{max-width:48rem;margin:0 auto;padding:6px 0 96px;display:flex;flex-direction:column;gap:10px}
     .szs button,.szs input,.szs select{min-width:0}
     .szs [data-part],.szs [data-goals],.szs section{display:flex;flex-direction:column;gap:8px}
-    .szs-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:4px;border-radius:16px;background:rgba(100,116,139,.13)}
+    .szs-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px;border-radius:16px;background:rgba(100,116,139,.13)}
     .szs-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:52px;border:0;border-radius:12px;background:transparent;color:#475569;font-size:11px;font-weight:800;line-height:1.1;cursor:pointer}
     .szs-tab i{font-style:normal;font-size:17px;line-height:1}
     .szs-tab[aria-selected="true"]{background:#fff;color:#4338ca;box-shadow:0 1px 5px rgba(15,23,42,.14)}
@@ -556,11 +556,11 @@
     container.innerHTML = '<div class="szs" data-xp-settings></div>';
     const root = container.firstElementChild;
 
-    const TABS = [['points', '⚡', 'Points'], ['badges', '🏅', 'Badges'], ['crowns', '👑', 'Crowns'], ['reviewers', '✅', 'Reviewers']];
+    const TABS = [['points', '⚡', 'Points'], ['badges', '🏅', 'Badges'], ['crowns', '👑', 'Crowns'], ['reviewers', '✅', 'Reviewers'], ['subjects', '📘', 'Questions & Lessons']];
     const who = (key, text) => `<button type="button" data-audience="${key}" aria-pressed="${audience === key}">${text}</button>`;
     const head = () => `
       <div class="szs-tabs" role="tablist" data-setup-tabs>${TABS.map(([key, icon, text]) => `<button type="button" role="tab" class="szs-tab" aria-selected="${tab === key}" data-setup="${key}"><i aria-hidden="true">${icon}</i>${text}</button>`).join('')}</div>
-      ${tab === 'reviewers' ? '' : `<div class="szs-seg" role="group" aria-label="Whose settings">${who('teacher', 'Teachers')}${who('student', 'Students')}</div>`}`;
+      ${tab === 'reviewers' || tab === 'subjects' ? '' : `<div class="szs-seg" role="group" aria-label="Whose settings">${who('teacher', 'Teachers')}${who('student', 'Students')}</div>`}`;
 
     // A fresh box each time, so a part never keeps an earlier part's listeners.
     function part(name) {
@@ -574,7 +574,7 @@
     }
 
     function render(message, badgeMessage) {
-      if (tab === 'crowns' || tab === 'reviewers') {
+      if (tab === 'crowns' || tab === 'reviewers' || tab === 'subjects') {
         root.innerHTML = head();
         part(tab);
         return;

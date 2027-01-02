@@ -269,6 +269,7 @@
     function wireCardCombos(card, q) {
       card.querySelectorAll('[data-card-combo]').forEach(el => {
         const level = el.dataset.cardCombo;
+        if (level === 'subject') { QZ.subjectSelect(el, { value: q.subject, className: () => tagsFor(q).class_name, onChange: v => { q.subject = v; changed(q); } }); return; }
         QZ.combo(el, { value: q[level], placeholder: QZ.TAG_NAMES[level], options: () => optionsFor(level, q), onChange: v => { q[level] = v; changed(q); } });
       });
     }
@@ -326,7 +327,8 @@
       });
       box.querySelectorAll('[data-head-combo]').forEach(el => {
         const level = el.dataset.headCombo;
-        QZ.combo(el, {
+        (level === 'subject' ? QZ.subjectSelect : QZ.combo)(el, {
+          className: () => E.header.class_name,
           value: E.header[level],
           label: QZ.TAG_NAMES[level],
           placeholder: `Pick or type a ${QZ.TAG_NAMES[level].toLowerCase()}`,

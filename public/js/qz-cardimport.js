@@ -37,14 +37,14 @@
       row({ No: 'example', Class: 'Nine', Subject: 'Physics', Version: 'English Version', Chapter: 'Motion', Topic: 'Speed', Pair: 'P1', Front: 'What is speed?', Back: 'The distance travelled in unit time.' }),
       row({ No: 'example', Class: 'Nine', Subject: 'Physics', Version: 'Bangla Version', Chapter: 'Motion', Topic: 'Speed', Pair: 'P1', Front: 'দ্রুতি কী?', Back: 'একক সময়ে অতিক্রান্ত দূরত্ব।' }),
       row({
-        No: 'example', Class: 'Nine', Subject: 'Math', Version: 'English Version', Chapter: 'Geometry', Topic: 'Shapes', Front: 'Name these shapes.', Back: 'Triangle, square and circle.',
+        No: 'example', Class: 'Nine', Subject: 'Mathematics', Version: 'English Version', Chapter: 'Geometry', Topic: 'Shapes', Front: 'Name these shapes.', Back: 'Triangle, square and circle.',
         'Front Arrangement': 'horizontal',
         'Front Image 1': picture('triangle'), 'Front Description 1': 'Shape 1',
         'Front Image 2': picture('square'), 'Front Description 2': 'Shape 2',
         'Front Image 3': picture('circle'), 'Front Description 3': 'Shape 3',
       }),
       row({
-        No: 'example', Class: 'Nine', Subject: 'Math', Version: 'English Version', Chapter: 'Geometry', Topic: 'Circle', Front: 'What is the distance across a circle through its centre?', Back: 'The diameter.',
+        No: 'example', Class: 'Nine', Subject: 'Mathematics', Version: 'English Version', Chapter: 'Geometry', Topic: 'Circle', Front: 'What is the distance across a circle through its centre?', Back: 'The diameter.',
         'Back Image 1': picture('circle'), 'Back Description 1': 'A circle',
       }),
     ];
@@ -266,7 +266,8 @@
 
     modal.body.querySelectorAll('[data-default]').forEach(el => {
       const level = el.dataset.default;
-      QZ.combo(el, {
+      (level === 'subject' ? QZ.subjectSelect : QZ.combo)(el, {
+        className: () => defaults.class_name,
         value: defaults[level], placeholder: QZ.TAG_NAMES[level], label: QZ.TAG_NAMES[level],
         options: () => (level === 'class_name' ? QZ.classOptions(suggest) : level === 'subject' ? QZ.subjectOptions(QZ.tagValues(suggest.tags, level, defaults), defaults.class_name) : QZ.tagValues(suggest.tags, level, defaults)),
         onChange: v => { defaults[level] = v; parse(); },

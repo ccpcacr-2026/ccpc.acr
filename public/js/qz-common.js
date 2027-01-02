@@ -555,6 +555,28 @@ button.qz-chip{min-height:30px}
   };
 
   // Subject lists: the teacher's own subjects, then what is already saved, then the NCTB names for the class.
+  // Subjects are never typed: a list of the teacher's own, the class's and all other subjects on the school's list.
+  QZ.subjectGroups = className => {
+    const S = window.CCPC_SUBJECTS, all = S.names('study');
+    const own = (window._mySubjectNames ? window._mySubjectNames() : []).map(n => S.find(n)).filter(n => all.includes(n));
+    return [['Your subjects', own], [className ? `Class ${String(className).replace(/^class\s+/i, '')}` : 'Common subjects', QZ.nctbSubjects(className).filter(n => all.includes(n))], ['All other subjects', all]];
+  };
+  QZ.subjectSelect = function (host, cfg) {
+    const S = window.CCPC_SUBJECTS;
+    host.innerHTML = `<select class="qz-input" ${cfg.id ? `id="${cfg.id}"` : ''} aria-label="${esc(cfg.label || 'Subject')}"></select>`;
+    const input = host.querySelector('select');
+    let value = S.find(cfg.value) || cfg.value || '', drawn = '';
+    const draw = () => {
+      const html = S.options(QZ.subjectGroups(cfg.className ? cfg.className() : ''), value, cfg.blank || 'Choose a subject');
+      if (html !== drawn) { input.innerHTML = drawn = html; input.value = value; }
+    };
+    draw();
+    S.load().then(draw);
+    input.addEventListener('pointerdown', draw);   // the class may have changed since
+    input.addEventListener('focus', draw);
+    input.addEventListener('change', () => { value = input.value; drawn = ''; cfg.onChange(value); });
+    return { input, set(v) { value = S.find(v) || v || ''; drawn = ''; draw(); } };
+  };
   QZ.subjectOptions = (values, className) => {
     const seen = new Set();
     return [...(window._mySubjectNames ? window._mySubjectNames() : []), ...values, ...QZ.nctbSubjects(className)]

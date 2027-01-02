@@ -4714,7 +4714,7 @@ async function _POST(req) {
   // Subject codes as the routine writes them → the subject's real name.
   const _ROUTINE_SUBJECT_NAMES = {
     'BANGLA': 'Bangla', 'BANGLA 1ST': 'Bangla 1st Paper', 'BANGLA 2ND': 'Bangla 2nd Paper', 'ENGLISH': 'English',
-    'ENGLISH 1ST': 'English 1st Paper', 'ENGLISH 2ND': 'English 2nd Paper', 'MATH': 'Mathematics', 'G.MATH': 'General Mathematics',
+    'ENGLISH 1ST': 'English 1st Paper', 'ENGLISH 2ND': 'English 2nd Paper', 'MATH': 'Mathematics', 'G.MATH': 'Mathematics',
     'H.MATH': 'Higher Mathematics', 'H MATH': 'Higher Mathematics', 'SCIENCE': 'Science', 'BGS': 'Bangladesh and Global Studies',
     'RELIGION': 'Religion and Moral Education', 'DT': 'Digital Technology', 'ICT': 'ICT', 'LIB/PS': 'Library / Public Speaking',
     'LIB': 'Library / Public Speaking', 'PS': 'Library / Public Speaking', 'WLE': 'Work and Life Oriented Education', 'WLF': 'Work and Life Oriented Education',
@@ -4724,11 +4724,13 @@ async function _POST(req) {
     'F&B': 'Finance and Banking', 'ACCOUNTING': 'Accounting', 'H SCIENCE': 'Home Science', 'PHYSICS': 'Physics',
     'CHEMISTRY': 'Chemistry', 'BIOLOGY': 'Biology', 'DRAWING': 'Drawing', 'ARTS & CRAFTS': 'Arts & Crafts',
     'M&D': 'Music and Dance', 'ICR': 'I Can Read', 'PMHS': 'Physical and Mental Health Studies', 'SES': 'Social and Elementary Science',
-    'E.HW': 'English Handwriting', 'B.HW': 'Bangla Handwriting', 'M.HW': 'Math Handwriting', 'ALS': 'Esho Likhte Shikhi',
+    'E.HW': 'English Handwriting', 'B.HW': 'Bangla Handwriting', 'M.HW': 'Mathematics Handwriting', 'ALS': 'Esho Likhte Shikhi',
     'AMAR BOI': 'Amar Boi', 'AEIB': 'Active English Introductory Book', 'AEWB': 'Active English Work Book', 'SBP': 'Sonamonider Bangla Pora (Kha)',
     'BCC(2)': 'Bichitra Charar Chhobi-2', 'B.RHYMES': 'Sonamonider Mojar Chhora (2)', 'E.RHYMES': "Samia's My Book of Rhymes",
     'B.ABC(COUNTING)': 'Bichitra - My Book of ABC Counting', 'B.ABC(RHYMES)': 'Bichitra - My Book of ABC Rhymes',
   };
+  // One spelling for mathematics, whatever the sheet says.
+  const oneMathsName = v => String(v || '').trim().replace(/^General Math(ematics)?$/i, 'Mathematics').replace(/^সাধারণ গণিত$/, 'গণিত').replace(/\bMath\b/g, 'Mathematics');
   function _csvRows(text) {
     const rows = [];
     let row = [], cell = '', q = false;
@@ -5097,7 +5099,7 @@ async function _POST(req) {
     for (let i = 1; i < rows.length; i++) {
       const code = String((rows[i] || [])[_REF_FIRST_COL] || '').trim();
       if (!code) continue;
-      const names = scopes.map(sc => ({ scope: sc.label, name: String((rows[i] || [])[sc.col] || '').trim() })).filter(x => x.name);
+      const names = scopes.map(sc => ({ scope: sc.label, name: oneMathsName((rows[i] || [])[sc.col]) })).filter(x => x.name);
       if (!names.length) continue;
       const key = _rtNorm(code);
       if (!byCode.has(key)) byCode.set(key, { code, names: new Map() });

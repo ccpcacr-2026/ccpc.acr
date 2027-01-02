@@ -38,7 +38,9 @@ async function sb(path, { method = 'GET', body, schema = 'teacher_staff' } = {})
 
 const fail = (message, status = 400) => NextResponse.json({ result: 'error', message }, { status });
 const ok = data => NextResponse.json({ result: 'success', ...data });
-const ACTIONS = new Set(['ping', 'total', 'status', 'get_xp', 'leaderboard', 'winners', 'get_rules', 'save_rules', 'get_goals', 'save_goals', 'history', 'student_groups', 'student_board', ...SETUP_ACTIONS]);
+const ACTIONS = new Set(['ping', 'total', 'status', 'get_xp', 'leaderboard', 'winners', 'get_rules', 'save_rules', 'get_goals', 'save_goals', 'history', 'student_groups', 'student_board', 'subjects', 'save_subject', 'delete_subject', ...SETUP_ACTIONS]);
+const allSubjects = () => sb('subject_names?select=id,name,aliases,uses&order=name.asc');
+const SUBJECT_USES = ['study', 'routine', 'exam'];
 const allRules = () => sb('xp_rules?select=key,audience,label,xp,daily_cap,active&order=audience.desc,sort.asc,key.asc', { schema: 'student' });
 
 const goalRows = audience => sb(`badge_goals?${audience ? `audience=eq.${audience}&` : ''}select=audience,track,title,unit,${STAR_COLUMNS}&order=audience.desc,sort.asc`, { schema: 'student' });
@@ -138,6 +140,8 @@ async function _POST(req) {
       // Also writes anything new into the XP history.
       return ok({ total: Number(await call('xp_sync', mineXp)) || 0 });
     }
+    // The school's subject list: every subject dropdown reads it.
+    if (action === 'subjects') return (await roles()) ? ok({ subjects: await allSubjects() }) : fail('You do not have access.', 403);
     if (action === 'history') {
       await call('xp_sync', mineXp);
       return ok({ rows: await call('xp_history', mineXp) });
@@ -193,6 +197,30 @@ async function _POST(req) {
 
     if (!setupGranted() && !mine.includes('Admin') && !mine.includes('Study Zone Admin')) return fail('Only an Admin or Study Zone Admin can change the Study Zone settings.', 403);
     if (SETUP_ACTIONS.includes(action)) return ok(await runSetup(action, payload || {}, { sb, me }));
+    if (action === 'save_subject') {
+      const uses = SUBJECT_USES.filter(u => (Array.isArray(payload?.uses) ? payload.uses : []).includes(u));
+      const list = await allSubjects();
+      if (payload?.id) {
+        const row = list.find(s => s.id === Number(payload.id));
+        if (!row) return fail('That subject is no longer on the list. Reload the page.');
+        await sb(`subject_names?id=eq.${row.id}`, { method: 'PATCH', body: { uses } });
+      } else {
+        const name = String(payload?.name || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+        if (name.length < 2 || name.length > 80) return fail('Type the name of the subject (2 to 80 letters).');
+        const key = name.toLowerCase(), same = list.find(s => s.name.toLowerCase() === key || (s.aliases || []).includes(key));
+        if (same) return fail(`"${same.name}" is already on the list${same.name.toLowerCase() === key ? '' : `, and "${name}" is saved as it`}. You can change where it is used below.`);
+        if (!uses.length) return fail('Choose at least one place where the subject is used.');
+        await sb('subject_names', { method: 'POST', body: { name, uses, added_by: me } });
+      }
+      return ok({ subjects: await allSubjects() });
+    }
+    if (action === 'delete_subject') {
+      const row = (await allSubjects()).find(s => s.id === Number(payload?.id));
+      if (!row) return fail('That subject is no longer on the list. Reload the page.');
+      if ((row.aliases || []).length) return fail(`"${row.name}" cannot be deleted: other spellings are saved as it. Untick its uses to hide it.`);
+      await sb(`subject_names?id=eq.${row.id}`, { method: 'DELETE' });
+      return ok({ subjects: await allSubjects() });
+    }
     if (action === 'get_rules') return ok({ rules: await allRules() });
     if (action === 'get_goals') return ok({ goals: await goalRows() });
     if (action === 'save_goals') {

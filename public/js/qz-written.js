@@ -325,7 +325,7 @@
     const combo = (key, options) => { combos[key] = QZ.combo($(`[data-c="${key}"]`), { value: seed[key], label: key.replace('_name', ''), placeholder: 'Choose or type', options, onChange: v => { seed[key] = v; changed(); if (key === 'class_name' || key === 'subject') repattern(); } }); };
     const known = level => QZ.tagValues([...suggest.tags, ...S.tags], level, { class_name: seed.class_name, subject: seed.subject, chapter: seed.chapter });
     combo('class_name', () => QZ.classOptions(suggest));
-    combo('subject', () => QZ.subjectOptions(known('subject'), seed.class_name));
+    combos.subject = QZ.subjectSelect($('[data-c="subject"]'), { value: seed.subject, className: () => seed.class_name, onChange: v => { seed.subject = v; changed(); repattern(); } });
     combo('chapter', () => known('chapter'));
     combo('topic', () => known('topic'));
     combo('section', () => [...new Set([...((pattern().cq || {}).sections || []).map(s => s.name), ...S.sections])]);
