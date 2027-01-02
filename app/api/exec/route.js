@@ -5375,6 +5375,9 @@ const handlers = {
       if (!shortname || !fullName) continue;
       out.push({ shortname, fullName, designation: desigIdx >= 0 ? String(r[desigIdx] || '').trim() : '' });
     }
+    // teachers of the published routine whom the saved staff sheet does not have yet: named from their own account
+    const have = new Set(out.map(d => d.shortname.toLowerCase()));
+    (await _routineTeachersFast(sectionKey).catch(() => [])).forEach(d => { if (d.fullName !== d.shortname && !have.has(d.shortname.toLowerCase())) out.push(d); });
     return out;
   },
 
