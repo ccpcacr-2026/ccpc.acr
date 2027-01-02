@@ -8,9 +8,9 @@ Teacher's Guide links are confirmed for **Classes One-Five (Primary)** and, sepa
 
 | Subject | Teacher's Guide | Textbook link(s) |
 |---|---|---|
-| Bangla | https://drive.google.com/file/d/1z82Lbbd5WgFBARNv3z2sdwMevU-sb1lh/view | https://drive.google.com/file/d/1hf-W5GVlAy3cHstFlozNBuE2oz7u9YXy/view |
-| English for Today | https://drive.google.com/file/d/1Mup_y0SbRjj0d9KTc0eVVPLCfN8rpKXF/view | https://drive.google.com/file/d/1UX9fbOBUKrf3mMh6E0I-Gw2emoQV-XWy/view |
-| Mathematics | https://drive.google.com/file/d/1TxCEvcPdfcsWQ96lIq_dm3zYTVSM9ut5/view | https://drive.google.com/file/d/1V5eBwsQYrG-6qajVZUwwetml5Oezl10r/view (Bangla) · https://drive.google.com/file/d/1D8QeLW7SZ2d7oPJM3TmQei9_bOEet2i5/view (English) |
+| Bangla | https://drive.google.com/file/d/1z82Lbbd5WgFBARNv3z2sdwMevU-sb1lh/view | https://drive.google.com/file/d/1juxm-8ZgKlW4m2twGcN_WxCOIxgutFsI/view |
+| English for Today | https://drive.google.com/file/d/1Mup_y0SbRjj0d9KTc0eVVPLCfN8rpKXF/view | https://drive.google.com/file/d/1AZs8wYh19ugRxAIBR3P1TKUYhDw3cD9Z/view |
+| Mathematics | https://drive.google.com/file/d/1TxCEvcPdfcsWQ96lIq_dm3zYTVSM9ut5/view | https://drive.google.com/file/d/12aoIzvQn2PzfnyiZnHmDqptsKc_Lw_-5/view · https://drive.google.com/file/d/1JaERhupmf-kCDHjAz77t7RKy7vAPTLo8/view |
 | Social Science and Elementary Science | https://drive.google.com/file/d/1Lhy-gp84hzFHuq5pLmffxTK_69I-Fp0n/view | — |
 | Physical and Mental Health | https://drive.google.com/file/d/1qlTd2xVkb74KXhuLKi39c6Z-tPSaB5Fa/view | — |
 | Arts | https://drive.google.com/file/d/13_ygYo8r-_2dfOL911iZr1h5kFH1AsUw/view | — |
@@ -25,9 +25,9 @@ Teacher's Guide links are confirmed for **Classes One-Five (Primary)** and, sepa
 
 | Subject | Teacher's Guide | Textbook link(s) |
 |---|---|---|
-| Bangla | https://drive.google.com/file/d/1sZQJiVpOzjfAGnH8A0mWtOILiVXj6B1n/view | https://drive.google.com/file/d/1XKPmmrgK1vVSjybgbzu_RZMCOVXqFHH3/view |
-| English for Today | https://drive.google.com/file/d/1-4t31Op9AVuyGF4aBXfZakgS5Npdnfn_/view | https://drive.google.com/file/d/1timM9_-X87oqE-C5yCsV5kYf2JKydzEK/view |
-| Mathematics | https://drive.google.com/file/d/1pzPDiJKVNt-FKzqJVNG-p1WSkB1fLuqm/view | https://drive.google.com/file/d/1QY1URkKhpoAqVTuPRaLHgBJZ7_3lGpyq/view · https://drive.google.com/file/d/1yofkAU1FjyoYcx2nZGEqhlnH4xbE9YHJ/view |
+| Bangla | https://drive.google.com/file/d/1sZQJiVpOzjfAGnH8A0mWtOILiVXj6B1n/view | https://drive.google.com/file/d/1BfE-8JEoi5Fak5lpMqrn03NRvVatMf6J/view |
+| English for Today | https://drive.google.com/file/d/1-4t31Op9AVuyGF4aBXfZakgS5Npdnfn_/view | https://drive.google.com/file/d/1wRkV6I9MaqKMGOMuGYi6cXMM0VcoXMpd/view |
+| Mathematics | https://drive.google.com/file/d/1pzPDiJKVNt-FKzqJVNG-p1WSkB1fLuqm/view | https://drive.google.com/file/d/1keFDo9EkFVRL1vIdo-NY9npdoJPXoRAp/view · https://drive.google.com/file/d/1eXJ-OfQkbn-YRs-zDIBscPJYyZMtnYdY/view |
 | Environment, Society & Science | https://drive.google.com/file/d/1ke3Edjmb7xWTh6TdAWJ3mMznS105fbTE/view | — |
 | Physical and Mental Health | https://drive.google.com/file/d/1Fi5hYKYQju_-Nuz5wlO5lcpUHcC-c8XM/view | — |
 | Arts | https://drive.google.com/file/d/1TEsgFfVkTJhLWVucBJAGzV6qeUHh54XS/view | — |
@@ -42,49 +42,51 @@ Teacher's Guide links are confirmed for **Classes One-Five (Primary)** and, sepa
 
 | Subject | Teacher's Guide | Textbook link(s) |
 |---|---|---|
-| Bangla | https://drive.google.com/file/d/1kXEZqsaPJ0GwAME3juy_B4KHHERipxZc/view | https://drive.google.com/file/d/1Je1KylPoJBiYt-lW5qqaH8BszIk0VJVz/view |
-| English for Today | https://drive.google.com/file/d/1E9jyzAn7sPH2Xz6VxPr5UVqNeCdObny2/view | https://drive.google.com/file/d/1gy7q4njDpOKGULXzGQVvhq2ZGpZMOfif/view |
-| Mathematics | https://drive.google.com/file/d/1HfGfQqwEV-32Yp6cosj5-j0DMVb-Krgt/view | https://drive.google.com/file/d/1sd7ebdMkuU6Wv0BUgccqYV4UxpwUmTyC/view · https://drive.google.com/file/d/115wNAy7MFdjmux9UvW7YzCwTYe8-tF-n/view |
-| Bangladesh and Global Studies | https://drive.google.com/file/d/1TOKiZpK_DMbxZeRBvkvMQUQxJr-9qZwE/view | https://drive.google.com/file/d/15XHREkEQf7PioxmaVo7fW-EWLRKYrDEw/view · https://drive.google.com/file/d/1WWn8zYXo56hGUYzl20_TJokOgr05ltig/view |
+| Bangla | https://drive.google.com/file/d/1kXEZqsaPJ0GwAME3juy_B4KHHERipxZc/view | https://drive.google.com/file/d/1BQBhIgU0yMflPBllm-HcTE80gzL3ArOK/view |
+| English for Today | https://drive.google.com/file/d/1E9jyzAn7sPH2Xz6VxPr5UVqNeCdObny2/view | https://drive.google.com/file/d/1YZLzrxxV9ilCMLhj33ur8DLLkZwdQJ0Y/view |
+| Mathematics | https://drive.google.com/file/d/1HfGfQqwEV-32Yp6cosj5-j0DMVb-Krgt/view | https://drive.google.com/file/d/1Z5HwPMDBDws7V1sZElU5MJMGxSO24hTQ/view · https://drive.google.com/file/d/1v-UJd0z0etvwEsJ8-PJJycJ7yO6yDDwR/view |
+| Bangladesh and Global Studies | https://drive.google.com/file/d/1TOKiZpK_DMbxZeRBvkvMQUQxJr-9qZwE/view | https://drive.google.com/file/d/1SwSuHvOzreHwo9PBXPSfSXWdQU_qS_ti/view · https://drive.google.com/file/d/1jYKOIIq4_hMTP3Y29oJK2k7Km2hksfA6/view |
 | Physical and Mental Health | https://drive.google.com/file/d/1-Ulqh1bpiScmjTjdjo6ylRaKoBYr0iEt/view | — |
 | Arts | https://drive.google.com/file/d/1-KheXOQxRnb2_yRbvH9x8kdbxXn23uIy/view | — |
-| Islamic Studies | https://drive.google.com/file/d/1IkMOYlk_1zQl_HlpT4KhOAcdvb95HOLX/view | https://drive.google.com/file/d/1KSegBPjHNygGuJJE77byNjBAv-HNvz9y/view · https://drive.google.com/file/d/1_guOxSH27DQo8TWnoe5d0oeoF69jROfT/view |
-| Hindu Religion | https://drive.google.com/file/d/1ZBYmaclV16yttxLd1uzL0FGUPMZi5l9R/view | https://drive.google.com/file/d/1MnUeQUpgNz83fslF3lCT-ttuWaPkrRs0/view · https://drive.google.com/file/d/1xSpVBi0VNZEqb1N1prIjqC945StT8Jvm/view |
-| Christian Religion | https://drive.google.com/file/d/1iDGkRuByno3YF5g5AsnHPxftTUNdQccg/view | https://drive.google.com/file/d/1g5celNzNGe0pLzfT28PWxCIEg1pmOg_Y/view · https://drive.google.com/file/d/1FoJO18h0TmwupjFBoLjAJlJW1gwYdoRn/view |
-| Buddhist Religion | https://drive.google.com/file/d/1Oas568cYoAwEN9NwuppuFLXeXsz4jYm2/view | https://drive.google.com/file/d/1hStfhnRzkyVi-LIJ65Z2XNn-Ul-2wfC2/view · https://drive.google.com/file/d/1hPTTEmTG2XqcwYNAkEOq6PG13ulQC6in/view |
-| Science | https://drive.google.com/file/d/14EaojszIkJ14ozeprB1nelLm940yAkG9/view | https://drive.google.com/file/d/1jn-X5lOgECnoypp29eYtYAw_DHZ9qhm6/view · https://drive.google.com/file/d/1Z_dMhkriUM96PjEHDbuWoZ6J6wHmzXFk/view |
+| Islamic Studies | https://drive.google.com/file/d/1IkMOYlk_1zQl_HlpT4KhOAcdvb95HOLX/view | https://drive.google.com/file/d/15ux4bsktPnXUAqWnGSLJjxh_rvCcUDI-/view · https://drive.google.com/file/d/1RYOeOd0ageeplzwlq-B5i6w8WXDh6YpF/view |
+| Hindu Religion | https://drive.google.com/file/d/1ZBYmaclV16yttxLd1uzL0FGUPMZi5l9R/view | https://drive.google.com/file/d/1kYMrQAHAaUhQl9wXcM-lN6mBaImUWc1P/view · https://drive.google.com/file/d/1nnUF6po1xlpKaDN8_bGRPdEW5qNbgmn5/view |
+| Christian Religion | https://drive.google.com/file/d/1iDGkRuByno3YF5g5AsnHPxftTUNdQccg/view | https://drive.google.com/file/d/18FIuU7w0pSFu6clehxViYRJKAIIDlGQJ/view · https://drive.google.com/file/d/1jfErLgiM5mLn_mVn0CSxGp5POBn65Y1O/view |
+| Buddhist Religion | https://drive.google.com/file/d/1Oas568cYoAwEN9NwuppuFLXeXsz4jYm2/view | https://drive.google.com/file/d/1-dltT4ZYDatJtPQGqgOM93Q723FL-wTE/view · https://drive.google.com/file/d/1QFjU0WNeV-Z8L12r3OCiQvnWWXGeBGz2/view |
+| Science | https://drive.google.com/file/d/14EaojszIkJ14ozeprB1nelLm940yAkG9/view | https://drive.google.com/file/d/1g3Pgp6shk5_kd9u7pbYUw_qlFH-yXUCf/view · https://drive.google.com/file/d/1iRtOeVxHFESNm1WLG6x6PDkFkyadUsqh/view |
 
 ## Class Four
 
 | Subject | Teacher's Guide | Textbook link(s) |
 |---|---|---|
-| Bangla | https://drive.google.com/file/d/10CQ6qPlrjcLtRTuojnrLzn4rfNGDxn2-/view | https://drive.google.com/file/d/1X5GZzzBUU7bPZU6k9cdY3FyPf7wkZgOI/view |
-| English for Today | https://drive.google.com/file/d/14nw7TlTpro-z7tgLrn7lLP792L01C4Ud/view | https://drive.google.com/file/d/1uDrBEoEo2DNbVnTIrMTTqr4pTsaGml-4/view |
-| Mathematics | https://drive.google.com/file/d/1QSBISugTVNxECKKe9_RPq-ZrgvtRIO3L/view | https://drive.google.com/file/d/1xF9mIw5rJce8_5D-lC6kepBms-ZwLxp6/view · https://drive.google.com/file/d/1ACMCZw6qi8cC-K8n7Q7Na7jiFEKHzmiY/view |
-| Bangladesh and Global Studies | https://drive.google.com/file/d/1PWGb-sDdyPGNVYTqgafVulNfckgR-4o8/view | https://drive.google.com/file/d/1WwAgcX-CxgYEZv9kmjDDW5M-qzSJFxa3/view · https://drive.google.com/file/d/1vy3VXo5sKbdgsnsXBcJKIm3vOi0XpR5w/view |
+| Bangla | https://drive.google.com/file/d/10CQ6qPlrjcLtRTuojnrLzn4rfNGDxn2-/view | https://drive.google.com/file/d/1R6JvoEdzJ0_z-V_s9muntZfs-xKMpJEf/view |
+| English for Today | https://drive.google.com/file/d/14nw7TlTpro-z7tgLrn7lLP792L01C4Ud/view | https://drive.google.com/file/d/1nQnzWj3eV94ezAvUQWunxr_511WQyKfr/view |
+| Mathematics | https://drive.google.com/file/d/1QSBISugTVNxECKKe9_RPq-ZrgvtRIO3L/view | https://drive.google.com/file/d/1ghqNHohlxkOJwUkipP8lmcYT10VHhIgF/view · https://drive.google.com/file/d/1xc5xOZV_fSFcLqarZxwNDRFs3en3eYuz/view |
+| Bangladesh and Global Studies | https://drive.google.com/file/d/1PWGb-sDdyPGNVYTqgafVulNfckgR-4o8/view | https://drive.google.com/file/d/1GvjfZmZX_Hn52K0Oze38tfHKD6ZZ8RIb/view · https://drive.google.com/file/d/14dVD8wr3oNC3c2euW03vYAOiv82YwPUB/view |
 | Physical and Mental Health | https://drive.google.com/file/d/1gvpShh-eQcxjaU28Tc7vIqu97traewP_/view | — |
 | Arts | https://drive.google.com/file/d/1V9VJ-MLVGQYrHYqGhBf43GxPFGXVTNko/view | — |
-| Islamic Studies | https://drive.google.com/file/d/1lkLJfDtkOMz3WyfBF-beTHP7OcqFUIuj/view | https://drive.google.com/file/d/1sZupwNI7-P5rWtUlA0CYy28TxmHJXpZ2/view · https://drive.google.com/file/d/1xmARvGHyEiEr7GQtnyrVqhXVDfb_Y7mc/view |
-| Hindu Religion | https://drive.google.com/file/d/1HefX26JYDD-diT0bt-aTHBDS_hIMARNi/view | https://drive.google.com/file/d/1YWpeZDJccxTUQ2li1w-VgWOVIrH_xYVo/view · https://drive.google.com/file/d/1L_SsS_xzhGjTHedEJyB1oQCWXJrMkwS7/view |
-| Christian Religion | https://drive.google.com/file/d/19m32u8G0aF7tnX3VncOcHAeapHXRPsCU/view | https://drive.google.com/file/d/1TSukmeDPLFBuuQEf8GsEe77d4h7tVNrQ/view · https://drive.google.com/file/d/1xAk2RlKFAsk9BBfqDBzqJhA8c3GxMCFn/view |
-| Buddhist Religion | https://drive.google.com/file/d/1L7_z7xAN-swAk6sizCj8MG6SZ6kxEeCC/view | https://drive.google.com/file/d/1JxBSAPEYJ2sS3KqSQLB6MJo7wR3mNjQw/view · https://drive.google.com/file/d/1rhuwqA0wqOkyyxj6OwV8qlyR6OHg848I/view |
-| Science | https://drive.google.com/file/d/1GGin1JzFY9AXPvqdDOecwZb6zu8ZFUjS/view | https://drive.google.com/file/d/1c4IxTVZLnNXnI1t2aCWSKWuHCxT988NL/view · https://drive.google.com/file/d/1ZZW1CKVkRWykvMTDeaVa5BP_PXbbOoHf/view |
+| Islamic Studies | https://drive.google.com/file/d/1lkLJfDtkOMz3WyfBF-beTHP7OcqFUIuj/view | https://drive.google.com/file/d/1R9A3MJdusk1-mLSKDq3cC_2spmEqNOs4/view · https://drive.google.com/file/d/14veY_EaFW2Ak8BqFPJDaa1fWvMJqZOFD/view |
+| Hindu Religion | https://drive.google.com/file/d/1HefX26JYDD-diT0bt-aTHBDS_hIMARNi/view | https://drive.google.com/file/d/1gU61tI-qGamcYYhmOdyowEu2tWLKXw9H/view · https://drive.google.com/file/d/1yAZpLRTVEtNVmjb8VMF3Mt9L93LwbHn8/view |
+| Christian Religion | https://drive.google.com/file/d/19m32u8G0aF7tnX3VncOcHAeapHXRPsCU/view | https://drive.google.com/file/d/1E9Ui0d8La-tINZMjh13dhpKhad284PV1/view · https://drive.google.com/file/d/1GWSDyP2ZG6JiWlJNcxY2y3c5B8eNylMA/view |
+| Buddhist Religion | https://drive.google.com/file/d/1L7_z7xAN-swAk6sizCj8MG6SZ6kxEeCC/view | https://drive.google.com/file/d/1Ka4FVdhdz57D238ggZntQS7U32HYuclR/view · https://drive.google.com/file/d/1m6rYlqKIzrfVLru6yR9sOIlA00rFli2D/view |
+| Science | https://drive.google.com/file/d/1GGin1JzFY9AXPvqdDOecwZb6zu8ZFUjS/view | https://drive.google.com/file/d/1r7YPakhshZ2hFdcXKd7YEGAb0jLobmyS/view · https://drive.google.com/file/d/1qOL7XPmYgemje2BP3hJhe_KLMA_BZ02X/view |
+| Sports | — | https://drive.google.com/file/d/1BoWwbX4morW9KHCCuQVGhluwtLQmDSBl/view · https://drive.google.com/file/d/1Bn9KWslTpmJ0-dyqbWMoDT0hiiH2hSnC/view |
+| Culture of Bangladesh | — | https://drive.google.com/file/d/1TMp8MQbuD9QYH8i5YuNkcnpG87DfvAyJ/view · https://drive.google.com/file/d/11osUVZ660vAZuwqfXUfi1cphng8SATlj/view |
 
 ## Class Five
 
 | Subject | Teacher's Guide | Textbook link(s) |
 |---|---|---|
-| Bangla | https://drive.google.com/file/d/1BLEh5sgRwr3XnYsiS7QNnRdzm-9juRS3/view | https://drive.google.com/file/d/1tl5r94UF_9NeFC9poSv5Fdv3pTF_Qr_g/view |
-| English for Today | https://drive.google.com/file/d/19tk0j33f3dzlRk4QM7a9I10mtCvmvQKz/view | https://drive.google.com/file/d/1zMTa3Xo26hByw7UJdAubIJlMg-jEZLMX/view |
-| Mathematics | https://drive.google.com/file/d/1kx3y1zs-UXtEXr-dSlNBhbTgODMlKgyd/view | https://drive.google.com/file/d/1H4X4rFWz2gnNHBdPfBUcBw-E0tuHpLLR/view · https://drive.google.com/file/d/1HjEGQQLJdkehaeSol_0P83KhhelWlWZm/view |
-| Bangladesh and Global Studies | https://drive.google.com/file/d/1QeitjaNMjomWIqAvs7B5fn5ospDk0PQK/view | https://drive.google.com/file/d/1GHzZDKLvGcS6M-13XtcPZu2nOsnfkVwN/view · https://drive.google.com/file/d/1SEHFKa4Kb_cue9o1cWQ_SVbYTrC-2Vma/view |
+| Bangla | https://drive.google.com/file/d/1BLEh5sgRwr3XnYsiS7QNnRdzm-9juRS3/view | https://drive.google.com/file/d/1ZtriTSgYCfCbfxgJHF3zJCA2xyGzyZVK/view |
+| English for Today | https://drive.google.com/file/d/19tk0j33f3dzlRk4QM7a9I10mtCvmvQKz/view | https://drive.google.com/file/d/1l5fvgx1P8HlkVpAXGyVBlKiUQk7qlbe3/view |
+| Mathematics | https://drive.google.com/file/d/1kx3y1zs-UXtEXr-dSlNBhbTgODMlKgyd/view | https://drive.google.com/file/d/1-INEM6bE9pGp5pfxBolq5PAbm0i8vIRU/view · https://drive.google.com/file/d/1NGo_YJLhE3Z3bhzMOOdTqfOn7430gio5/view |
+| Bangladesh and Global Studies | https://drive.google.com/file/d/1QeitjaNMjomWIqAvs7B5fn5ospDk0PQK/view | https://drive.google.com/file/d/1JOs0egvmHOCdZcJ56ONPbfVAWottrfFc/view · https://drive.google.com/file/d/1ZyxTs6oAkXp-B62Dvvp6lSEmymc6bDHm/view |
 | Physical and Mental Health | https://drive.google.com/file/d/1Izm_Gm510ccNI5Pu8UtnzSSFho5mSOFG/view | — |
 | Arts | https://drive.google.com/file/d/1g875d8f2GAT_FgxfLNBxowSmAwABs1L1/view | — |
-| Islamic Studies | https://drive.google.com/file/d/1rmtr2B5or_5DFKlq4nU1xVrBrq8NBFde/view | https://drive.google.com/file/d/1SS08MLyximWuSMTPOph_NflIIMFR2OkV/view · https://drive.google.com/file/d/1mCvL6jWupWQAWIMzEWAkrVYjP8e50UGj/view |
-| Hindu Religion | https://drive.google.com/file/d/1iIjDz51iFw0QiT7NQCJB0HmghLZ-SsDU/view | https://drive.google.com/file/d/1FjsZYJPhB4PeUyu_BXqubCBKSAdlp4Lp/view · https://drive.google.com/file/d/1Y74qy6zbzCzNMWhKxyfUbflPTvX7DOI-/view |
-| Christian Religion | https://drive.google.com/file/d/1JnDiPO6H4Jfq4gQ3yfE24ngW0AaD8yGS/view | https://drive.google.com/file/d/1JZQ7ZkTHdfG9WdRKtT06E3BQrLOKg42a/view · https://drive.google.com/file/d/1NAv4_y4ymUfQDLurRBDrmPSXEixOWavX/view |
-| Buddhist Religion | https://drive.google.com/file/d/1-01lIb6-Mx79M-JSL-I9csRfjuUvp4ZT/view | https://drive.google.com/file/d/1RypAhZAcSGOz88-2zhAMHVzbueMPbaiC/view · https://drive.google.com/file/d/1qsASAatkPTl0sRfKMhUTBmI71n6HcLhU/view |
-| Science | https://drive.google.com/file/d/1Uwit34rDdfUOsynkw522MwFmgzagjoOM/view | https://drive.google.com/file/d/14ejrQyTTMfy5JDPDcnPOcekBAn1b9Kdf/view · https://drive.google.com/file/d/1uxtq4cD70VUTyQxkcnOBvBYj2WpzX3sh/view |
+| Islamic Studies | https://drive.google.com/file/d/1rmtr2B5or_5DFKlq4nU1xVrBrq8NBFde/view | https://drive.google.com/file/d/16OeNk5KYyjqe5R6RFq1B9_BESpVRLDUz/view · https://drive.google.com/file/d/1AZTGfVUp4UTqr_CzbazY-uOX5-HjFzLQ/view |
+| Hindu Religion | https://drive.google.com/file/d/1iIjDz51iFw0QiT7NQCJB0HmghLZ-SsDU/view | https://drive.google.com/file/d/1pEzBhXFWybWkTJEa367jyAlLVVQsw3ET/view · https://drive.google.com/file/d/1QA12LknH9wSlVk0S1mv7MBfQm2l5nrnp/view |
+| Christian Religion | https://drive.google.com/file/d/1JnDiPO6H4Jfq4gQ3yfE24ngW0AaD8yGS/view | https://drive.google.com/file/d/1W2cPX4XKw_AFwgrVf00uyr3oyRaYaiVe/view · https://drive.google.com/file/d/119tYqWp_VvwpP-WlSAre410FhK-267pe/view |
+| Buddhist Religion | https://drive.google.com/file/d/1-01lIb6-Mx79M-JSL-I9csRfjuUvp4ZT/view | https://drive.google.com/file/d/18724uu8V-e0uDdlqK1vJ8KFP9LJiK4aa/view · https://drive.google.com/file/d/17BztqsIRaF4aVtDSl-vQ6ZyOKh8nr4eK/view |
+| Science | https://drive.google.com/file/d/1Uwit34rDdfUOsynkw522MwFmgzagjoOM/view | https://drive.google.com/file/d/1UBEZZoiGIiJv1RHjN2qLijMglKgqMZXA/view · https://drive.google.com/file/d/1raf7-yWoW8S-2uyBEmKtSFydICkY24vM/view |
 
 ## Class Six
 
@@ -110,28 +112,29 @@ Teacher's Guide links are confirmed for **Classes One-Five (Primary)** and, sepa
 
 | Subject | Textbook link(s) |
 |---|---|
-| Bangla (Charupath) | https://drive.google.com/file/d/1jbIqeDMYPZMNIi0X54CLZ5DvJE_UChY9/view |
-| Bangla Anondo Path | https://drive.google.com/file/d/1tflfTwzd2s8maa45Vw7xjpShlQxQ3S0O/view |
-| Bangla Byakoron | https://drive.google.com/file/d/1rQ3XbgX7azu9CWBvyWNtI8uB9PDa-DYX/view |
-| English for Today | https://drive.google.com/file/d/1MsLUFdmZoZ8qKSVH74rpXm-wQCHEESiB/view |
-| English Grammar and Composition | https://drive.google.com/file/d/1WhdraA55PFWAigg2UcN9_LpQcy1lEMfe/view |
-| Mathematics | https://drive.google.com/file/d/1oqu8SmpC5WmAOy4kT4ETViYJCq02Oojm/view · https://drive.google.com/file/d/1fj63KVxmVoaAOQ8IpbOCp8nJ2ewwkwi3/view |
-| Information and Communication Technology | https://drive.google.com/file/d/1m95qutwK8KqlcvmJiAoiT2Bi1LYF3um-/view · https://drive.google.com/file/d/1nbu5OQxUUXQ3aqmrnu8bIxvH7soILyRz/view |
-| Bangladesh and Global Studies | https://drive.google.com/file/d/1MwPARV0cDBIPEvIcyBLyI_ywLfrqOHNI/view · https://drive.google.com/file/d/1HRumSBLdYXxOYQTnoaFe5okVUCz1Nq8o/view |
-| Science | https://drive.google.com/file/d/10DVauOWIN6gPmKKjd-rxRPVLLyolBcJD/view · https://drive.google.com/file/d/1PNOAPkCFrhcmUrPe-5btT7W1fVzJnghv/view |
-| Physical Education | https://drive.google.com/file/d/1LtY-DN7dvz17bwnlablW8OMjDSAVzlON/view · https://drive.google.com/file/d/1LpdPp-hzhOOgYTuvOqM7qe4I9vHLMm1E/view |
-| Work and Life | https://drive.google.com/file/d/1A8dGvGV4jvuNN932k_ITsFkFk_MPQyXa/view · https://drive.google.com/file/d/1msxAg8yif_rYYfCEHmmP1lXIHRHTLvK9/view |
-| Agriculture Studies | https://drive.google.com/file/d/1ZuhRBfH9jkf88BtbOwn7PR14VIU2jttD/view · https://drive.google.com/file/d/1JkwvqcFXDAxHpQNOCdqK7N1c3B6P8-GB/view |
-| Home Science | https://drive.google.com/file/d/1LPo9Myph0-bOXDQOjmR7wdMGmFHTenu3/view · https://drive.google.com/file/d/133GxFnlHd-eIheS4PvDtyEVSCwf2rRia/view |
-| Arts and Crafts | https://drive.google.com/file/d/18yK5lW2VdxGXsuBaeBQDChlkJXcLDPfo/view · https://drive.google.com/file/d/1yXWgJHUGfCU7Nw1BGT1iMBl8zeEqelS_/view |
-| Islamic Studies | https://drive.google.com/file/d/1ZKj_ig4py_GvUxRtsBhCLgJMhmShcrGX/view · https://drive.google.com/file/d/1qQWF-tcdgXyO_F7N0kllv26S6On5aWxT/view |
-| Hindu Religion | https://drive.google.com/file/d/1lyza8ziLMuotkD-jK18uhxVYbs7Bl3SW/view · https://drive.google.com/file/d/1ug5XK-LMw4oyxSUt6dB3E35NHcKZUUGt/view |
-| Christian Religion | https://drive.google.com/file/d/14C5MLUg2HMm1w8nH7dyTeJ4J2BseCWSN/view · https://drive.google.com/file/d/1og72UENzPbSE5ripEnqAoifThp18WtUO/view |
-| Buddhist Religion | https://drive.google.com/file/d/13nH3rG-AWqTmjPBv83ohdRW1l3nDotvd/view · https://drive.google.com/file/d/1p51gqVQmeORUlxs1ZuwchkxYaHqZSs3H/view |
-| Arabic Studies | https://drive.google.com/file/d/12tfybndKT3EjyeYgofS8wHWQoSrUU0FE/view |
-| Songskrito | https://drive.google.com/file/d/1b3hRQyckERKpHfyG1CptWro-NbJf85x0/view |
-| Pali | https://drive.google.com/file/d/1cs-JEcmvNSslABAxvrnIrZEpujtYWkHE/view |
-| Songit | https://drive.google.com/file/d/1OowiYOekdylcl3G5b26JNdbgq1izy9PU/view |
+| Bangla (Charupath) | https://drive.google.com/file/d/1nXq4NjK9e8wGRD2zzPpy-iLRbVgTpW82/view |
+| Bangla Anondo Path | https://drive.google.com/file/d/1OhH5tYLMSyjHhcHiqXXFHf2vXk7ZH7KD/view |
+| Bangla Byakoron | https://drive.google.com/file/d/14rY-6PhadSW7TT1jNbQwIzAaepH5MG6g/view |
+| English for Today | https://drive.google.com/file/d/1YNSnfii2FXhlWBWii72i4O6zA2lOrflH/view |
+| English Grammar and Composition | https://drive.google.com/file/d/1Ie0VkyubXyHWc61Bwo_Nej8KHZxwalFa/view |
+| Mathematics | https://drive.google.com/file/d/1XES3ouf9s8jVWvSfwBx105_BRtkMle0M/view · https://drive.google.com/file/d/1UqL59f0nV2OOHingq8GDymv_By8D2Brz/view |
+| Information and Communication Technology | https://drive.google.com/file/d/1pQKrfAQvSX6TVkh6ZCIdEMj-q-PogRO8/view · https://drive.google.com/file/d/1xxk5bgdttvTeYY8vaD990rP_yvr9u-9E/view |
+| Bangladesh and Global Studies | https://drive.google.com/file/d/1QjWXfSpoPDFG6PMDPQDxPybosuG-kO8L/view · https://drive.google.com/file/d/1V_xcPn_LndlchoE45zX_4mnfsbxcfSRT/view |
+| Science | https://drive.google.com/file/d/1dr3TwF475Eca616Fo5eHR6-caA28QHOn/view · https://drive.google.com/file/d/1ejVFcgXwBMwvStqBJUO3DV5buL7x8KIj/view |
+| Physical Education | https://drive.google.com/file/d/1ewcmgWTV-Y0dDB8PB-JXNgs9Nn60cqnw/view · https://drive.google.com/file/d/1M6QurY5pslbPi6IHjOXBphfMqKHAs712/view |
+| Agriculture Studies | https://drive.google.com/file/d/1zbwIPSDM-ZrtoOWAC5Fh5uz3tde8OVIT/view · https://drive.google.com/file/d/1w7P9ow7Er8jXZv7P1y8nJyeVqpaCk6A2/view |
+| Home Science | https://drive.google.com/file/d/1Q_WpVjxMjKGqXJUSo_fH_U3s4En58SRQ/view · https://drive.google.com/file/d/1QVA6zJlH_RLd5HvJSFJ2nCT2TLWxEKSW/view |
+| Arts and Crafts | https://drive.google.com/file/d/1delPvCgrvlQwwzuK-J1deETmzUbWeBhE/view · https://drive.google.com/file/d/1YvVDFGd1--7u9FNk5HS1qmqbLmiFGpb_/view |
+| Islamic Studies | https://drive.google.com/file/d/1fp7q4q91Bv80k_9W1ov_AoYUUl4fzhAM/view · https://drive.google.com/file/d/1-HUOcSqt-gq0GgGi91qZ2gwjJGCTya1Q/view |
+| Hindu Religion | https://drive.google.com/file/d/1-j1aSV65XwpcVI4kpjWDSQmMV99hUkLj/view · https://drive.google.com/file/d/1opPErY_MmM2veOmIBFt9sqdLsbAbhoJJ/view |
+| Christian Religion | https://drive.google.com/file/d/1V4HWnU-cxclfwu5ZtZFk1WVXPcf2NYk1/view · https://drive.google.com/file/d/12_0F5stFj7lhNBF5Fee2mibBT4UEJvk7/view |
+| Buddhist Religion | https://drive.google.com/file/d/1RDc8NE8MxUSREQ1MLh5lxTFKltlpi2DL/view · https://drive.google.com/file/d/1bGKf2xDCC_yO6fyzq6tAf7zuHYJWjHj4/view |
+| Arabic Studies | https://drive.google.com/file/d/1AH1ynl8iBoVkBOAmnoWalwLbyGO8_igG/view |
+| Songskrito | https://drive.google.com/file/d/1xxPurLg46_MxKwaCX2g0Ni3_FOUZ-BgG/view |
+| Pali | https://drive.google.com/file/d/1NFPUkVodkruItC_WjjJZcfn8gARIMECd/view |
+| Songit | https://drive.google.com/file/d/1vXxFrvIcAdbx5jaFKYLXzVL28R2YSP1p/view |
+| My Technical Education | https://drive.google.com/file/d/1EJg6nnwnELj8zWhYObA5B2Kg1zqgTRcu/view · https://drive.google.com/file/d/10Kqe6pmrBUs74rSaZgrkOcoozqfLmM1f/view |
+| Learning with Happiness | https://drive.google.com/file/d/1ztijpNtD0nQES-zywT7NsekAH7-EzDw3/view · https://drive.google.com/file/d/1_aRbyra6egJjVAyu8pBsp6hThqqaN0YW/view |
 
 ## Class Seven
 
@@ -157,28 +160,28 @@ Teacher's Guide links are confirmed for **Classes One-Five (Primary)** and, sepa
 
 | Subject | Textbook link(s) |
 |---|---|
-| Bangla (Saptaborna) | https://drive.google.com/file/d/1ckEB1y0SGO10-pfmplYFbxEUlOAWZ6tx/view |
-| Bangla Anondo Path | https://drive.google.com/file/d/1Lny99FCqRPj0B1OkNE6TmuBVmlyIdht0/view |
-| Bangla Byakoron | https://drive.google.com/file/d/1sjIDgfX268s2YwuFzVN9xD1-59V8el_L/view |
-| English for Today | https://drive.google.com/file/d/1Wtqc-MSvKsZoXX_oag7tTZpQ_VB8z8DG/view |
-| English Grammar and Composition | https://drive.google.com/file/d/1ZGVzHw8KHYDxWTU_2m5JEDrhhW_bkyNF/view |
-| Mathematics | https://drive.google.com/file/d/1kMlc6PdjKBo7zNw_8wFg7-zMpTe__JTQ/view · https://drive.google.com/file/d/1ApxmGjYUBOiXprHvEPaPnKMVIDTgnPWy/view |
-| Information and Communication Technology | https://drive.google.com/file/d/1vCUjD8YODj5iaMFu3j-Br1xbbukUhfzj/view · https://drive.google.com/file/d/1apkdtwiTShAEUw8uyPQgXMNsnSZLSH-F/view |
-| Bangladesh and Global Studies | https://drive.google.com/file/d/1-Bh4zciohlzPkTm_TZ_AMUgOCipWCIZp/view · https://drive.google.com/file/d/1dEMvAZFn1Oq3sB9noqRfJNrYcbis8okK/view |
-| Science | https://drive.google.com/file/d/1qBff8MLDQdilreUecN2cElXRoJnlQMW_/view · https://drive.google.com/file/d/1uCJ-MtviXJSAg3q6IZC8hPnhueT7gua_/view |
-| Physical Education | https://drive.google.com/file/d/1V6qpPzg5el7NpjDtMyeC_CweCHy3_o8g/view · https://drive.google.com/file/d/1e0LNnfMOQWaYmrfCiDI_YKtBma5yUrkT/view |
-| Work and Life | https://drive.google.com/file/d/1n3GnqJbtWEO4BygD8hAXZP_OS4YGu-yo/view · https://drive.google.com/file/d/1ZJsLuA-bBA4dp9vWlfWEbqP8Fsp95nSn/view |
-| Agriculture Studies | https://drive.google.com/file/d/1Owrh1Whx-dLdhL89UAApvk0xj1JalkTw/view · https://drive.google.com/file/d/1rZGm6M7owfxhKWPEkEDxc4LHlGBLIqxL/view |
-| Home Science | https://drive.google.com/file/d/1WY2zUdc0i35ENeGj-FA5xJ9OrGW2TcoQ/view · https://drive.google.com/file/d/1gAzwalHxROhvRl2eHgKbN2vP5RV9OT1y/view |
-| Arts and Crafts | https://drive.google.com/file/d/12R9o9C4PFG3xwJoiC8auzFVk5UnXa5Pa/view · https://drive.google.com/file/d/1CKNr0KWx4jkSNRz5UGVnggGUuZuhJq4z/view |
-| Islamic Studies | https://drive.google.com/file/d/1wEvmaJ_PNQE7KMNJcFukoWSYYqjnFjRS/view · https://drive.google.com/file/d/1lm8gWM5gJyd0N-EIdp09gFZaLYLzA32Q/view |
-| Hindu Religion | https://drive.google.com/file/d/1vgNVMh8wqf9OU8LDZg57FPOF23O2qovO/view · https://drive.google.com/file/d/10n8qx5WmKVKkcXE3UGcdeWS3ExgmhvwZ/view |
-| Christian Religion | https://drive.google.com/file/d/1mQBZRkdIM-AduCQ_LOJS-iy9by3kj8B0/view · https://drive.google.com/file/d/1aVLchP9ZqRNGknsO0jh6G5GkNCa2Ao9t/view |
-| Buddhist Religion | https://drive.google.com/file/d/1GQTSwACAiwUv0C7Bq81Px-TILdT7wL_I/view · https://drive.google.com/file/d/11zamhKq0p62KVdCzAs13I6dX0NBRpi8b/view |
-| Arabic Studies | https://drive.google.com/file/d/12cpR3_PtyNjDP8HxpP3tVvLSZHeWOx1s/view |
-| Songskrito | https://drive.google.com/file/d/1O7OxbpwIFNPXcMMjUYfiTnqkRmzBWDSD/view |
-| Pali | https://drive.google.com/file/d/10Kp4LU4Aa1G0MI9GAA6xjfj27jmDk4p9/view |
-| Songit | https://drive.google.com/file/d/14XOao56uUWXLatKlsYC34KYzPeb823O9/view |
+| Bangla (Saptaborna) | https://drive.google.com/file/d/1WWpLlAkrcUsg8LuOBtmUsoGluIiQTwKo/view |
+| Bangla Anondo Path | https://drive.google.com/file/d/1oQd7Zkur5zaH8_CpCzD8Uw7DXJ_s1a_p/view |
+| Bangla Byakoron | https://drive.google.com/file/d/1YDuofM_20v4mL6UM6jG5qiBm2IFmlXeb/view |
+| English for Today | https://drive.google.com/file/d/1jnl0jV1QumQ-89CnSxQY90ttT31ckjlY/view |
+| English Grammar and Composition | https://drive.google.com/file/d/1tFAU6lsRrx3fWlXtYGn7tJ17el6_S2B5/view |
+| Mathematics | https://drive.google.com/file/d/19kR-BO53Kt5gS2s0dGXJ-STBW2diwUVe/view · https://drive.google.com/file/d/1g_hpbh92x1dFtripEG_bZcW4-VH3a3R_/view |
+| Information and Communication Technology | https://drive.google.com/file/d/1NycD8CpYmAbs3XAuE8KStcbGonkT2fd8/view · https://drive.google.com/file/d/1n_RSmc-LTpZtrA81ZszAo-qGGIDxLn0Q/view |
+| Bangladesh and Global Studies | https://drive.google.com/file/d/1W0YMi6QJqTzJbynWVT_eOj9uzC6_VIV9/view · https://drive.google.com/file/d/1NYu4BETEU3WXsx8HhUYJ6ztGY-yoveDF/view |
+| Science | https://drive.google.com/file/d/19u-ym8UAEUBnCKWJwWwXU-E9ZTbVYYW8/view · https://drive.google.com/file/d/1WoWmdTrTjHUmb6kgm8CS42QdskyZEjHq/view |
+| Physical Education | https://drive.google.com/file/d/1bCYxL8UgkvvxSBJ8pmiX6quQL2PSLSOJ/view · https://drive.google.com/file/d/1r3ypX6u3MeVQ2e0SREmqugCQOWTSkra-/view |
+| Work and Life | https://drive.google.com/file/d/1MwrNpRJi5YjCF48_NJ-B8I2EoDbHghpG/view · https://drive.google.com/file/d/1_SQkrwhOMXwrLEdG6LFJ33S29rPCI-wj/view |
+| Agriculture Studies | https://drive.google.com/file/d/1rY0kOZ2jKXbLFgsWdD-RzPI4GyQr8PWO/view · https://drive.google.com/file/d/1wgYlKxtnIbxJpeFz8RV4Z_XqKh-487ZW/view |
+| Home Science | https://drive.google.com/file/d/1i6RWMHNC4qvUAewP0-UI6vg6San699Ds/view · https://drive.google.com/file/d/1Qtq0uKjH9LaMV7t8N-v8gGk6D0aTQCwu/view |
+| Arts and Crafts | https://drive.google.com/file/d/1PO7GUgR9Z-ktP3KalKJaqhNmULjMPWj7/view · https://drive.google.com/file/d/1Fz7QhkfhNQ7CcnhJUF56om153Rv2V2Yi/view |
+| Islamic Studies | https://drive.google.com/file/d/1ii0GgCElFWAqwzvpfg8LHd--T4nkGuO2/view · https://drive.google.com/file/d/1CNa2aFhAmDMb354t7WDgEN3rhgfkDe2M/view |
+| Hindu Religion | https://drive.google.com/file/d/1DKTsv2_DGyiwt4ww04_XBe2cpOhba96L/view · https://drive.google.com/file/d/1khuqqP88CVExrd9ZxB0d7G1th1_GRptF/view |
+| Christian Religion | https://drive.google.com/file/d/1TPiYXhvF-q0IUAKZhKbJWmy13Syxb2QF/view · https://drive.google.com/file/d/1ndPs7bGmYtmh_BmylQlb1k-osU-tUQXl/view |
+| Buddhist Religion | https://drive.google.com/file/d/1uydJyH8HjT1lgeFHpjiL6p0xcRlsRGql/view · https://drive.google.com/file/d/1Cv232kDl_jlDS8hTd-N-U4QeVKWou_9S/view |
+| Arabic Studies | https://drive.google.com/file/d/11XMAbQI93iXo6apCxLQJ1zBn_dLpGNzk/view |
+| Songskrito | https://drive.google.com/file/d/1TAk0eTbC2QT8kfApeAV5t3EEODc84hFt/view |
+| Pali | https://drive.google.com/file/d/1HafxRnmR6xAVNBFjTAtNnzY8uBgJ06ce/view |
+| Songit | https://drive.google.com/file/d/1ma4eSwPQI1f7fGdvyzAYZ_RG1ZVf2nhy/view |
 
 ## Class Eight
 
@@ -204,28 +207,28 @@ Teacher's Guide links are confirmed for **Classes One-Five (Primary)** and, sepa
 
 | Subject | Textbook link(s) |
 |---|---|
-| Bangla Shahitto Konika | https://drive.google.com/file/d/1CRDDFTH32XZoy78SrFQ3m8wUujbLeuFY/view |
-| Bangla Anondo Path | https://drive.google.com/file/d/1g77qC2lEOdnFqMYxM8DpyYzhS3m0wgLK/view |
-| Bangla Byakoron | https://drive.google.com/file/d/1O0aS5cJsRDqc47nIWY2uVLqldAEZGtk-/view |
-| English for Today | https://drive.google.com/file/d/1m7TlILofUr64YC61XBW96rhW0fvCI_dv/view |
-| English Grammar and Composition | https://drive.google.com/file/d/1OfJd_F1uVMqE1KDaQHKhN3mQ-LcPm7rt/view |
-| Mathematics | https://drive.google.com/file/d/12ygatNBK0ilJdccpnpuoT1N2G4pcaCya/view · https://drive.google.com/file/d/1_1n5BHhXtccoSvh030AijjVwrJe9an6Z/view |
-| Information and Communication Technology | https://drive.google.com/file/d/1Iiil02LWRp7cZDjOyRF3Lsw3ECkuMWfn/view · https://drive.google.com/file/d/1oEuI_Jz62F3PrBn3M1doKwG2Y_qvf7d5/view |
-| Bangladesh and Global Studies | https://drive.google.com/file/d/1aY3sFRDEQsAGUlUg3SvKgh5TI3lKJ1RB/view · https://drive.google.com/file/d/1iS0uz1Ug1-J8NuJTnhXefVhGXNinltfc/view |
-| Science | https://drive.google.com/file/d/13Ms7Jse6GAssepHFewohlp_ioc-UuyjH/view · https://drive.google.com/file/d/1Nr_XVz0fHd9V6AwqStfVwjT6rgMdCNAM/view |
-| Physical Education | https://drive.google.com/file/d/1MdFW8NrS2VSJyP76cpPS2peedOjdVgxd/view · https://drive.google.com/file/d/1hJ9XpazoLHkA07xfbp9rgzeo4vqnbATy/view |
-| Work and Life | https://drive.google.com/file/d/1viLt9c64KAp3mC065pLOYCzcYFpF2536/view · https://drive.google.com/file/d/1lFT-G4HOD1NrV1Lx81nckAVG5lUpwWmo/view |
-| Agriculture Studies | https://drive.google.com/file/d/1v0X0Ue9aG0TQrS_8eljyyE7iux9jvfh1/view · https://drive.google.com/file/d/10gDAW7XrmSKxEoWnFTx7qQ7H3QcgOfou/view |
-| Home Science | https://drive.google.com/file/d/1r0OGrM-rtV8HLRDy-fYBLh5rU9QSPwZd/view · https://drive.google.com/file/d/1Z91GGU1HWtJWbG80JrxbFjjAnrjyzL76/view |
-| Arts and Crafts | https://drive.google.com/file/d/1KxVp12VkGQwbF7yPHOrs9a-6N6n138DG/view · https://drive.google.com/file/d/1HlOIb6uXfu4dDpOJoudgpYSi70VswVJW/view |
-| Islamic Studies | https://drive.google.com/file/d/1G9Rd8sUl_8yonygVz5-kBFTJVkiXR97T/view · https://drive.google.com/file/d/1WB9eMmy0dqoSwFKjKwkB7g0Vg4xKe25S/view |
-| Hindu Religion | https://drive.google.com/file/d/1oBHy90td3J6cXppn9xEYXZMg8VMfVl0d/view · https://drive.google.com/file/d/1KGe13Q9yo_zXOocalZ4-2rlEfL8qCFEN/view |
-| Christian Religion | https://drive.google.com/file/d/1OtKhYb1VrFsGhk1qLpKyhfKOYUDPLFA4/view · https://drive.google.com/file/d/1p824NCb1Q4POixJzhrx0Xf1tVWM_FL0E/view |
-| Buddhist Religion | https://drive.google.com/file/d/1_dHx8m40WRerQwE_jEFWVVdv0F6aCE48/view · https://drive.google.com/file/d/1zYiTU9mxTr0x38ESfyNo3ogo1HDSFZbc/view |
-| Arabic Studies | https://drive.google.com/file/d/1BlvWXeC5y3hP3HJKGgk1OToZyHsZ2Cjj/view |
-| Songskrito | https://drive.google.com/file/d/1W8w5VDRyBW-jjEAUvftRPQ3UrxoXmzUt/view |
-| Pali | https://drive.google.com/file/d/12bk5JXQjh_PR70tYmjn9ANlQVJSkcThK/view |
-| Songit | https://drive.google.com/file/d/1_ASqZJZq6TXOEVYd1qATbZcH25S2AtfT/view |
+| Bangla Shahitto Konika | https://drive.google.com/file/d/1eoAX_RkCjVTIwQ4hHjRLeP-Kc0MMCekm/view |
+| Bangla Anondo Path | https://drive.google.com/file/d/1U5nZs-K4E3pYkBFehPdr85ew3l2ahVFa/view |
+| Bangla Byakoron | https://drive.google.com/file/d/1gBAPVgFOUCt3LjBa6IfB_OCbwXgnbcYK/view |
+| English for Today | https://drive.google.com/file/d/1sCTqpoNlBorijZXq9cWESTJ6cSj44B09/view |
+| English Grammar and Composition | https://drive.google.com/file/d/183Cy93ab-QHG86sVkboKgP4wqiXSOzNc/view |
+| Mathematics | https://drive.google.com/file/d/1yCTVxMsT0ArM1RQRxWlNoNlG6mXQ7QtN/view · https://drive.google.com/file/d/1M9KIZDsFx9N9iM1gI2B2bQUuQMm51vpt/view |
+| Information and Communication Technology | https://drive.google.com/file/d/1fqJ62oObHJri25lPrMjCp8z7bOdbzeZb/view · https://drive.google.com/file/d/13BRSBCQjvRiYqkNmYy_jD_GnSbtFK8i_/view |
+| Bangladesh and Global Studies | https://drive.google.com/file/d/1G6ieMncRu7UEs8Oz8vkGfDkV3cs0Vor_/view · https://drive.google.com/file/d/1rmsTfcPyJcdaQs1Gm5rgfzkR_lSnRb3k/view |
+| Science | https://drive.google.com/file/d/1uS_P82jX3cJEYHi-lRDb_0ufYkhL3u4a/view · https://drive.google.com/file/d/1ZXq0AzG4f7ehcv1BnombDo8vpDKmpbbZ/view |
+| Physical Education | https://drive.google.com/file/d/18PDcLAhdp4B9aHNUPKZULUJPIhJZtpwO/view · https://drive.google.com/file/d/1Voy3Jh0feYZdmHEs3lgOo5k29Y77gv_f/view |
+| Work and Life | https://drive.google.com/file/d/1av7QSsdvU15BPPm5Iyw_L5I8Ik7-LC5c/view · https://drive.google.com/file/d/10M2I0iu06f-FO8SpYRt-v9FVCiGuhRIL/view |
+| Agriculture Studies | https://drive.google.com/file/d/1oada2AS9tTG74chvLt7-P573nO1u5jgg/view · https://drive.google.com/file/d/1urp6lE14gGVFymSOZT1H03Esou8mfV85/view |
+| Home Science | https://drive.google.com/file/d/1adFsjVsfHu3bhMIq-Hdu8wKxh4QgRx5R/view · https://drive.google.com/file/d/1_a-A-6hu0cpB3Ked3RnNLmS5Izmy_Kdz/view |
+| Arts and Crafts | https://drive.google.com/file/d/1lXJlDj0oNKSKqLeQlBwJN9Pq2ZCooQaN/view · https://drive.google.com/file/d/17O079bMHvIZSfbx4Ct8d97IUxWqo8DPr/view |
+| Islamic Studies | https://drive.google.com/file/d/1s2YDryjWgVYJPH-MUbTT1f3slj1mgynQ/view · https://drive.google.com/file/d/1IYkfkNHO7FLRK_iYZBlJEZimqnbrveFq/view |
+| Hindu Religion | https://drive.google.com/file/d/1noaabNWkN_ynw9E03Hs-3OLbiyCtfOob/view · https://drive.google.com/file/d/1_zgar08lYSaF-Nu0rWBsxdT6D07LeeDU/view |
+| Christian Religion | https://drive.google.com/file/d/1pLHmn-wxReHnDDQOTQ9F3GrkG5wMgZf9/view · https://drive.google.com/file/d/1gnzNEWFGIHlmIsmlyM5uDyW53lUSKpYb/view |
+| Buddhist Religion | https://drive.google.com/file/d/1xvo3MipqdCo7R4FABtJI4ASK5IKMPTQ5/view · https://drive.google.com/file/d/1y0jvUSATfA6bUs2ahPcmaFn5cVhzaGH-/view |
+| Arabic Studies | https://drive.google.com/file/d/1KvRyMf1gWheUC5ides4Y_IlTAtytn3c1/view |
+| Songskrito | https://drive.google.com/file/d/1hNmXY89xRvDzg8g83eoLPLdsL99D65n_/view |
+| Pali | https://drive.google.com/file/d/1r-UNnerluxErFR1JgygxASOYKNUZULm2/view |
+| Songit | https://drive.google.com/file/d/1OdlTV_M78sy3-qbhYw97NKlfRr1kvnZI/view |
 
 ## Class Nine-Ten
 
@@ -251,40 +254,62 @@ Teacher's Guide links are confirmed for **Classes One-Five (Primary)** and, sepa
 
 | Subject | Textbook link(s) |
 |---|---|
-| Bangla Shahitto | https://drive.google.com/file/d/1yjdxHcyFeQLBKLD8tykuqGABh_CaCXIn/view |
-| Bangla Shohopath | https://drive.google.com/file/d/1NqVcm3tt4olBGRPqi_tVksF__yknMNL8/view |
-| Bangla Byakoron | https://drive.google.com/file/d/1yqoG73PYj6F8xlB-WTNfGSUk9Yf1z_tR/view |
-| English for Today | https://drive.google.com/file/d/119HUFSrDZ9GrG_cLGAgVVzM4XMPkA_1g/view |
-| English Grammar and Composition | https://drive.google.com/file/d/1bcIWidHEPsNpwx4Q9EXHdCbFA6HBQWbr/view |
-| Mathematics | https://drive.google.com/file/d/1-Dj-9Y1Q79AWN7fViMR8fj4jvzDVNYYl/view · https://drive.google.com/file/d/1QkznFQZy71k2xylde15XouVNxa-hVgKc/view |
-| Information and Communication Technology | https://drive.google.com/file/d/1jgAhqSmR6zXZzcSr0fpkWbcw3_07pPGe/view · https://drive.google.com/file/d/1qMc0X8jBaazNGRdENW_4RQrNFsiO3NRt/view |
-| Science | https://drive.google.com/file/d/1AYg7uY_WjVYJmoskhb0-D58iFPvgwmpJ/view · https://drive.google.com/file/d/1TCyuezoQIAUCGYLUzDKJIb448kg0_7cQ/view |
-| Physics | https://drive.google.com/file/d/13P5E08HcNbpALj8-aC-RUCy0d3iwodet/view · https://drive.google.com/file/d/1PCiSEy9n4euVypxciw2-HVyaJvuF4H9t/view |
-| Chemistry | https://drive.google.com/file/d/1lbgge3uWpQmuHOBvlxJ4AuPP2Na1RYQ8/view · https://drive.google.com/file/d/1AEDinOTW1vjqL2cRJC8pZBST9ABqO5RB/view |
-| Biology | https://drive.google.com/file/d/11WRMSWpqi4KtgxClDCBXely2XdiAhoju/view · https://drive.google.com/file/d/1z4jj_JyB3rbWyPXfWEsfkozFnlIlVv-I/view |
-| Higher Mathematics | https://drive.google.com/file/d/18osCGwa0nHp-q3XgkjEFcoBqteORdiXE/view · https://drive.google.com/file/d/1-SER_5f6ePTJUSHUeyiU2-GkfRFFGtmJ/view |
-| Geography and Environment | https://drive.google.com/file/d/1IBxZA_tZ8Ayhcm0s7IAOXaju0iFt2Xsc/view · https://drive.google.com/file/d/19IEFm5j95N_KRAKDDKSun5REhDKts-HO/view |
-| Economics | https://drive.google.com/file/d/1pr8PKw5S_eBcmwzBMmIzmsuqfjTX0iTo/view · https://drive.google.com/file/d/10c4HmrEcHcAebfZRerjAU2NfkJszDlKf/view |
-| Agriculture Studies | https://drive.google.com/file/d/1vcbOBJYqqH9RrWM7q1FTSAWkFwhrhSwj/view · https://drive.google.com/file/d/1ACj_VNapZbjfhStSpuYNP60SYld2cZRj/view |
-| Home Science | https://drive.google.com/file/d/1RaKjS79_GO6mP3nZ8fLTyqFa5s5fBdMm/view · https://drive.google.com/file/d/1gsAbMAsKErRxpP4gim9_6MWy8EerLUUJ/view |
-| Civics and Citizenship | https://drive.google.com/file/d/1h5OQIDlC4TuOQjbaqlTVXa7QKUhAAAla/view · https://drive.google.com/file/d/1xYHmmx3jC3MoFlwerj4AIskSSbnR92wP/view |
-| Accounting | https://drive.google.com/file/d/1rdxqp5pbj4L_YOARjByJQm4YH8WhYm-D/view · https://drive.google.com/file/d/1tUK9KCFk1sOcYj2eXo6uUtmTDNJQOgle/view |
-| Finance and Banking | https://drive.google.com/file/d/1mTSzCxZWjbmGZQWaiwV6y0Y170pwrNDD/view · https://drive.google.com/file/d/1hBS2yCf8DcsVvmkTFBy6deo9iHggX-G-/view |
-| Business Entrepreneurship | https://drive.google.com/file/d/1eR_R_nf_GGgeDvRPiSeZa35o1gOtSO-3/view · https://drive.google.com/file/d/1uW_mv260C02yvPaUsapyZN6WfudlneAk/view |
-| Islamic Studies | https://drive.google.com/file/d/1-2tcr1JJFEB56yOlVhqRpssKJOIaXNM6/view · https://drive.google.com/file/d/1JVQUQJZX1tt0OzzsVskD33dGVR82BIOs/view |
-| Hindu Religion | https://drive.google.com/file/d/1hoqjWrhNdcWEcOmzX5x9-g9Zeav85RTl/view · https://drive.google.com/file/d/1sewXn9WEXs7IbyXS1xwg3q4IqUlqJR_R/view |
-| Buddhist Religion | https://drive.google.com/file/d/16414iujNW-t1KgfPQ-6DP_JD96jmMNFy/view · https://drive.google.com/file/d/1MLmMuLmZgbYHrtqEFdqVXftoT5AFODL1/view |
-| Christian Religion | https://drive.google.com/file/d/1wOP30jDvxRi1OlerfLcOkLLLzfUXsjhl/view · https://drive.google.com/file/d/1ggNoHPa4IYdFa1WjaayWk0k6Qe38xoUs/view |
-| Career Education | https://drive.google.com/file/d/1EuhyBut1DVTgv-gn0AdLxMtb8RWE4veB/view · https://drive.google.com/file/d/1pC4sSiUfFUAl47mcP-wvg8_AL3exYz8s/view |
-| Bangladesh and Global Studies | https://drive.google.com/file/d/1y8nVlBXO8JA7yCVka_kaf2xFQZl5alS2/view · https://drive.google.com/file/d/1qT-5d2cuSiMoHyfPa6wN6r0ljaFH9oih/view |
-| Arts and Crafts | https://drive.google.com/file/d/1vfgAb9Zu5LKTbv2PNN8ZzW-NU8Pdv0Ob/view · https://drive.google.com/file/d/1kkfoPs8oZkm1T58iYFr5HGH2AeZngHd_/view |
-| History of Bangladesh and World Civilization | https://drive.google.com/file/d/1fIva2037ZxRmu3kZRgRevoWt18yBo_22/view · https://drive.google.com/file/d/1wBq52vcGNEYirC1UlqyxoMXgJRx9TPoa/view |
-| Physical Education, Health Science and Sports | https://drive.google.com/file/d/1AjugtP-ryP2EP1dFYvZpxePwoKRx_1g_/view · https://drive.google.com/file/d/14sWZ1nksPOXiuinfz5chpM5TGfHbxfjf/view |
-| Arabic | https://drive.google.com/file/d/1F6dVVhNwBnC7KUU90D2PvdjOaCp-SBcP/view |
-| Songskrito | https://drive.google.com/file/d/1cSuXq6Rb7jznSTKFfBz1itT5W_GHs0NZ/view |
-| Pali | https://drive.google.com/file/d/1tCjLZUpzv3wKJPP8KCQlvgLOeKhJpcLQ/view |
-| Songit | https://drive.google.com/file/d/1DUXoGjckESSMz-DDLhMX2H8x8pXv6cfj/view |
+| Bangla Shahitto | https://drive.google.com/file/d/12lPTKEW4dP5oI2Z5JO9_SEB5ipvJ58iJ/view |
+| Bangla Shohopath | https://drive.google.com/file/d/1MZRSEJDIdstrRafU3MHs0Tgce9qIMjoh/view |
+| Bangla Byakoron | https://drive.google.com/file/d/1PZ-CQQyOXYxQwGp8O5tciR91ThfuIuSq/view |
+| English for Today | https://drive.google.com/file/d/1Mlhf1YR1KwxzeRLA3JhphEaFl6KndawC/view |
+| English Grammar and Composition | https://drive.google.com/file/d/1tUhWXTUXJJx1B1flqfpN2YbFhxE2-zli/view |
+| Mathematics | https://drive.google.com/file/d/1GoZZKpO2awT5-GEwhrfXTMz0uV4kUyyi/view · https://drive.google.com/file/d/10w46AXHjkCRiOajBxlGpdsSJv80yxlE8/view |
+| Information and Communication Technology | https://drive.google.com/file/d/1NzlNrBjutJtt_bSY7iVVuSBWToXN_hxE/view · https://drive.google.com/file/d/1HJaXPyYFUhQinPYBdbvkPxcRgr4j-B6S/view |
+| Science | https://drive.google.com/file/d/1chUAGyXaXIA5_a5OyDMf8SWTbTs8BIqa/view · https://drive.google.com/file/d/17BeyrgmThCkHB3lW7p6zq9WOugAgOg3p/view |
+| Physics | https://drive.google.com/file/d/1QHCC1lVxOQeh4l_VJvLmsElinLZCMYnq/view · https://drive.google.com/file/d/1u-9GQgS7G0C7DTas6n86nia6hUf-9DVB/view |
+| Chemistry | https://drive.google.com/file/d/1p2LR71E0GDYPw3fH-R8VVKSQnDC_6rcf/view · https://drive.google.com/file/d/1o-7ZhcPqv_Q7yAFbAaI1Ii6Vghw9lrkt/view |
+| Biology | https://drive.google.com/file/d/1IO9sNInbokTI2mSUZqFJQusTc9tVGLnj/view · https://drive.google.com/file/d/1fyLh3DUy_7W80lPMDiq0bv2ce09LxUQa/view |
+| Higher Mathematics | https://drive.google.com/file/d/1albyVfH1kNN_wYd1cIfQoWQ-DlwcJAUN/view · https://drive.google.com/file/d/1-ZOC9095bvvISqBEqH47MPM12_40pWEy/view |
+| Geography and Environment | https://drive.google.com/file/d/1oLEm6SuhC4kg1iH4I2XzUe1nL1AzpBYn/view · https://drive.google.com/file/d/1tiGhESve4aiIdmEaIDmDHGs9ksgKIsxP/view |
+| Economics | https://drive.google.com/file/d/1P7UGqKmDb9Tk-JrsDoV5eqZ133rcGlSG/view · https://drive.google.com/file/d/1dsO7tF11VIhRInx8Lkf9I1DQeXul-vbM/view |
+| Agriculture Studies | https://drive.google.com/file/d/1wdCpmaxIjoZUbmeKeNUgJ1NNRfqU5lB8/view · https://drive.google.com/file/d/1zr_SCguuLNBAHa6G4Ai2O3GMXlBRqtIS/view |
+| Home Science | https://drive.google.com/file/d/1ezrIyVsgK05qSokq_u0wmIqOns8IL9EE/view · https://drive.google.com/file/d/1O0xl4UuwYeG8QP177EphaVOcG5KpAnmz/view |
+| Civics and Citizenship | https://drive.google.com/file/d/1v97f0m7RsFowv-f62RprY7uiBSyUdwv2/view · https://drive.egovcloud.gov.bd/index.php/s/fmmcoXX1Q1GJUNr |
+| Accounting | https://drive.google.com/file/d/1BokrIW9U6KunYxl5JylAQ9Tvi_lW-NfT/view · https://drive.google.com/file/d/1RguaqLjPvmPzQYHh47GgEUp01rwxyZME/view |
+| Finance and Banking | https://drive.google.com/file/d/1U4T2YEftwnUN3VZzqipwhWjtZDao9VDM/view · https://drive.google.com/file/d/1sOTzcGggzUR9VWl4sqm7L3-idS4aNwOj/view |
+| Business Entrepreneurship | https://drive.google.com/file/d/17VwUXLdrL08ILZ75bWb1EvfuKWWRtNvK/view · https://drive.google.com/file/d/1WOCW1yadHhgppo_ihp4PqnSJmm9GrlsR/view |
+| Islamic Studies | https://drive.google.com/file/d/1N9aleKMT9ssxJ7NHX5Vjs51U8tyiXr5q/view · https://drive.google.com/file/d/11ycxEG7p2mmLOaJVRj9kzae0cZ9fZ03g/view |
+| Hindu Religion | https://drive.google.com/file/d/1ubf88EdZ7AGmkHswsqEonEjj5tlxnjmZ/view · https://drive.google.com/file/d/1YNU6zr-c4uwA_um2e2hwt6BfQg1A-B5m/view |
+| Buddhist Religion | https://drive.google.com/file/d/1mZMQ8G87rUhnoOw7YLIMWZgCXiM7wsOy/view · https://drive.google.com/file/d/15L7eoo0Sl9sxd2-tq-ohUW83-AelRmsW/view |
+| Christian Religion | https://drive.google.com/file/d/1jbFkToLoc6Mjp32LH0Yy1TKr69yGXXSL/view · https://drive.google.com/file/d/1xHLzpcNpKi31Y3z6P6OTYRiSI2or_vjC/view |
+| Career Education | https://drive.google.com/file/d/1pa00kVuc-p-iCYoPfgO_LuvkLeW2ACxp/view · https://drive.google.com/file/d/1gUvq_D8sosd8n6lLyUzUmj_P6ixc6jAa/view |
+| Bangladesh and Global Studies | https://drive.google.com/file/d/1NQwms1zMUUt6RcT01uPnsvaUHFG0r2XS/view · https://drive.google.com/file/d/1yeyxwbwEo47RBYOm6QxqAtEvqroPlnXe/view |
+| Arts and Crafts | https://drive.google.com/file/d/1GfB34CNVCacqtYMTWuqHKXgitEUaUI11/view · https://drive.google.com/file/d/1LIS37c9fUKiwVyqZ3GgsKDp3nmv0C9VJ/view |
+| History of Bangladesh and World Civilization | https://drive.google.com/file/d/1tJCWFP95E3t9AxcWc9zvW01l_apYlKKB/view · https://drive.google.com/file/d/1qT-EVrE6xAtlJ1u2ZYGJKq2ozluk_gsy/view |
+| Physical Education, Health Science and Sports | https://drive.google.com/file/d/1WbmX_qKJvVS5IuUHFN2GKffOPohNxTX4/view · https://drive.google.com/file/d/1ad2JrALVd7ZvGfZDoIUnAQ9WLk6QXdiN/view |
+| Arabic | https://drive.google.com/file/d/1O5nGgQQ4pYcJuLyj10GY3Cn1qdDT0s2z/view |
+| Songskrito | https://drive.google.com/file/d/1BAYXPWc0DqZSKcc7dBassCVBwFdVdaXK/view |
+| Pali | https://drive.google.com/file/d/1GCjq-xzXB5MoUgGC7UW6Ii9JcZebHU22/view |
+| Songit | https://drive.google.com/file/d/1LOFHFv7X8No3pFuD9P7BisvkA5gh8uqA/view |
+
+## Class Eleven (2026-27 session)
+
+| Subject | Textbook link(s) |
+|---|---|
+| Bangla Shahittopath | https://drive.google.com/file/d/1Phwoz_V05F2-osoInOdhfyeO5JA8R8Oq/view |
+| Bangla Shohopath | https://drive.google.com/file/d/12Ny1SzQIDpFXLS7InkPfuJUZHbIZyHrY/view |
+| English for Today | https://drive.google.com/file/d/1Y_RjYybrW9YzXgsF517SFUlxshu2jOYb/view |
+| Information and Communication Technology | https://drive.google.com/file/d/1MKVd6iyIwt9-4frohPbmw9aodZ2FEDkj/view · https://drive.google.com/file/d/1M41ItDU7oGZwVjkHo_wX8xKznfCUa5U4/view |
+
+## Class Twelve (2025-26 session)
+
+| Subject | Textbook link(s) |
+|---|---|
+| Bangla Shahittopath | https://drive.google.com/file/d/1Bfyt8NADDsRtpNt--mdDDzc29EV5Nnsu/view |
+| Bangla Shohopath | https://drive.google.com/file/d/1-uzjMdBX2dDj9OJoBZMdUhG3kNyCxOWS/view |
+| English for Today | https://drive.google.com/file/d/1H7XcLs60Lv-tZ22W1tq-7IeYzJvXqvnq/view |
+| Information and Communication Technology | https://drive.google.com/file/d/1u8XBDqaTmWk64_Zw_Xye9mcu_V0u4csv/view · https://drive.google.com/file/d/1LbJrtKjddc9FE80RkNhYZbcSf1sGazlQ/view |
+
+NCTB publishes only these books for higher secondary; other subjects use approved private books.
 
 ---
+
+Textbook links are the 2027 academic-year list (nctb.gov.bd, read 2027-01-02).
 
 Sources: Teacher's Guide links from nctb.gov.bd's (and nctb.portal.gov.bd's) per-class Teacher's Guide list pages; Textbook links from `_src/app.js`'s `NCTB_BOOKS` map. Pre-Primary Teacher's Guide and Class Ten's own Teacher's Guide are not yet located — see `NCTB_CURRICULUM_EXTRACTION.md` for search status.
