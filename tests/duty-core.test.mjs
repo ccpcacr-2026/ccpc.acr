@@ -55,3 +55,10 @@ test('duty needs a description; policy defaults and overrides', () => {
   assert.equal(p.duty_bonus_mode, 'period');
   assert.equal(p.pause_on_exam, false);
 });
+
+test('a duty has a type and a place; text from an older page is split at the line break', () => {
+  assert.deepEqual(core.dutyParts({ duty_type: '  Exam   duty ', duty_place: 'Room 302' }), { type: 'Exam duty', place: 'Room 302', text: 'Exam duty, Room 302' });
+  assert.deepEqual(core.dutyParts({ description: 'Exam duty \nRoom 302' }), { type: 'Exam duty', place: 'Room 302', text: 'Exam duty, Room 302' });
+  assert.equal(core.dutyParts({ duty_type: 'Books', duty_place: '' }).text, 'Books');
+  assert.equal(core.dutyParts({}).type, '');
+});

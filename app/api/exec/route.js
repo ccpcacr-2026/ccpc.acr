@@ -808,6 +808,19 @@ async function _canSeeEveryPlan(callerId) {
 }
 
 // Cord, VP and Admin run the adjustment board (set up a day, cover a period).
+// Keeps a duty type or place for next time. The same words in other capitals use the spelling saved first. Never stops the save.
+async function _rememberDuty(cause, kind, label, callerId) {
+  if (!label) return label;
+  try {
+    const rows = await supabaseRequest(`duty_options?cause=eq.${cause}&kind=eq.${kind}&label_key=eq.${encodeURIComponent(label.toLowerCase())}&select=id,label`);
+    if (Array.isArray(rows) && rows[0]) {
+      await supabaseRequest(`duty_options?id=eq.${rows[0].id}`, 'PATCH', { last_used: new Date().toISOString() });
+      return rows[0].label;
+    }
+    await supabaseRequest('duty_options', 'POST', { cause, kind, label, created_by: callerId });
+  } catch { /* only a suggestion */ }
+  return label;
+}
 async function _isCordVpOrAdmin(callerId) {
   if (!callerId) return false;
   const users = await supabaseRequest(`app_users?user_id=eq.${encodeURIComponent(callerId)}&select=role`);
@@ -1797,7 +1810,7 @@ async function _buildRoutineBoard(sectionKey, dateStr) {
   slots.forEach(x => { classSection[x.class_name] = x.section; });
   const adjustments = Array.isArray(adjRes) ? adjRes : [];
   const absences = (Array.isArray(absRes) ? absRes : []).map(a => ({
-    id: a.id, shortname: a.teacher_shortname, cause: a.cause, description: a.description || '', periods: a.periods || [],
+    id: a.id, shortname: a.teacher_shortname, cause: a.cause, description: a.description || '', duty_type: a.duty_type || '', duty_place: a.duty_place || '', periods: a.periods || [],
     time_from: a.time_from || '', time_to: a.time_to || '', source: a.source || 'manual',
   }));
   const absById = {};
@@ -6151,7 +6164,8 @@ const handlers = {
     const { shortname, cause } = p || {};
     const section = _rs.boardKey((p || {}).section);
     if (!_duty.CAUSES[cause]) return { success: false, message: 'Pick a cause.' };
-    const dutyErr = _duty.checkDuty(cause, p.description);
+    const duty = _duty.isDuty(cause) ? _duty.dutyParts(p) : null;
+    const dutyErr = _duty.checkDuty(cause, duty && duty.type);
     if (dutyErr) return { success: false, message: dutyErr };
     const board = await _buildRoutineBoard(section, null);
     if (board.error) return { success: false, message: board.error };
@@ -6165,8 +6179,9 @@ const handlers = {
     const dayId = Array.isArray(dayRows) && dayRows[0] && dayRows[0].id;
     if (!dayId) return { success: false, message: "Could not resolve today's set-up day." };
     const clean = v => { const t = String(v == null ? '' : v).trim(); return t ? t.slice(0, 300) : null; };
+    if (duty) { duty.type = await _rememberDuty(cause, 'type', duty.type, callerId); duty.place = await _rememberDuty(cause, 'place', duty.place, callerId); duty.text = [duty.type, duty.place].filter(Boolean).join(', '); }
     const body = {
-      day_id: dayId, teacher_shortname: row.shortname, cause, description: _duty.isDuty(cause) ? clean(p.description) : null,
+      day_id: dayId, teacher_shortname: row.shortname, cause, description: duty ? duty.text : null, duty_type: duty ? duty.type : null, duty_place: (duty && duty.place) || null,
       periods: pick.periods, time_from: _duty.isDuty(cause) ? clean(p.time_from) : null, time_to: _duty.isDuty(cause) ? clean(p.time_to) : null,
       source: 'manual', created_by: callerId,
     };
@@ -6188,6 +6203,14 @@ const handlers = {
     const gone = _duty.awayPeriods({ cause, periods: pick.periods });
     const covering = (board.adjustments || []).filter(a => String(a.coveredBy).toLowerCase() === row.shortname.toLowerCase() && gone.includes(a.period)).map(a => `${a.period} (for ${a.shortname})`);
     return { success: true, message: 'Saved.', id, periods: pick.periods, covering };
+  },
+
+  // Duty types and places entered before, latest first: the two dropdowns of the duty form.
+  async getDutyOptions([callerId]) {
+    if (!(await _isCordVpOrAdmin(callerId))) return { success: false, message: 'Not authorized.' };
+    const rows = await supabaseRequest('duty_options?select=cause,kind,label&order=last_used.desc&limit=400');
+    if (!Array.isArray(rows)) return { success: false, message: 'Could not load the earlier duties.' };
+    return { success: true, options: rows };
   },
 
   // Take a cause away again (a mistake): his covers of today are removed with it, so the periods go back to him.
@@ -8825,7 +8848,7 @@ const CALLER_ARG = {
   getChatUploadUrl: 0,
   getLiveClasses: 0, getLiveReport: 0, getLiveClassStudents: 0, getTeacherCards: 0, saveTeacherCard: 0,
   hrSaveCircular: 0, feedApi: 0, getCommitteeActivity: 0, getMyHrAreas: 0, getHrCommittee: 0, saveHrCommitteeMember: 0, removeHrCommitteeMember: 0, pullHrCommitteeMembers: 0,
-  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, getDayOff: 0, countClassesInRange: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
+  getColleagueProfile: 0, saveColleagueCareer: 0, getCareerEditHistory: 0, saveProfilePublicFields: 0, getCalendarEvents: 0, exportCalendarEvents: 0, listCalendarManage: 0, saveAbsence: 0, getDutyOptions: 0, removeAbsence: 0, getWorkingDays: 0, getAdjustmentSeen: 0, getDayOff: 0, countClassesInRange: 0, previewExamRoutine: 0, saveRoomInvigilators: 0, getExamTeacherList: 0, listExamCommittee: 0, addExamCommitteeMember: 0, removeExamCommitteeMember: 0, pullExamCommitteeFromCommittees: 0, getExamAccess: 0, publishExamRoutine: 0, getExamRoutine: 0, removeExamRoutine: 0, getMyExamDuties: 0, savePostponement: 0, listPostponements: 0, removePostponement: 0, saveCalendarEvent: 0,
   deleteCalendarEvent: 0, importCalendarEventsExcel: 0, syncGoogleHolidays: 0, getAiModelSettings: 0, saveAiModelSettings: 0, saveAiProviderKey: 0,
   translateLessonPlanBatch: 0, generateLessonPlanDraft: 0, getAiGenerationLog: 0, deleteLastOwnMessage: 1, getMyNotifications: 0,
   markAllNotificationsRead: 0, updateLastActive: 0, getProfileCompletionList: 0, getStudentMessageThreads: 0, getStudentMessageThread: 0,

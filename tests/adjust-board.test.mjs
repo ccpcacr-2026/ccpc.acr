@@ -51,3 +51,15 @@ test('a code with no person is offered last; counts are green under 3, violet at
   assert.deepEqual(Array.from(l, x => x.shortname), ['A', 'B', 'XX']);
   assert.deepEqual([0, 2, 3, 4].map(level), ['lo', 'lo', 'mid', 'hi']);
 });
+test('duties of the day keep their details, periods and time; leave is not a duty', () => {
+  const d = model(day({ absences: [{ id: 1, shortname: 'AA', cause: 'duty_outside', description: ' Board office ', periods: ['1st', '2nd'], time_from: '09:00', time_to: '11:00' }, { id: 2, shortname: 'BB', cause: 'leave', periods: P }] })).duties;
+  assert.deepEqual(JSON.parse(JSON.stringify(d)), [{ shortname: 'AA', cause: 'duty_outside', text: 'Board office', periods: ['1st', '2nd'], time: '09:00–11:00', given: 1 }]);
+});
+
+test('duty dropdowns: only this kind of duty, and the one in use is always listed', () => {
+  const all = [{ cause: 'duty_campus', kind: 'type', label: 'Exam duty' }, { cause: 'duty_outside', kind: 'type', label: 'Board office' }, { cause: 'duty_campus', kind: 'place', label: 'Hall' }];
+  const l = (...a) => Array.from(win.CCPC_ADJUST.dutyList(all, ...a));
+  assert.deepEqual(l('duty_campus', 'type', 'exam duty'), ['Exam duty']);
+  assert.deepEqual(l('duty_campus', 'place', 'Lab'), ['Lab', 'Hall']);
+  assert.deepEqual(l('duty_outside', 'place', ''), []);
+});

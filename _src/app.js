@@ -4179,6 +4179,7 @@ let allStaffCache = [];
         timeOf: (p, iso) => _periodTimeText(section, p, iso),
         openSetup: _openDailySetupPrompt, openPostpone: _openPostponeDialog, print: _printAdjustmentsList,
         call: (fn, args) => ask(fn, [section, me(), ...args]),
+        dutyOptions: () => ask('getDutyOptions', [me()]),
         saveReason: p => ask('saveAbsence', [me(), { section, ...p }]),
         options: (p, sn) => ask('getSubstituteOptions', [section, p, sn]),
         hold: (l, date, period) => _rtCall('hold', { schedule_id: l.schedule_id, track_id: l.track_id, date, period }),
@@ -4579,6 +4580,9 @@ let allStaffCache = [];
     const board = _routineBoardCache;
     if (!board || board.error) { showToast("No adjustment board loaded yet", 'error'); return; }
     const adj = board.adjustments || [];
+    // full name with the short code; a code with no person prints as it is
+    const person = sn => { const d = (_routineDirectory || []).find(x => String(x.shortname).trim().toLowerCase() === String(sn).trim().toLowerCase()); return d && d.fullName && d.fullName !== d.shortname ? `${_escHtml(d.fullName)} (${_escHtml(sn)})` : _escHtml(sn); };
+    const cls = v => _escHtml(String(v || '').replace(';', ' · '));
     const duties = (board.absences || []).filter(a => a.cause === 'duty_campus' || a.cause === 'duty_outside');
     const secLabel = ((ROUTINE_SECTIONS.find(x => x.key === _routineSection) || {}).label) || '';
     const html = `
@@ -4587,25 +4591,25 @@ let allStaffCache = [];
       <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;">Adjustment Date: ${_escHtml(_formatRoutineDate(board.isoDate) || board.dateLabel || '')} (${_escHtml(board.weekday || '')})</div>
       <div style="text-align:center;font-weight:700;font-size:10pt;color:#b91c1c;margin-bottom:10pt;">Total Adjustments: ${adj.length}</div>
       <table style="width:100%;border-collapse:collapse;font-size:10pt;">
-        <thead><tr><th style="border:1px solid #000;padding:3px 6px;">#</th><th style="border:1px solid #000;padding:3px 6px;">Teacher</th><th style="border:1px solid #000;padding:3px 6px;">Period &amp; Class</th><th style="border:1px solid #000;padding:3px 6px;">Cause</th><th style="border:1px solid #000;padding:3px 6px;">Covered By</th>${withSeen ? '<th style="border:1px solid #000;padding:3px 6px;">Seen by cover teacher</th>' : ''}</tr></thead>
+        <thead><tr><th style="border:1px solid #000;padding:3px 6px;">#</th><th style="border:1px solid #000;padding:3px 6px;">Teacher</th><th style="border:1px solid #000;padding:3px 6px;">Period &amp; Class</th><th style="border:1px solid #000;padding:3px 6px;">Reason</th><th style="border:1px solid #000;padding:3px 6px;">Taken by</th>${withSeen ? '<th style="border:1px solid #000;padding:3px 6px;">Seen</th>' : ''}</tr></thead>
         <tbody>${adj.length ? adj.map((a, i) => `
           <tr>
             <td style="border:1px solid #000;padding:3px 6px;text-align:center;">${i + 1}</td>
-            <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:900;">${_escHtml(a.shortname)}</td>
-            <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(a.period)} &middot; ${_escHtml(a.originalClass)}</td>
+            <td style="border:1px solid #000;padding:3px 6px;font-weight:900;">${person(a.shortname)}</td>
+            <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(a.period)} &middot; ${cls(a.originalClass)}</td>
             <td style="border:1px solid #000;padding:3px 6px;">${a.cause ? _escHtml(_absLabel(a.cause)) : ''}</td>
-            <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:900;">${_escHtml(a.coveredBy)}</td>${withSeen ? `<td style="border:1px solid #000;padding:3px 6px;text-align:center;">${seenCell(a)}</td>` : ''}
+            <td style="border:1px solid #000;padding:3px 6px;font-weight:900;">${person(a.coveredBy)}</td>${withSeen ? `<td style="border:1px solid #000;padding:3px 6px;text-align:center;">${seenCell(a)}</td>` : ''}
           </tr>`).join('') : `<tr><td colspan="${withSeen ? 6 : 5}" style="border:1px solid #000;padding:8px;text-align:center;color:#888;">No adjustments today</td></tr>`}</tbody>
       </table>
-      ${duties.length ? `<div style="font-weight:900;font-size:11pt;margin:14pt 0 4pt;">Extra duty</div>
+      ${duties.length ? `<div style="font-weight:900;font-size:11pt;margin:14pt 0 4pt;">Duties of this day</div>
       <table style="width:100%;border-collapse:collapse;font-size:10pt;">
-        <thead><tr><th style="border:1px solid #000;padding:3px 6px;">#</th><th style="border:1px solid #000;padding:3px 6px;">Teacher</th><th style="border:1px solid #000;padding:3px 6px;">Duty</th><th style="border:1px solid #000;padding:3px 6px;">Where</th><th style="border:1px solid #000;padding:3px 6px;">Periods / time</th><th style="border:1px solid #000;padding:3px 6px;">Classes covered by</th></tr></thead>
+        <thead><tr><th style="border:1px solid #000;padding:3px 6px;">#</th><th style="border:1px solid #000;padding:3px 6px;">Teacher</th><th style="border:1px solid #000;padding:3px 6px;">Duty</th><th style="border:1px solid #000;padding:3px 6px;">Where</th><th style="border:1px solid #000;padding:3px 6px;">Periods / time</th><th style="border:1px solid #000;padding:3px 6px;">Classes taken by</th></tr></thead>
         <tbody>${duties.map((d, i) => `<tr>
           <td style="border:1px solid #000;padding:3px 6px;text-align:center;">${i + 1}</td>
-          <td style="border:1px solid #000;padding:3px 6px;text-align:center;font-weight:900;">${_escHtml(d.shortname)}</td>
-          <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(d.description)}</td>
-          <td style="border:1px solid #000;padding:3px 6px;">${d.cause === 'duty_outside' ? 'Outside campus' : 'In campus'}</td>
-          <td style="border:1px solid #000;padding:3px 6px;">${_absTimeText(d) ? _escHtml(_absTimeText(d)) : _escHtml(d.periods.join(', '))}</td>
+          <td style="border:1px solid #000;padding:3px 6px;font-weight:900;">${person(d.shortname)}</td>
+          <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(d.duty_type || d.description)}</td>
+          <td style="border:1px solid #000;padding:3px 6px;">${d.cause === 'duty_outside' ? 'Outside campus' : 'In campus'}${d.duty_place ? '<br><b>' + _escHtml(d.duty_place) + '</b>' : ''}</td>
+          <td style="border:1px solid #000;padding:3px 6px;">${_escHtml(d.periods.join(', '))}${_absTimeText(d) ? '<br>' + _escHtml(_absTimeText(d)) : ''}</td>
           <td style="border:1px solid #000;padding:3px 6px;">${adj.filter(a => a.absenceId === d.id).map(a => _escHtml(a.period) + ': ' + _escHtml(a.coveredBy)).join('<br>') || '—'}</td>
         </tr>`).join('')}</tbody></table>` : ''}`;
     _gfOpenPrintWindow('Adjustment Notice — ' + secLabel, html, 'table{border-collapse:collapse;} td,th{border:1px solid #000;}');

@@ -46,7 +46,9 @@
     const away = [...seen.values()].map(teacher);
     const list = adjs.map(a => ({ ...a, ...split(a.originalClass), again: awayAt(a.coveredBy, a.period) }))
       .sort((a, b) => board.periods.indexOf(a.period) - board.periods.indexOf(b.period) || a.cls.localeCompare(b.cls, undefined, { numeric: true }));
-    return { teacher, away, list, waiting: away.reduce((n, t) => n + t.lines.filter(l => l.kind === 'need' || l.kind === 'again').length, 0) };
+    // what each teacher on duty is doing, with the periods and the time
+    const duties = abss.filter(a => /^duty_/.test(a.cause)).map(a => ({ shortname: a.shortname, cause: a.cause, text: String(a.description || '').trim(), periods: a.periods || [], time: a.time_from || a.time_to ? `${a.time_from || ''}–${a.time_to || ''}` : '', given: adjs.filter(x => low(x.shortname) === low(a.shortname)).length }));
+    return { teacher, away, list, duties, waiting: away.reduce((n, t) => n + t.lines.filter(l => l.kind === 'need' || l.kind === 'again').length, 0) };
   }
 
   // One free teacher for each waiting class: the best of the list who was not already suggested for another class.
@@ -117,6 +119,8 @@
 .ab .ab-p{font-size:10.5px!important;padding:1px 7px}.ab .ab-all{margin-top:14px;padding-top:12px;border-top-width:1px}.ab-tb{font-size:12px}.ab-tb th{font-size:10.5px;padding:4px 8px}.ab-tb td{padding:3px 8px}.ab .ab-bulk{margin-bottom:7px;font-size:11.5px}.ab .ab-bulk .ab-b{min-height:32px;font-size:12px}
 .abd{border-width:1px;border-radius:10px}.abd input{min-height:34px;font-size:12.5px}.abd .ab-l{min-height:32px}.abd .ab-key{font-size:10px;padding:3px 9px}.ab .ab-none{padding:11px;font-size:12px}
 .ab{container-type:inline-size}@container (max-width:860px){.ab .ab-cols{grid-template-columns:minmax(0,1fr)}}.ab-tb td{white-space:nowrap}.ab-tb td:nth-child(2),.ab-tb td:nth-child(3){max-width:0;width:34%;overflow:hidden;text-overflow:ellipsis}.ab-tb td:nth-child(3){width:28%}.ab .ab-tb td.ab-to{width:1%!important}
+.ab-dt{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid #bfdbfe;background:#f8fbff;border-radius:9px;padding:5px 10px;min-height:34px;margin-bottom:4px;font-size:12px;font-weight:700;color:#0f172a}.ab-dt:hover{border-color:#1d4ed8}.ab-dt:focus-visible{outline:3px solid #93c5fd}.ab-dt .nm{width:200px;flex:none}.ab-dt .ty{width:94px;flex:none;font-weight:800}.ab-dt .tx{flex:1;min-width:0;overflow-wrap:anywhere}.ab-dt .wh{flex:none;color:#4338ca;font-weight:800;font-size:11.5px}
+.ab-dt.ph{display:block;padding:7px 10px;margin-bottom:6px}.ab-dt.ph .tx,.ab-dt.ph .wh{display:block;margin-top:2px}.ab-dt.ph .ab-cd{flex:1 0 auto}
 .ab .per{color:#4338ca}.ab .cls{color:#0f172a}.ab .sub{color:#0e7490}.ab .off .per,.ab .off .cls,.ab .off .sub{color:#64748b}.ab .c-leave{color:#be123c}.ab .c-early_leave{color:#c2410c}.ab .c-short_leave{color:#a16207}.ab .c-duty_campus{color:#1d4ed8}.ab .c-duty_outside{color:#7c3aed}
 @media(max-width:767px){.ab .ab-b,.ab .ab-m .ab-s,.ab .ab-m .ab-1 .ab-b,.ab select.ab-why1,.ab #abAdd{min-height:36px}.ab .ab-t{min-height:40px}.ab .ab-m{padding:6px 9px;margin-bottom:6px;border-width:1px;border-radius:10px}.ab .ab-m .ab-s,.ab .ab-m .ab-s.given,.ab .ab-m .ab-s.again{width:auto;flex:1}.ab .ab-tabs{margin:9px 0}.ab .ab-tabs button{min-height:36px;font-size:12px;border-width:1px}.abd .ab-l{min-height:38px}.abd input{min-height:38px;font-size:16px}.ab .ab-bulk .ab-b{min-height:40px;flex:1}}
 @media(max-width:767px){.abm{align-items:flex-end;padding:0}.abm>div{border-radius:20px 20px 0 0;max-width:none;max-height:92vh}.abm .f .ab-b{flex:1}}`;
@@ -208,6 +212,17 @@
   const pill = t => t.need ? `<span class="ab-p wait">${t.done} of ${t.total} given</span>` : t.total ? `<span class="ab-p ok">All ${t.total} given</span>` : '<span class="ab-p mute">No class to give</span>';
   const classHtml = (c, s) => `<span class="cls">${esc(c)}</span> · <span class="sub">${esc(s)}</span>`;
   const causeHtml = k => `<span class="c-${esc(k)}">${esc(causeName(k))}</span>`;
+  const shortPeriods = l => l.map(p => p.replace(/\/.*/, '')).filter((p, i, a) => a.indexOf(p) === i).join(', ');
+  const dutyOf = (m, a) => (/^duty_/.test(a.cause || '') ? m.duties.find(d => low(d.shortname) === low(a.shortname) && d.text) : null);
+  function dutiesHtml(m, phone) {
+    if (!m.duties.length) return '';
+    const rows = m.duties.map(d => {
+      const when = `${esc(shortPeriods(d.periods))}${d.time ? ` · ${esc(d.time)}` : ''}`, open = `data-act="pick" data-sn="${esc(d.shortname)}"`;
+      return phone ? `<button type="button" class="ab-dt ph" ${open}><span class="ab-1">${nameHtml(d.shortname)}<span class="c-${esc(d.cause)}" style="flex:none">${d.cause === 'duty_campus' ? 'In campus' : 'Outside'}</span></span><span class="tx">${esc(d.text) || 'No details written'}</span><span class="wh">${when}</span></button>`
+        : `<button type="button" class="ab-dt" ${open} title="${esc(d.text)}"><span class="ab-1 nm">${nameHtml(d.shortname)}</span><span class="c-${esc(d.cause)} ty">${d.cause === 'duty_campus' ? 'In campus' : 'Outside campus'}</span><span class="tx">${esc(d.text) || 'No details written'}</span><span class="wh">${when}</span></button>`;
+    }).join('');
+    return `<div class="ab-all"><p class="ab-st">Duties of this day (${m.duties.length})</p>${rows}</div>`;
+  }
   const pill1 = t => t.total ? `<span class="ab-p ${t.need ? 'wait' : 'ok'}" title="${t.done} of ${t.total} classes given">${t.done}/${t.total}</span>` : '<span class="ab-p mute">No class</span>';
   const awayCard = (t, on) => `<button type="button" class="ab-t ${on ? 'on' : ''}" data-act="pick" data-sn="${esc(t.shortname)}" title="${who(t.shortname)}"><span class="ab-1">${nameHtml(t.shortname)}<span style="flex:none;font-size:11.5px">${t.reasons.map(r => causeHtml(r.cause)).join(', ') || 'No reason'}</span>${pill1(t)}</span></button>`;
   function addSelect(b, m) {
@@ -259,11 +274,11 @@
 
   function deskHtml(b, m, ro) {
     const t = S.pick ? m.teacher(S.pick) : null;
-    const rows = m.list.map(a => `<tr style="${a.again ? 'background:#fff7ed' : ''}"><td><b class="per">${esc(a.period.replace(/\/.*/, ''))}</b></td><td>${classHtml(a.cls, a.subj)}${a.lesson && a.lesson.taught ? ' <span class="ab-p ok">Taught</span>' : ''}</td><td>${who(a.shortname)}${a.cause ? ` · ${causeHtml(a.cause)}` : ''}</td><td class="ab-to" style="width:290px">${ro || S.busy.has(low(a.shortname) + '|' + a.period) ? who(a.coveredBy) : holder(a.shortname, a.period, a.coveredBy, a.again)}</td>${ro ? '' : `<td style="white-space:nowrap;text-align:right">${S.busy.has(low(a.shortname) + '|' + a.period) ? 'Saving…' : `${a.lesson && a.lesson.schedule_id && !a.lesson.taught ? btn('hold', 'Hold lesson', '', { sn: a.shortname, p: a.period }) + ' ' : ''}${btn('remove', 'Remove', 'red', { sn: a.shortname, p: a.period })}`}</td>`}</tr>`).join('');
+    const rows = m.list.map(a => `<tr style="${a.again ? 'background:#fff7ed' : ''}" title="${esc((dutyOf(m, a) || {}).text || '')}"><td><b class="per">${esc(a.period.replace(/\/.*/, ''))}</b></td><td>${classHtml(a.cls, a.subj)}${a.lesson && a.lesson.taught ? ' <span class="ab-p ok">Taught</span>' : ''}</td><td>${who(a.shortname)}${a.cause ? ` · ${causeHtml(a.cause)}${dutyOf(m, a) ? `<span style="color:#475569">: ${esc(dutyOf(m, a).text)}</span>` : ''}` : ''}</td><td class="ab-to" style="width:290px">${ro || S.busy.has(low(a.shortname) + '|' + a.period) ? who(a.coveredBy) : holder(a.shortname, a.period, a.coveredBy, a.again)}</td>${ro ? '' : `<td style="white-space:nowrap;text-align:right">${S.busy.has(low(a.shortname) + '|' + a.period) ? 'Saving…' : `${a.lesson && a.lesson.schedule_id && !a.lesson.taught ? btn('hold', 'Hold lesson', '', { sn: a.shortname, p: a.period }) + ' ' : ''}${btn('remove', 'Remove', 'red', { sn: a.shortname, p: a.period })}`}</td>`}</tr>`).join('');
     return `<div class="ab-head"><div><h3>Adjustments for ${esc(longDate(b.isoDate))}</h3><div class="ab-sum">${sumText(m)}</div></div><div class="ab-row">${dayButtons(ro)}</div></div>${dayWarn(b, ro)}
       <div class="ab-cols"><div>${step(1, 'Who is away?')}${m.away.map(x => awayCard(x, low(x.shortname) === low(S.pick))).join('')}${ro ? (m.away.length ? '' : '<div class="ab-none">Nobody is away.</div>') : addSelect(b, m)}</div>
       <div class="ab-who">${t ? teacherHtml(t, ro, false) : `<div class="ab-none" style="border:0;padding:44px 16px">${ro ? 'Choose a teacher on the left to see the classes.' : 'Choose the teacher who is away on the left.<br>Then pick the reason and give each class to a free teacher.'}</div>`}</div></div>
-      <div class="ab-all"><p class="ab-st">All adjustments of this day (${m.list.length})</p>${m.list.length ? `<div style="overflow-x:auto"><table class="ab-tb"><thead><tr><th>Period</th><th>Class</th><th>Away</th><th>Taken by</th>${ro ? '' : '<th></th>'}</tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="ab-none">No class is adjusted yet.</div>'}</div>`;
+      <div class="ab-all"><p class="ab-st">All adjustments of this day (${m.list.length})</p>${m.list.length ? `<div style="overflow-x:auto"><table class="ab-tb"><thead><tr><th>Period</th><th>Class</th><th>Away</th><th>Taken by</th>${ro ? '' : '<th></th>'}</tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="ab-none">No class is adjusted yet.</div>'}</div>${dutiesHtml(m, false)}`;
   }
 
   // The phone: one thing at a time. A teacher opens as a page of its own with a Back button.
@@ -272,7 +287,7 @@
     const tabs = `<div class="ab-tabs"><button type="button" class="${S.tab === 'away' ? 'on' : ''}" data-act="tab" data-t="away">Who is away (${m.away.length})</button><button type="button" class="${S.tab === 'list' ? 'on' : ''}" data-act="tab" data-t="list">Adjusted (${m.list.length})</button></div>`;
     const list = m.list.map(a => `<div class="ab-m ${a.again ? 'need' : 'given'}"><div class="ab-1"><span class="per" style="flex:none;font-size:12px;font-weight:900">${esc(a.period.replace(/\/.*/, ''))}</span><span class="g" style="font-size:12.5px;font-weight:800">${classHtml(a.cls, a.subj)}</span>${a.lesson && a.lesson.taught ? '<span class="ab-p ok" style="flex:none">Taught</span>' : ''}</div><div class="ab-1" style="font-size:12px;font-weight:700;color:#475569"><span class="g">Away: ${who(a.shortname)}${a.cause ? ` · ${causeHtml(a.cause)}` : ''}</span></div><div class="ab-1" style="margin-top:6px">${ro ? `<span class="ab-to">✓ ${who(a.coveredBy)}</span>` : S.busy.has(low(a.shortname) + '|' + a.period) ? 'Saving…' : holder(a.shortname, a.period, a.coveredBy, a.again) + btn('remove', 'Remove', 'red', { sn: a.shortname, p: a.period })}</div>${!ro && a.lesson && a.lesson.schedule_id && !a.lesson.taught ? `<div class="ab-1" style="margin-top:6px">${btn('hold', 'Hold lesson', '', { sn: a.shortname, p: a.period })}</div>` : ''}</div>`).join('');
     return `<h3 style="font-size:15px;font-weight:900;margin:0">${esc(longDate(b.isoDate))}</h3><div class="ab-sum">${sumText(m)}</div>${dayWarn(b, ro)}${tabs}
-      ${S.tab === 'away' ? `${ro ? '' : `<div style="margin-bottom:10px">${addSelect(b, m)}</div>`}${m.away.map(t => awayCard(t, false)).join('') || '<div class="ab-none">Nobody is away yet.</div>'}` : list || '<div class="ab-none">No class is adjusted yet.</div>'}
+      ${S.tab === 'away' ? `${ro ? '' : `<div style="margin-bottom:10px">${addSelect(b, m)}</div>`}${m.away.map(t => awayCard(t, false)).join('') || '<div class="ab-none">Nobody is away yet.</div>'}` : (list || '<div class="ab-none">No class is adjusted yet.</div>') + dutiesHtml(m, true)}
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:16px;border-top:1.5px solid #e2e8f0;padding-top:14px">${dayButtons(ro)}</div>`;
   }
 
@@ -352,6 +367,12 @@
     go.onclick = () => { const del = mode() === 'delete'; run(o, go, 'resetAdjustmentDay', [S.board.isoDate, mode()], () => { S.pick = null; return del ? `${day} deleted` : `${day} is clear. You can start again.`; }); };
   }
 
+  // earlier duty types or places for this kind of duty; the one in use now is always in the list
+  function dutyList(all, cause, kind, now) {
+    const l = (all || []).filter(x => x.cause === cause && x.kind === kind).map(x => x.label);
+    if (now && !l.some(x => low(x) === low(now))) l.unshift(now);
+    return l;
+  }
   function saveReason(sn, data, b, o) {
     const was = b && b.innerHTML; if (b) { b.disabled = true; if (o) b.textContent = 'Saving…'; }
     const back = t => { if (b) { b.disabled = false; b.innerHTML = was; } if (o) o.fail(t); else S.ctx.toast(t, 'error'); };
@@ -375,18 +396,38 @@
       o.querySelector('[data-b]').innerHTML = `<div class="ab-why">${CAUSES.map(c => `<button type="button" class="ab-o ${c[0] === k ? 'on' : ''}" data-k="${c[0]}" aria-pressed="${c[0] === k}"><b>${c[1]}</b><span>${c[2]}</span></button>`).join('')}</div>
         ${def ? `<p style="font-size:12.5px;font-weight:700;color:#475569;margin:10px 0 0">${def[3]}</p>` : ''}
         ${k === 'early_leave' ? `<label>Leaves from<select id="abFrom">${S.board.periods.map(p => { const l = t.lines.find(x => x.period === p); return `<option value="${esc(p)}" ${(same() ? cur.periods[0] : first) === p ? 'selected' : ''}>${esc(p)}${l && l.cls ? ' · ' + esc(l.cls) : ' · no class'}</option>`; }).join('')}</select></label>` : ''}
-        ${duty ? `<label>What is the duty?<textarea id="abDesc" rows="2" placeholder="For example: Invigilation, Class X, Room 12">${esc(same() ? cur.description : '')}</textarea></label>` : ''}
+        ${duty ? '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 10px"><div data-f="type"></div><div data-f="place"></div></div>' : ''}
         ${duty || k === 'short_leave' ? `<label>Tick the periods away</label>${ticks()}` : ''}
         ${duty ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><label>From (optional)<input id="abTf" type="time" value="${esc(same() ? cur.time_from : '')}"></label><label>To (optional)<input id="abTt" type="time" value="${esc(same() ? cur.time_to : '')}"></label></div>` : ''}`;
+      if (duty) { field('type'); field('place'); }
     }
+    // Duty type and place: a dropdown of what was entered before, or a box for a new one
+    const FIELD = { type: ['Duty type', 'For example: Invigilation'], place: ['Where (room / place)', 'For example: Room 302'] };
+    function field(f, keep) {
+      const el = o.querySelector(`[data-f="${f}"]`); if (!el) return;
+      const now = keep != null ? keep : same() ? (f === 'type' ? cur.duty_type || cur.description : cur.duty_place) || '' : '';
+      const list = dutyList(me.duty, k, f, now), none = me.duty && !list.length;
+      el.innerHTML = `<label>${FIELD[f][0]}${f === 'place' ? ' <span style="font-weight:600;color:#64748b">(optional)</span>' : ''}<select data-s aria-label="${FIELD[f][0]}" ${none ? 'hidden' : ''}><option value="">${me.duty ? 'Choose' : 'Loading the earlier ones…'}</option>${list.map(l => `<option value="${esc(l)}" ${low(l) === low(now) ? 'selected' : ''}>${esc(l)}</option>`).join('')}<option value="+">+ Add new</option></select><input data-n maxlength="${f === 'type' ? 120 : 80}" placeholder="${FIELD[f][1]}" aria-label="New ${f === 'type' ? 'duty type' : 'place'}" style="margin-top:${none ? 0 : 6}px" ${none ? '' : 'hidden'}></label>`;
+      const s = el.querySelector('[data-s]'), n = el.querySelector('[data-n]');
+      s.onchange = () => { n.hidden = s.value !== '+'; if (!n.hidden) n.focus(); };
+    }
+    const picked = f => { const el = o.querySelector(`[data-f="${f}"]`); if (!el) return ''; const s = el.querySelector('[data-s]'); return (s.hidden || s.value === '+' ? el.querySelector('[data-n]').value : s.value).trim(); };
+    const me = S;
     draw();
+    // the list is read again each time, so what another person has just added is there; a choice already made is kept
+    me.ctx.dutyOptions().then(r => r && r.success ? r.options : me.duty || []).catch(() => me.duty || []).then(l => {
+      const same1 = JSON.stringify(l) === JSON.stringify(me.duty); me.duty = l; if (!o.isConnected || same1) return;
+      ['type', 'place'].forEach(f => { const s = o.querySelector(`[data-f="${f}"] [data-s]`), v = picked(f); if (s && s.value !== '+' && !(s.hidden && v)) field(f, v); });
+    });
     const val = id => (o.querySelector(id) || {}).value || '';
     o.addEventListener('click', e => { const c = e.target.closest('[data-k]'); if (c) { k = c.dataset.k; draw(); } });
     o.querySelector('[data-go]').onclick = e => {
       if (!k) return o.fail('Choose a reason.');
       const periods = [...o.querySelectorAll('.abPer:checked')].map(x => x.value);
       if (o.querySelector('.abPer') && !periods.length) return o.fail('Tick at least one period.');
-      saveReason(t.shortname, { cause: k, periods, from_period: val('#abFrom') || undefined, description: val('#abDesc'), time_from: val('#abTf'), time_to: val('#abTt') }, e.target, o);
+      const duty = /^duty_/.test(k), type = picked('type');
+      if (duty && type.length < 3) return o.fail('Choose the duty type, or add a new one.');
+      saveReason(t.shortname, { cause: k, periods, from_period: val('#abFrom') || undefined, ...(duty ? { duty_type: type, duty_place: picked('place') } : {}), time_from: val('#abTf'), time_to: val('#abTt') }, e.target, o);
     };
   }
 
@@ -437,5 +478,5 @@
     };
   }
 
-  window.CCPC_ADJUST = { mount, update, model, suggest, people, level, busy: () => !!document.querySelector('.abm,.abd') };
+  window.CCPC_ADJUST = { mount, update, dutyList, model, suggest, people, level, busy: () => !!document.querySelector('.abm,.abd') };
 })();
